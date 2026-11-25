@@ -332,6 +332,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show more items in the Sort and column menus",
         // New folder with selection and Add action… (OPS-052, CMD-024).
         "Commands from other Linux file managers",
+        // Writing to Google Drive, off by default (DEV-013).
+        "Allow changes to Google Drive",
     ];
     for title in added_since {
         settings.row(title);
