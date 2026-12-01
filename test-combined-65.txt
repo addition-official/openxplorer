@@ -1,5 +1,9 @@
-STATUS: RUNNING (merged and pushed; GitHub Actions builds the deb)
+STATUS: DONE (deb ready; built by GitHub Actions)
 HEAD: test-combined-65 08890134d00d23aa7f55a5b7a3704099b889a395
+DEB: claude/test-combined-65-deb 504dc217b952eb50e65b2fcfb2c96d6cd7cf45af
+  openxplorer_2.0.28+test65_all.deb (io.winspace.Development)
+SHA256: 6712cad4f714e12ebf0426335b0e8b1bfac5dd7d1de8fd254cb411df939bc24b
+RUN: https://github.com/addition-official/openxplorer/actions/runs/46728296581
 
 BRANCH: test-combined-65, started from deb 64's test-combined-64 10e2086e (workflow file in the tree). Version 2.0.28 from upstream, so the deb is 2.0.28+test65.
 
