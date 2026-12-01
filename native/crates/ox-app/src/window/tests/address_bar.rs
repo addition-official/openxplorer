@@ -687,7 +687,11 @@ fn editing_the_address_hides_the_root_icon_and_starts_the_text_11_pixels_in() {
         .into_iter()
         .find(|widget: &gtk::Widget| widget.is::<gtk::Text>())
         .expect("the entry's text");
-    let inset = text.compute_bounds(&address).expect("shown").x().round() as i32;
+    // The drawn box, border included, as the reference shot measures.
+    let paned = test.window.search_divider();
+    let inset = (text.compute_bounds(&paned).expect("shown").x()
+        - address.compute_bounds(&paned).expect("shown").x())
+    .round() as i32;
     assert!((inset - 11).abs() <= 1, "the text starts 11 pixels in: {inset}");
 
     assert!(super::address_input::press_key(
@@ -705,7 +709,6 @@ fn editing_the_address_hides_the_root_icon_and_starts_the_text_11_pixels_in() {
 ///
 /// parity: NAV-026
 #[gtk::test]
-#[expect(clippy::cast_precision_loss, reason = "widget sizes are small")]
 fn editing_the_address_shows_an_x_that_clears_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
@@ -728,17 +731,20 @@ fn editing_the_address_shows_an_x_that_clears_it() {
     wait_for_frames(&test.window, 2);
     let button = clear().expect("an X while the address is edited");
     assert!(button.is_visible() && button.is_mapped(), "the X is shown");
-    let bounds = button.compute_bounds(&address).expect("shown");
-    let from_right = address.width() as f32 - (bounds.x() + bounds.width() / 2.0);
+    // The drawn box, border included, as the reference shot measures.
+    let paned = test.window.search_divider();
+    let bar = address.compute_bounds(&paned).expect("shown");
+    let bounds = button.compute_bounds(&paned).expect("shown");
+    let from_right = bar.x() + bar.width() - (bounds.x() + bounds.width() / 2.0);
     assert!(
         (from_right - 19.0).abs() <= 1.5,
         "19 pixels from the right edge: {from_right}"
     );
     let middle = bounds.y() + bounds.height() / 2.0;
+    let bar_middle = bar.y() + bar.height() / 2.0;
     assert!(
-        (middle - address.height() as f32 / 2.0).abs() <= 1.0,
-        "halfway down: {middle} of {}",
-        address.height()
+        (middle - bar_middle).abs() <= 1.0,
+        "halfway down: {middle}, not {bar_middle}"
     );
 
     let mut pointer = Pointer::connect();

@@ -125,6 +125,9 @@
   background-image: -gtk-icontheme("ox-chevron-double-right-16-symbolic");
 }
 .address button.address-chevron { min-width: 22px; min-height: 24px; }
+/* The X while the address is edited: its center 19px from the box's right
+   edge (11px of the button plus the bar's 8px padding), as Windows 11. */
+.address button.address-clear { min-width: 22px; min-height: 24px; padding: 0; }
 .address entry {
   border: none;
   background: none;
