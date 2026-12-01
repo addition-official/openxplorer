@@ -165,6 +165,15 @@ pub enum IconRole {
     /// A phone or other portable device This PC lists, as an Android phone
     /// over MTP.
     PortableDevice,
+    /// The status bar's Details toggle: shell32's old-style rounded square
+    /// with four lines.
+    StatusBarDetails,
+    /// The status bar's Large icons toggle: shell32's old-style rounded
+    /// square with a monitor.
+    StatusBarLargeIcons,
+    /// The icon of the delete confirmation's message box: a page with a
+    /// red cross.
+    DeleteConfirmation,
 }
 
 /// Where a role's group number comes from.
@@ -182,7 +191,7 @@ pub enum Provenance {
 
 impl IconRole {
     /// Every role, in the order of [`IconRole`].
-    pub const ALL: [IconRole; 34] = [
+    pub const ALL: [IconRole; 37] = [
         IconRole::Folder,
         IconRole::Desktop,
         IconRole::Downloads,
@@ -217,6 +226,9 @@ impl IconRole {
         IconRole::FolderFront,
         IconRole::FolderWithFiles,
         IconRole::PortableDevice,
+        IconRole::StatusBarDetails,
+        IconRole::StatusBarLargeIcons,
+        IconRole::DeleteConfirmation,
     ];
 
     /// The file and icon group that draw this role, and where the number
@@ -301,6 +313,13 @@ impl IconRole {
             IconRole::FolderWithFiles => (Imageres, 162, Verified),
             // Not in either: never used, as its sources say.
             IconRole::PortableDevice => (Imageres, 0, Provenance::Unverified),
+            // The status bar's view toggles and the delete confirmation's
+            // page with a red cross, matched by script on the user's own
+            // shell32 against Windows' captures (ref-01, ref-33): 51681
+            // and 51685 score better than their twins 62998 and 63008.
+            IconRole::StatusBarDetails => (Shell32, 51681, BestMatch),
+            IconRole::StatusBarLargeIcons => (Shell32, 51685, BestMatch),
+            IconRole::DeleteConfirmation => (Shell32, 16777, BestMatch),
         }
     }
 
@@ -341,6 +360,9 @@ impl IconRole {
             IconRole::FolderFront => "folder-front",
             IconRole::FolderWithFiles => "folder-with-files",
             IconRole::PortableDevice => "portable-device",
+            IconRole::StatusBarDetails => "status-bar-details",
+            IconRole::StatusBarLargeIcons => "status-bar-large-icons",
+            IconRole::DeleteConfirmation => "delete-confirmation",
         }
     }
 
