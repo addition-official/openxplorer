@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The title bar's window menu (LOOK-032).
+//! The title bar's window menu (LOOK-035).
 //!
 //! A right-click on the empty part of the title bar, beside the tabs,
 //! opens the window menu Windows 11 shows there: Restore, Move, Size,
@@ -445,7 +445,7 @@ mod tests {
     /// Restore is grayed out, and on a maximized one Move, Size and
     /// Maximize are.
     ///
-    /// parity: LOOK-032
+    /// parity: LOOK-035
     #[test]
     fn the_window_menu_is_windows_with_the_system_title_bar_choice() {
         let normal = window_menu(WindowMenuFacts {
@@ -508,7 +508,7 @@ mod tests {
     /// same look. Opened by the pointer, nothing is underlined; the keys
     /// work either way.
     ///
-    /// parity: LOOK-032
+    /// parity: LOOK-035
     #[gtk::test]
     fn the_window_menu_is_the_classic_system_menu() {
         use crate::test_support::harness::{settle, Fixture, TestWindow};
@@ -595,7 +595,7 @@ mod tests {
     /// window's left edge and 31 down from its top, as Windows 11 places
     /// it (measured in the VM on 2026-11-24).
     ///
-    /// parity: LOOK-032
+    /// parity: LOOK-035
     #[gtk::test]
     fn alt_space_opens_the_window_menu_where_windows_does() {
         use crate::test_support::harness::{settle, wait_for_frames, Fixture, TestWindow};
@@ -633,7 +633,7 @@ mod tests {
     /// not Windows 11's larger check (deb 60), the same check a classic
     /// right-click menu draws, as "Show This PC" in the navigation pane's.
     ///
-    /// parity: LOOK-032
+    /// parity: LOOK-035
     #[gtk::test]
     fn the_window_menus_check_is_the_classic_menus_small_check() {
         use super::super::menu_popover::{CheckLook, LEGACY_CHECK};

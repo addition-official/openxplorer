@@ -25,7 +25,7 @@ fn system_window_decorations_are_searchable_and_apply_to_open_and_new_windows() 
         settings.saved_preferences().system_window_decorations
     });
     assert!(switch.is_active());
-    // The open window takes the desktop's frame at once (LOOK-032).
+    // The open window takes the desktop's frame at once (LOOK-035).
     wait_until("the open window to follow", || {
         settings.test.window.titlebar().is_none() && settings.test.window.is_visible()
     });

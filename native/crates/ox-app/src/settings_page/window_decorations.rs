@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The opt-in desktop frame, which every open window takes at once
-//! (LOOK-032), as the title bar's window menu also offers it.
+//! (LOOK-035), as the title bar's window menu also offers it.
 
 use ox_core::settings::PreferencesUpdate;
 

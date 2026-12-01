@@ -137,7 +137,7 @@ fn choose_system_decorations(test: &TestWindow, on: bool) {
 /// buttons go, and back. The window stays shown with its tabs, and a
 /// maximized window stays maximized.
 ///
-/// parity: LOOK-032
+/// parity: LOOK-035
 #[gtk::test]
 fn an_open_window_follows_the_system_decorations_choice_at_once() {
     let fixture = Fixture::standard();
@@ -180,7 +180,7 @@ fn an_open_window_follows_the_system_decorations_choice_at_once() {
 /// window menu with the system title bar choice under it; a right-click
 /// on a tab still opens the tab's menu.
 ///
-/// parity: LOOK-032
+/// parity: LOOK-035
 #[gtk::test]
 fn a_right_click_on_the_empty_title_bar_opens_the_window_menu() {
     use crate::test_support::pointer::{screen_point, Button, Pointer};
@@ -237,7 +237,7 @@ fn a_right_click_on_the_empty_title_bar_opens_the_window_menu() {
 /// The menu's check item turns the choice on, and every open window
 /// follows it.
 ///
-/// parity: LOOK-032
+/// parity: LOOK-035
 #[gtk::test]
 fn the_window_menus_check_item_turns_system_decorations_on() {
     let fixture = Fixture::standard();
