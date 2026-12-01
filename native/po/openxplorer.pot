@@ -3271,7 +3271,7 @@ msgstr ""
 msgid "Choose the Windows symbol font"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
+#: crates/ox-app/resources/ui/address-bar.ui crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs
 msgid "Clear"
 msgstr ""
 

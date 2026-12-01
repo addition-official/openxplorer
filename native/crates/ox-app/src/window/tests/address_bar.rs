@@ -616,6 +616,158 @@ fn a_narrow_window_squeezes_the_search_box_without_saving_it() {
     wait_until("the default width back", || search_width() == 499);
 }
 
+/// In a narrow window the address bar comes first, as in Windows 11: the
+/// search box gives way, down to its least width, before the address bar
+/// shrinks, so the folder's name stays readable. A window about 830
+/// pixels wide gave the search box 470 pixels and cut "Downloads" to
+/// "Downloa" in a 150 pixel address bar.
+///
+/// parity: LOOK-012
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+fn a_narrow_window_shrinks_the_search_box_before_the_address() {
+    use crate::window::search_divider::{ADDRESS_ROOM, SEARCH_LEAST_WIDTH};
+
+    let fixture = Fixture::standard();
+    std::fs::create_dir(fixture.path("Downloads")).expect("fixture subfolder");
+    let test = TestWindow::open(&fixture.uri_of("Downloads"));
+    resize(&test, 1400);
+    let search = test.window.search_box().clone();
+    let address = test.window.address_bar().clone();
+    let paned = test.window.search_divider();
+    let width = |widget: &gtk::Widget| widget.compute_bounds(&paned).expect("shown").width().round() as i32;
+    wait_until("Windows' default width", || width(search.upcast_ref()) == 499);
+
+    resize(&test, 830);
+    let (address_width, search_width) = (width(address.upcast_ref()), width(search.upcast_ref()));
+    assert!(
+        address_width >= ADDRESS_ROOM,
+        "the address bar keeps {ADDRESS_ROOM} pixels: {address_width} (search {search_width})"
+    );
+    assert!(
+        (SEARCH_LEAST_WIDTH..499).contains(&search_width),
+        "the search box gives way, down to {SEARCH_LEAST_WIDTH}: {search_width}"
+    );
+    let last: gtk::Button = address.crumb_buttons().last().cloned().expect("a crumb");
+    let label = descendants(last.upcast_ref::<gtk::Widget>())
+        .into_iter()
+        .find_map(|widget: gtk::Widget| widget.downcast::<gtk::Label>().ok())
+        .expect("the crumb's name");
+    assert_eq!(label.text(), "Downloads");
+    let (_, natural, _, _) = label.measure(gtk::Orientation::Horizontal, -1);
+    assert!(
+        label.width() >= natural,
+        "Downloads shown whole: {} of {natural}",
+        label.width()
+    );
+
+    resize(&test, 1400);
+    wait_until("the default width back", || width(search.upcast_ref()) == 499);
+}
+
+/// While the address is edited, Windows 11 shows no icon at its left: the
+/// text starts about 11 pixels inside the box (ref-28-address-edit: box
+/// at x 202, text at 213). The root's icon comes back with the crumbs.
+///
+/// parity: NAV-026
+#[gtk::test]
+#[expect(clippy::cast_possible_truncation, reason = "widget positions are small")]
+fn editing_the_address_hides_the_root_icon_and_starts_the_text_11_pixels_in() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let address = test.window.address_bar().clone();
+    let icon = address.location_icon();
+    wait_until("the root icon", || icon.is_visible() && icon.is_mapped());
+
+    address.edit(&fixture.root().to_string_lossy());
+    wait_for_frames(&test.window, 2);
+    assert!(!icon.is_visible(), "no icon while the address is edited");
+    let text = descendants(address.entry().upcast_ref::<gtk::Widget>())
+        .into_iter()
+        .find(|widget: &gtk::Widget| widget.is::<gtk::Text>())
+        .expect("the entry's text");
+    // The drawn box, border included, as the reference shot measures.
+    let paned = test.window.search_divider();
+    let inset = (text.compute_bounds(&paned).expect("shown").x()
+        - address.compute_bounds(&paned).expect("shown").x())
+    .round() as i32;
+    assert!((inset - 11).abs() <= 1, "the text starts 11 pixels in: {inset}");
+
+    assert!(super::address_input::press_key(
+        &address.entry(),
+        gdk::Key::Escape
+    ));
+    wait_until("the crumbs back", || address.mode() == AddressMode::Crumbs);
+    assert!(icon.is_visible(), "the icon comes back with the crumbs");
+}
+
+/// While the address is edited, Windows 11 shows a thin X at the box's
+/// right end, its center about 19 pixels from the right edge and halfway
+/// down (ref-28-address-edit: box ends at x 1400, X at about 1381). A click
+/// on it empties the address and leaves the keyboard in it.
+///
+/// parity: NAV-026
+#[gtk::test]
+fn editing_the_address_shows_an_x_that_clears_it() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1400);
+    let address = test.window.address_bar().clone();
+    // Windows has no history button; the X ends the bar, as there.
+    address.show_history_button(false);
+    let clear = || {
+        descendants(address.upcast_ref::<gtk::Widget>())
+            .into_iter()
+            .find(|widget: &gtk::Widget| widget.has_css_class("address-clear"))
+            .and_downcast::<gtk::Button>()
+    };
+    assert!(
+        clear().is_none_or(|button| !button.is_visible()),
+        "no X while the crumbs show"
+    );
+
+    address.edit(&fixture.root().to_string_lossy());
+    wait_for_frames(&test.window, 2);
+    let button = clear().expect("an X while the address is edited");
+    assert!(button.is_visible() && button.is_mapped(), "the X is shown");
+    // The drawn box, border included, as the reference shot measures.
+    let paned = test.window.search_divider();
+    let bar = address.compute_bounds(&paned).expect("shown");
+    let bounds = button.compute_bounds(&paned).expect("shown");
+    let from_right = bar.x() + bar.width() - (bounds.x() + bounds.width() / 2.0);
+    assert!(
+        (from_right - 19.0).abs() <= 1.5,
+        "19 pixels from the right edge: {from_right}"
+    );
+    let middle = bounds.y() + bounds.height() / 2.0;
+    let bar_middle = bar.y() + bar.height() / 2.0;
+    assert!(
+        (middle - bar_middle).abs() <= 1.0,
+        "halfway down: {middle}, not {bar_middle}"
+    );
+
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(
+        &mut pointer,
+        &button,
+        (f64::from(button.width()) / 2.0, f64::from(button.height()) / 2.0),
+        (720, 60),
+    );
+    pointer.move_to(x, y);
+    pointer.press(Button::Primary);
+    pointer.release(Button::Primary);
+    wait_for_frames(&test.window, 2);
+    let entry = address.entry();
+    assert_eq!(entry.text().as_str(), "", "the X empties the address");
+    assert_eq!(address.mode(), AddressMode::Entry, "still editing");
+    assert!(
+        entry.has_focus() || entry.focus_child().is_some(),
+        "the keyboard stays in the address"
+    );
+    pointer.move_to(720, 500);
+}
+
 /// While the search box holds text, its X sits to the left of the
 /// magnifier, which stays, as Windows 11 draws a search (ref-29: the X's
 /// center 35.5 pixels left of the magnifier's).

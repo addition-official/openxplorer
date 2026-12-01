@@ -48,6 +48,10 @@ const ICON_SIZE: i32 = 16;
 /// The glyph of the edit chevron.
 const CHEVRON_GLYPH: i32 = 12;
 
+/// The X's glyph while the address is edited: Windows draws a thin X of
+/// about 10 pixels (ref-28-address-edit).
+const CLEAR_GLYPH: i32 = 12;
+
 /// The CSS class of the crumb a drop would go into (DND-011).
 const CRUMB_DROP_CLASS: &str = "file-drop-active";
 
@@ -111,6 +115,8 @@ mod imp {
         /// The chevron that edits the address.
         #[template_child]
         pub(super) edit_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) clear_button: TemplateChild<gtk::Button>,
         /// The address stays editable text instead of crumbs (NAV-029).
         pub(super) always_editable: Cell<bool>,
         /// The typed history and completions under the entry
@@ -192,6 +198,8 @@ impl AddressBar {
         let chevron = icons::image(Icon::ChevronDown16, CHEVRON_GLYPH);
         imp.edit_button.set_child(Some(&chevron));
         WindowAction::AddressHistory.assign_to(&*imp.edit_button);
+        self.add_clear_button();
+        self.show_editing_as_windows();
         self.add_strip_menus();
         self.edit_on_blank_click();
         self.show_crumbs_when_focus_leaves();
@@ -258,6 +266,47 @@ impl AddressBar {
             }
         ));
         self.add_controller(click);
+    }
+
+    /// The X that empties the address while it is edited: Windows
+    /// Explorer's own close picture from the folder the user chose, when
+    /// there is one, else the bundled dismiss glyph. The keyboard stays in
+    /// the address.
+    fn add_clear_button(&self) {
+        let imp = self.imp();
+        let image = gtk::Image::new();
+        icons::set_icon_at(
+            &image,
+            Icon::Dismiss,
+            CLEAR_GLYPH,
+            icons::explorer_icons::Spot::Command,
+        );
+        imp.clear_button.set_child(Some(&image));
+        imp.clear_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |_| {
+                let entry = &*bar.imp().entry;
+                entry.set_text("");
+                entry.grab_focus_without_selecting();
+            }
+        ));
+    }
+
+    /// While the address is edited, Windows 11 shows no icon at its left
+    /// (the text starts 11 pixels in) and an X at its right end
+    /// (ref-28-address-edit); the crumbs bring the icon back.
+    fn show_editing_as_windows(&self) {
+        self.imp().stack.connect_visible_child_name_notify(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |_| {
+                let editing = bar.mode() == AddressMode::Entry;
+                let imp = bar.imp();
+                imp.icon.set_visible(!editing);
+                imp.clear_button.set_visible(editing);
+            }
+        ));
     }
 
     /// Leaving the entry, for another widget or another window, returns to
