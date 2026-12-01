@@ -256,10 +256,12 @@ fn the_apps_own_style_comes_back_with_its_accent() {
 }
 
 /// With Windows' style the chevron stands at the title's top edge, well
-/// clear of the text under it, in a column as wide as a new window's and
-/// in one narrower than its title, where the text runs under the middle.
+/// clear of the text under it (3 pixels above its capitals, as in Windows
+/// 11), in a column as wide as a new window's, in one narrower than its
+/// title, where the text runs under the middle, and in a wide one, in
+/// normal and in Compact view, whose titles are six pixels shorter.
 ///
-/// parity: VIEW-014
+/// parity: VIEW-014, VIEW-067
 #[gtk::test]
 fn windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width() {
     let fixture = Fixture::standard();
@@ -267,10 +269,37 @@ fn windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width() {
     save_style(&test, ColumnHeaderStyle::Windows);
     let view = test.window.folder_pane().details();
     let modified = view.column(SortColumn::Modified).expect("a Date modified column");
-    for width in [None, Some(70)] {
-        if let Some(width) = width {
-            modified.set_fixed_width(width);
+    let normal_height = title_of(&test, SortColumn::Modified).height();
+    // A new window's width, then one narrower than the title and one wider
+    // than a new window's, in each density; each case sets its own.
+    let new_window_width = modified.fixed_width();
+    let cases = [
+        (false, new_window_width),
+        (false, 70),
+        (false, 320),
+        (true, new_window_width),
+        (true, 70),
+        (true, 320),
+    ];
+    let mut is_compact = false;
+    for (compact, width) in cases {
+        if compact != is_compact {
+            test.activate("compact-density", None);
+            wait_until("the compact titles", || {
+                title_of(&test, SortColumn::Modified).height() < normal_height
+            });
+            settle_colors(&test);
+            is_compact = compact;
         }
+        let before = title_of(&test, SortColumn::Modified).width();
+        let changes = modified.fixed_width() != width;
+        modified.set_fixed_width(width);
+        if changes {
+            wait_until("the column laid out at its new width", || {
+                title_of(&test, SortColumn::Modified).width() != before
+            });
+        }
+        wait_for_frames(&test.window, 3);
         for direction in ["ascending", "descending"] {
             sort_by(&test, "modified", direction);
             let title = title_of(&test, SortColumn::Modified);
@@ -280,21 +309,36 @@ fn windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width() {
                 .filter(|row| !ink(&rows[*row..=*row], 1).is_empty())
                 .collect();
             let top = *inked_rows.first().expect("a chevron");
-            assert!(top <= 2, "{width:?} {direction}: from row {top}");
+            assert!(
+                top <= 2,
+                "compact {compact}, {width:?} {direction}: from row {top}"
+            );
             let chevron_end = inked_rows
                 .iter()
                 .zip(inked_rows.iter().skip(1))
                 .find(|(row, next)| **next > **row + 1)
-                .map(|(row, _)| *row)
-                .expect("text under the chevron");
-            let text_top = inked_rows
-                .iter()
-                .find(|row| **row > chevron_end)
+                .map(|(row, _)| *row);
+            let Some(chevron_end) = chevron_end else {
+                panic!("compact {compact}, {width:?} {direction}: text clear of the chevron");
+            };
+            // The capitals' top, where the title's first letter, the "D"
+            // of "Date modified", starts at the text's left edge: a font's
+            // taller letters, such as "d" and "f", may stand a pixel above
+            // its capitals.
+            let text = (chevron_end + 1..rows.len() - 1).flat_map(|row| ink(&rows[row..=row], 1));
+            let left = text.map(|(x, _)| x).min().expect("text under the chevron");
+            let capitals_top = (chevron_end + 1..rows.len() - 1)
+                .find(|row| {
+                    ink(&rows[*row..=*row], 1)
+                        .iter()
+                        .any(|(x, _)| (left..left + 3).contains(x))
+                })
                 .expect("text under the chevron");
             assert!(
-                text_top - chevron_end > 3,
-                "{width:?} {direction}: the chevron ends at row {chevron_end}, the text starts at {text_top}"
+                capitals_top - chevron_end > 3,
+                "compact {compact}, {width:?} {direction}: the chevron ends at row {chevron_end}, the capitals start at {capitals_top}"
             );
         }
     }
+    test.activate("compact-density", None);
 }

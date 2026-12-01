@@ -20,11 +20,14 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 use super::folder_picture::{FOLDER_PICTURE, SMALLEST_PICTURE_ICON};
+use super::type_badge::Badged;
 use super::FileCell;
 use crate::folder_view::item::FileItem;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits};
-use crate::thumbnails::folder_preview::{folder_art, kept_folder_art, FolderArt, FolderRequest, KnownArt};
+use crate::thumbnails::folder_preview::{
+    contents_need_checking, folder_art, kept_folder_art, FolderArt, FolderRequest, KnownArt,
+};
 use crate::thumbnails::{self, OnScreen, PreviewPolicy, PreviewRequest};
 
 /// The metadata key Files stores a custom icon under.
@@ -83,12 +86,13 @@ impl FileCell {
         imp.icon_wait.set(imp.icon_wait.get().wrapping_add(1));
         imp.binding.set(imp.binding.get().wrapping_add(1));
         imp.custom_icon.set_visible(false);
+        imp.type_badge.hide();
         imp.folder_picture.show_texture(None);
         imp.folder_contents.show_art(None);
         imp.image.set_opacity(1.0);
         let entry = item.entry();
         let uri = entry.uri.clone();
-        let started = self.start_preview(entry, previews);
+        let started = self.start_preview(item, previews);
         let kind_picture = crate::icons::file_icons::picture_for(entry);
         let contents = self
             .start_folder_contents(entry, previews)
@@ -140,6 +144,10 @@ impl FileCell {
                     if let Some(art) = art {
                         thumbnails::trace::event("folder-shown", &uri);
                         cell.show_folder_contents(&art);
+                    } else {
+                        // Art drawn at once from memory that is no
+                        // longer there.
+                        cell.hide_folder_contents();
                     }
                     cell.imp().picture_lookup.take();
                 }
@@ -193,8 +201,13 @@ impl FileCell {
     /// cached, or else read (or made) while the item's own pictures are
     /// looked up, which takes a while for the many tiles of one layout, and
     /// shown as soon as it is read unless a custom icon was found first.
-    fn start_preview(&self, entry: &ox_core::entry::Entry, previews: PreviewPolicy) -> PreviewStart {
+    fn start_preview(&self, item: &FileItem, previews: PreviewPolicy) -> PreviewStart {
+        let entry = item.entry();
         let uri = entry.uri.clone();
+        let imp = self.imp();
+        let badge = (previews.type_overlays && imp.badges_previews.get())
+            .then(|| Badged::of(entry, item.art(), imp.icon_size.get()))
+            .flatten();
         let pixels = self.imp().icon_size.get() * self.scale_factor().max(1);
         let preview = previews.request(entry, pixels).map(|request| {
             let cell = self.downgrade();
@@ -212,7 +225,7 @@ impl FileCell {
             .filter(is_big_enough_to_see);
         if let Some(texture) = &shown_at_once {
             thumbnails::trace::event("shown-at-bind", &uri);
-            self.show_picture(texture);
+            self.show_preview(texture, badge.as_ref());
         } else if preview.as_ref().is_some_and(thumbnails::probably_cached) {
             // The cache holds its thumbnail, which takes a moment to read:
             // the tile waits for it without its type icon, rather than
@@ -224,6 +237,7 @@ impl FileCell {
         let own_found = Rc::new(Cell::new(false));
         let reading = preview.filter(|_| shown_at_once.is_none()).map(|request| {
             let (cell, own_found) = (self.downgrade(), Rc::clone(&own_found));
+            let badge = badge.clone();
             let binding = self.imp().binding.get();
             Reading(Some(glib::spawn_future_local(async move {
                 let texture = thumbnails::preview(request).await.filter(is_big_enough_to_see)?;
@@ -231,7 +245,7 @@ impl FileCell {
                 let same_item = |cell: &FileCell| cell.imp().binding.get() == binding;
                 if let Some(cell) = cell.upgrade().filter(|cell| same_item(cell) && !own_found.get()) {
                     thumbnails::trace::event("shown", &uri);
-                    cell.show_picture(&texture);
+                    cell.show_preview(&texture, badge.as_ref());
                 }
                 Some(texture)
             })))
@@ -268,10 +282,22 @@ impl FileCell {
             ..previews.folder_request(entry, pixels)?
         };
         match kept_folder_art(&request) {
+            // Drawn at once from memory; read again in the background once
+            // its items were read a while ago, as a picture overwritten in
+            // place leaves its folder's time as it was.
             Some(KnownArt::Drawn(art)) => {
                 thumbnails::trace::event("folder-shown-at-bind", &entry.uri);
                 self.show_folder_contents(&art);
-                Some(FolderContentsStart::Known)
+                if contents_need_checking(&request) {
+                    Some(FolderContentsStart::Wanted(request))
+                } else {
+                    Some(FolderContentsStart::Known)
+                }
+            }
+            // Known plain, which a picture that could not be read for a
+            // moment can leave too: read again the same way.
+            Some(KnownArt::Plain) if contents_need_checking(&request) => {
+                Some(FolderContentsStart::Wanted(request))
             }
             Some(KnownArt::Plain) => Some(FolderContentsStart::Known),
             None => Some(FolderContentsStart::Wanted(request)),
@@ -319,10 +345,22 @@ impl FileCell {
             && bounds.y() + bounds.height() > 0.0
     }
 
+    /// Shows the preview `texture` in place of the type icon, with the
+    /// `badge` of its type's app when it carries one (VIEW-075).
+    fn show_preview(&self, texture: &gdk::Texture, badge: Option<&Badged>) {
+        self.show_picture(texture);
+        if let Some(badge) = badge {
+            let imp = self.imp();
+            imp.type_badge
+                .show(&imp.icon_frame, badge, texture, imp.icon_size.get());
+        }
+    }
+
     /// Shows `texture` in place of the type icon, and of a folder's
     /// contents.
     fn show_picture(&self, texture: &gdk::Texture) {
         let imp = self.imp();
+        imp.type_badge.hide();
         imp.folder_contents.show_art(None);
         imp.custom_icon.set_paintable(Some(texture));
         imp.custom_icon.set_visible(true);
@@ -381,6 +419,23 @@ impl FileCell {
     #[cfg(test)]
     pub(crate) fn shows_custom_icon(&self) -> bool {
         self.imp().custom_icon.is_visible()
+    }
+
+    /// Whether the preview carries its type's badge, and the app's icon
+    /// rather than the item's art; `None` without one, for tests.
+    #[cfg(test)]
+    pub(crate) fn shown_type_badge(&self) -> Option<bool> {
+        self.imp().type_badge.shown()
+    }
+
+    /// Where the badge and the preview are, inside the cell, for tests.
+    #[cfg(test)]
+    pub(crate) fn type_badge_bounds(&self) -> Option<(gtk::graphene::Rect, gtk::graphene::Rect)> {
+        let imp = self.imp();
+        Some((
+            imp.type_badge.widget()?.compute_bounds(self)?,
+            imp.custom_icon.compute_bounds(self)?,
+        ))
     }
 }
 

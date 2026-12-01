@@ -108,6 +108,9 @@ pub(super) struct SingleClick {
     pressed: RefCell<Option<Pressed>>,
     /// The item the pointer is on.
     pointed: RefCell<Option<Pointed>>,
+    /// Whether the last first press of a click landed on an item: after
+    /// one on blank space, a quick press on an item is a first click.
+    pressed_an_item: Cell<bool>,
     /// While the second press of a double-click is handled: the view's own
     /// activation must not open the item a second time.
     swallows_activation: Cell<bool>,
@@ -195,8 +198,8 @@ impl BrowserWindow {
             self,
             #[weak]
             view,
-            move |press, clicks, x, y| {
-                window.single_click_released(&view, clicks, held_modifiers(press), (x, y));
+            move |press, _, x, y| {
+                window.single_click_released(&view, held_modifiers(press), (x, y));
             }
         ));
         // A move past the drag threshold: a drag, even one that never
@@ -271,8 +274,12 @@ impl BrowserWindow {
             return;
         }
         self.stop_pointing_selection();
+        let here = self
+            .click_item_at(view, point)
+            .and_then(|position| Some((position, self.uri_in(view, position)?)));
         if clicks > 1 {
-            // Only the view's own activation: the release of the first
+            // The view's own activation never opens an item on a second
+            // press, whatever the first was on: the release of the first
             // click may open its item after this, when the second press
             // came before the window had time to.
             state.swallows_activation.set(true);
@@ -281,15 +288,18 @@ impl BrowserWindow {
                 self,
                 move || window.imp().single_click.swallows_activation.set(false)
             ));
-            return;
+            // A press on an item after one on blank space beside it,
+            // between two icons, is still the first click on the item,
+            // though the view's gesture counts it as a second.
+            if state.pressed_an_item.get() {
+                return;
+            }
         }
+        state.pressed_an_item.set(here.is_some());
         if modifiers.intersects(selecting_modifiers()) || self.are_item_clicks_paused() {
             return;
         }
-        let Some(position) = self.click_item_at(view, point) else {
-            return;
-        };
-        let Some(uri) = self.uri_in(view, position) else {
+        let Some((position, uri)) = here else {
             return;
         };
         state.pressed.replace(Some(Pressed {
@@ -320,20 +330,16 @@ impl BrowserWindow {
 
     /// A primary release at `point` in `view`: opens the item a plain press
     /// landed on when it is released on that item, once the list has
-    /// handled the click, as a double-click would.
-    fn single_click_released(
-        &self,
-        view: &gtk::Widget,
-        clicks: i32,
-        modifiers: gdk::ModifierType,
-        point: (f64, f64),
-    ) {
+    /// handled the click, as a double-click would. A press is kept only as
+    /// a first click ([`Self::single_click_pressed`]), so the count the
+    /// release comes with does not matter: a press on an item quickly after
+    /// one on blank space is counted second, and still opens.
+    fn single_click_released(&self, view: &gtk::Widget, modifiers: gdk::ModifierType, point: (f64, f64)) {
         let Some(pressed) = self.imp().single_click.pressed.take() else {
             return;
         };
         let position = pressed.position;
         let opens = self.single_click_opens()
-            && clicks == 1
             && pressed.view.upgrade().as_ref() == Some(view)
             && !modifiers.intersects(selecting_modifiers())
             && !self.are_item_clicks_paused()
@@ -391,7 +397,7 @@ impl BrowserWindow {
         if own_clicks {
             return None;
         }
-        let position = pane.owners().position_holding(view, picked)?;
+        let position = pane.owners().position_under(view, picked)?;
         let beside_name = view.is::<gtk::ColumnView>()
             && !pane.model().selection().is_selected(position)
             && pane.owners().file_cell_at(position, view).is_some_and(|cell| {
@@ -495,9 +501,20 @@ impl BrowserWindow {
             };
             (view, pointed.position)
         };
-        let Some(state) = held_now(&view) else {
+        let Some((state, pointer)) = held_now(&view) else {
             return;
         };
+        // The view may have scrolled under the resting pointer, which then
+        // points at another item, or at none: only the item under it now
+        // is selected, and the dwell starts again on another one.
+        let under = pointer.and_then(|point| self.click_item_at(&view, point));
+        if under != Some(position) {
+            self.forget_pointed_item();
+            if let Some(point) = pointer {
+                self.pointer_over_click_items(&view, Some(point));
+            }
+            return;
+        }
         let quiet = !state.intersects(held_buttons())
             && self.single_click_opens()
             && !self.band_is_shown()
@@ -553,14 +570,23 @@ impl BrowserWindow {
 /// The modifiers and pointer buttons held now on `view`'s seat, read when
 /// pointing selects rather than at the pointer's last move: Ctrl or Shift
 /// pressed or a button let go while the pointer rests count.
-fn held_now(view: &gtk::Widget) -> Option<gdk::ModifierType> {
+fn held_now(view: &gtk::Widget) -> Option<(gdk::ModifierType, Option<(f64, f64)>)> {
     let seat = view.display().default_seat()?;
-    let surface = view.native()?.surface()?;
-    let (_, _, pointer) = surface.device_position(&seat.pointer()?)?;
+    let native = view.native()?;
+    let surface = native.surface()?;
+    let (x, y, pointer) = surface.device_position(&seat.pointer()?)?;
     let keys = seat
         .keyboard()
         .map_or_else(gdk::ModifierType::empty, |keyboard| keyboard.modifier_state());
-    Some(pointer | keys)
+    // Where the pointer is now in `view`: the surface's coordinates less
+    // the native's offset in it, then from the native to the view.
+    let (offset_x, offset_y) = native.surface_transform();
+    #[expect(clippy::cast_possible_truncation, reason = "pixels on a screen")]
+    let in_native = gtk::graphene::Point::new((x - offset_x) as f32, (y - offset_y) as f32);
+    let in_view = native
+        .compute_point(view, &in_native)
+        .map(|point| (f64::from(point.x()), f64::from(point.y())));
+    Some((pointer | keys, in_view))
 }
 
 /// Whether the pointer at `to` is past the desktop's drag threshold from

@@ -546,11 +546,18 @@ impl BrowserWindow {
         // The caller's title takes the tabs' place, as a dialog's caption.
         // The desktop's own title bar already shows it (`render_title`),
         // so with system decorations the emptied tab row goes instead.
+        // A long caption ends in "…" as a Windows title bar's does, or it
+        // would hold the dialog at least as wide as its text: a browser's
+        // download can be titled with its whole address.
         if self.uses_system_decorations() {
             imp.tab_bar.set_visible(false);
         } else if let Some(bar) = imp.tab_strip.parent().and_downcast::<gtk::Box>() {
+            let caption = picker.request.window_title();
             let title = gtk::Label::builder()
-                .label(picker.request.window_title())
+                .label(&caption)
+                .tooltip_text(&caption)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .single_line_mode(true)
                 .valign(gtk::Align::Center)
                 .css_classes(["picker-title"])
                 .build();
@@ -896,11 +903,12 @@ impl BrowserWindow {
         }
         if picker.local_paths.start_asking(uri) {
             let uri = uri.to_owned();
+            let round = picker.local_paths.round();
             glib::spawn_future_local(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
                 async move {
-                    picker.local_paths.remember(&uri, ask_for_path(&uri).await);
+                    picker.local_paths.remember(&uri, ask_for_path(&uri).await, round);
                     window.update_picker();
                 }
             ));
@@ -909,16 +917,41 @@ impl BrowserWindow {
     }
 
     /// The local path of `uri`, asking `GVfs` off the main thread and
-    /// waiting for its answer when it is not known yet.
+    /// waiting for its answer unless a path is known. A location known to
+    /// have none is asked about again too, unless it never has one (a
+    /// page): it may be a share that was still being mounted when the
+    /// dialog asked.
     async fn local_path_now(&self, uri: &str) -> Option<PathBuf> {
         let picker = self.picker()?;
-        let known = picker.local_paths.known(uri);
-        if known != Known::Unknown {
-            return known.path();
+        if let Known::Path(path) = picker.local_paths.known(uri) {
+            return Some(path);
         }
+        if path_at_once(uri) == Known::NoPath {
+            return None;
+        }
+        let round = picker.local_paths.round();
         let answer = ask_for_path(uri).await;
-        picker.local_paths.remember(uri, answer.clone());
+        picker.local_paths.remember(uri, answer.clone(), round);
+        if round != picker.local_paths.round() {
+            // A mount came or went while GVfs was asked: the answer may be
+            // from before it, so it is asked once more.
+            let round = picker.local_paths.round();
+            let answer = ask_for_path(uri).await;
+            picker.local_paths.remember(uri, answer.clone(), round);
+            return answer.path();
+        }
         answer.path()
+    }
+
+    /// A mount came, went or changed: the dialog asks for the local paths
+    /// of its locations again ([`LocalPaths::forget`]), so a share it
+    /// showed while `GVfs` was still mounting it can be chosen.
+    pub(super) fn picker_mounts_changed(&self) {
+        let Some(picker) = self.picker() else {
+            return;
+        };
+        picker.local_paths.forget();
+        self.update_picker();
     }
 
     /// Enables the accept button when there is something to accept.
@@ -2167,6 +2200,19 @@ mod tests {
             method: &str,
             entries: &[(&str, glib::Variant)],
         ) -> Rc<RefCell<Option<(u32, glib::VariantDict)>>> {
+            self.call_titled(app_id, parent, "", method, entries)
+        }
+
+        /// Starts `method` with `entries` and the caller's `title` for
+        /// `app_id`'s window `parent`.
+        fn call_titled(
+            &self,
+            app_id: &str,
+            parent: &str,
+            title: &str,
+            method: &str,
+            entries: &[(&str, glib::Variant)],
+        ) -> Rc<RefCell<Option<(u32, glib::VariantDict)>>> {
             let handle =
                 glib::variant::ObjectPath::try_from("/org/freedesktop/portal/desktop/request/1_1/picker")
                     .expect("a path");
@@ -2174,7 +2220,7 @@ mod tests {
                 handle.to_variant(),
                 app_id.to_variant(),
                 parent.to_variant(),
-                "".to_variant(),
+                title.to_variant(),
                 options_from_entries(entries).end(),
             ]);
             let call = self.frontend.call_future(
@@ -2222,6 +2268,50 @@ mod tests {
         wait_until("the name to be checked", || {
             window.picker().is_none_or(|picker| !picker.checking.get())
         });
+    }
+
+    /// A caller's long title, such as the whole address a browser gives
+    /// a download's Save dialog, ends in "…" in the title bar instead of
+    /// holding the dialog at least as wide as the text.
+    #[gtk::test]
+    fn a_long_title_does_not_hold_the_dialog_wide() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let address = format!(
+            "http://example.test/api/assets/{}/clip.mp4",
+            "a1b2c3d4".repeat(40)
+        );
+        let answer = portal.call_titled(
+            "org.example.Browser",
+            "",
+            &address,
+            "SaveFile",
+            &[
+                (
+                    "current_folder",
+                    path_variant(&fixture.root().display().to_string()),
+                ),
+                ("current_name", "clip.mp4".to_variant()),
+            ],
+        );
+        let window = &portal.test.window;
+        assert_eq!(window.title().as_deref(), Some(address.as_str()));
+        assert!(!window.uses_system_decorations(), "the app draws the caption");
+        let caption = crate::window::widget_tree::descendants::<gtk::Label>(window)
+            .into_iter()
+            .find(|label| label.has_css_class("picker-title"))
+            .expect("the caption");
+        assert_eq!(caption.label(), address);
+        assert_eq!(caption.tooltip_text().as_deref(), Some(address.as_str()));
+        let (_, text_width, _, _) = caption.measure(gtk::Orientation::Horizontal, -1);
+        assert!(text_width > 2000, "the caption's text is {text_width} px wide");
+        window.set_default_size(900, 620);
+        crate::test_support::harness::wait_for_frames(window, 3);
+        capture(window, "picker-long-title.png");
+        wait_until("the dialog to narrow", || window.width() <= 900);
+        assert!(caption.width() < text_width, "the caption ends in \"…\"");
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
     /// Save: the caller's folder and name, the type list narrows the
@@ -6552,6 +6642,39 @@ mod tests {
 
         let path = wait_for("the path", async move { window.local_path_now(&share).await });
         assert_eq!(path, None, "a share that does not answer has no path");
+    }
+
+    /// A share the dialog shows while `GVfs` is still mounting it has no
+    /// local path when the dialog first asks: once the mount comes, the
+    /// dialog asks again, rather than say the share is not on this
+    /// computer when a file on it is opened.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn a_share_mounted_while_shown_is_asked_about_again() {
+        use super::local_paths::{Known, NEVER_ANSWERS};
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let _answer = dialog_on(&portal, &fixture, "OpenFile", Vec::new());
+        let window = portal.test.window.clone();
+        let picker = window.picker().expect("a picker");
+        let share = format!("{NEVER_ANSWERS}Reports");
+        // GIO's answer while the share was not mounted yet.
+        picker
+            .local_paths
+            .remember(&share, Known::NoPath, picker.local_paths.round());
+        assert_eq!(window.local_path(&share), None);
+        assert!(
+            picker.local_paths.start_asking(&share),
+            "not asked again on its own"
+        );
+        picker.local_paths.stop_asking(&share);
+
+        window.volumes_changed();
+
+        assert_eq!(picker.local_paths.known(&share), Known::Unknown, "forgotten");
+        assert_eq!(window.local_path(&share), None, "not known yet");
+        assert!(!picker.local_paths.start_asking(&share), "asked again");
     }
 
     /// The groups' clock pinned to noon today, so that files dated a few

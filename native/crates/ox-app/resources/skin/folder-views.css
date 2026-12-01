@@ -107,6 +107,14 @@ columnview.files > header > button.custom-sort {
    whose padding is even once the 14px ends are left out, so it stands
    over the column's middle. */
 .windows-column-headers columnview.files > header > button > box { margin-bottom: 4px; }
+/* Compact view's titles are 6 pixels shorter (theme/fonts.rs), and the
+   chevron keeps its place at their top: the text, centered, would come 3
+   pixels higher and touch it. It sits a pixel lower than centered
+   instead, its capitals again 3 pixels clear of the chevron. */
+window.compact-density.windows-column-headers columnview.files > header > button > box {
+  margin-bottom: 0;
+  margin-top: 2px;
+}
 .windows-column-headers columnview.files > header > button.sort-ascending,
 .windows-column-headers columnview.files > header > button.sort-descending {
   color: @ox_muted;
@@ -357,14 +365,16 @@ columnview.files .folder-expander:hover { background-color: @ox_hover; color: @o
   color: @ox_on_accent;
 }
 .files row:hover checkbutton.item-check,
-.files > child:hover checkbutton.item-check,
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check,
+gridview.files > child > .item-cell:hover checkbutton.item-check,
 .files checkbutton.item-check:checked { opacity: 1; }
 /* With "Show check boxes only while Ctrl is held" on and Ctrl not held,
    the window carries .checks-on-ctrl: a hovered item's box stays
    transparent, and lets clicks through (src/window/item_check_boxes.rs);
    a checked one still shows. */
 .checks-on-ctrl .files row:hover checkbutton.item-check:not(:checked),
-.checks-on-ctrl .files > child:hover checkbutton.item-check:not(:checked) { opacity: 0; }
+.checks-on-ctrl gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check:not(:checked),
+.checks-on-ctrl gridview.files > child > .item-cell:hover checkbutton.item-check:not(:checked) { opacity: 0; }
 /* Select all, before the Name title: shown while the pointer is on the
    titles or some item is selected (src/folder_view/details/select_all.rs). */
 columnview.files checkbutton.select-all { margin-right: 2px; }
@@ -419,6 +429,36 @@ gridview.files > child:focus-visible:not(.renaming) {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: -2px;
   box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
+/* The item with the keyboard shows its whole name while selected, and
+   its selection and focus ring grow down around the lines past its box,
+   over the items under it, as Windows 11's (cells/overflow_name.rs). */
+gridview.files > child .icon-name > .name-backdrop {
+  margin: 0;
+  padding: 0;
+  background-color: @ox_item_selected;
+  border-radius: 0 0 4px 4px;
+}
+gridview.files > child:selected:hover .icon-name > .name-backdrop { background-color: @ox_item_selected_hover; }
+gridview.files.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 1px -1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 3px -3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
+    inset 2px -2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
+}
+/* GTK draws an outline over the box's children, across the name's lines,
+   so the item's ring is open at the bottom while its name shows whole.
+   GTK draws the last of a box's inset shadows on top, so the ring's outer
+   line comes last. */
+gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 1px 1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 3px 3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
+    inset 2px 2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
 }
 
 /* ---- Compact view (Explorer's List layout, VIEW-008) ---- */
@@ -487,17 +527,21 @@ gridview.files.content > child > .item-cell:not(.group-slot) {
   border-bottom: 1px solid @ox_border;
   transition: background-color 83ms linear;
 }
-gridview.files.tiles > child:hover > .item-cell:not(.group-slot),
-gridview.files.content > child:hover > .item-cell:not(.group-slot) { background-color: @ox_item_hover; }
-gridview.files.tiles > child:active > .item-cell:not(.group-slot),
-gridview.files.content > child:active > .item-cell:not(.group-slot),
+/* The cell lights up under the pointer and under a press on itself, not
+   on the room the grid's slot leaves round it: as in Windows 11, the
+   pointer there is over the folder's empty space, which every click takes
+   for it too (folder_view/cells/cell_owners.rs, highlight_of). */
+gridview.files.tiles > child > .item-cell:not(.group-slot):hover,
+gridview.files.content > child > .item-cell:not(.group-slot):hover { background-color: @ox_item_hover; }
+gridview.files.tiles > child > .item-cell:not(.group-slot):active,
+gridview.files.content > child > .item-cell:not(.group-slot):active,
 gridview.files.tiles > child:selected > .item-cell:not(.group-slot),
 gridview.files.content > child:selected > .item-cell:not(.group-slot) {
   background-color: @ox_item_selected;
   color: @ox_text;
 }
-gridview.files.tiles > child:selected:hover > .item-cell:not(.group-slot),
-gridview.files.content > child:selected:hover > .item-cell:not(.group-slot) {
+gridview.files.tiles > child:selected > .item-cell:not(.group-slot):hover,
+gridview.files.content > child:selected > .item-cell:not(.group-slot):hover {
   background-color: @ox_item_selected_hover;
 }
 gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot),
@@ -571,10 +615,12 @@ gridview.files.icon-groups > child > box:not(.group-slot) {
   border-radius: 4px;
   transition: background-color 83ms linear;
 }
-gridview.files.icon-groups > child:hover > box:not(.group-slot) { background-color: @ox_item_hover; }
-gridview.files.icon-groups > child:active > box:not(.group-slot),
+/* The box, not the slot round it, lights up under the pointer, as in
+   Tiles: between two boxes and under a short one is empty space. */
+gridview.files.icon-groups > child > box:not(.group-slot):hover { background-color: @ox_item_hover; }
+gridview.files.icon-groups > child > box:not(.group-slot):active,
 gridview.files.icon-groups > child:selected > box:not(.group-slot) { background-color: @ox_item_selected; }
-gridview.files.icon-groups > child:selected:hover > box:not(.group-slot) { background-color: @ox_item_selected_hover; }
+gridview.files.icon-groups > child:selected > box:not(.group-slot):hover { background-color: @ox_item_selected_hover; }
 gridview.files.icon-groups.keyboard-in > child:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) {
   outline: 1px solid @ox_item_focus_outer;
   outline-offset: -1px;
@@ -807,9 +853,13 @@ gallery.files > child.gallery-tile.keyboard-focus {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: 1px;
 }
-gallery.files > child.gallery-tile.cut > picture,
-gallery.files > child.gallery-tile.drag-source > picture,
-gallery.files > child.gallery-tile.hidden-item > picture { opacity: .5; }
+/* A photo cut to the clipboard, dragged out or hidden fades. The cells'
+   classes are on the tile's picture itself (CellOwners::style_cell styles
+   the picture, which has no .item-art inside), so the other views' `.cut
+   .item-art` never faded a cut photo. */
+gallery.files > child.gallery-tile > picture.cut,
+gallery.files > child.gallery-tile > picture.drag-source,
+gallery.files > child.gallery-tile > picture.hidden-item { opacity: .5; }
 .gallery-view scrubber { min-width: 40px; margin: 0 4px 12px 0; color: @ox_muted; }
 .gallery-view scrubber .scrubber-arrow { min-height: 20px; min-width: 20px; padding: 2px; }
 .gallery-view scrubber .scrubber-track { min-width: 40px; }

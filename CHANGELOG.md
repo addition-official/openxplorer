@@ -1,3 +1,63 @@
+# 2.0.28 — 2026-12-01
+
+Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows File Explorer; long names in the icon views stop at two lines; document thumbnails carry the icon of the app that opens them; opening an item with an app shows no message, and other messages hide once the pointer leaves them; and New folder with selection, Sharper text and custom Service actions are new.
+
+## What's Changed
+* fix(dialogs): Open a file on a share the dialog showed while it was being mounted by @AKolenda in https://github.com/AKolenda/openxplorer/pull/443
+* fix(transfers): Collect folder entries before unlinking during local and admin delete by @clansty in https://github.com/AKolenda/openxplorer/pull/444
+* feat(ops): Add New folder with selection by @clansty in https://github.com/AKolenda/openxplorer/pull/445
+* feat(appearance): Add Sharper text, and draw setting titles regular by @AKolenda in https://github.com/AKolenda/openxplorer/pull/449
+* feat(service-actions): Add custom actions from the Service actions dialog by @AKolenda in https://github.com/AKolenda/openxplorer/pull/450
+* fix(clipboard): Never leave a clipboard transfer open while GNOME Shell waits on it by @AKolenda in https://github.com/AKolenda/openxplorer/pull/453
+* feat(thumbnails): Badge document thumbnails with the app that opens them by @AKolenda in https://github.com/AKolenda/openxplorer/pull/455
+* fix(open-with): Let the toast hide after the pointer leaves it, and open apps without a message as Windows does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/454
+* fix(dialogs): Let a dialog with a long title narrow by @AKolenda in https://github.com/AKolenda/openxplorer/pull/457
+* fix(clipboard): Dim cut items whose URIs contain sub-delimiters by @clansty in https://github.com/AKolenda/openxplorer/pull/452
+* fix(views): Cut long names in the icon sizes at two lines, and show the selected one whole by @AKolenda in https://github.com/AKolenda/openxplorer/pull/456
+* fix(views): Treat the room between and under icons as the folder's blank space, as Windows does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/458
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.0.28_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.0.28-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.0.28-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.0.28-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `openxplorer-2.0.28-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.27...v2.0.28
+
+# 2.0.27 — 2026-11-29
+
+Pictures and videos on network shares show thumbnails by default, as Windows File Explorer does, and videos keep their thumbnail whatever their size. A review of 2.0.26's changes makes moves across drives, icon files, grouped List, sessions, the clipboard and screen reader support safer and more reliable.
+
+## What's Changed
+* fix(previews): Show thumbnails in network folders by default, as Windows does by @AKolenda in https://github.com/AKolenda/openxplorer/pull/435
+* fix(review): Follow up the Codex review of #396 to #430 by @AKolenda in https://github.com/AKolenda/openxplorer/pull/436
+* chore(deps): bump crc32fast from 1.5.5 to 1.5.6 in /native by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/438
+* chore(deps-dev): bump @types/react from 19.3.0 to 19.3.3 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/439
+* chore(deps-dev): bump @types/node from 26.6.6 to 26.6.10 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/440
+* chore(deps-dev): bump wrangler from 4.164.0 to 4.168.0 by @dependabot[bot] in https://github.com/AKolenda/openxplorer/pull/441
+
+## Packages
+Download them from the assets below.
+
+| Package | For |
+| --- | --- |
+| `openxplorer_2.0.27_all.deb` | Zorin OS 18, Ubuntu 24.04 and newer, Debian 13 (OpenXplorer 1.1.x offers it in **Check for updates**) |
+| `openxplorer-2.0.27-1.fc*.x86_64.rpm` | Fedora |
+| `openxplorer-2.0.27-1.opensuse_tumbleweed.x86_64.rpm` | openSUSE Tumbleweed |
+| `openxplorer-2.0.27-1-x86_64.pkg.tar.zst` | Arch Linux |
+| `io.winspace.Development.flatpak` | Any distribution with Flatpak |
+| `openxplorer-2.0.27-source.zip` | Corresponding source (AGPL-3.0-only) |
+| `SHA256SUMS` | Checksums of every file above |
+
+**Full Changelog**: https://github.com/AKolenda/openxplorer/compare/v2.0.26...v2.0.27
+
 # 2.0.26 — 2026-11-25
 
 Items can now open with a single click, "Open in Terminal" opens the desktop's own terminal, and the System theme follows dark desktops beyond GNOME. A series of 32 changes makes copying, menus, views, the address bar, errors, accessibility, shortcuts and drives behave as in Windows 11 File Explorer.

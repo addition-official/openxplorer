@@ -304,13 +304,14 @@ pub struct Preferences {
     /// (`read.rs`). Stored only when set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub item_counts_chosen: bool,
-    /// Thumbnails in network folders were turned on in this app since
-    /// 2.0.18, which stored `viewOptions.remotePreviews: true`, its short-
-    /// lived default, whenever any view option changed. Without this mark
-    /// that value gives way to icons in network folders, the default
-    /// again, once (`read.rs`). Stored only when set.
+    /// Thumbnails in network folders were turned off in this app.
+    /// Releases 2.0.19 to 2.0.26 stored
+    /// `viewOptions.remotePreviews: false`, then the default, whenever any
+    /// view option changed, so without this mark that value gives way to
+    /// thumbnails in network folders, the default again, once (`read.rs`).
+    /// Stored only when set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub remote_previews_chosen: bool,
+    pub remote_previews_off_chosen: bool,
     /// The classic menu was chosen in this app. Files the Python app or an
     /// older release wrote store `"win10"`, its default, whether chosen or
     /// not, so without this mark that value gives way to the compact menu
@@ -500,6 +501,11 @@ pub struct Preferences {
     /// Windows font stack. Stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub desktop_font: bool,
+    /// Text is hinted to whole pixels with the desktop's font settings, as
+    /// GTK 3 programs draw it, instead of GTK 4's automatic rendering.
+    /// Stored only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sharp_text: bool,
     /// Use the desktop's standard window decorations, with tabs below the
     /// title bar, in newly opened browsing windows. Stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -690,12 +696,16 @@ pub struct Preferences {
     pub underline_titles_always: bool,
     /// Items show no infotip on hover (Folder Options' "Show pop-up
     /// description for folder and desktop items" off). Stored only when
-    /// on, as are the next four.
+    /// on, as are the next five.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_infotips: bool,
     /// The status bar is hidden (Folder Options' "Show status bar" off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_status_bar: bool,
+    /// Documents' thumbnails carry no badge of their type's app (Folder
+    /// Options' "Display file icon on thumbnails" off).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_type_overlay: bool,
     /// The Preview pane shows the item's icon rather than its contents
     /// (Folder Options' "Show preview handlers in preview pane" off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -853,7 +863,7 @@ impl Default for Preferences {
             f6_like_windows: false,
             classic_menu_chosen: false,
             item_counts_chosen: false,
-            remote_previews_chosen: false,
+            remote_previews_off_chosen: false,
             network_interval: DEFAULT_NETWORK_INTERVAL,
             show_drive_letters: true,
             text_size: DEFAULT_TEXT_SIZE,
@@ -890,6 +900,7 @@ impl Default for Preferences {
             allow_linux_name_characters: false,
             enabled_service_actions: Vec::new(),
             desktop_font: false,
+            sharp_text: false,
             system_window_decorations: false,
             hide_sidebar: false,
             hide_expand_arrows: false,
@@ -928,6 +939,7 @@ impl Default for Preferences {
             underline_titles_always: false,
             hide_infotips: false,
             hide_status_bar: false,
+            hide_type_overlay: false,
             hide_preview_handlers: false,
             type_into_search_box: false,
             show_search_filter_bar: false,
@@ -987,6 +999,7 @@ impl Preferences {
         replace_if_some(&mut self.underline_titles_always, update.underline_titles_always);
         replace_if_some(&mut self.hide_infotips, update.hide_infotips);
         replace_if_some(&mut self.hide_status_bar, update.hide_status_bar);
+        replace_if_some(&mut self.hide_type_overlay, update.hide_type_overlay);
         replace_if_some(&mut self.hide_preview_handlers, update.hide_preview_handlers);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
@@ -1282,6 +1295,7 @@ impl Preferences {
     /// Applies the opt-in desktop look and context-menu keyboard behaviour.
     fn apply_appearance(&mut self, update: &PreferencesUpdate) {
         replace_if_some(&mut self.desktop_font, update.desktop_font);
+        replace_if_some(&mut self.sharp_text, update.sharp_text);
         replace_if_some(
             &mut self.system_window_decorations,
             update.system_window_decorations,
@@ -1299,7 +1313,7 @@ impl Preferences {
         let columns_changed = options.details_columns != self.view_options.details_columns;
         self.view_options = options.clone();
         self.item_counts_chosen = options.count_folder_items;
-        self.remote_previews_chosen = options.remote_previews;
+        self.remote_previews_off_chosen = !options.remote_previews;
         columns_changed
     }
 
@@ -1512,6 +1526,8 @@ pub struct PreferencesUpdate {
     pub enabled_service_actions: Option<Vec<String>>,
     /// Use the desktop's font, or the Windows font stack.
     pub desktop_font: Option<bool>,
+    /// Hint text to whole pixels, or leave font rendering to GTK.
+    pub sharp_text: Option<bool>,
     /// Use the desktop's standard window decorations in new windows.
     pub system_window_decorations: Option<bool>,
     /// Hide or show the navigation pane.
@@ -1598,6 +1614,8 @@ pub struct PreferencesUpdate {
     pub hide_infotips: Option<bool>,
     /// See [`Preferences::hide_status_bar`].
     pub hide_status_bar: Option<bool>,
+    /// See [`Preferences::hide_type_overlay`].
+    pub hide_type_overlay: Option<bool>,
     /// See [`Preferences::hide_preview_handlers`].
     pub hide_preview_handlers: Option<bool>,
     /// See [`Preferences::type_into_search_box`].
@@ -1718,6 +1736,7 @@ impl PreferencesUpdate {
             progress_details: flag("progressDetails"),
             enabled_service_actions: values.get("enabledServiceActions").and_then(read_keys),
             desktop_font: flag("desktopFont"),
+            sharp_text: flag("sharpText"),
             system_window_decorations: flag("systemWindowDecorations"),
             hide_sidebar: flag("hideSidebar"),
             hide_expand_arrows: flag("hideExpandArrows"),
@@ -1759,6 +1778,7 @@ impl PreferencesUpdate {
             underline_titles_always: flag("underlineTitlesAlways"),
             hide_infotips: flag("hideInfotips"),
             hide_status_bar: flag("hideStatusBar"),
+            hide_type_overlay: flag("hideTypeOverlay"),
             hide_preview_handlers: flag("hidePreviewHandlers"),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
@@ -2640,6 +2660,7 @@ mod tests {
             "underlineTitlesAlways",
             "hideInfotips",
             "hideStatusBar",
+            "hideTypeOverlay",
             "hidePreviewHandlers",
             "typeIntoSearchBox",
             "searchContents",
@@ -2657,6 +2678,7 @@ mod tests {
         assert!(preferences.open_folders_in_own_window && preferences.hide_infotips);
         assert!(preferences.single_click_open && preferences.underline_titles_always);
         assert!(preferences.hide_status_bar && preferences.hide_preview_handlers);
+        assert!(preferences.hide_type_overlay);
         assert!(preferences.type_into_search_box && preferences.search_contents);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         for key in keys {

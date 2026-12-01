@@ -164,12 +164,17 @@ impl BrowserWindow {
     /// place may name it. The settings are read again too, as the Python
     /// app's `environment()` does on every change, so pins the Python app
     /// saved meanwhile appear.
-    fn volumes_changed(&self) {
+    pub(super) fn volumes_changed(&self) {
         self.read_volumes();
         self.render_places();
         self.render_location();
         self.context().reload_settings();
         self.context().refresh_stable_mounts();
+        // A drive mounted again at the folder's address may be read-only
+        // now, or writable: its answer is asked again.
+        self.recheck_read_only_drive();
+        // So is a file dialog's local path of a share mounted meanwhile.
+        self.picker_mounts_changed();
     }
 
     /// The sidebar and landing sections for the current settings, volumes

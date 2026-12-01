@@ -547,6 +547,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Text size",
             "Ctrl+plus and Ctrl+minus change text size",
             "Use the desktop font",
+            "Sharper text",
             "Neutral selection colors (like Windows)",
             "Language",
             "Folder icon",
@@ -919,6 +920,39 @@ fn the_desktop_font_switch_stays_on_and_saves_the_choice() {
     wait_until("text to use the Windows font", || !skin().uses_desktop_font());
 }
 
+/// "Sharper text" is off by default; turned on it is saved and GTK hints
+/// font metrics (and renders fonts manually where GTK can); turned off,
+/// GTK's own value comes back.
+///
+/// parity: LOOK-032
+#[gtk::test]
+fn the_sharper_text_switch_hints_text_and_gives_it_back() {
+    let settings = SettingsTest::open();
+    let gtk_settings = gtk::Settings::default().expect("a display");
+    let switch = switch_of(&settings.row("Sharper text"));
+    assert!(!switch.is_active(), "off by default");
+    let own_metrics = gtk_settings.is_gtk_hint_font_metrics();
+
+    switch.set_active(true);
+    wait_until("sharper text to be saved", || {
+        settings.saved_preferences().sharp_text
+    });
+    assert!(switch.is_active(), "the switch stays on");
+    wait_until("text to be hinted", || skin().sharp_text());
+    assert!(gtk_settings.is_gtk_hint_font_metrics(), "metrics are hinted");
+
+    switch.set_active(false);
+    wait_until("the choice to be saved", || {
+        !settings.saved_preferences().sharp_text
+    });
+    wait_until("GTK's own rendering to return", || !skin().sharp_text());
+    assert_eq!(
+        gtk_settings.is_gtk_hint_font_metrics(),
+        own_metrics,
+        "GTK's own metrics again"
+    );
+}
+
 /// Settings > Search > "Show the search filter bar" is off by default, so
 /// searches show Windows 11's Search options; turning it on saves the
 /// choice and the window's next search shows the filter bar.
@@ -1036,21 +1070,21 @@ fn the_extension_word_switch_is_off_by_default_and_reaches_the_searches() {
     wait_until("the searches to follow", || !finds_docx());
 }
 
-/// "Show thumbnails in network folders" is off by default, as Windows 11
-/// File Explorer shows only icons in network folders, says so in its ⓘ,
-/// and is stored only once turned on: turning it off again leaves the
-/// settings file as a new installation's.
+/// "Show thumbnails in network folders" is on by default, as Windows
+/// File Explorer shows thumbnails on shares, says so in its ⓘ, and is
+/// stored only once turned off: turning it on again leaves the settings
+/// file as a new installation's.
 ///
 /// parity: VIEW-058
 #[gtk::test]
-fn the_network_thumbnails_switch_is_off_by_default_and_saved_only_when_changed() {
+fn the_network_thumbnails_switch_is_on_by_default_and_saved_only_when_changed() {
     let settings = SettingsTest::open();
     let row = settings.row("Show thumbnails in network folders");
     let details = row.info().expect("the row explains itself").details();
     assert!(details.contains("as in Windows"), "{details}");
     assert!(details.contains("type icons"), "{details}");
     let switch = switch_of(&row);
-    assert!(!switch.is_active(), "off by default");
+    assert!(switch.is_active(), "on by default");
     let settings_file = settings.test.settings_directory().join("settings.json");
     let stored = || std::fs::read_to_string(&settings_file).unwrap_or_default();
     assert!(
@@ -1059,19 +1093,24 @@ fn the_network_thumbnails_switch_is_off_by_default_and_saved_only_when_changed()
         stored()
     );
 
-    switch.set_active(true);
-    wait_until("the choice to be saved", || {
-        settings.saved_preferences().view_options.remote_previews
-    });
-    assert!(
-        stored().contains("\"remotePreviews\": true"),
-        "stored when on: {}",
-        stored()
-    );
-
     switch.set_active(false);
     wait_until("the choice to be saved", || {
         !settings.saved_preferences().view_options.remote_previews
+    });
+    assert!(
+        stored().contains("\"remotePreviews\": false"),
+        "stored when off: {}",
+        stored()
+    );
+    assert!(
+        stored().contains("\"remotePreviewsOffChosen\": true"),
+        "marked as chosen: {}",
+        stored()
+    );
+
+    switch.set_active(true);
+    wait_until("the choice to be saved", || {
+        settings.saved_preferences().view_options.remote_previews
     });
     assert!(
         !stored().contains("remotePreviews"),
@@ -1688,6 +1727,67 @@ fn tab_leaves_the_theme_cards_and_the_arrows_still_choose() {
     assert!(light.is_active(), "and chooses it");
     pointer.tap_key(gtk::gdk::Key::Tab);
     wait_until("Tab leaves the theme cards from the new choice", || !in_cards());
+}
+
+/// The capture-phase key controller of `widget`.
+fn capture_keys(widget: &impl IsA<gtk::Widget>) -> gtk::EventControllerKey {
+    widget
+        .observe_controllers()
+        .iter::<gtk::glib::Object>()
+        .filter_map(Result::ok)
+        .filter_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
+        .find(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
+        .expect("a capture-phase key controller")
+}
+
+/// Caps Lock and Num Lock make no other key: the theme cards' arrows
+/// still choose, and Tab still leaves the category list, while either is
+/// on. Both took the lock as a held modifier and let GTK's own keys run.
+///
+/// parity: SET-019, ACC-016
+#[gtk::test]
+fn the_settings_keys_work_with_caps_lock_or_num_lock_on() {
+    use gtk::glib::translate::IntoGlib;
+    let _theme = ThemeGuard::keep();
+    let settings = SettingsTest::open();
+    // Before the page shows, which a new pointer would put away.
+    let mut pointer = crate::test_support::pointer::Pointer::connect();
+    settings
+        .page
+        .show_view(SettingsView::Category(Category::Appearance));
+    let system = settings.theme_radio("System");
+    let light = settings.theme_radio("Light");
+    system.activate();
+    wait_until("the cards to be laid out", || light.width() > 0);
+    assert!(system.grab_focus());
+    let (x, y) =
+        crate::test_support::pointer::screen_point(&mut pointer, &settings.test.window, (4.0, 4.0), (8, 8));
+    // The keyboard follows the pointer on the private display. It rests on
+    // the window's edge, where no widget has a tooltip.
+    pointer.move_to(x, y);
+    wait_until("the chosen card to have the keyboard", || system.has_focus());
+    // Caps Lock, and the bit X11 gives Num Lock.
+    let locks = gtk::gdk::ModifierType::LOCK_MASK | gtk::gdk::ModifierType::from_bits_truncate(1 << 4);
+    let press = |keys: &gtk::EventControllerKey, key: gtk::gdk::Key| {
+        keys.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &0_u32, &locks])
+    };
+    let cards = system
+        .ancestor(super::radio_cards::RadioCards::static_type())
+        .expect("the theme cards");
+
+    assert!(
+        press(&capture_keys(&cards), gtk::gdk::Key::Right),
+        "Right is taken"
+    );
+    assert!(light.is_active(), "and chooses the next card");
+
+    let list = settings.page.imp().category_list.get();
+    let chosen = list.selected_row();
+    assert!(
+        press(&capture_keys(&list), gtk::gdk::Key::Tab),
+        "Tab leaves the list, rather than GTK's list box taking it as Down"
+    );
+    assert_eq!(list.selected_row(), chosen, "no other category opened");
 }
 
 /// "Icons from Windows icon files" is off by default with no file chosen;

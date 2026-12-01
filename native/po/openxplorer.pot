@@ -66,10 +66,6 @@ msgid "Drives and phones"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Files and folders"
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
 msgid "Getting help"
 msgstr ""
 
@@ -167,10 +163,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/open-with-dialog.ui
 msgid "Always"
-msgstr ""
-
-#: crates/ox-app/resources/ui/open-with-dialog.ui
-msgid "Command"
 msgstr ""
 
 #: crates/ox-app/resources/ui/open-with-dialog.ui
@@ -975,7 +967,7 @@ msgstr ""
 msgid "Empty (0 KB)"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/settings_page/default_apps.rs
+#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/service_actions.rs
 msgid "Folders"
 msgstr ""
 
@@ -1115,7 +1107,7 @@ msgstr ""
 msgid "Folder path"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Name"
 msgstr ""
 
@@ -1169,10 +1161,6 @@ msgstr ""
 
 #: crates/ox-app/src/integration/applications.rs
 msgid "Open the link target first to choose an application."
-msgstr ""
-
-#: crates/ox-app/src/integration/applications.rs
-msgid "Opened with the selected application."
 msgstr ""
 
 #: crates/ox-app/src/integration/applications.rs
@@ -3414,6 +3402,10 @@ msgid "OpenXplorer shows its menus, buttons and messages in your desktop's langu
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Places text on whole pixels and follows your desktop's hinting, which makes small text crisper. Text can get slightly wider."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Reading the chosen files…"
 msgstr ""
 
@@ -3427,6 +3419,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Sharper text"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3628,6 +3624,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "selection hover highlight color colour accent tint neutral blue grey file list windows look"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering pixels thunar gtk3"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4442,10 +4442,6 @@ msgstr ""
 msgid "Expandable folders in Details"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Files larger than 50 MB keep their icon."
-msgstr ""
-
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Folder Options"
 msgstr ""
@@ -4491,7 +4487,7 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off by default, as in Windows: files on shares, servers, phones and cameras show their type icons. Turn on to show their thumbnails and previews too."
+msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4512,6 +4508,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Photos, drawings and other images."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Pictures and documents larger than 50 MB keep their icon. Videos always show a frame."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4675,7 +4675,7 @@ msgid "show hidden items hidden files dot files dotfiles invisible ctrl+h folder
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "show previews in network folders thumbnails remote network smb nas sftp phone camera also"
+msgid "show previews in network folders thumbnails remote network smb nas sftp phone camera also icons slow connection"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -6321,6 +6321,10 @@ msgstr ""
 msgid "Mount disk image"
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "New folder with selection"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Only files can be sent to a Bluetooth device."
 msgstr ""
@@ -6735,7 +6739,7 @@ msgstr ""
 msgid "Extract the archive before dragging items out of it."
 msgstr ""
 
-#: crates/ox-app/src/window/file_drag/payload.rs crates/ox-app/src/window/file_drop.rs crates/ox-core/src/clipboard.rs crates/ox-core/src/ops/conflicts.rs crates/ox-core/src/ops/duplicate.rs crates/ox-core/src/ops/links.rs crates/ox-core/src/ops/shortcuts.rs crates/ox-core/src/transfer/request.rs
+#: crates/ox-app/src/window/file_drag/payload.rs crates/ox-app/src/window/file_drop.rs crates/ox-core/src/clipboard.rs crates/ox-core/src/ops/conflicts.rs crates/ox-core/src/ops/create.rs crates/ox-core/src/ops/duplicate.rs crates/ox-core/src/ops/links.rs crates/ox-core/src/ops/shortcuts.rs crates/ox-core/src/transfer/request.rs
 msgid "Select between 1 and 100,000 items."
 msgstr ""
 
@@ -7401,6 +7405,11 @@ msgstr ""
 msgid "Open the destination folder before pasting."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/transfer.rs
+msgid "The items were moved, but the folder {folder} could not be removed. {error}"
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/unstorable_dialog.rs
 msgid "Do this for all such items"
 msgstr ""
@@ -7470,6 +7479,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
 msgid "Click items as follows"
+msgstr ""
+
+#: crates/ox-app/src/window/folder_options.rs
+msgid "Display file icon on thumbnails"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -7807,11 +7820,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/integration_actions.rs
 msgid "Open terminals"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/integration_actions.rs
-msgid "Opened with {name}"
 msgstr ""
 
 #: crates/ox-app/src/window/landing.rs
@@ -8267,6 +8275,22 @@ msgstr ""
 msgid "The Bluetooth sender could not be started."
 msgstr ""
 
+#: crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/type_applications.rs
+msgid "Add"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Add action"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Add action…"
+msgstr ""
+
+#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/window/service_actions.rs
+msgid "Command"
+msgstr ""
+
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Configure service actions…"
 msgstr ""
@@ -8275,12 +8299,24 @@ msgstr ""
 msgid "Enable only actions you trust. Enabled programs run with your permissions when chosen from an item’s menu. Edited definitions must be enabled again."
 msgstr ""
 
+#: crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Files"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/service_actions.rs
+msgid "Files and folders"
+msgstr ""
+
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Installed actions"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
-msgid "No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."
+msgid "No supported actions are installed. Add one here, add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or add executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported."
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Put %f where the path of one selected item goes, or %F for all of them. Each path is passed to the program as its own argument, never through a shell."
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
@@ -8289,6 +8325,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Service actions"
+msgstr ""
+
+#: crates/ox-app/src/window/service_actions.rs
+msgid "Show for"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
@@ -8406,10 +8446,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
 msgid "Expand the selected folder in the navigation pane"
-msgstr ""
-
-#: crates/ox-app/src/window/shortcuts_window.rs
-msgid "Files"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
@@ -9107,10 +9143,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel/speed_graph.rs
 msgid "Operation progress"
-msgstr ""
-
-#: crates/ox-app/src/window/type_applications.rs
-msgid "Add"
 msgstr ""
 
 #: crates/ox-app/src/window/type_applications.rs
@@ -10760,6 +10792,10 @@ msgstr ""
 msgid "The file operation stopped unexpectedly. Check the folder before trying again."
 msgstr ""
 
+#: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/containment.rs
+msgid "Cannot place a folder inside itself."
+msgstr ""
+
 #: crates/ox-core/src/ops/create.rs
 msgid "Open a network share before creating files or folders."
 msgstr ""
@@ -10771,6 +10807,11 @@ msgstr ""
 
 #: crates/ox-core/src/ops/create.rs
 msgid "Type a name for the new folder."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/create.rs
+msgid "{error} The new folder {uri} was left behind."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -11314,6 +11355,24 @@ msgstr ""
 msgid "inotify unavailable; using incremental checks."
 msgstr ""
 
+#: crates/ox-core/src/service_actions.rs
+msgid "The action could not be saved."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/service_actions.rs
+msgid "The action could not be saved: {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/service_actions.rs
+msgid "The program {program} is not installed."
+msgstr ""
+
+#: crates/ox-core/src/service_actions.rs
+msgid "Type a name for the action."
+msgstr ""
+
 #: crates/ox-core/src/service_actions/command.rs
 msgid "File field codes must be standalone arguments."
 msgstr ""
@@ -11666,10 +11725,6 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/containment.rs
 msgid "Cannot place a folder inside itself (including through a symlink)."
-msgstr ""
-
-#: crates/ox-core/src/transfer/containment.rs
-msgid "Cannot place a folder inside itself."
 msgstr ""
 
 #: crates/ox-core/src/transfer/copy.rs
@@ -12131,6 +12186,10 @@ msgid "Brave's downloads, its Save page as and Save as PDF, and its upload dialo
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected and focused, and document thumbnails carry the icon of the app that opens them. Opening an item with an app shows no message, as in Windows, and other messages hide once the pointer leaves them. New folder with selection, Sharper text and custom Service actions are new."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "Copies to USB sticks and FUSE drives work, and a move keeps its originals until the copy is on the drive. Right-click menus, \"Show more options\", the address bar, Network, views, Tiles, the Details pane, Open with, New, shortcuts, the clipboard, tabs, error messages and drives behave as in Windows 11. Screen readers, the keyboard and high contrast are better supported. Office and OpenDocument files show in the Preview pane. Settings can be exported and imported, and one switch, \"Behave like Windows Explorer\", sets every setting that has a Windows behavior."
 msgstr ""
 
@@ -12188,6 +12247,10 @@ msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer now looks and works much more like Windows 11's File Explorer: its command bar, status bar, menus with side flyouts, title bar, address bar, navigation pane and row density follow Windows 11, with new Tiles and Content views, groups that collapse under their headings, and This PC shown as drive tiles. Right-click menus have labeled Cut, Copy, Rename, Share and Delete buttons on the side nearest the pointer, address bar suggestions show the current one as Windows 11 does, Show more options has Send to, a right-button drag asks whether to copy or move, a drive can be pasted into a folder as a shortcut, and the progress window asks about replaced and failed items, offering Continue as administrator when a copy, move or delete is denied. Properties, the Details pane, the Open and Save dialogs, Folder Options, Open with, Map network drive and the Recycle Bin are laid out as in Windows 11, and Recent files opens from the navigation pane. Previews also come from the desktop's own thumbnailers, run in a sandbox with resource limits, and a picture on the clipboard can be pasted as a new file. The file list no longer stays blank after opening a folder on a slow share."
+msgstr ""
+
+#: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml
+msgid "Pictures and videos on network shares show thumbnails by default, as in Windows, and videos keep their thumbnail whatever their size. Moves across drives keep their originals more safely, icon files are checked more strictly, and grouped List, sessions, the clipboard and screen reader support get many smaller fixes."
 msgstr ""
 
 #: packaging/data/io.winspace.Development.Native.metainfo.xml packaging/data/io.winspace.Development.metainfo.xml

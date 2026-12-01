@@ -304,6 +304,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Import settings",
         // Writing to Google Drive, off by default (DEV-013).
         "Allow changes to Google Drive",
+        // Text hinted to whole pixels (LOOK-032).
+        "Sharper text",
     ];
     for title in added_since {
         settings.row(title);
