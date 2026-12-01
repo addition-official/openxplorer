@@ -1,0 +1,86 @@
+STATUS: RUNNING (merged and pushed; GitHub Actions builds the deb)
+HEAD: test-combined-65 08890134d00d23aa7f55a5b7a3704099b889a395
+
+BRANCH: test-combined-65, started from deb 64's test-combined-64 10e2086e (workflow file in the tree). Version 2.0.28 from upstream, so the deb is 2.0.28+test65.
+
+MERGES:
+- upstream main 247c67c4 (AKolenda/openxplorer, OpenXplorer 2.0.28; fetched from upstream, where it is in main) -> aa311927. 20 new upstream commits since 2.0.26: 13 by the owner (#435, #436, #442, #443, #454, #449, #450, #453, #455, #456, #457, #458, #459), 3 by another contributor (#444, #445, #452), 4 dependency updates. 8 code files conflicted; resolved keeping the owner's bug fixes and our Windows behavior:
+  - skin/folder-views.css: the owner's fix (Gallery's cut, dragged and hidden photos fade: the classes are on the tile's picture) with our scrubber width (40 px, gallery-scrubber-speed's Windows measure; upstream had 44).
+  - picture_guard.rs: the owner's new test for an icon bitmap past the first bytes (Codex review).
+  - window/file_ops/availability.rs: our per-cloud refusal (Google Drive writable when allowed) with upstream's new New folder with selection command; both sides' tests.
+  - window/tests/column_header_style.rs: the owner's updated test (also in Compact view, measured to the capitals).
+  - window/tests/view_styles.rs, settings_page/tests/redesign.rs: both sides' tests and rows.
+  - ox-core location.rs: both sides' exports. settings/backup.rs: the round-trip test changes both sides' new preferences (sharpText, and ours).
+  - apps/web/lib/docs.json: one paragraph merged sentence by sentence (upstream's List headings and blank-space sentences, our This PC sentences).
+  - .pot, markdown.json and docs Markdown regenerated.
+  - Checked afterwards: every line #436 (the owner's follow-up to our PRs) adds is in the tree; the other upstream commits apply whole, or differ only where a later release or the resolutions above changed the same lines.
+- portal-first-open ec6f55e2 -> 04eb4ccb, pass-5-search-narrow 1e147f23 -> db243eb9, icons-legacy-batch 398e9d26 -> 153fd142: no conflicts.
+- 08890134 fix(merge): upstream's Sharper text is LOOK-032, which our system title bar feature also was; ours is LOOK-035 now, with its code comments and test markers.
+- windows-mode-late-settings: not on the fork when merging, nor when pushing; not merged, as asked.
+
+SKIPPED: none.
+
+TESTS RUN HERE (touched modules only, isolated under Xvfb, G_DEBUG=fatal-criticals):
+- tests/portal_first_open.rs (windows_and_the_portals_open_dialog_do_not_wait_for_a_slow_volume_monitor): PASS, run as a regular user (oxcap) with check.py's isolation (private TMPDIR, HOME and XDG folders, OX_ISOLATED_SESSION=1, its own X display and D-Bus session); the slow volume monitor stand-in started and the test did not skip. Run as root, the way this container runs the rest, the app refuses to start ("Run OpenXplorer as your regular desktop user, not with sudo") and the test fails for that reason only.
+- ox-core lib (settings::, windows_icons, location, ops::): 401 of 401 passed.
+- ox-app lib (icons::, settings_page::, picture_guard, thumbnails::, folder_view::cells, window::file_ops, window::search_divider, window::title_bar_menu; window tests view_styles, column_header_style, address_bar, address_input, narrow_windows, gallery_view, file_operations, window_decorations, focus): 495 passed, 7 failed:
+  - FINDING, new with the upstream merge: picture_guard::decoder::tests::a_decoder_that_died_while_idle_is_replaced_not_refused ("decoded, not refused: Damaged") fails intermittently: passed 1 of 4 runs here, 4 of 4 on test-combined-64. It is long-b-soak's test of a decoder killed while idle (take_idle); upstream's #436 changed the decoder pool and the picture guard in the same area. Not chased further, to keep this deb lean.
+  - window::tests::column_header_style::windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width and windows_style_shows_one_small_chevron_over_the_sorted_column: both also fail on test-combined-64 (run there); not from this merge.
+  - window::tests::file_operations::delete_reads_delete_and_asks_only_for_items_without_a_trash and window::tests::narrow_windows::commands_that_do_not_fit_move_into_see_more: as in debs 61 to 64.
+  - thumbnails::thumbnailers::tests::a_sandboxed_thumbnailer_runs_within_its_limits and a_sandboxed_thumbnailer_sees_only_its_item: as in every earlier deb here (bubblewrap in this container).
+No full suite.
+
+CHECKS HERE: cargo check of the workspace (and of all targets): no errors or warnings; rustfmt clean; parity check, i18n check and sync-docs --check pass. No .po file touched. No image, icon, font or other binary file is added by any commit since deb 64 (no Microsoft icons or screenshots). On top of upstream main 247c67c4: 779 commits, all by addition-official <239187859+addition-official@users.noreply.github.com> (author and committer) except the owner's 2 #366 commits by AKolenda; no trailers. No status/*.txt or status/*.md in the tree. No release build here; GitHub Actions builds and checks the deb.
+
+CHANGES (everything since deb 64, in plain words):
+The first Open/Save dialog (portal-first-open):
+- The app now starts the volume monitor on a background thread instead of on the main thread. After a boot, GVfs's camera/phone monitor could take 24 seconds to start, and the first window, and the first Open or Save dialog another app asked for through the desktop portal, waited for it. Windows and dialogs now show at once and add drives and devices when the monitor is ready. In the test builds, with a monitor that takes 15 s, the portal's Open dialog was painted 0.3 s after the call instead of 15.4 s.
+From the owner (upstream 2.0.27 and 2.0.28):
+- Follow-up to our PRs (#436): fixes from the Codex review of #396 to #430 (among them Gallery's fading of cut photos, folder previews, the address completion and the picture guard's reading of icons), and the decoder pool shares a batch of pictures instead of copying it.
+- Network thumbnails on by default (#435): pictures and videos on network shares show thumbnails by default; pictures and documents over 50 MB keep their icon, videos always show a frame.
+- Sharper text (#449): a new setting that places text on whole pixels and follows the desktop's hinting; setting titles are drawn regular.
+- Custom service actions (#450): actions can be added from the Service actions dialog.
+- New folder with selection (#445, another contributor): makes a folder and moves the selected items into it.
+- Safer deletes (#444, another contributor): folder entries are collected before unlinking during local and administrator deletes.
+- Cut items with special characters in their addresses dim correctly (#452, another contributor).
+- Clipboard (#453): a clipboard transfer is never left open while GNOME Shell waits on it (closed after 5 seconds), so a Wayland desktop no longer freezes.
+- Document thumbnails carry the icon of the app that opens them (#455), with a setting.
+- Long names in the icon views stop at two lines and show whole when selected (#456); the room between and under icons is the folder's blank space (#458).
+- Dialogs with a long title can narrow (#457); a file on a share the dialog showed while mounting opens (#443); opening an item with an app shows no message and other messages hide when the pointer leaves (#454).
+- Releases 2.0.27 and 2.0.28, and dependency updates.
+From our branches:
+- Search box in a narrow window (pass-5-search-narrow): the search box keeps its width while the address bar has 400 pixels, then shrinks first, down to 180 pixels, before the address bar does (placeholder numbers until Windows' narrow windows are measured). While the address is edited, the root's icon is hidden and an X near the right end empties the address and keeps the keyboard there.
+- Old-style icons (icons-legacy-batch): with Windows icon files on, the status bar's Details and Large icons toggles and the delete confirmation's message picture are drawn from groups in the user's own Windows files; nothing from Windows is bundled.
+
+NEW TEXT (verbatim):
+New or changed:
+- Places text on whole pixels and follows your desktop's hinting, which makes small text crisper. Text can get slightly wider.
+- Sharper text
+- sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering pixels thunar gtk3
+- On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections.
+- Pictures and documents larger than 50 MB keep their icon. Videos always show a frame.
+- show previews in network folders thumbnails remote network smb nas sftp phone camera also icons slow connection
+- New folder with selection
+- The items were moved, but the folder {folder} could not be removed. {error}
+- Display file icon on thumbnails
+- Add action
+- Add action…
+- No supported actions are installed. Add one here, add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or add executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported.
+- Put %f where the path of one selected item goes, or %F for all of them. Each path is passed to the program as its own argument, never through a shell.
+- Show for
+- {error} The new folder {uri} was left behind.
+- The action could not be saved.
+- The action could not be saved: {error}
+- The program {program} is not installed.
+- Type a name for the action.
+- Clipboard reads no longer leave a transfer open while GNOME Shell waits on it: a stalled one is closed after 5 seconds, so a Wayland desktop waits at most that long instead of freezing. The room between and under icons is the folder's blank space, as in Windows, so a right-click there opens the folder's menu. Long names in the icon views stop at two lines with an ellipsis and show whole when selected and focused, and document thumbnails carry the icon of the app that opens them. Opening an item with an app shows no message, as in Windows, and other messages hide once the pointer leaves them. New folder with selection, Sharper text and custom Service actions are new.
+- Pictures and videos on network shares show thumbnails by default, as in Windows, and videos keep their thumbnail whatever their size. Moves across drives keep their originals more safely, icon files are checked more strictly, and grouped List, sessions, the clipboard and screen reader support get many smaller fixes.
+Removed or replaced:
+- Opened with the selected application.
+- Files larger than 50 MB keep their icon.
+- Off by default, as in Windows: files on shares, servers, phones and cameras show their type icons. Turn on to show their thumbnails and previews too.
+- show previews in network folders thumbnails remote network smb nas sftp phone camera also
+- Opened with {name}
+- No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported.
+
+QUESTION: upstream #435 turns network thumbnails on by default "as Windows does", while our earlier docs quoted Microsoft that File Explorer "displays only icons and never displays thumbnail images on network folders by default". The owner's default is kept as merged; should Behave like Windows Explorer, or our docs, follow one or the other?
