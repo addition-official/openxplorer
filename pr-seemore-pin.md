@@ -4,7 +4,7 @@ fix(command-bar): Always offer Pin to Quick access in See more
 
 # Body
 
-Model: claude-opus-5-5
+Model: Claude
 CLA: I agree
 
 ## Summary
