@@ -1,6 +1,94 @@
 STATUS: DONE
-HEAD: icons-legacy-batch 398e9d26 (one commit on origin/test-combined-64)
+HEAD: icons-explorer-map-complete 16b34708 (one commit on upstream AKolenda/openxplorer main 197cbfd2)
 QUESTION: none.
+NOTE: Round 21. The Explorer-folder map now follows Windows' own rules as read from FileExplorerExtensions.dll by the PC manager workflow. A menu row looks up its window action first, so rows sharing an icon get Windows' own picture (Expand/Collapse group rows and the navigation pane's section Expand/Collapse, Open on a folder, Open file location = windows.openwith as Windows' openfilelocation draws it), then its icon. The Details pane toggle now draws windows.previewpane and the Preview pane toggle windows.readingpane (swapped from the names, as Windows' toggles are). Without the folder nothing changes, apart from one leftover: our own Details pane glyph is still the outline with the filled pane in the accent, while Windows' previewpane picture has three lines; say if the fallback should get lines too.
+NOTE: Tests (icon tests only): explorer_icons 6/6 (new a_rows_action_picks_its_own_picture), icons:: 57/57, menu_popover 21/21, windows_icon_files 4/4, group_headings 4/4; clippy on ox-app clean; parity/check.py passes. tools/check.py's workspace clippy fails on Duration lints in ox-core files this commit does not touch (background_portal.rs, email_portal.rs, wallpaper_portal.rs, network/prompts.rs).
+MAP (round 21). Rule: a menu row takes the picture of the window action it runs (first table), else its icon's (second table); "no Windows file" keeps our icon.
+By action (menu rows):
+collapse-group | windows.collapse.svg
+expand-group | windows.expand.svg
+collapse-all-groups | windows.collapseall.svg
+expand-all-groups | windows.expandall.svg
+toggle-sidebar-section (Expand) | windows.expand.svg
+toggle-sidebar-section (Collapse) | windows.collapse.svg
+open (on a folder) | windows.openfolder.svg
+open-file-location / open-file-location-of | windows.openwith.svg
+file-name-extensions | windows.showfileextensions.svg
+mount-disk-image | windows.mount.svg
+format-drive | windows.diskformat.svg
+open-as-administrator | RunAsAdmin.svg
+send-to | windows.sendto.svg
+restore-all-items | windows.recyclebin.restoreall.svg
+change-app | windows.openwith.svg
+open-window | windows.opennewwindow.svg
+sort | windows.sortbycolumn.svg
+By icon (command bar, View menu and button, pane buttons, menu rows):
+Icon::Add | windows.newitem.svg
+Icon::Cut | windows.cut.svg
+Icon::Copy | windows.copy.svg
+Icon::ClipboardPaste | windows.paste.svg
+Icon::Rename | windows.rename.svg
+Icon::Share | Windows.ModernShare.svg
+Icon::Delete | windows.ribbondelete.svg
+Icon::ArrowSort | SortBy.svg
+Icon::Grid | View.svg
+Icon::FolderAdd | newfolder.svg
+Icon::Link | link.svg
+Icon::FolderZip | Windows.Zip.Action.svg
+Icon::RotateLeft | windows.rotate270.svg
+Icon::RotateRight | windows.rotate90.svg
+Icon::SetAsBackground | windows.setdesktopwallpaper.svg
+Icon::ArrowEject | windows.eject.svg
+Icon::MapNetworkDrive24 | windows.mapnetworkdrive.svg
+Icon::DisconnectNetworkDrive24 | windows.disconnectnetworkdrive.svg
+Icon::AddNetworkLocation24 | windows.addnetworklocation.svg
+Icon::TextDescription | windows.iconsize.details.svg
+Icon::ViewExtraLarge | windows.iconsize.extralarge.svg
+Icon::ViewLarge | windows.iconsize.large.svg
+Icon::ViewMedium | windows.iconsize.medium.svg
+Icon::ViewSmall | windows.iconsize.smallicon.svg
+Icon::TextColumnTwo | windows.iconsize.list.svg
+Icon::AppsListDetail | windows.iconsize.tile.svg
+Icon::ContentView | windows.iconsize.content.svg
+Icon::ArrowAutofitHeight | windows.compactmode.svg
+Icon::PanelLeft | windows.navpane.svg
+Icon::PanelRight | windows.previewpane.svg
+Icon::PanelRightGallery | windows.readingpane.svg
+Icon::CheckboxChecked | windows.selectioncheckboxes.svg
+Icon::Eye | windows.showhiddenfiles.svg
+Icon::ArrowUndo | windows.undo.svg
+Icon::ArrowRedo | windows.redo.svg
+Icon::SelectAll24 | windows.selectall.svg
+Icon::SelectNone24 | windows.selectnone.svg
+Icon::InvertSelection24 | windows.invertselection.svg
+Icon::Options24 | windows.folderoptions.svg
+Icon::OpenInNewTab | windows.opennewtab.svg
+Icon::OpenInNewWindow | windows.opennewwindow.svg
+Icon::OpenWith | windows.openwith.svg
+Icon::CopyAsPath | windows.copyaspath.svg
+Icon::Wrench | windows.properties.svg
+Icon::Info | windows.properties.svg
+Icon::WindowConsole | windows.powershell.run.svg
+Icon::Pin | windows.pintohome.svg
+Icon::Unpin | windows.unpinfromhome.svg
+Icon::Star | windows.pintohomefile.svg
+Icon::ShowMoreOptions | expandtoclassic.svg
+Icon::ArrowClockwise | windows.refresh.svg
+Icon::Filter | windows.ribbonfiltercommand.svg
+Icon::ExtractAll | windows.compressedfile.extract.svg
+Icon::TextBulletList | windows.groupbycolumn.svg
+Icon::ArrowCounterclockwise | windows.recyclebin.restoreitems.svg
+Icon::DeleteDismiss | windows.recyclebin.empty.svg
+Icon::Dismiss | windows.close.svg
+Icon::Dismiss16 | windows.searchclosetab.svg
+Icon::SearchSettings | SearchAdvancedOptions.svg
+Address bar root:
+Icon::Home | addressbar.home.svg
+Icon::Desktop | addressbar.desktop.svg
+Icon::Image | addressbar.gallery.svg
+Icon::GlobeDesktop | addressbar.network.svg
+No Windows file (our icon stays): Back, Forward, Up, See more (...), the New caret, Settings, the search box glyph, Open on a file, Open file location in a new tab/window, Expand to current folder, Folders first, Show all folders, Browse folders, Larger/Smaller/Reset text size, the appearance choices, Privacy, Mail recipient, Bluetooth device, Desktop (create shortcut), Compare files, Duplicate, Text Document/Bitmap image (New), Calculate folder size(s), Analyse disk usage, Mount volume, Restore previous versions, Cache this folder for search, Select items matching..., Scroll to the folder shown, Move here, Minimize/Maximize/Restore (window menu), Condensed dates, Size column(s) to fit, Service actions, OpenXplorer settings, Open in Disks, network discovery help.
+PR TEXT: pr-icons-map.md at this branch's root.
 NOTE: Round 20, the matcher's results wired in one commit. The status bar toggles draw shell32 51681 (Details) and 51685 (Large icons) at 16 px; their twins 62998/63008 scored worse and are no longer used; the current view's gray square stays. Delete confirmations (Delete File, Delete Folder, Delete Multiple Items) show shell32 16777, the page with a red cross, beside the question (new role DeleteConfirmation); the bundled warning stays without icon files. Confirmed and unchanged: Home 51380, Gallery 51586, Documents 112, Pictures 113, Music 108, Videos 189, Downloads 184, This PC 109, Network 25, ZIP 174, generic file 2, text 102, image 132; kept as planned: Folder 3, FolderWithFiles 162, FolderBack 5, OpticalDrive 56, Drive 32, and every row without coordinates.
 NOTE: Desktop kept at imageres 183. The matcher's best was 110 (8.4), but I do not have imageres to compare the two at 16 px, and 183 is what Windows 11's Desktop DefaultIcon names (round 9). Please compare them on the user's PC; if the navigation pane shows 110, it is one line in roles.rs.
 NOTE: Tests (touched only): ox-core windows_icons 8/8; windows_icon_files 4/4 (the toggles at 16 px and the delete confirmation's picture, on synthetic files); user_icons 2/2; delete_confirm 1/1; permanent 6/6; message_box 4/4; dialog:: 14/14; icons_from_windows_icon_files 1/1. parity/check.py passes; tools/check.py and clippy only show their pre-existing findings (menu_popover.rs DrawingArea; home_page.rs and tests/nav_tree.rs lints).
