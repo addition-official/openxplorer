@@ -1,0 +1,160 @@
+STATUS: RUNNING (merged and pushed; GitHub Actions builds the deb)
+HEAD: test-combined-66 5e81001233eb671b3c898dded2548fc7801d5c0c
+
+BRANCH: test-combined-66, started from UPSTREAM main 8edd0ebf (AKolenda/openxplorer, OpenXplorer 2.0.29, fetched from upstream), not from test-combined-65. Version 2.0.29, so the deb is 2.0.29+test66.
+
+MERGES:
+- 97072353 ci: the fork's workflow file (.github/workflows/fork-test-deb.yml from origin/main), which upstream does not carry.
+- address-clear-x-gray 067e8d1b (#485) -> ce64ee52, menus-no-slide f8f31b1e (#486) -> c331b39f, icons-explorer-map-complete 16b34708 (#487) -> d773d72c, statusbar-text-color b2e8daec (#488) -> 88314ea8: no conflicts.
+- seemore-pin-label 2ffd9c85 (#489) -> 63079ee2: generated markdown.json only, regenerated.
+- gdrive-write: 90bca7c2 itself is built on test-combined-63, so merging it would have brought that whole older tree in; its change was cherry-picked instead, as f4f3c018 (same author, message and change; committer addition-official; no "cherry picked" line). Conflicts, resolved keeping both sides as in deb 65: settings_page/files_folders.rs (upstream's "Details pane options menu" row and the Google Drive row), settings_page/tests/redesign.rs (both sets of rows), window/file_ops/availability.rs (our per-cloud refusal, now also for upstream's New folder with selection, and both sides' tests).
+- 71c12a48: message template regenerated. No .po file touched.
+- 5e810012 test(settings): the settings round trip (ox-core settings/backup.rs) now also changes animateMenus, the new preference from menus-no-slide (#486); without it the test counted 130 of 131 preferences. menus-no-slide's own tip does not have it either.
+- Checked: deb 65's additions (the old-style icon groups, the narrow-window search box, the decoder pool's take_idle, LOOK-035 and the Google Drive tests) are in upstream 2.0.29 or this branch.
+
+SKIPPED: none.
+
+CRASH RUN (ox-app lib, ONE process, G_DEBUG=fatal-criticals as check.py's isolated environment sets it; filters address_bar, search_divider, chrome, menu_popover, context_menus, command_bar (command_bar_switch included), page_menus, explorer_icons, icons::, status_bar, stylesheets, windows_mode): no crash, reached the end. 264 passed, 2 failed:
+- FINDING, #485 address-clear-x-gray: window::tests::command_bar_switch::a_click_elsewhere_closes_the_menu_and_still_acts_there FAILS ("timed out waiting for the address to be edited"). It passes on upstream 2.0.29 8edd0ebf and fails on address-clear-x-gray's own tip 067e8d1b, so the PR causes it; likely its new chevron after the last crumb takes the blank space the test clicks to edit the address.
+- window::tests::context_menus::a_folder_without_write_permission_keeps_new_and_paste_and_shows_the_error: fails as in every deb since 58 (tests run as root here).
+OTHER TESTS:
+- tests/portal_first_open.rs: PASS, 2 of 2; tests/startup.rs: PASS, 1 of 1 (windows_open_within_their_budgets). Both run as a regular user (oxcap) with check.py's isolation (private TMPDIR, HOME and XDG folders, OX_ISOLATED_SESSION=1, own X display and D-Bus session, G_DEBUG=fatal-criticals): no skip, no critical. (As root the app refuses to start, so these cannot run the way the rest do here.)
+- ox-core transfer tests matching google_drive: 19 of 19 passed.
+- ox-core lib (cloud, settings::): 158 of 158 after 5e810012 (before it: 157 passed, 1 failed, the round trip above).
+No full suite.
+
+CHECKS HERE: cargo check of the workspace (and of all targets): no errors or warnings; rustfmt clean; parity check, i18n check and sync-docs --check pass. No image, icon, font or other binary file is added. On top of upstream main 8edd0ebf: 16 commits, all by addition-official <239187859+addition-official@users.noreply.github.com> (author and committer); no trailers. No status/*.txt or status/*.md in the tree. No release build here; GitHub Actions builds and checks the deb.
+
+CHANGES (everything since deb 65, in plain words):
+From the owner (upstream 2.0.29):
+- Our earlier work landed upstream as PRs #467 to #476 (the first Open dialog not waiting for the volume monitor, the tooltip crash fixes, the system title bar and hyphen titles, the Recent file menus, Home's Filter and Quick access, the navigation pane tree, the address bar and search box, This PC's views, Gallery without flashing, and the Windows Explorer icons folder with two-tone glyphs).
+- "Behave like Windows Explorer" is renamed "Pure Windows mode" (#466), and the project's rules now require every difference from Windows to be a setting that mode turns off (#464).
+- Pure Windows mode now also sets every existing setting with a Windows value (#477), and can: leave OpenXplorer's own commands out of menus (#478); hide the View and Sort menus' extras and split view (#479); set the navigation pane menus, search options, the Details pane's menu, the short confirmation messages and Open with's search field (#480); turn off keyboard shortcuts Windows does not have (#481); hide the window's own extras (#482). Each is also its own setting.
+- New folder with selection and Add action... are now behind a setting, "Commands from other Linux file managers" (#463).
+- On Hyprland a click now chooses an item in a submenu (#465).
+- Release 2.0.29 (#483).
+From the 5 PRs under test:
+- #485 Address bar: while editing, the clear X is a plain gray X with a gray hover, as Windows' text boxes draw it, not the blue Close picture. The search box's default width grows with the window, about a quarter of it (259 pixels at 1125 wide, 490 at 1920), until the user drags the divider; the crumbs end with a chevron that lists the folder's subfolders; the address text is 14 pixels.
+- #486 Menus: menus open at once, without the slide, as in Windows 11; a new setting "Animate menus when they open" (off, and off in Pure Windows mode) brings the slide back. Open in Terminal shows the icon of the terminal it starts. The blank-space compact menu shows no strip while there is nothing to paste. For several items the compact menu leaves out Open with... and, with a folder among them, Share and Share with; the "Compress to..." submenu's rows are text only.
+- #487 Icons: menu rows look up Windows Explorer's picture by the command they run, so rows that share an icon get Windows' own (Expand, Collapse, Open on a folder, Open file location, File name extensions, Mount, Format, Open as administrator, Send to, Restore all items, Choose another app, Open in new window, Sort by); the Details and Preview pane toggles draw Windows' own pictures. All from the user's own icons folder; nothing bundled.
+- #488 Status bar: the item count, selection and the "|" dividers use the normal text colour, as Windows 11 writes them, in light, dark and high contrast.
+- #489 See more: Pin to Quick access is always offered for the folder shown, never Unpin, as in Windows 11; Unpin stays in the navigation pane's and Home's menus.
+Kept for the user:
+- Google Drive changes as an opt-in ("Allow changes to Google Drive", off by default), as in debs 64 and 65.
+
+NEW TEXT (verbatim).
+From the 5 PRs and the Google Drive change, against upstream 2.0.29:
+- Animate menus when they open
+- Menus slide and fade in as they open. Off, they appear at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off.
+- menu animation slide fade motion open reduced windows
+- Allow changes to Google Drive
+- Copies, moves, renames and deletes in Google Drive then change the files on your Drive, and New and Paste add items there. Deleting there removes items for good: they do not go to Drive's trash. Docs, Sheets and Slides files cannot be copied as files. Off: Google Drive is read-only, and its files can be opened and copied to this PC.
+- Google Drive
+- google drive gdrive cloud online account gnome online accounts write writable read-only copy move rename delete upload new folder paste drag drop change edit
+- Google Drive does not let this folder be changed here. Open My Drive or a folder in it.
+- Google Drive is read-only. To change it, turn on Allow changes to Google Drive in Settings > Files & folders.
+- Enter a name.
+- More than one item in this Google Drive folder is named “{name}”, so it is not clear which one to replace. Rename them on Google Drive, then try again. Nothing was changed.
+- The copy of “{name}” on Google Drive is incomplete, so it was not kept. Try again.
+- There is not enough space on Google Drive. Delete or move files so you have enough space, then try again.
+- “{name}” is a Google Docs, Sheets or Slides file. It exists only online, so it cannot be copied as a file. Open it in the browser and use File > Download to save a copy.
+
+All new or changed texts against deb 65 (test-combined-65), upstream's included:
+- - … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
+- Every key OpenXplorer has, grouped by task.
+- Show update notices in the window
+- While a newer release is available, show Update beside the Settings gear and Update available in the status bar, and pop up a notice when the daily check finds it. Off: OpenXplorer still checks, and Check for updates on this page says what it found.
+- update button command bar toolbar accent restart show hide notify notice card popup available
+- A tab inside a snapshot gets an amber edge and a Previous version badge, and a banner under the command bar gives its date. Off, the snapshot looks like any folder, as in Windows 11. It stays read-only either way.
+- Adds Add entry…, Show all entries and the icon sizes to the menu of the navigation pane's empty space, and Hide to its rows. Off, the menus look like Windows 11's, and only This PC and Network can be hidden.
+- Adds New folder with selection (Ctrl+Alt+N), as in GNOME Files, to the classic right-click menu, and Add action…, as in Thunar, to the Service actions dialog. Off, neither is offered, as in Windows 11.
+- Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders.
+- Adds commands Windows doesn't have to the right-click menus and See more (…), such as Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely remove and Select items matching…. Off, the menus list only Windows 11's commands. Their keyboard shortcuts still work.
+- Animate menus when they open
+- Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own. The classic menu's Configure service actions… opens the same list.
+- Commands from other Linux file managers
+- Configure…
+- Confirm finished actions with a short message
+- Keep OpenXplorer's extra keyboard shortcuts
+- Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, always opens Settings.
+- Mark tabs that show a previous version
+- Menus slide and fade in as they open. Off, they appear at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off.
+- Says that an action worked in a short message at the bottom of the window, such as Address copied. Off, nothing is said when an action works, as in Windows. Messages about something that could not be done always show.
+- Show Folder tree and Terminal in the View menu
+- Show OpenXplorer's own commands in menus
+- Show a Places button while the navigation pane is hidden
+- Show more in the status bar
+- Show more items in the Sort and column menus
+- Show more items in the navigation pane menus
+- Show text size in the View menu
+- Show the Settings button in the command bar
+- Sort lists Folders first, and Permissions and User group under More; the menu you get when you right-click the column titles lists File extension, Owner and Permissions. Off: these menus look like Windows 11's, folders always come first, and those columns are under More... while hidden.
+- The View menu ends with Larger text, Smaller text and Reset text size. Off: it ends with Show, as in Windows; Text size above still changes it.
+- The View menu lists Folder tree, a tree of folders under the navigation pane, and Terminal, which opens a terminal in the folder shown. Off: it lists neither, as in Windows.
+- The gear at the right of the command bar opens Settings. Off, the command bar looks like Windows 11's, and See more (…) lists OpenXplorer settings after Options. Ctrl+, opens Settings either way.
+- The status bar shows the letters you type to pick an item, and says Not updated live in a folder that doesn't show changes as they happen, such as some network shares. Off, it shows only what Windows 11's does.
+- With the navigation pane off, a Places button after Up and Refresh lists the same places. Off, nothing takes the pane's place, as in Windows 11; View > Show > Navigation pane brings it back.
+- context menu right-click see more extra own commands duplicate extract here compare show target calculate folder size cache search sign out safely remove disks select items matching rename items windows
+- extra keyboard shortcuts keys hotkeys ctrl+q quit f7 f9 folder tree navigation pane shift+f4 terminal ctrl+shift+f search tool ctrl+shift+t closed tab alt+1 alt+0 ctrl+[ ctrl+] next previous tab ctrl+alt+c copy path ctrl+alt+n new folder ctrl+? ctrl+h hidden middle-click address bar windows
+- menu animation slide fade motion open reduced windows
+- navigation pane sidebar menu right-click add entry show all entries hide section icon size small medium large huge extra more items windows
+- navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows saved searches pin quick access drop windows
+- new folder with selection ctrl alt n nautilus gnome files thunar custom actions add action service actions extra more commands linux
+- places button navigation pane sidebar hidden off f9 folder list menu toolbar windows
+- previous version versions snapshot snapshots tab badge banner amber read-only restore backup windows
+- service actions service menus scripts nautilus kde programs commands configure enable trust add action right-click context menu
+- settings button gear cog command bar toolbar see more options preferences ctrl comma windows
+- sort menu folders first more permissions user group owner column titles header details columns extra items windows
+- status bar type to select typed letters typing find item not updated live notes hint windows
+- toast message notification confirm done success copied opened saved feedback quiet windows
+- view menu folder tree terminal console panel items extra more windows
+- view menu text size larger smaller reset items windows
+- Open with has a Find an application field that filters the list of apps as you type. Off, the list has no field, as in Windows.
+- Show a search field in Open with
+- open with choose another app find an application search filter field type name windows
+- Details pane options menu
+- Files and folders you can't change show a small lock on their icon. Off, they look like any other item, as in Windows 11.
+- Items whose names start with a dot show in every folder. View > Show > Hidden items and Folder Options change it too.
+- Mark items you can't change with a lock
+- Right-click the details pane to choose its fields, make it describe the item under the pointer, condense dates or play audio and video by themselves. Off, the pane has no menu and shows everything, as in Windows.
+- details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows
+- lock emblem overlay read-only readonly permissions write protected icon badge windows
+- A double-click on a tab opens a copy of it right after it, as Duplicate tab does. Off, a double-click on a tab does nothing, as in Windows 11.
+- Double-click a tab to duplicate it
+- Offer split view
+- View > Split view shows two folders side by side in one tab. Off: as in Windows, tabs show one folder, new windows open with one, and each split tab becomes two tabs.
+- double click tab duplicate copy clone tab bar mouse windows
+- split view dual pane two panes side by side commander offer turn off hide windows
+- Choosing a date, kind or size in Search options writes it into the search box, such as kind:picture, as in Windows. Edit the box to change or clear it. Off, the choice stays in Search options, which also offers Any date, Any kind and Any size.
+- Search options write into the search box
+- search options date modified kind size datemodified: kind: size: query syntax box any windows
+- Pure Windows mode
+- Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. Each setting can still be changed on its own. Turning this off puts back the settings you had before you turned it on.
+- pure windows mode explorer like windows behave all settings at once master switch file explorer 11 defaults compatibility
+- OpenXplorer settings
+- Turn on Commands from other Linux file managers in Settings to use this.
+- No supported actions are installed. Add KDE .desktop service menus to your XDG data folder’s kio/servicemenus directory, or executable scripts to nautilus/scripts. Embedded shell substitutions and terminal actions are not supported.
+- the file cannot be found or opened
+- the file cannot be read
+- the path is not a file
+- the file is not a TrueType font
+- the font holds more than OpenXplorer reads
+- the font is damaged
+- the font is too large
+- The "Behave like Windows Explorer" switch is now called Pure Windows mode. It sets every setting that has a Windows value, and through new settings it leaves out the menu commands, keyboard shortcuts, View and Sort menu items and window extras that Windows 11 File Explorer doesn't have. New folder with selection and Add action… now sit behind a setting that is off by default.
+- The navigation pane expands drives, shares and folders as a tree, This PC offers every view, sort and grouping, and Home has Filter. The address bar, menus and Gallery look and behave more as in Windows 11, and commands can draw Windows' own pictures from a copy of File Explorer's icons folder. Windows are titled with a hyphen, as in Windows, the first window no longer waits for the volume monitor after login, and submenus work on Hyprland.
+Removed or replaced against deb 65:
+- - … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show the Update button in the command bar turns the command bar's Update off, though it still shows while the status bar is hidden. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
+- Every key OpenXplorer has, grouped by task. Ctrl+? opens them too.
+- Show the Update button in the command bar
+- While a newer release is available, show Update beside the Settings gear, as well as Update available in the status bar. While the status bar is hidden, the command bar shows Update anyway.
+- update button command bar toolbar accent restart show hide notify
+- Adds Recent files, Recent locations, the Recycle Bin and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's.
+- navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows windows
+- Items whose names start with a dot show in every folder. Ctrl+H, View > Show > Hidden items and Folder Options change it too.
+- Behave like Windows Explorer
+- Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. Each setting still has its own switch. Turning this off puts back the settings you had before you turned it on.
+- windows explorer mode like windows behave all settings at once master switch file explorer 11 defaults compatibility
+- Compress to
+
+QUESTION: none (deb 65's question on network thumbnails still stands).
