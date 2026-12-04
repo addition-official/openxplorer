@@ -1,5 +1,9 @@
-STATUS: RUNNING (merged and pushed; GitHub Actions builds the deb)
+STATUS: DONE (deb ready; built by GitHub Actions)
 HEAD: test-combined-66 5e81001233eb671b3c898dded2548fc7801d5c0c
+DEB: claude/test-combined-66-deb b9fcbf0321c945b685a04a66ba622cd966e92306
+  openxplorer_2.0.29+test66_all.deb (io.winspace.Development)
+SHA256: 342186d529948352685e29afb5be1aa3df98c412d16a760ffae9f074ca2d4b73
+RUN: https://github.com/addition-official/openxplorer/actions/runs/47263357316
 
 BRANCH: test-combined-66, started from UPSTREAM main 8edd0ebf (AKolenda/openxplorer, OpenXplorer 2.0.29, fetched from upstream), not from test-combined-65. Version 2.0.29, so the deb is 2.0.29+test66.
 
