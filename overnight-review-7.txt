@@ -2,15 +2,35 @@ WORKING
 Overnight bug hunt on test-combined-69 at aee62074, compared with unmodified upstream db8b53f9. Report only: no product code changed.
 Started 2026-12-23 05:15 UTC. Release build, real app as an unprivileged user under Xvfb with Openbox, throwaway homes, fictional files.
 
-CONFIRMED FINDINGS (1), most severe first
+CONFIRMED FINDINGS (3), most severe first
 
-1. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
+1. A copy or move can leave a file out without a word: when the name is taken by the time its turn comes, the file is skipped and nothing says so, so the copy looks complete.
+   Severity: data loss
+   Steps: A) Put Report.txt, report.txt and zz.txt in a folder, select all, copy, paste into a folder on an SMB share. Only Report.txt and zz.txt arrive. No window, no message, the status bar just says 2 items selected. B) Local: copy a 150 MB file and thesis.txt to a slow disk; while the big file copies, another program creates thesis.txt in the destination. The copy ends normally, the destination has the other program's file, yours was not copied. Same with Cut (the original then stays behind, also unannounced). The originals are not touched, so the loss comes when the user trusts the copy and deletes them.
+   How often: A: 5 of 5 (3 of 3 on upstream). B: 2 of 2 copies, 1 of 1 moves.
+   Where: native/crates/ox-core/src/transfer/conflicts.rs:93 (Skip returns None) and engine.rs, transfer(): Err(Exists) becomes ItemOutcome::Skipped. The items land in TransferResult.skipped, which nothing in ox-app/src/window/file_ops reads for a copy or move.
+   Upstream or ours: Upstream has it too.
+   Suggested fix: Items skipped by the engine that the user did not answer Skip for should be asked about as a late name conflict, or at least listed at the end ("1 item was not copied: a file with that name already exists").
+
+2. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
    Severity: wrong result
    Steps: Make Trip with one.txt, two.txt and a subfolder readonly (mode 0555) holding ticket.txt. Cut Trip, paste it into a folder on another file system, click "Copy, then remove originals". The window says "An unexpected error is keeping you from moving the folder ... Error 0x80070005: Access is denied." The destination now holds a full copy and the original is still there. In a larger folder (35 entries) 29 originals were already removed, so neither the message nor the source shows where the files are. Then press Ctrl+Z: this move is not undone; the previous action is (an older copy offered "Undo copy?").
    How often: 5 of 5 (2 of 2 on upstream).
    Where: native/crates/ox-app/src/window/file_ops/failure_dialog.rs:203 (error_code_line keeps only the text after the last ": ", which drops "The item was copied to ..., but the original could not be removed. Check the copy, then delete the original."); the engine's message is at ox-core/src/transfer/engine.rs:1269. The missing Undo step: engine.rs, transfer_to returns before result.landed is filled. By reading, other messages of the same kind that name a kept backup or a leftover staging folder lose their location in the same way.
    Upstream or ours: Upstream has it too.
    Suggested fix: For FailureCause::NeedsAttention show the engine's whole message instead of the shortened code line. Record the published copy so Undo knows about it.
+
+3. Copying a folder to an SMB share fails as a whole when it contains two names that differ only in capitals; none of its files arrive and the message names the folder, not the two files.
+   Severity: wrong result
+   Steps: Folder Box with Report.txt, report.txt and zz.txt; copy Box, paste it into a folder on a share. "An unexpected error is keeping you from copying the folder ... Error 0x800700B7: Cannot create a file when that file already exists.", item: Box, only an OK button. Nothing of Box is on the share afterwards, however large it is. (With the same files selected directly, finding "left out without a word" happens instead.)
+   How often: 5 of 5.
+   Where: native/crates/ox-core/src/transfer/item_failure.rs:287 (entry_failed treats Exists as a failure of the whole item instead of asking about the one entry).
+   Upstream or ours: Upstream code, not changed by our branches; run on our build only.
+   Suggested fix: Ask about the one entry (Skip / Keep both) as for any other entry that fails, and name it.
+
+WHAT WAS NOT COVERED
+
+- Copying to a FAT or exFAT USB stick was not possible to test (this container's kernel has no vfat).
 
 KNOWN FAILURES THAT ONLY HAPPEN IN THIS CONTAINER
 
