@@ -107,6 +107,7 @@ WHAT WAS COVERED
 - Verify copied files, and duplicating names of up to 255 bytes.
 - Every finding of upstream origin that was tried on 2.1.4 is in it too. No bug caused by the speed changes was found.
 - Editing inside ZIP, 7z and TAR: paste in, rename, delete; what stays in the archive was compared before and after. Password-protected archives and TARs with hard links are refused with a clear message.
+- Two random keyboard and mouse runs of 25 minutes each (7,357 actions, files changing underneath): no crash, no freeze over 1.5 s.
 
 WHAT WAS NOT COVERED
 
