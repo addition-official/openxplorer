@@ -1,2 +1,17 @@
 WORKING
-Overnight bug hunt on test-combined-69 (aee62074). Started 2026-12-23 05:15 UTC.
+Overnight bug hunt on test-combined-69 at aee62074, compared with unmodified upstream db8b53f9. Report only: no product code changed.
+Started 2026-12-23 05:15 UTC. Release build, real app as an unprivileged user under Xvfb with Openbox, throwaway homes, fictional files.
+
+CONFIRMED FINDINGS (1), most severe first
+
+1. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
+   Severity: wrong result
+   Steps: Make Trip with one.txt, two.txt and a subfolder readonly (mode 0555) holding ticket.txt. Cut Trip, paste it into a folder on another file system, click "Copy, then remove originals". The window says "An unexpected error is keeping you from moving the folder ... Error 0x80070005: Access is denied." The destination now holds a full copy and the original is still there. In a larger folder (35 entries) 29 originals were already removed, so neither the message nor the source shows where the files are. Then press Ctrl+Z: this move is not undone; the previous action is (an older copy offered "Undo copy?").
+   How often: 5 of 5 (2 of 2 on upstream).
+   Where: native/crates/ox-app/src/window/file_ops/failure_dialog.rs:203 (error_code_line keeps only the text after the last ": ", which drops "The item was copied to ..., but the original could not be removed. Check the copy, then delete the original."); the engine's message is at ox-core/src/transfer/engine.rs:1269. The missing Undo step: engine.rs, transfer_to returns before result.landed is filled. By reading, other messages of the same kind that name a kept backup or a leftover staging folder lose their location in the same way.
+   Upstream or ours: Upstream has it too.
+   Suggested fix: For FailureCause::NeedsAttention show the engine's whole message instead of the shortened code line. Record the published copy so Undo knows about it.
+
+KNOWN FAILURES THAT ONLY HAPPEN IN THIS CONTAINER
+
+- seven_zip_folder::a_7z_follows_the_zip_settings and two Settings info-bubble tests also fail on unmodified upstream here. The test suite was not run.
