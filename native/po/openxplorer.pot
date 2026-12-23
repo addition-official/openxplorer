@@ -4256,6 +4256,10 @@ msgid "Apply now"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
+msgid "Block the app while its Open/Save dialog is open, on GNOME (like Windows)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Brave's and other apps' Show in folder opens OpenXplorer. Per-user, starts at login."
 msgstr ""
 
@@ -4308,10 +4312,6 @@ msgid "Gives other apps' Open and Save dialogs back to the desktop."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
-msgid "Keep Open/Save dialogs modal on GNOME (like Windows)"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/default_apps.rs
 msgid "Keyboard shortcut"
 msgstr ""
 
@@ -4328,7 +4328,7 @@ msgid "Network (SMB) links"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
-msgid "On GNOME, another app's Open or Save dialog stays modal, so that app waits until the dialog closes, as in Windows. GNOME then moves the dialog with that app's window. Off, the dialog moves on its own and the app stays usable."
+msgid "On GNOME, an app that shows an Open or Save dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/default_apps.rs
