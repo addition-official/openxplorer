@@ -11,6 +11,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::settings::{Column, ColumnWidth, PreferencesUpdate, Settings};
 
+use crate::app_context::AppContext;
 use crate::folder_view::sorting::SortColumn;
 use crate::locations::Page;
 use crate::settings_page::{Category, SettingsView};
@@ -52,7 +53,10 @@ fn ctrl_comma_opens_settings_as_a_tab_of_its_own() {
     let imp = test.window.imp();
     assert!(imp.navigation_row.is_visible(), "the navigation row stays");
     assert!(imp.search_box.is_visible() && imp.search_box.is_sensitive());
-    assert!(imp.sidebar.is_visible(), "the navigation pane stays");
+    assert!(
+        !imp.side_slot.is_visible(),
+        "the navigation pane hides, and the overview has no column"
+    );
     assert!(!imp.folder_area.is_visible(), "Settings is where the files were");
     assert!(!imp.command_bar.is_visible(), "no command bar");
     assert!(!imp.status_bar.is_visible(), "no status bar");
@@ -210,6 +214,112 @@ fn settings_in_a_split_tab_takes_the_place_of_both_panes() {
     assert!(imp.end_pane_column.is_visible(), "both panes are back");
 }
 
+/// As Control Panel in Windows 11's File Explorer: the navigation pane
+/// hides while the tab is at Settings; beside a category a column takes
+/// its slot, "Settings" first, which leads to the overview, then the
+/// categories with the one shown marked. A click or Enter opens an entry,
+/// and the navigation pane is back, as it was, with the folder.
+///
+/// parity: SET-001, SET-003
+#[gtk::test]
+fn a_column_of_categories_takes_the_navigation_panes_place() {
+    let (fixture, test) = window_with_settings_open();
+    let imp = test.window.imp();
+    let width = imp.workspace.position();
+
+    test.window
+        .navigate("ox:settings/appearance")
+        .expect("Appearance");
+    assert!(imp.side_slot.is_visible());
+    assert!(imp.settings_column.is_mapped() && !imp.sidebar.is_mapped());
+    assert_eq!(imp.workspace.position(), width, "at the pane's width");
+    let rows = test.window.settings_column_rows();
+    let names: Vec<String> = rows
+        .iter()
+        .flat_map(descendants::<gtk::Label>)
+        .map(|label| label.text().to_string())
+        .collect();
+    assert_eq!(names[..3], ["Settings", "General", "Appearance"]);
+    assert_eq!(names.len(), 10);
+    let marked: Vec<usize> = (0..rows.len())
+        .filter(|at| rows[*at].has_css_class("current"))
+        .collect();
+    assert_eq!(marked, [2], "Appearance is marked");
+
+    rows[4].emit_by_name::<()>("activate", &[]);
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/files"));
+    rows[0].emit_by_name::<()>("activate", &[]);
+    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
+    assert!(!imp.side_slot.is_visible(), "no column on the overview");
+
+    test.window.navigate(&fixture.uri()).expect("the folder");
+    assert!(imp.sidebar.is_mapped(), "the navigation pane is back");
+    assert_eq!(imp.workspace.position(), width);
+}
+
+/// The hint that the settings search moved to the search box shows the
+/// first time Settings opens, and never again once Settings was left; a
+/// profile new with this start of the app never sees it.
+///
+/// parity: SET-004
+#[gtk::test]
+fn the_search_hint_shows_once_and_not_in_a_new_profile() {
+    let (_fixture, test) = window_with_settings_open();
+    let hint = test.window.imp().search_hint.get();
+    assert!(hint.is_visible());
+    let texts: Vec<String> = descendants::<gtk::Label>(&hint)
+        .iter()
+        .map(|label| label.text().to_string())
+        .collect();
+    assert_eq!(texts, ["Search has moved here."]);
+    let search = test.window.search_box();
+    assert!(search.has_css_class("hinted"), "the search box is lit");
+    let focus = GtkWindowExt::focus(&test.window).expect("something has the keyboard");
+    assert!(!focus.is_ancestor(&hint) && !focus.is_ancestor(search));
+
+    test.activate("previous-tab", None);
+    assert!(!hint.is_visible(), "leaving Settings puts it away");
+    assert!(!search.has_css_class("hinted"));
+    test.activate("settings", None);
+    assert!(!hint.is_visible(), "for good");
+    let context = test.context.clone();
+    wait_until("the choice to be saved", || {
+        context.settings_data().preferences.settings_search_hint_seen
+    });
+
+    let fixture = Fixture::standard();
+    let fresh = TestWindow::open_prepared(&fixture.uri(), AppContext::skip_search_hint_in_a_new_profile);
+    fresh.activate("settings", None);
+    assert!(!fresh.window.imp().search_hint.is_visible());
+}
+
+/// A click on the Settings page takes the keyboard out of the search box,
+/// as a click in a folder's files does; the search typed and its results
+/// stay.
+///
+/// parity: SET-004
+#[gtk::test]
+fn a_click_on_the_settings_page_takes_the_keyboard_from_the_search_box() {
+    let (_fixture, test) = window_with_settings_open();
+    let page = test.window.imp().settings_page.get();
+    test.window.search_settings("zoom");
+    test.activate("search", None);
+    let entry = test.window.search_box().entry();
+    assert!(entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN));
+
+    let controllers = page.observe_controllers();
+    let click = controllers
+        .iter::<gtk::glib::Object>()
+        .filter_map(Result::ok)
+        .find_map(|controller| controller.downcast::<gtk::GestureClick>().ok())
+        .expect("the page hears clicks");
+    click.emit_by_name::<()>("pressed", &[&1_i32, &40.0_f64, &40.0_f64]);
+
+    assert!(!entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN));
+    assert!(page.has_focus(), "Settings as a whole has the keyboard");
+    assert_eq!(page.search_text(), "zoom", "the search stays");
+}
+
 /// The chevron after the Settings crumb lists the nine categories, the
 /// one shown in bold, as a folder crumb's chevron lists its subfolders;
 /// a category's chevron lists the pages its rows open, and a page that
@@ -277,7 +387,7 @@ fn the_search_box_searches_the_settings_while_settings_is_shown() {
     let (_fixture, test) = window_with_settings_open();
     let page = test.window.imp().settings_page.get();
     let entry = test.window.search_box().entry();
-    assert_eq!(entry.placeholder_text().as_deref(), Some("Search settings"));
+    assert_eq!(entry.placeholder_text().as_deref(), Some("Search Settings"));
 
     entry.set_text("zoom");
 
@@ -294,7 +404,7 @@ fn the_search_box_searches_the_settings_while_settings_is_shown() {
     assert!(
         entry
             .placeholder_text()
-            .is_some_and(|text| text != "Search settings"),
+            .is_some_and(|text| text != "Search Settings"),
         "a folder's own search again"
     );
 }

@@ -338,7 +338,7 @@ msgstr ""
 msgid "Browse without extracting the entire archive."
 msgstr ""
 
-#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/settings_column.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
 msgid "Close"
 msgstr ""
 
@@ -6079,7 +6079,7 @@ msgstr ""
 msgid "No settings match your search."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/overview.rs
+#: crates/ox-app/src/settings_page/overview.rs crates/ox-app/src/window/settings_column.rs
 msgid "Settings categories"
 msgstr ""
 
@@ -9788,10 +9788,6 @@ msgstr ""
 msgid "Search filenames and paths"
 msgstr ""
 
-#: crates/ox-app/src/window/search_box.rs
-msgid "Search settings"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/search_box.rs
 msgid "Search {title}"
@@ -9884,6 +9880,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "This service action changed or no longer matches the selection. Configure it again."
+msgstr ""
+
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Search has moved here."
 msgstr ""
 
 #: crates/ox-app/src/window/share.rs

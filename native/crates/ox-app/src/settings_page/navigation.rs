@@ -73,6 +73,7 @@ impl SettingsPage {
             .expect("the navigation is built once");
         self.connect_search_entry();
         self.go_back_on_escape();
+        self.take_keyboard_on_click();
     }
 
     /// Follows the window's search box while Settings is in front: what
@@ -135,6 +136,26 @@ impl SettingsPage {
         if self.imp().is_built.get() && self.is_searching() {
             self.apply_search("");
         }
+    }
+
+    /// A click anywhere on the page takes the keyboard out of the search
+    /// box or the address bar, as a click in a folder's files does: onto
+    /// Settings as a whole, before the control clicked takes it itself if
+    /// it does. What is typed in the search box and its results stay.
+    fn take_keyboard_on_click(&self) {
+        let click = gtk::GestureClick::new();
+        click.set_button(gdk::BUTTON_PRIMARY);
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_, _, _, _| {
+                if !page.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
+                    page.focus_itself();
+                }
+            }
+        ));
+        self.add_controller(click);
     }
 
     /// Escape on a sub-page returns to its category; elsewhere on the page
@@ -449,7 +470,7 @@ impl SettingsPage {
     /// the first control of the page shown and typing starts a search.
     /// Not through `grab_focus`, which a box hands on to its first
     /// control.
-    fn focus_itself(&self) {
+    pub(super) fn focus_itself(&self) {
         if let Some(root) = self.root() {
             root.set_focus(Some(self));
         }

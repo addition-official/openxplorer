@@ -302,7 +302,7 @@ impl BrowserWindow {
             laid_out if laid_out > 0 => laid_out,
             _ => width,
         };
-        if !self.sidebar().is_visible() {
+        if !self.sidebar().get_visible() {
             return workspace;
         }
         let sidebar = self

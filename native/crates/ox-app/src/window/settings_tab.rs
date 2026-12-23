@@ -8,7 +8,9 @@
 //! Settings is a location like a folder: `ox:settings` is its overview,
 //! each category one step below it (`ox:settings/appearance`), and a page
 //! one of a category's rows opens one step below that. The window keeps
-//! its navigation row and its navigation pane; the address bar shows
+//! its navigation row; the navigation pane hides, and beside a category a
+//! column of the categories takes its place, as in Control Panel
+//! (`settings_column.rs`); the address bar shows
 //! "Settings › Appearance" and can be edited; Back, Forward and Up move
 //! through the views visited and back to the folder shown before; and the
 //! search box searches the settings; a Settings tab left for another
@@ -66,6 +68,7 @@ impl BrowserWindow {
         let page = self.settings_page();
         page.bind(self.context());
         page.search_with(&self.search_box().entry());
+        self.install_settings_column();
         page.connect_view_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -252,8 +255,11 @@ impl BrowserWindow {
         self.fit_status_bar();
         self.fit_search_box();
         self.search_box().search_settings(settings);
+        self.fit_side_slot();
         let Some(view) = view else {
             imp.settings_tab.borrow_mut().origin = Some(uri.to_owned());
+            // Leaving Settings is having seen where its search is.
+            self.dismiss_search_hint();
             if was_shown {
                 self.focus_file_list_when_listed();
             }
@@ -262,6 +268,7 @@ impl BrowserWindow {
         page.show_location(view);
         if !was_shown {
             self.show_index_candidates();
+            self.offer_search_hint();
         }
         // The keyboard comes to Settings as it opens, and stays in it when
         // the view it was in gives way to another.

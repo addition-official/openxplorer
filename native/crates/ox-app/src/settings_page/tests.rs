@@ -227,7 +227,7 @@ fn the_overview_names_the_page_and_its_categories() {
     assert_eq!(page.overview_rows().len(), Category::ALL.len());
     assert_eq!(
         page.imp().search_entry().placeholder_text().as_deref(),
-        Some("Search settings")
+        Some("Search Settings")
     );
     let titles: Vec<&str> = Category::ALL.iter().map(|category| category.title()).collect();
     assert_eq!(

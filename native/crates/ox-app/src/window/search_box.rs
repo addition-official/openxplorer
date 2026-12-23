@@ -222,19 +222,17 @@ impl SearchBox {
         (clear, imp.magnifier.get().upcast())
     }
 
-    /// Says what the box searches while Settings is shown: "Search
-    /// settings", as its placeholder and for screen readers. Back in a
-    /// folder, the placeholder names the folder again
-    /// ([`Self::set_folder_title`]).
+    /// Names the box for screen readers by what it searches: on Settings
+    /// its placeholder, "Search Settings", which names Settings as it
+    /// names a folder ([`Self::set_folder_title`]); in a folder, file
+    /// names and paths.
     pub(super) fn search_settings(&self, settings: bool) {
         let entry = &self.imp().entry;
-        let label = if settings {
-            let label = ox_core::i18n::gettext("Search settings");
-            entry.set_placeholder_text(Some(&label));
-            label
-        } else {
-            ox_core::i18n::gettext("Search filenames and paths")
-        };
+        let placeholder = entry.placeholder_text().filter(|_| settings);
+        let label = placeholder.map_or_else(
+            || ox_core::i18n::gettext("Search filenames and paths"),
+            |placeholder| placeholder.to_string(),
+        );
         entry.update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 
