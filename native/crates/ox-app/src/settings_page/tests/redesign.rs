@@ -458,7 +458,7 @@ fn the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface() {
     settings.test.window.set_focus_visible(false);
     assert!(info.widget().grab_focus());
     assert!(!info.is_open(), "only the keyboard opens it");
-    settings.page.focus_search();
+    settings.page.imp().search_entry().grab_focus();
     // Tab: the keyboard brings the focus here.
     settings.test.window.set_focus_visible(true);
     assert!(info.widget().grab_focus());
@@ -478,7 +478,7 @@ fn the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface() {
     wait_until("Escape to close the bubble", || !info.is_open());
 
     // The pointer, with the keyboard elsewhere.
-    settings.page.focus_search();
+    settings.page.imp().search_entry().grab_focus();
     info.widget().emit_clicked();
     assert!(!info.is_open(), "a click does not open the bubble");
     assert!(
@@ -641,7 +641,7 @@ fn choosing_a_page_during_a_search_ends_it_and_opens_the_page() {
         .expect("Confirmations is listed");
     imp.category_list.select_row(Some(&row));
 
-    assert_eq!(imp.search_entry.text(), "", "the search is emptied");
+    assert_eq!(imp.search_entry().text(), "", "the search is emptied");
     assert!(!imp.match_count().is_visible());
     assert_eq!(
         settings.page.view(),

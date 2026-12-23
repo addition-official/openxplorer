@@ -128,7 +128,6 @@ const FONT_SIZES: &[FontSize] = &[
     // The Settings page, at the settings mockup's sizes.
     font(".settings-heading", 28.0),
     font(".settings-subtitle", 13.0),
-    font("entry.settings-search", 13.0),
     font(".settings-match-count", 12.0),
     font("list.settings-categories > row", 13.0),
     font(".settings .page-title", 24.0),

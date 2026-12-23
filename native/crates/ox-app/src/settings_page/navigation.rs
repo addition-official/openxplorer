@@ -7,11 +7,13 @@
 //! once and shows the matches of all of them on one page of results, each
 //! category's under its name, as the settings mockup does, so nobody has
 //! to look for matches category by category; "N matching settings" heads
-//! the results. Of the left side only the search box changes: the category
+//! the results. The search is typed in the window's search box, which
+//! searches the settings while Settings is in front. The category
 //! list stays as it is, with no category chosen, and choosing one ends the
 //! search and opens it. Enter jumps to the first match, Escape leaves the search, and arrow
 //! keys move through the categories. Escape on a sub-page goes back to its
-//! category.
+//! category. Every view shown tells the window, which makes it the tab's
+//! location ([`SettingsPage::connect_view_changed`]).
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -21,7 +23,7 @@ use super::category_row::CategoryRow;
 use super::pages::{Category, SettingsView};
 use super::search::{match_count_text, SearchQuery};
 use super::section::SettingsSection;
-use super::SettingsPage;
+use super::{SettingsPage, LEFT_BACKWARD, VIEW_CHANGED};
 use crate::window::children;
 
 /// The name of the page shown when no setting matches the search.
@@ -93,13 +95,13 @@ impl SettingsPage {
                 // A category chosen during a search ends it and opens
                 // that category.
                 if page.is_searching() {
-                    page.imp().view.set(SettingsView::Category(category));
-                    page.imp().search_entry.set_text("");
+                    page.set_view(SettingsView::Category(category));
+                    page.imp().search_entry().set_text("");
                     return;
                 }
                 // Selecting the row of the category shown already, as a
                 // sub-page does, keeps the page.
-                if page.view().category() != category {
+                if page.view().category() != Some(category) {
                     page.show_view(SettingsView::Category(category));
                 }
             }
@@ -118,8 +120,8 @@ impl SettingsPage {
     /// Makes the category list one Tab stop, as Windows 11 Settings'
     /// list is: GTK's list box takes Tab as Down, so every category was a
     /// stop of its own and each Tab opened the next page. Tab goes on to
-    /// "Back to files" and Shift+Tab back to the search; the arrow keys
-    /// still move through the categories.
+    /// the page shown and Shift+Tab back to what the window has before
+    /// Settings; the arrow keys still move through the categories.
     fn leave_the_list_with_tab(&self) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -136,20 +138,12 @@ impl SettingsPage {
                 if !others.is_empty() {
                     return glib::Propagation::Proceed;
                 }
-                let imp = page.imp();
                 match key {
-                    gdk::Key::ISO_Left_Tab => {
-                        imp.search_entry.grab_focus();
-                    }
+                    gdk::Key::ISO_Left_Tab => page.emit_by_name::<()>(LEFT_BACKWARD, &[]),
                     gdk::Key::Tab | gdk::Key::KP_Tab if modifiers.contains(gdk::ModifierType::SHIFT_MASK) => {
-                        imp.search_entry.grab_focus();
+                        page.emit_by_name::<()>(LEFT_BACKWARD, &[]);
                     }
-                    gdk::Key::Tab | gdk::Key::KP_Tab => {
-                        let back = &*imp.back_button;
-                        if !(back.is_visible() && back.is_sensitive() && back.grab_focus()) {
-                            page.focus_page();
-                        }
-                    }
+                    gdk::Key::Tab | gdk::Key::KP_Tab => page.focus_page(),
                     _ => return glib::Propagation::Proceed,
                 }
                 glib::Propagation::Stop
@@ -158,29 +152,65 @@ impl SettingsPage {
         self.imp().category_list.add_controller(keys);
     }
 
+    /// Follows the window's search box while Settings is in front: what
+    /// is typed there then is a settings search.
     fn connect_search_entry(&self) {
-        let entry = &self.imp().search_entry;
+        let entry = self.imp().search_entry();
         entry.connect_changed(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |entry| {
-                page.apply_search(&entry.text());
-                keep_typing_in(entry);
+                if page.is_in_front() {
+                    page.apply_search(&entry.text());
+                    keep_typing_in(entry);
+                }
             }
         ));
         entry.connect_activate(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |_| {
-                page.jump_to_first_match();
+                if !page.is_in_front() {
+                    return;
+                }
+                if page.is_searching() {
+                    page.jump_to_first_match();
+                } else {
+                    page.activate_focused_category();
+                }
             }
         ));
         // Escape in the search box.
         entry.connect_stop_search(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.leave_search()
+            move |_| {
+                if page.is_in_front() {
+                    page.leave_search();
+                }
+            }
         ));
+    }
+
+    /// Enter on a category, in the list or on the overview, with no search
+    /// typed: the search box hears every key pressed on the page before
+    /// the page's own widgets do, Enter too, so the category the keyboard
+    /// is on is opened from here.
+    fn activate_focused_category(&self) {
+        let window = self.root().and_downcast::<gtk::Window>();
+        let focus = window.and_then(|window| gtk::prelude::GtkWindowExt::focus(&window));
+        let row = focus.and_then(|focus| focus.downcast::<gtk::ListBoxRow>().ok());
+        if let Some(row) = row.filter(|row| row.is_ancestor(self)) {
+            row.activate();
+        }
+    }
+
+    /// Ends a search as Settings leaves the front: the search box is the
+    /// window's, which empties it for the page shown next.
+    pub(super) fn end_search(&self) {
+        if self.imp().is_built.get() && self.is_searching() {
+            self.apply_search("");
+        }
     }
 
     /// Escape on a sub-page returns to its category; elsewhere on the page
@@ -221,12 +251,24 @@ impl SettingsPage {
         self.imp().view.get()
     }
 
-    /// Shows `view` on the right and highlights its category on the left.
+    /// Keeps `view` as what Settings shows, and tells the window of a
+    /// change the page made itself.
+    fn set_view(&self, view: SettingsView) {
+        let imp = self.imp();
+        let changed = imp.view.replace(view) != view;
+        if changed && !imp.follows_location.get() {
+            self.emit_by_name::<()>(VIEW_CHANGED, &[]);
+        }
+    }
+
+    /// Shows `view` on the right and highlights its category on the left;
+    /// the overview has no left side, it lists the categories itself.
     /// While a search is typed, a category is shown as its matches among
     /// the results, and no category is highlighted.
     pub(super) fn show_view(&self, view: SettingsView) {
         let imp = self.imp();
-        imp.view.set(view);
+        self.set_view(view);
+        self.fit_navigation();
         match view {
             SettingsView::Category(category) if self.is_searching() => {
                 imp.pages.set_visible_child_name(RESULTS_PAGE);
@@ -235,6 +277,19 @@ impl SettingsPage {
             _ => self.show_page_of(view),
         }
         self.mark_chosen_category();
+    }
+
+    /// Shows the left side, the heading and the category list, beside a
+    /// category or one of its pages while the window has room for it. The
+    /// overview lists the categories itself; in a narrow window, where
+    /// the navigation pane already takes a column, the page takes the
+    /// whole width, and the overview, a step up in the address bar,
+    /// leads to the other categories.
+    pub(super) fn fit_navigation(&self) {
+        let imp = self.imp();
+        let has_room = imp.page_width.get() == super::PageWidth::Roomy;
+        imp.navigation
+            .set_visible(has_room && self.view() != SettingsView::Overview);
     }
 
     /// Shows the page of `view` on the right.
@@ -254,12 +309,13 @@ impl SettingsPage {
         let list = &self.imp().category_list;
         // Browse keeps a category chosen at all times; while searching,
         // Single lets the list have none.
-        if self.is_searching() {
+        let shown = self.view().category().filter(|_| !self.is_searching());
+        let Some(category) = shown else {
             list.set_selection_mode(gtk::SelectionMode::Single);
             list.unselect_all();
             return;
-        }
-        let row = self.category_list_row(self.view().category());
+        };
+        let row = self.category_list_row(category);
         if let Some(row) = row.filter(|row| !row.is_selected()) {
             list.select_row(Some(&row));
         }
@@ -319,12 +375,7 @@ impl SettingsPage {
     /// Types `text` into the settings search, as the user would.
     pub(crate) fn search(&self, text: &str) {
         self.build_pages_once();
-        self.imp().search_entry.set_text(text);
-    }
-
-    /// Moves keyboard focus into the settings search (Ctrl+F on the page).
-    pub(crate) fn focus_search(&self) {
-        self.imp().search_entry.grab_focus();
+        self.imp().search_entry().set_text(text);
     }
 
     /// Filters every category's rows by `typed`, and shows the categories
@@ -347,7 +398,7 @@ impl SettingsPage {
                 .any(|category| self.matches_in(category) > 0)
         };
         let matched = any_match();
-        let typed = self.imp().search_entry.text();
+        let typed = self.imp().search_entry().text();
         self.filter_by(&typed);
         if any_match() != matched {
             self.show_search_results();
@@ -485,14 +536,27 @@ impl SettingsPage {
     /// Empties the search, which shows every row again and highlights the
     /// category shown, and puts keyboard focus back on the category list.
     fn leave_search(&self) {
-        self.imp().search_entry.set_text("");
+        self.imp().search_entry().set_text("");
         self.focus_chosen_category();
     }
 
-    /// Gives the chosen category's row in the list keyboard focus.
+    /// Gives the chosen category's row in the list keyboard focus, or on
+    /// the overview its list of categories.
     pub(super) fn focus_chosen_category(&self) {
-        if let Some(row) = self.imp().category_list.selected_row() {
-            row.grab_focus();
+        let imp = self.imp();
+        let chosen = imp.category_list.selected_row();
+        if chosen.is_some_and(|row| row.is_mapped() && row.grab_focus()) {
+            return;
+        }
+        // The overview's first category, or the page while the list is
+        // hidden, unless the keyboard is there already.
+        let first = imp.overview_list.get().and_then(|list| list.row_at_index(0));
+        if first.is_some_and(|row| row.is_mapped() && row.grab_focus()) {
+            return;
+        }
+        let in_page = imp.pages.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
+        if !in_page {
+            self.focus_page();
         }
     }
 

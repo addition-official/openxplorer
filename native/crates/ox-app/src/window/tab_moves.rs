@@ -29,7 +29,6 @@ use gtk::{gio, glib};
 use crate::folder_view::sorting::SortOrder;
 use crate::history::{History, HistoryViews};
 use crate::icons::Icon;
-use crate::locations::Page;
 use crate::settings_page::SettingsView;
 
 use super::actions::tab_action;
@@ -212,7 +211,6 @@ impl BrowserWindow {
         });
         let session = self.imp().session.borrow();
         let tab = session.tab(id)?;
-        let is_settings = Page::from_uri(tab.uri()) == Some(Page::Settings);
         Some(MovedTab {
             history: tab.history.clone(),
             left_views: tab.left_views.clone(),
@@ -220,7 +218,7 @@ impl BrowserWindow {
             scroll: tab.scroll_after_listing.unwrap_or(tab.scroll),
             view,
             sort,
-            settings_view: is_settings.then(|| self.settings_page().view()),
+            settings_view: SettingsView::from_uri(tab.uri()),
             opening: tab.opening.as_ref().map(|opening| opening.target().to_owned()),
             side: tab.side,
             beside: tab.beside().map(MovedPane::of),

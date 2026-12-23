@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The Settings tab in the window: opening it, what it replaces, leaving
-//! it, and the layout reset it offers every window.
+//! Settings as a location of the window: opening it, what stays around
+//! it, moving through its views and leaving it, and the layout reset it
+//! offers every window.
 //!
 //! The page itself is tested in `settings_page::tests`.
 
@@ -13,7 +14,7 @@ use ox_core::settings::{Column, ColumnWidth, PreferencesUpdate, Settings};
 use crate::folder_view::sorting::SortColumn;
 use crate::locations::Page;
 use crate::settings_page::{Category, SettingsView};
-use crate::test_support::harness::{application, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{application, descendants, wait_for, wait_until, Fixture, TestWindow};
 use crate::test_support::python::python_preference;
 use crate::window::tests::file_ops_support::open_dialog;
 use crate::window::window_action::WindowAction;
@@ -47,16 +48,196 @@ fn ctrl_comma_opens_settings_as_a_tab_of_its_own() {
     assert_eq!(test.window.tab_count(), 2);
     assert_eq!(active_tab_title(&test), "Settings");
     assert!(test.window.shows_settings());
+    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
     let imp = test.window.imp();
-    assert!(!imp.navigation_row.is_visible(), "no address or search box");
+    assert!(imp.navigation_row.is_visible(), "the navigation row stays");
+    assert!(imp.search_box.is_visible() && imp.search_box.is_sensitive());
+    assert!(imp.sidebar.is_visible(), "the navigation pane stays");
+    assert!(!imp.folder_area.is_visible(), "Settings is where the files were");
     assert!(!imp.command_bar.is_visible(), "no command bar");
     assert!(!imp.status_bar.is_visible(), "no status bar");
     assert!(
-        !test
-            .window
+        test.window
             .lookup_action("location")
             .is_some_and(|action| action.is_enabled()),
-        "address editing is off on the Settings tab"
+        "the address can be edited on Settings"
+    );
+}
+
+/// The labels of the crumbs the address bar shows for the tab in front.
+fn crumb_labels(test: &TestWindow) -> Vec<String> {
+    let uri = test.window.current_uri().expect("a tab is in front");
+    let crumbs = test.window.imp().locations.borrow().breadcrumbs(&uri);
+    crumbs.into_iter().map(|crumb| crumb.label).collect()
+}
+
+/// Whether the window's action `name` is enabled.
+fn is_enabled(test: &TestWindow, name: &str) -> bool {
+    let action = test.window.lookup_action(name);
+    action.is_some_and(|action| action.is_enabled())
+}
+
+/// Settings is a location like a folder, as Control Panel is in Windows
+/// 11's File Explorer: a category is one crumb below it, Back and Forward
+/// step through the views visited and then back to the folder shown
+/// before, and Up goes from a category to the overview, where it stops,
+/// as on This PC.
+///
+/// parity: SET-001, SET-019
+#[gtk::test]
+fn back_forward_and_up_move_through_settings_like_folders() {
+    let (fixture, test) = window_with_settings_open();
+    let page = test.window.imp().settings_page.get();
+    assert_eq!(crumb_labels(&test), ["Settings"]);
+    assert!(!is_enabled(&test, "up"), "Up stops at the overview");
+
+    // A click on Appearance on the overview.
+    let appearance = SettingsView::Category(Category::Appearance);
+    let row = &page.overview_rows()[1];
+    row.emit_by_name::<()>("activate", &[]);
+    assert_eq!(page.view(), appearance);
+    assert_eq!(
+        test.window.current_uri().as_deref(),
+        Some("ox:settings/appearance")
+    );
+    assert_eq!(crumb_labels(&test), ["Settings", "Appearance"]);
+    assert_eq!(active_tab_title(&test), "Appearance");
+
+    test.activate("back", None);
+    assert_eq!(page.view(), SettingsView::Overview);
+    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
+
+    test.activate("back", None);
+    test.wait_for_listing("the folder shown before Settings");
+    assert_eq!(test.window.current_uri(), Some(fixture.uri()));
+    assert!(!test.window.shows_settings());
+    assert_eq!(test.window.tab_count(), 2, "in the same tab");
+    assert!(test.window.imp().command_bar.is_visible());
+
+    test.activate("forward", None);
+    assert!(test.window.shows_settings());
+    assert_eq!(page.view(), SettingsView::Overview);
+    test.activate("forward", None);
+    assert_eq!(page.view(), appearance);
+
+    test.activate("up", None);
+    assert_eq!(page.view(), SettingsView::Overview);
+    assert_eq!(crumb_labels(&test), ["Settings"]);
+    assert!(!is_enabled(&test, "up"));
+}
+
+/// A page one of a category's rows opens is a location below the
+/// category, and the crumbs lead back through both.
+///
+/// parity: SET-019
+#[gtk::test]
+fn a_page_a_row_opens_is_a_location_below_its_category() {
+    let (_fixture, test) = window_with_settings_open();
+
+    test.window
+        .navigate("ox:settings/search/indexed-folders")
+        .expect("the Indexed folders page");
+
+    assert_eq!(crumb_labels(&test), ["Settings", "Search", "Indexed folders"]);
+    test.activate("up", None);
+    assert_eq!(
+        test.window.imp().settings_page.view(),
+        SettingsView::Category(Category::Search)
+    );
+}
+
+/// Typing the name of Settings in the address bar opens it in the tab in
+/// front, as any other location; a folder's path typed there leaves it
+/// for that folder, in the same tab; and so does a place of the
+/// navigation pane.
+///
+/// parity: SET-001, NAV-026
+#[gtk::test]
+fn settings_typed_in_the_address_bar_opens_in_the_tab_in_front() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+
+    test.window.submit_address("Settings");
+    wait_until("Settings", || test.window.shows_settings());
+    assert_eq!(test.window.tab_count(), 1);
+    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
+
+    test.window.submit_address("settings / appearance");
+    wait_until("Appearance", || {
+        test.window.current_uri().as_deref() == Some("ox:settings/appearance")
+    });
+
+    test.window.submit_address(&fixture.root().to_string_lossy());
+    wait_until("the folder typed on Settings", || {
+        test.window.current_uri() == Some(fixture.uri())
+    });
+    assert!(!test.window.shows_settings());
+    assert_eq!(test.window.tab_count(), 1);
+
+    test.window.submit_address("settings:");
+    wait_until("Settings by its address", || test.window.shows_settings());
+    test.window
+        .navigate(&fixture.uri())
+        .expect("a place of the navigation pane");
+    assert!(!test.window.shows_settings());
+    assert_eq!(test.window.tab_count(), 1);
+}
+
+/// A split tab taken to Settings shows the one Settings page in place of
+/// both panes, and Back shows both panes again: Settings is never a pane
+/// of its own.
+///
+/// parity: SET-001
+#[gtk::test]
+fn settings_in_a_split_tab_takes_the_place_of_both_panes() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.split_tab(None).expect("a second pane");
+    let imp = test.window.imp();
+    assert!(imp.end_pane_column.is_visible(), "the tab is split");
+
+    test.window.navigate("settings:").expect("Settings");
+    assert!(test.window.shows_settings());
+    assert!(!imp.folder_area.is_visible());
+    test.window
+        .split_tab(Some("settings:"))
+        .expect("no pane for Settings");
+    assert_eq!(test.window.tab_count(), 1);
+
+    test.activate("back", None);
+    test.wait_for_listing("the folder shown before Settings");
+    assert!(!test.window.shows_settings());
+    assert!(imp.end_pane_column.is_visible(), "both panes are back");
+}
+
+/// The search box of the navigation row searches the settings while
+/// Settings is shown, and the folder is not searched.
+///
+/// parity: SET-004, SET-019
+#[gtk::test]
+fn the_search_box_searches_the_settings_while_settings_is_shown() {
+    let (_fixture, test) = window_with_settings_open();
+    let page = test.window.imp().settings_page.get();
+    let entry = test.window.search_box().entry();
+    assert_eq!(entry.placeholder_text().as_deref(), Some("Search settings"));
+
+    entry.set_text("zoom");
+
+    assert!(!test.window.is_searching(), "no folder is searched");
+    let pages = descendants::<gtk::Stack>(&page);
+    let shown = pages.iter().find(|stack| stack.has_css_class("settings-pages"));
+    let shown = shown.and_then(gtk::Stack::visible_child_name);
+    assert_eq!(shown.as_deref(), Some("search-results"));
+
+    entry.set_text("");
+    assert_eq!(page.view(), SettingsView::Overview, "the overview is back");
+
+    test.activate("previous-tab", None);
+    assert!(
+        entry
+            .placeholder_text()
+            .is_some_and(|text| text != "Search settings"),
+        "a folder's own search again"
     );
 }
 
@@ -116,83 +297,43 @@ fn other_tabs_show_the_browsing_area_again() {
         .is_some_and(|action| action.is_enabled()));
 }
 
-/// Settings had keyboard focus; the files it returns to take it back,
+/// Settings had keyboard focus; the files Back returns to take it back,
 /// rather than the first sidebar row GTK would hand it to.
 ///
 /// parity: SET-019
 #[gtk::test]
-fn back_to_files_gives_the_file_list_keyboard_focus_again() {
+fn back_to_the_folder_gives_the_file_list_keyboard_focus_again() {
     let (_fixture, test) = window_with_settings_open();
 
-    test.window
-        .imp()
-        .settings_page
-        .back_to_files_button()
-        .emit_clicked();
+    test.activate("back", None);
+    test.wait_for_listing("the folder shown before Settings");
     wait_for(FOCUS_SETTLE_TIME);
 
+    assert!(!test.window.shows_settings());
     assert!(
         test.window.folder_pane().view_has_focus(),
         "the file list has keyboard focus"
     );
 }
 
+/// Closing the Settings tab closes it like any tab; closing the window's
+/// only tab closes the window, whatever it shows.
+///
 /// parity: SET-001
 #[gtk::test]
-fn back_to_files_closes_the_settings_tab() {
+fn closing_the_settings_tab_shows_the_tab_before_it() {
     let (fixture, test) = window_with_settings_open();
 
-    test.window
-        .imp()
-        .settings_page
-        .back_to_files_button()
-        .emit_clicked();
+    test.activate("close-tab", None);
 
     assert_eq!(test.window.tab_count(), 1);
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
     assert!(!test.window.shows_settings());
 }
 
-/// Closing the only tab would close the window, so "Back to files" opens
-/// the folder shown before Settings instead.
-#[gtk::test]
-fn back_to_files_on_the_only_tab_opens_the_folder_shown_before() {
-    let (fixture, test) = window_with_settings_open();
-    let settings_tab = test.active_tab();
-    test.activate("previous-tab", None);
-    test.activate("close-tab", None);
-    assert_eq!(test.window.tab_count(), 1);
-    assert_eq!(test.active_tab(), settings_tab, "only Settings is left");
-
-    test.window
-        .imp()
-        .settings_page
-        .back_to_files_button()
-        .emit_clicked();
-    test.wait_for_listing("the folder");
-
-    assert_eq!(test.window.tab_count(), 1);
-    assert_eq!(test.window.current_uri(), Some(fixture.uri()));
-    assert!(test.window.is_visible(), "the window stays open");
-}
-
-/// Settings left with "Back to files" opens again with an empty search.
-///
-/// parity: SET-019
-#[gtk::test]
-fn back_to_files_empties_the_settings_search() {
-    let (_fixture, test) = window_with_settings_open();
-    let page = test.window.imp().settings_page.get();
-    test.window.search_settings("zoom");
-
-    page.back_to_files_button().emit_clicked();
-    test.activate("settings", None);
-
-    assert_eq!(page.search_text(), "");
-}
-
 /// Settings opened again after its tab was closed starts with an empty
-/// search; switching to another tab and back keeps the search.
+/// search, and so does the Settings tab shown again: the search box is
+/// the window's, which each tab shown takes empty.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -201,9 +342,12 @@ fn a_closed_settings_tab_opens_again_with_an_empty_search() {
     let page = test.window.imp().settings_page.get();
     test.window.search_settings("zoom");
 
+    assert_eq!(page.search_text(), "zoom");
     test.activate("previous-tab", None);
+    assert_eq!(page.search_text(), "", "the folder's tab has its own search");
     test.activate("settings", None);
-    assert_eq!(page.search_text(), "zoom", "a tab switch keeps the search");
+    assert_eq!(page.search_text(), "");
+    test.window.search_settings("zoom");
 
     test.activate("close-tab", None);
     assert!(!test.window.shows_settings());
@@ -231,18 +375,14 @@ fn switching_from_the_list_to_the_settings_tab_keeps_its_keyboard() {
 }
 
 #[gtk::test]
-fn ctrl_f_on_the_settings_tab_focuses_the_settings_search() {
+fn ctrl_f_on_the_settings_tab_focuses_the_search_box() {
     let (_fixture, test) = window_with_settings_open();
 
     test.activate("search", None);
 
     let focus = GtkWindowExt::focus(&test.window).expect("something has focus");
-    let page = test.window.imp().settings_page.get();
-    assert!(focus.is_ancestor(&page), "the focus is in Settings");
-    assert!(
-        focus.ancestor(gtk::SearchEntry::static_type()).is_some() || focus.is::<gtk::SearchEntry>(),
-        "the settings search has focus"
-    );
+    let search = test.window.search_box();
+    assert!(focus.is_ancestor(search), "the search box has the keyboard");
 }
 
 #[gtk::test]

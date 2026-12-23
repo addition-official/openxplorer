@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!--
-  The Settings page (src/settings_page/mod.rs): at the left the heading,
-  the settings search, the list of categories and "Back to files"; at the
-  right the chosen category's page. src/settings_page/ adds the categories
-  and their pages.
+  The Settings page (src/settings_page/mod.rs): at the left the heading
+  and the list of categories; at the right the chosen category's page.
+  src/settings_page/ adds the categories and their pages, and the overview,
+  which lists the categories itself and hides the left side. The settings
+  search is typed in the window's search box, and Back in its navigation
+  row leaves Settings.
 -->
 <interface>
   <requires lib="gtk" version="4.14"/>
@@ -12,6 +14,10 @@
     <style>
       <class name="settings"/>
     </style>
+    <property name="accessible-role">group</property>
+    <accessibility>
+      <property name="label" translatable="yes">Settings</property>
+    </accessibility>
     <child>
       <object class="GtkBox" id="navigation">
         <property name="orientation">vertical</property>
@@ -41,17 +47,6 @@
           </object>
         </child>
         <child>
-          <object class="GtkSearchEntry" id="search_entry">
-            <property name="placeholder-text" translatable="yes">Search settings</property>
-            <style>
-              <class name="settings-search"/>
-            </style>
-            <accessibility>
-              <property name="label" translatable="yes">Search settings</property>
-            </accessibility>
-          </object>
-        </child>
-        <child>
           <object class="GtkListBox" id="category_list">
             <property name="selection-mode">browse</property>
             <property name="activate-on-single-click">false</property>
@@ -60,40 +55,6 @@
             </style>
             <accessibility>
               <property name="label" translatable="yes">Settings categories</property>
-            </accessibility>
-          </object>
-        </child>
-        <child>
-          <object class="GtkBox">
-            <property name="vexpand">true</property>
-          </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="back_button">
-            <property name="halign">start</property>
-            <style>
-              <class name="settings-back"/>
-            </style>
-            <child>
-              <object class="GtkBox">
-                <property name="spacing">10</property>
-                <child>
-                  <object class="GtkImage" id="back_glyph">
-                    <property name="accessible-role">presentation</property>
-                    <style>
-                      <class name="glyph"/>
-                    </style>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="i18n_1">
-                    <property name="label" translatable="yes">Back to files</property>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <accessibility>
-              <property name="label" translatable="yes">Back to files</property>
             </accessibility>
           </object>
         </child>
