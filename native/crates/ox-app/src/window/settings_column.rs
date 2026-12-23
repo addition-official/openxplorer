@@ -16,7 +16,10 @@
 //! The navigation pane itself is untouched meanwhile, and shows as it was
 //! the moment the tab shows a folder again.
 //!
-//! The hint, "Search has moved here.", shows under the search box the
+//! The hint, "Search has moved here.", is a teaching tip as Windows 11
+//! shows them: a bubble right under the search box, flush with its right
+//! end, with a pointer on its top edge at the box's magnifier, and the
+//! box drawn as it is with the keyboard in it. It shows the
 //! first time Settings opens in a profile that had the earlier Settings,
 //! whose search field was on the page. It goes for good when it is
 //! closed (its button, or Escape), when the search box is used and when
@@ -36,6 +39,8 @@ use super::BrowserWindow;
 const ENTRY_GLYPH: i32 = 16;
 /// The class of the entry of the category shown.
 const CURRENT_CLASS: &str = "current";
+/// The class of the search box while the hint points at it.
+const HINTED_CLASS: &str = "hinted";
 /// The close button's glyph.
 const CLOSE_GLYPH: i32 = 12;
 
@@ -167,8 +172,22 @@ impl BrowserWindow {
             .css_classes(["search-hint-close"])
             .build();
         close.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext("Close"))]);
-        hint.append(&label);
-        hint.append(&close);
+        // A teaching tip, as Windows 11 shows them: the bubble, and on its
+        // top edge a pointer at the search box's magnifier.
+        let bubble = gtk::Box::builder()
+            .spacing(10)
+            .css_classes(["search-hint"])
+            .build();
+        bubble.append(&label);
+        bubble.append(&close);
+        let beak = gtk::Box::builder()
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::Start)
+            .css_classes(["search-tip-beak"])
+            .build();
+        let tip = gtk::Overlay::builder().child(&bubble).build();
+        tip.add_overlay(&beak);
+        hint.append(&tip);
         hint.update_property(&[gtk::accessible::Property::Label(&text)]);
         close.connect_clicked(glib::clone!(
             #[weak(rename_to = window)]
@@ -209,6 +228,9 @@ impl BrowserWindow {
     pub(super) fn offer_search_hint(&self) {
         if self.context().search_hint_due() && !self.is_picking() {
             self.imp().search_hint.set_visible(true);
+            // The search box looks as it does with the keyboard in it,
+            // so the eye lands on it; the keyboard stays where it is.
+            self.search_box().add_css_class(HINTED_CLASS);
         }
     }
 
@@ -223,6 +245,7 @@ impl BrowserWindow {
             return;
         }
         self.imp().search_hint.set_visible(false);
+        self.search_box().remove_css_class(HINTED_CLASS);
         self.context().dismiss_search_hint();
     }
 }

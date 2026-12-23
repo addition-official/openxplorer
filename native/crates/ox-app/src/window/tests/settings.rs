@@ -272,9 +272,14 @@ fn the_search_hint_shows_once_and_not_in_a_new_profile() {
         .map(|label| label.text().to_string())
         .collect();
     assert_eq!(texts, ["Search has moved here."]);
+    let search = test.window.search_box();
+    assert!(search.has_css_class("hinted"), "the search box is lit");
+    let focus = GtkWindowExt::focus(&test.window).expect("something has the keyboard");
+    assert!(!focus.is_ancestor(&hint) && !focus.is_ancestor(search));
 
     test.activate("previous-tab", None);
     assert!(!hint.is_visible(), "leaving Settings puts it away");
+    assert!(!search.has_css_class("hinted"));
     test.activate("settings", None);
     assert!(!hint.is_visible(), "for good");
     let context = test.context.clone();

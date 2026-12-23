@@ -319,10 +319,9 @@
                 <property name="visible">false</property>
                 <property name="halign">end</property>
                 <property name="valign">start</property>
-                <property name="spacing">10</property>
                 <property name="accessible-role">group</property>
                 <style>
-                  <class name="search-hint"/>
+                  <class name="search-tip"/>
                 </style>
               </object>
             </child>
