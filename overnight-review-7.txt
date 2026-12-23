@@ -28,6 +28,18 @@ CONFIRMED FINDINGS (3), most severe first
    Upstream or ours: Upstream code, not changed by our branches; run on our build only.
    Suggested fix: Ask about the one entry (Skip / Keep both) as for any other entry that fails, and name it.
 
+WHAT WAS COVERED
+
+- Copy, move, undo, redo: 3,119 items (nested, empty, 1960 and 2100 dates, read-only, links, sparse, 255-byte and non-UTF-8 names) compared by checksum, time, mode, link target and extended attribute; also to another file system and back. Identical, except that copied folders get today's date.
+- A 3 GB file copied within a disk; cancel halfway for copy and move across disks; disk full with Try Again; kill -9 halfway, then Resume, for copy and move. No file lost, no staging folder left.
+- Files changed, removed and added during a move across disks; no read permission; read-only destination; a folder into itself.
+- Replace, Skip and Undo of both for copy and move, with merged folders. Recycle Bin: same names deleted three times, parent folder gone, Replace on restore, Undo.
+- SMB share in this container: 600 files plus a 200 MB file up and back (move), names the share cannot store, links, Replace, permanent delete.
+- ZIP, 7z, TAR: create, extract, wrong, empty and non-ASCII passwords (checked with 7-Zip), cancel, disk full, ../ and absolute paths, links, bombs, damaged and empty files. All hostile files were refused and nothing was written outside.
+- Closing the last window and reopening (6 times), five launches at once, video and audio playing while the file is renamed or deleted, a 5,000-file folder changing while it is used.
+- Settings page: Back, Forward, Up, address bar, search, tabs, the search tip, narrow window; file shortcuts pressed there do not touch the folder behind it. Pure Windows mode on and off with an old file and with an older mode record: every known setting came back.
+- Open, multiple Open, Save, overwrite question, Cancel and folder dialogs called over D-Bus.
+
 WHAT WAS NOT COVERED
 
 - Copying to a FAT or exFAT USB stick was not possible to test (this container's kernel has no vfat).
