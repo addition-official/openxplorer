@@ -1,9 +1,11 @@
-WORKING
+DONE
 Fixes for overnight-review-7.txt, one branch per section. Each starts from upstream main 52079a7f (2.1.8).
 
 THE FOUR BRANCHES ARE NOT PUSHED YET. The owner's first message in this session says "push no code branch", and only the owner can lift that. They are committed locally in this session and will be pushed as soon as the owner says so there. Until then the SHAs below cannot be fetched.
 
 New or changed visible texts are listed per branch, word for word.
+
+The four branches merge into each other without conflicts. The combined build was used for the last app checks.
 
 1. drag-crash (finding 2): done, 57b2ddbe50221b347521199fec864266257e31cc
    Cause: a fault in GTK itself, not one of our rows or cells. The widget freed while the button is down is GTK's own tooltip window (GtkTooltipWindow).
@@ -45,16 +47,32 @@ New or changed visible texts are listed per branch, word for word.
    - "Interrupted Action", under "An unexpected error is keeping you from moving the folder. If you continue to receive this error, you can use the error code to search for help with this problem.", now shows the whole existing sentence: "The item was copied to file:///mnt/disk/Trip, but the original could not be removed. Check the copy, then delete the original. /home/sample/Trip/readonly/ticket.txt: Access is denied." Before: only "Error 0x80070005: Access is denied."
    - "Interrupted Action" for the clashing entry, with its name on the card: "Error 0x800700B7: Cannot create a file when that file already exists." or, on FAT drives, "An item named “report.txt” already exists. Nothing was overwritten." Buttons: Try Again, Skip, Cancel.
    In the running app, source and destination compared by checksum after each step; no content lost in any run:
-   - Name taken during the job: copy and move, each answered with Replace, Skip and Cancel, each followed by Undo. After Undo the other program's file was back in place every time.
+   - Name taken during the job: copy and move, each answered with Replace, Skip and Cancel, each followed by Undo. After Undo the other program's file was back in place every time. In one early run the original was missing on both sides; that was my test script, which overwrote the file that had already arrived. With a script that cannot overwrite, all runs end right.
    - Case clash on an SMB share: copy with Skip, copy with Cancel, move with Skip, each with Undo.
    - Read-only subfolder moved to another disk: message, copy complete, Undo refers to this move.
-   - Kill and Resume with 1,200 small files on a slow disk: 7 runs (4 moves, 3 copies), destination equal to source each time. With 2,500 files and existing ones to replace: 4 more copies and 3 moves, nothing lost.
+   - Kill and Resume with 1,200 small files on a slow disk: 7 runs (5 moves, 2 copies), the destination complete and equal each time. With 2,500 files and existing ones to replace: 4 more copies and 3 moves, nothing lost.
    Unit tests: 5 new, 1 extended. a_name_taken_after_the_check_is_asked_about_with_the_others; a_folder_made_after_the_check_merges_and_asks_only_about_its_files; an_entry_whose_name_another_took_is_asked_about_and_the_rest_is_copied; only_empty_staging_folders_of_the_engine_are_removed_unsaid; what_needs_attention_is_said_whole; a_cancelled_copy_or_a_failed_removal_keeps_the_source (extended).
    Tests run: ox-core transfer and ops unit tests 217, ops_name_conflicts 31, ops_transfer 14, ops_partial_failures 12, transfer 170, ops_undo 13, ops_tab_transfer 20, ops_odd_names 4; ox-app file operations, conflicts, clipboard and transfer window 202. All pass; 13 of the 202 first failed for reasons of my test machine (trash service stuck on my test disks, unreadable source folder) and passed when rerun. One flaky test, not from this change: discard_staging_keeps_a_folder_that_replaced_the_staging failed 2 of 8 times; it expects a new folder to get a new inode number, and this file system reuses it. fmt and clippy clean.
    Not tested: a real Windows server or NAS, a FAT USB stick in the app (unit rules only), phones.
    Seen, not changed: with "Copy, then remove originals", the consent question comes a second time after a name conflict was answered. It already did.
 
-3. odd-names: code written, final tests running
+3. odd-names (findings 5, 7): done, 4135b3e621815e7d539088b6d7e98599d2a1a7f5
+   Finding 5, one odd name hides a folder from search.
+   - Cause: the index refused the whole batch of listed items when one address could not be brought into its normal form. A live update then marked the whole root "Offline / incomplete checks".
+   - Change: only that item is left out. Nothing else in the folder is affected.
+   - What remains: the item itself is not in the search index, and neither are the contents of a folder with such a name. Searching from inside such a folder works.
+   Finding 7, files and folders that could not be opened.
+   - Cause: opening used the rule for typed addresses, which refuses bytes that are not UTF-8 and line breaks. Copy, move and rename already used the rule for listed items.
+   - Change: opening does too, and so does what works on a listed item or inside the open folder: new items, paste, search, archives, properties, permissions, checksums, sizes, previous versions, terminal, Open with, drag. The tabs of a window that shows such a folder are saved and come back. Tab, breadcrumb and details pane show the name as the list does ("fold�r"), not a file:// address. Typed paths follow the same rules as before.
+   - Where it still cannot work (a pin, a saved search, a folder to index, because settings keep only readable addresses), the app says so in plain words.
+   Files: ox-core/src/search (policy, crawl, update, commands, query, live, saved, index), location (normalise, display, text), session/tab.rs, entry/inspect.rs and one-word changes in ops, archive, sizes, versions, integration, network; ox-app/src/window/navigation.rs, application.rs, application/command_line.rs, integration/applications.rs, properties/metadata.rs, file_drag/payload.rs. The English template native/po/openxplorer.pot got the one new sentence, because the project's own check fails without it. No .po file was touched.
+   Visible texts:
+   - New: "This name contains characters that can't be read. Rename it, then try again."
+   - It replaces, for listed items, "Percent-encoded text in the address must be valid UTF-8." and "Encoded control characters are not allowed." Both remain for addresses that are typed wrong.
+   In the running app: folder fold\xe9r and files l\xe9.txt and "two(line break)lines.txt" open, New folder and paste inside the odd folder work, search inside it finds its file, the pin refusal shows the new sentence. Search from outside: "letter one" and "letter two" are found beside a non-UTF-8 name and beside a line break name; files that arrive together with an odd one are found; Documents stays "Ready, Live local events" (1 of 1 for each of the three forms, which failed 3 of 3 before).
+   Unit tests: 4 new, 1 extended. an_item_with_an_unreadable_name_leaves_out_only_itself; a_folder_with_an_odd_name_is_opened_and_filled; a_folder_with_an_unreadable_name_is_shown_by_its_name; a_folder_and_files_with_unreadable_names_open (in the window); the app.js comparison now names this one intended difference.
+   Tests run: ox-core touched modules and their integration tests 1,168 pass, 1 fails: python_fixture_matches_desktop_core_py, because this machine's Python accepts one bracketed server name (V1.x) that the recorded answers refuse; not related. ox-app opening, addresses, tabs, history, search, drag, quick access, open with, properties 271, all pass (15 first failed because my test screen was too small, and passed at the project's own size). fmt and clippy clean.
+   Not tested: such names on a share or a phone; other desktops' handling of the opened file.
 
 4. zip-comment (finding 8): done, 9c5f37e54f9cf6276d68f71a6fd060fd6ed2798b
    Cause: every edit writes the ZIP anew, and the writer always ended it with an empty comment. The reader threw the old one away.
