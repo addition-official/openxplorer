@@ -91,6 +91,19 @@ pub(crate) struct BrowserWindow {
     /// New, the edit commands, Sort, View, More, appearance and Details.
     #[template_child]
     pub(super) command_bar: TemplateChild<CommandBar>,
+    /// The navigation pane's slot: the pane, or beside a Settings
+    /// category the column of categories (`settings_column.rs`).
+    #[template_child]
+    pub(super) side_slot: TemplateChild<gtk::Stack>,
+    /// The column of Settings categories.
+    #[template_child]
+    pub(super) settings_column: TemplateChild<gtk::ScrolledWindow>,
+    /// Its entries: Settings, then the categories.
+    #[template_child]
+    pub(super) settings_list: TemplateChild<gtk::ListBox>,
+    /// "Search has moved here.", under the search box, shown once.
+    #[template_child]
+    pub(super) search_hint: TemplateChild<gtk::Box>,
     /// What a folder shows beside the navigation pane: its files and the
     /// details pane. Hidden while the tab is at Settings.
     #[template_child]

@@ -275,6 +275,19 @@ window.ox .notice-card button.notice-card-close {
   color: @ox_muted;
 }
 
+/* The one-time hint under the search box that the settings search moved
+   there: a small flyout with its close button. */
+.search-hint {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 6px;
+  padding: 8px 8px 8px 14px;
+  margin: 6px 14px 0 0;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 4px 10px @ox_shadow_key;
+}
+window.ox .search-hint button.search-hint-close { min-width: 24px; min-height: 24px; padding: 0; color: @ox_muted; }
+
 /* The accent part of a command glyph drawn from the Windows symbol font:
    the part Windows 11 File Explorer draws in its accent blue (New's plus,
    Cut's rings, Copy's front sheet, Rename's text, Share's arrow, Sort's

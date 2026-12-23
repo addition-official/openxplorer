@@ -299,6 +299,8 @@ impl BrowserWindow {
             Region::Address => self.address_bar().clone().upcast(),
             Region::Search => self.search_box().clone().upcast(),
             Region::Commands => self.command_bar().clone().upcast(),
+            // Beside a Settings category its column is in the pane's place.
+            Region::Sidebar if self.shows_settings_column() => self.settings_column_widget(),
             Region::Sidebar => self.sidebar().clone().upcast(),
             // Settings is shown where the files are, and is their region.
             Region::Files if self.shows_settings() => self.settings_page().clone().upcast(),
@@ -341,6 +343,7 @@ impl BrowserWindow {
                 let strip = self.tab_strip();
                 strip.focus_front_tab() || strip.child_focus(gtk::DirectionType::TabForward)
             }
+            Region::Sidebar if self.shows_settings_column() => self.focus_settings_column(),
             Region::Sidebar => {
                 let list = self.sidebar().list();
                 match list.selected_row() {
