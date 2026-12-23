@@ -17,7 +17,9 @@ use rustix::fs::Access;
 
 use super::TerminalError;
 use crate::entry::{Entry, EntryError, EntryKind};
-use crate::location::{file_uri, is_smb_location, is_smb_server, normalise, split_location, unquote_lossy};
+use crate::location::{
+    file_uri, is_smb_location, is_smb_server, normalise, normalise_item, split_location, unquote_lossy,
+};
 use crate::transfer::Cancellation;
 
 /// The longest folder path accepted, in characters.
@@ -120,7 +122,7 @@ pub fn prepare_directory<C: DirectoryChecks>(
     checks: &C,
     cancel: &Cancellation,
 ) -> Result<PreparedDirectory, TerminalError> {
-    let uri = normalise(uri)?;
+    let uri = normalise_item(uri)?;
     if is_smb_server(&uri) {
         return Err(TerminalError::ServerListing);
     }

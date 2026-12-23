@@ -241,6 +241,23 @@ pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
     normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
 }
 
+/// [`normalise`] for the URI of a listed item that is to be kept, such as a
+/// pin: settings hold only addresses a user could have typed, so an item
+/// only [`normalise_item`] accepts is refused in words about its name
+/// rather than about its address.
+///
+/// # Errors
+///
+/// As [`normalise`], and that the name has characters that can't be read.
+pub fn normalise_kept(uri: &str) -> Result<String, LocationError> {
+    normalise(uri).map_err(|refusal| match listed_item_uri(uri) {
+        Some(_) => LocationError::new(crate::i18n::gettext(
+            "This name contains characters that can't be read. Rename it, then try again.",
+        )),
+        None => refusal,
+    })
+}
+
 /// [`normalise`] for the `file:` URI of an ordinary item, which only needs
 /// its escapes made canonical: every operation asks for each item it
 /// touches. `None` leaves every URI that needs more to [`normalise`]: one
