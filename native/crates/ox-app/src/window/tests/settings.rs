@@ -288,6 +288,33 @@ fn the_search_hint_shows_once_and_not_in_a_new_profile() {
     assert!(!fresh.window.imp().search_hint.is_visible());
 }
 
+/// A click on the Settings page takes the keyboard out of the search box,
+/// as a click in a folder's files does; the search typed and its results
+/// stay.
+///
+/// parity: SET-004
+#[gtk::test]
+fn a_click_on_the_settings_page_takes_the_keyboard_from_the_search_box() {
+    let (_fixture, test) = window_with_settings_open();
+    let page = test.window.imp().settings_page.get();
+    test.window.search_settings("zoom");
+    test.activate("search", None);
+    let entry = test.window.search_box().entry();
+    assert!(entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN));
+
+    let controllers = page.observe_controllers();
+    let click = controllers
+        .iter::<gtk::glib::Object>()
+        .filter_map(Result::ok)
+        .find_map(|controller| controller.downcast::<gtk::GestureClick>().ok())
+        .expect("the page hears clicks");
+    click.emit_by_name::<()>("pressed", &[&1_i32, &40.0_f64, &40.0_f64]);
+
+    assert!(!entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN));
+    assert!(page.has_focus(), "Settings as a whole has the keyboard");
+    assert_eq!(page.search_text(), "zoom", "the search stays");
+}
+
 /// The chevron after the Settings crumb lists the nine categories, the
 /// one shown in bold, as a folder crumb's chevron lists its subfolders;
 /// a category's chevron lists the pages its rows open, and a page that
