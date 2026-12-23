@@ -16,7 +16,7 @@
 //! ([`super::resolved_transfer`]). A file meeting a folder's name, or a
 //! folder a file's, is a conflict, never a merge.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -118,6 +118,60 @@ impl ConflictScan {
     /// The conflicts the user is asked about.
     pub fn has_conflicts(&self) -> bool {
         !self.conflicts.is_empty()
+    }
+
+    /// This plan once the names of the planned items `taken` turned out to
+    /// be taken, though the check found them free: each is checked again
+    /// and planned as [`scan_name_conflicts`] plans it, so a folder merges
+    /// and a file is asked about after the conflicts known before. With
+    /// `ask`, each of them is asked about whatever it is, for names that
+    /// keep changing hands.
+    ///
+    /// # Errors
+    ///
+    /// As [`scan_name_conflicts`].
+    pub(super) fn with_names_taken(
+        &self,
+        taken: &HashSet<String>,
+        ask: bool,
+        cancel: &Cancellation,
+    ) -> Result<Self, OpsError> {
+        let mut next = Self {
+            items: Vec::with_capacity(self.items.len()),
+            ..self.clone()
+        };
+        for item in &self.items {
+            if item.kind != PlannedKind::Free || !taken.contains(&item.uri) {
+                next.items.push(item.clone());
+                continue;
+            }
+            let source = GioNode::new(&item.uri);
+            let folder = GioNode::new(&item.destination_folder);
+            let mut scanner = Scanner {
+                scan: &mut next,
+                cancel,
+            };
+            if ask {
+                let existing = folder.item(&source.name());
+                scanner.conflict(
+                    item.uri.clone(),
+                    item.destination_folder.clone(),
+                    canonical_uri(&existing),
+                    facts(&source, cancel).unwrap_or_default(),
+                    facts(&existing, cancel).unwrap_or_default(),
+                );
+            } else {
+                scanner.place(
+                    &source,
+                    item.uri.clone(),
+                    &folder,
+                    item.destination_folder.clone(),
+                    &FreeNames::default(),
+                    0,
+                )?;
+            }
+        }
+        Ok(next)
     }
 }
 

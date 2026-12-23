@@ -38,6 +38,16 @@ pub(crate) struct Placement<'a> {
     pub(crate) free_names: Option<&'a FreeNames>,
 }
 
+/// Where one item goes, once its conflict policy was applied.
+pub(crate) enum Place {
+    /// It goes in as this item.
+    At(Box<dyn Node>),
+    /// It is a move into the folder it is already in: nothing to do.
+    Itself,
+    /// Its name is taken and the policy is Skip: it stays where it is.
+    NameTaken,
+}
+
 impl Placement<'_> {
     /// True when `name` needs no question of its own because the run's
     /// listing of the folder found it free. Only with Skip, which makes
@@ -50,8 +60,9 @@ impl Placement<'_> {
     }
 
     /// The destination `source` (of `kind`) gets in the destination folder
-    /// when it arrives as `name` (or the name the user typed), or `None` when it is skipped: a move into
-    /// the folder it is already in, or a taken name with Skip.
+    /// when it arrives as `name` (or the name the user typed), or why it is
+    /// skipped: a move into the folder it is already in, or a taken name
+    /// with Skip.
     ///
     /// `free` skips the question whether the name is taken
     /// ([`Self::takes_as_free`]).
@@ -71,17 +82,17 @@ impl Placement<'_> {
         kind: NodeKind,
         free: bool,
         cancel: &Cancellation,
-    ) -> Result<Option<Box<dyn Node>>, TransferError> {
+    ) -> Result<Place, TransferError> {
         let destination = child_node(self.destination_folder, self.name.unwrap_or(name))?;
         // XFER-012: moving an item into its own folder would change nothing,
         // and with Keep both it would even rename the user's item, so it is
         // skipped.
         let itself = self.is_itself(source, destination.as_ref(), self.name.unwrap_or(name))?;
         if self.mode == TransferMode::Move && itself {
-            return Ok(None);
+            return Ok(Place::Itself);
         }
         if free || !destination.exists(Some(cancel)) {
-            return Ok(Some(destination));
+            return Ok(Place::At(destination));
         }
         // The user chose this name because the item's own was taken; it
         // was free then, so a clash now is reported, never resolved.
@@ -98,9 +109,9 @@ impl Placement<'_> {
         }
         match self.policy {
             // XFER-006: Skip never touches the existing item.
-            ConflictPolicy::Skip => Ok(None),
-            ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Some),
-            ConflictPolicy::Replace => Ok(Some(destination)),
+            ConflictPolicy::Skip => Ok(Place::NameTaken),
+            ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Place::At),
+            ConflictPolicy::Replace => Ok(Place::At(destination)),
         }
     }
 
