@@ -163,9 +163,9 @@ jobs:
             fork-test-deb-v1-${{ hashFiles('native/Cargo.lock') }}-
             fork-test-deb-v1-
 
-      - name: Install Rust 1.92.0 with rustup
+      - name: Install Rust 1.95.0 with rustup
         id: rust
-        # 1.92.0 is rust-version in native/Cargo.toml and the toolchain
+        # 1.95.0 is rust-version in native/Cargo.toml and the toolchain
         # install-rust.sh makes the default; only the stable toolchain that
         # the Arch package needs is left out.
         run: |
@@ -177,8 +177,8 @@ jobs:
                   curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
                       | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
               fi
-              "$HOME/.cargo/bin/rustup" toolchain install 1.92.0 --profile minimal
-              "$HOME/.cargo/bin/rustup" default 1.92.0
+              "$HOME/.cargo/bin/rustup" toolchain install 1.95.0 --profile minimal
+              "$HOME/.cargo/bin/rustup" default 1.95.0
               "$HOME/.cargo/bin/cargo" --version'
 
       - name: Build and verify the stable deb (build-package.sh deb)
@@ -334,7 +334,7 @@ jobs:
               authors) title='Check the commit authors' ;;
               prepare) title='Install the build and packaging tools' ;;
               restore-cache) title="Restore Cargo's registry and target folder" ;;
-              rust) title='Install Rust 1.92.0' ;;
+              rust) title='Install Rust 1.95.0' ;;
               build-deb) title='Build and verify the stable deb (build-package.sh deb)' ;;
               prune-cache) title='Leave the workspace crates out of the cache' ;;
               save-cache) title="Save Cargo's registry and target folder" ;;
