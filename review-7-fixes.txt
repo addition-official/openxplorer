@@ -1,7 +1,29 @@
 WORKING
-Fixes for overnight-review-7.txt, one branch per section, all started from upstream main.
+Fixes for overnight-review-7.txt, one branch per section. Each starts from upstream main 52079a7f (2.1.8).
 
-1. drag-crash: in progress
-2. transfer-honest: not started
-3. odd-names: not started
-4. zip-comment: not started
+THE FOUR BRANCHES ARE NOT PUSHED YET. The owner's first message in this session says "push no code branch", and only the owner can lift that. They are committed locally in this session and will be pushed as soon as the owner says so there. Until then the SHAs below cannot be fetched.
+
+New or changed visible texts are listed per branch, word for word.
+
+1. drag-crash (finding 2): done, 57b2ddbe50221b347521199fec864266257e31cc
+   Cause: a fault in GTK itself, not one of our rows or cells. The widget freed while the button is down is GTK's own tooltip window (GtkTooltipWindow).
+   - The pointer rests on a file, its tooltip opens over the rows below. The pointer then jumps onto one of those rows and the button goes down at once. GTK gives that press to the tooltip, although the movement has just hidden it, and keeps it as "the widget the button is held on" with a plain pointer that is only cleared when that widget is hidden, which has already happened. When the press becomes a drag the tooltip is freed and GTK reads it again.
+   - Evidence: in the crash dump the held widget is /OxBrowserWindow/GtkTooltipWindow, not mapped; crash in gtk_widget_common_ancestor, called from handle_pointing_event (gtkmain.c). A small plain GTK program without any of our code crashes the same way: 6 of 6 when the press lands on the tooltip, 0 of 6 beside it. The same code is in GTK 4.16.12, 4.18.6, 4.20.0 and current main.
+   - It needs the pointer resting on the names: with the pointer parked elsewhere 0 of 21, with a pause of 0.3 seconds before the press 0 of 7.
+   Change: tooltips no longer take the pointer at all (empty input region on the tooltip's surface, set whenever it is created, for every window and popover). The file under the tooltip gets the press. Nothing is delayed and no press is ignored. Files: ox-app/src/tooltip_guard.rs, application/state.rs (one line), test_support/pointer.rs (test helper).
+   Visible texts: none changed.
+   Proof in the running app (X11, the form that crashed; 11 of 11 with upstream 2.1.8 and our build on the same two desktops today):
+   - Crash form: 72 tries, 0 crashes, and all 72 dropped the right file.
+   - Normal mouse drags, 0 crashes, all landed right: Details move 5 of 5, Ctrl copy 5 of 5, Shift move 5 of 5; List view 5 of 5; icon view move 5 of 5 and Ctrl copy 5 of 5; two files at once 3 of 3 (and once more in a mixed run); onto the sidebar and onto a breadcrumb 1 of 1 each; undo after them right.
+   - Wayland (Weston): 6 of 6 crash-form drags right.
+   - Tooltips still show (screenshot).
+   Unit test: a_press_on_a_tooltip_reaches_the_row_under_it (real pointer events). Fails 3 of 3 without the change, passes with it.
+   Tests run: the 24 tests with "tooltip" in their name and the 27 of drag_and_drop: all pass. fmt clean, clippy (ox-app, all targets, pedantic) clean.
+   Not tested: a real touch screen or pen; GNOME or KDE sessions.
+   Ignored first clicks: explained in part.
+   - A click on a row covered by a tooltip was lost 5 of 12 times on upstream 2.1.8 and 0 of 24 times now. Fixed by this branch.
+   - A second, separate cause remains, in upstream too (6 of 6 there, 30 of 30 here): go into a folder with the keyboard (Enter on a folder, or an address) while the pointer rests on the list, then click without moving the mouse. The click does nothing; after the smallest real mouse movement clicks work. A press that comes with a single jump right after such a step can be lost the same way (3 of 12). GTK still points at the row that was replaced. Not changed here, since it was not asked for; tell me if you want it fixed.
+
+2. transfer-honest: in progress, code written, being tested
+3. odd-names: in progress
+4. zip-comment: in progress
