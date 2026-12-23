@@ -2,12 +2,12 @@ WORKING
 Overnight bug hunt on test-combined-69 at aee62074, compared with unmodified upstream db8b53f9. Report only: no product code changed.
 Started 2026-12-23 05:15 UTC. Release build, real app as an unprivileged user under Xvfb with Openbox, throwaway homes, fictional files.
 
-CONFIRMED FINDINGS (6), most severe first
+CONFIRMED FINDINGS (7), most severe first
 
 1. A copy or move can leave a file out without a word: when the name is taken by the time its turn comes, the file is skipped and nothing says so, so the copy looks complete.
    Severity: data loss
    Steps: A) Put Report.txt, report.txt and zz.txt in a folder, select all, copy, paste into a folder on an SMB share. Only Report.txt and zz.txt arrive. No window, no message, the status bar just says 2 items selected. B) Local: copy a 150 MB file and thesis.txt to a slow disk; while the big file copies, another program creates thesis.txt in the destination. The copy ends normally, the destination has the other program's file, yours was not copied. Same with Cut (the original then stays behind, also unannounced). The originals are not touched, so the loss comes when the user trusts the copy and deletes them.
-   How often: A: 5 of 5 (3 of 3 on upstream). B: 2 of 2 copies, 1 of 1 moves.
+   How often: A: 6 of 6 (3 of 3 on upstream). B: 3 of 3 copies, 1 of 1 moves. Checked with screenshots every 0.2 s: no message at any point.
    Where: native/crates/ox-core/src/transfer/conflicts.rs:93 (Skip returns None) and engine.rs, transfer(): Err(Exists) becomes ItemOutcome::Skipped. The items land in TransferResult.skipped, which nothing in ox-app/src/window/file_ops reads for a copy or move.
    Upstream or ours: Upstream has it too.
    Suggested fix: Items skipped by the engine that the user did not answer Skip for should be asked about as a late name conflict, or at least listed at the end ("1 item was not copied: a file with that name already exists").
@@ -44,10 +44,18 @@ CONFIRMED FINDINGS (6), most severe first
    Upstream or ours: Ours: settings-in-window. On upstream typing Settings does not leave the folder, and both tabs come back (2 of 2).
    Suggested fix: Save such a tab at the last folder in its history, or save the Settings location itself. Leave out only a tab that never showed a folder.
 
-6. After a crash or kill during a paste of many files, Resume finishes the job correctly, but a hidden, empty staging folder stays in the destination for good, and a second message says the only copy of an item may be in it.
+6. Files and folders whose names are not valid UTF-8 (typical for old ZIPs and disks) are listed but cannot be opened, and the message is for programmers.
+   Severity: wrong result
+   Steps: Have a file l\xe9.txt and a folder fold\xe9r (Latin-1 bytes). Double-click the file: "Could not open the item. Percent-encoded text in the address must be valid UTF-8." Double-click the folder: a short black note with the same sentence, the folder does not open. A file with a line break in its name gives "Encoded control characters are not allowed." Copy, move, delete, undo and rename do work, so renaming first is a way out.
+   How often: File 2 of 2, folder 5 of 5 (4 of 4 on upstream), line break 1 of 1.
+   Where: native/crates/ox-core/src/location/normalise.rs (normalise refuses the address); file operations use normalise_item, which accepts it.
+   Upstream or ours: Upstream has it too.
+   Suggested fix: Open local items by path or with normalise_item. At the least say "This name contains characters that can't be read. Rename it, then open it."
+
+7. After a crash or kill during a paste of many files, Resume finishes the job correctly, but a hidden, empty staging folder stays in the destination for good, and a second message says the only copy of an item may be in it.
    Severity: looks
    Steps: Paste 2,500 small files onto a slow disk, kill the app halfway, start it again, choose Resume. All files arrive. ".winspace-transfer-....part" stays in the destination and "File operations did not finish ... an interrupted move may have left the only copy of an item there" is shown.
-   How often: 4 of 6 kills (2 of 3 moves, 2 of 3 copies). Not with a single file or a single folder.
+   How often: 6 of 11 kills (3 of 5 moves, 3 of 6 copies). Not with a single file or a single folder.
    Where: native/crates/ox-core/src/transfer/journal.rs, SAVE_INTERVAL: the journal is saved at most once a second, but every pasted file gets a staging folder of its own, so the journal names an older one than the one in use when the app stopped. Message: ox-core/src/ops/unfinished.rs, collect_leftovers.
    Upstream or ours: Upstream code, not touched by our branches; run on our build only.
    Suggested fix: When looking for leftovers, remove the engine's own staging folders that are empty (a plain rmdir can delete nothing), and show the message only for what is left.
