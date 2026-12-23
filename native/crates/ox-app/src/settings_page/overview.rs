@@ -7,8 +7,9 @@
 //! categories: "Settings" in the address bar, each category one step
 //! below it ("Settings › Appearance"). Choosing a category, with a click
 //! or with Enter, opens its page; the arrow keys move through the list,
-//! which is one Tab stop. The overview says only what the category list
-//! and the pages' own headings say already, so it adds no text.
+//! which is one Tab stop, and never open a category on their own. The
+//! overview says only what the pages' own headings say, so it adds no
+//! text.
 
 use gtk::glib;
 use gtk::prelude::*;

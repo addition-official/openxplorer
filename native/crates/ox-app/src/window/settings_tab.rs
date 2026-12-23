@@ -11,7 +11,11 @@
 //! its navigation row and its navigation pane; the address bar shows
 //! "Settings › Appearance" and can be edited; Back, Forward and Up move
 //! through the views visited and back to the folder shown before; and the
-//! search box searches the settings. The page takes the place of the
+//! search box searches the settings; a Settings tab left for another
+//! tab keeps its search. Settings has no list of categories beside a
+//! page: the overview lists them, and so does the chevron after the
+//! Settings crumb, as a folder crumb's chevron lists its subfolders
+//! (`crumb_menus.rs`). The page takes the place of the
 //! folder's files and the details pane. The command bar and the status
 //! bar hide: they are about files, and Control Panel has none.
 //!
@@ -23,6 +27,8 @@
 //! remembered (`state.settingsOrigin`), so the search index offers it
 //! first.
 
+use std::collections::HashMap;
+
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -33,7 +39,6 @@ use crate::locations::Page;
 use crate::settings_page::{index_candidates, CandidateSources, Category, SettingsView};
 
 use super::actions::plain_action;
-use super::focus_regions::Region;
 use super::session::TabId;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -48,6 +53,9 @@ pub(super) struct SettingsTabState {
     /// Quick access as the sidebar last drew it; Settings offers these
     /// folders to the search index.
     quick_access: Vec<Place>,
+    /// The settings search each Settings tab had when the user left it
+    /// for another tab, put back when the tab is shown again.
+    searches: HashMap<TabId, String>,
 }
 
 impl BrowserWindow {
@@ -62,11 +70,6 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             move |view| window.follow_settings_view(view)
-        ));
-        page.connect_left_backward(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move || window.leave_settings_backward()
         ));
         page.connect_message(
             glib::clone!(
@@ -199,15 +202,30 @@ impl BrowserWindow {
         }
     }
 
-    /// Shift+Tab on the category list: the keyboard goes to what comes
-    /// before Settings in the window, the navigation pane, or the
-    /// navigation row while that pane is hidden.
-    fn leave_settings_backward(&self) {
-        let before = [Region::Sidebar, Region::Search, Region::Address];
-        for region in before {
-            if self.region_is_reachable(region) && self.focus_region(region) {
-                return;
-            }
+    /// Keeps the settings search typed in the Settings tab in front, as
+    /// another tab is about to be shown: the search box is the window's,
+    /// and every tab shown takes it empty.
+    pub(super) fn keep_settings_search(&self) {
+        let imp = self.imp();
+        let Some(id) = imp.session.borrow().active_id() else {
+            return;
+        };
+        let open: Vec<TabId> = imp.session.borrow().tabs().iter().map(|tab| tab.id).collect();
+        let typed = self.search_box().entry().text().to_string();
+        let mut state = imp.settings_tab.borrow_mut();
+        state.searches.retain(|tab, _| open.contains(tab) && *tab != id);
+        if self.shows_settings() && !typed.trim().is_empty() {
+            state.searches.insert(id, typed);
+        }
+    }
+
+    /// Puts back the settings search tab `id` had when the user left it
+    /// for another tab, with its results, as the tab is shown again at
+    /// Settings. A folder's tab never shows it.
+    pub(super) fn restore_settings_search(&self, id: TabId) {
+        let kept = self.imp().settings_tab.borrow_mut().searches.remove(&id);
+        if let Some(text) = kept.filter(|_| self.shows_settings()) {
+            self.settings_page().restore_search(&text);
         }
     }
 
@@ -220,8 +238,10 @@ impl BrowserWindow {
         let settings = view.is_some();
         let was_shown = self.shows_settings();
         let page = self.settings_page();
-        let had_keyboard =
-            was_shown && gtk::prelude::GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(page));
+        let page_widget: &gtk::Widget = page.upcast_ref();
+        let had_keyboard = was_shown
+            && gtk::prelude::GtkWindowExt::focus(self)
+                .is_some_and(|focus| focus == *page_widget || focus.is_ancestor(page));
         let imp = self.imp();
         imp.folder_area.set_visible(!settings);
         page.set_visible(settings);

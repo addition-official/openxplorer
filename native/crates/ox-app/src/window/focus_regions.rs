@@ -310,14 +310,14 @@ impl BrowserWindow {
     }
 
     /// Whether `region` is shown and enabled.
-    pub(super) fn region_is_reachable(&self, region: Region) -> bool {
+    fn region_is_reachable(&self, region: Region) -> bool {
         let widget = self.region_widget(region);
         widget.is_mapped() && widget.is_sensitive()
     }
 
     /// Focuses the current item of `region`, else its first control;
     /// false when it has nothing to focus.
-    pub(super) fn focus_region(&self, region: Region) -> bool {
+    fn focus_region(&self, region: Region) -> bool {
         match region {
             Region::Files if self.shows_settings() => {
                 self.settings_page().take_focus();

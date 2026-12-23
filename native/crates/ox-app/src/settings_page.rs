@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The Settings page: an overview of the categories, then the categories
-//! on the left and the chosen one on the right.
+//! The Settings page: an overview of the categories, and the page of the
+//! one chosen.
 //!
 //! Settings is a location of the browsing window, shown where a folder's
 //! files are, as Windows 11 shows Control Panel in File Explorer: the
@@ -10,8 +10,7 @@
 //!
 //! Ports `renderSettingsPage`, `settingsSearch` and `appendV07Settings` in
 //! `v2.0.0:desktop/ui/app.js`, laid out as the owner asked (SET-019 and the
-//! settings mockup its note names): a list of categories, and only the
-//! chosen category on the right,
+//! settings mockup its note names): only the chosen category is shown,
 //! as flat groups of one-line rows, the details of each in an ⓘ bubble
 //! ([`info_bubble`]) and the rarely changed ones folded away. A search
 //! shows the matching settings of every category on one page of results.
@@ -35,7 +34,6 @@ mod backup;
 mod bindings;
 mod brave;
 mod building;
-mod category_row;
 mod choice_list;
 mod confirmations;
 mod default_apps;
@@ -79,7 +77,6 @@ use ox_core::search::IndexRoot;
 use ox_core::settings::Preferences;
 
 use crate::app_context::AppContext;
-use crate::locations::Page;
 
 pub(crate) use choice_list::ChoiceButton;
 pub(crate) use indexed_folders::{index_candidates, CandidateSources, IndexCandidate};
@@ -91,9 +88,6 @@ pub(crate) use row::PageWidth;
 /// Emitted when the page shows another view, for the window, which makes
 /// it the tab's location.
 const VIEW_CHANGED: &str = "view-changed";
-/// Emitted when Shift+Tab leaves the category list, for the window, which
-/// knows what comes before the page.
-const LEFT_BACKWARD: &str = "left-backward";
 /// Emitted with a message for the window's message line.
 const MESSAGE: &str = "message";
 /// Emitted with a message for the window's message line that an action
@@ -147,25 +141,13 @@ mod imp {
     use super::row::PageWidth;
     use super::search::SearchQuery;
     use super::section::SettingsSection;
-    use super::{
-        OpenedHook, PreferenceFollower, SharedHandler, FINISHED, LEFT_BACKWARD, MESSAGE, VIEW_CHANGED,
-    };
+    use super::{OpenedHook, PreferenceFollower, SharedHandler, FINISHED, MESSAGE, VIEW_CHANGED};
     use crate::app_context::AppContext;
 
     /// Private state of [`super::SettingsPage`].
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "../resources/ui/settings-page.ui")]
     pub(crate) struct SettingsPage {
-        /// "Your explorer, your way."
-        #[template_child]
-        pub(super) subtitle: TemplateChild<gtk::Label>,
-        /// The left side: the heading and the categories. The overview
-        /// lists the categories itself and hides it.
-        #[template_child]
-        pub(super) navigation: TemplateChild<gtk::Box>,
-        /// The categories.
-        #[template_child]
-        pub(super) category_list: TemplateChild<gtk::ListBox>,
         /// The window's search box, which searches the settings while
         /// Settings is in front (`SettingsPage::search_with`).
         pub(super) search_field: OnceCell<gtk::SearchEntry>,
@@ -175,6 +157,14 @@ mod imp {
         /// Set while the page shows the view of the tab's location, which
         /// is then no change to tell the window about.
         pub(super) follows_location: Cell<bool>,
+        /// How many settings of each category match the search typed.
+        pub(super) matches: RefCell<HashMap<Category, usize>>,
+        /// Set while a tab's search is put back, which leaves the keyboard
+        /// where it is.
+        pub(super) restores_search: Cell<bool>,
+        /// The row of the overview that takes the keyboard: the category
+        /// last left, the first at the start.
+        pub(super) overview_row: Cell<i32>,
         /// The overview's list of categories, once it is built.
         pub(super) overview_list: OnceCell<gtk::ListBox>,
         /// One page per category and sub-page, and the no-match page.
@@ -280,7 +270,6 @@ mod imp {
             SIGNALS.get_or_init(|| {
                 vec![
                     Signal::builder(VIEW_CHANGED).build(),
-                    Signal::builder(LEFT_BACKWARD).build(),
                     Signal::builder(MESSAGE)
                         .param_types([String::static_type()])
                         .build(),
@@ -294,7 +283,6 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "settings-page.ui");
-            self.obj().finish_template();
         }
 
         fn dispose(&self) {
@@ -328,11 +316,6 @@ glib::wrapper! {
 }
 
 impl SettingsPage {
-    /// Gives the template what it cannot express: the subtitle.
-    fn finish_template(&self) {
-        self.imp().subtitle.set_text(Page::Settings.subtitle());
-    }
-
     /// Makes `entry`, the search box of the window's navigation row, the
     /// box a settings search is typed in while Settings is in front
     /// ([`Self::set_in_front`]): the page has no search box of its own.
@@ -402,14 +385,6 @@ impl SettingsPage {
         });
     }
 
-    /// Calls `on_left` when Shift+Tab leaves the category list.
-    pub(crate) fn connect_left_backward(&self, on_left: impl Fn() + 'static) {
-        self.connect_local(LEFT_BACKWARD, false, move |_| {
-            on_left();
-            None
-        });
-    }
-
     /// Calls `show` with every message for the window's message line,
     /// and `show_finished` with those that say an action finished.
     pub(crate) fn connect_message(
@@ -443,9 +418,9 @@ impl SettingsPage {
         imp.follows_location.set(false);
     }
 
-    /// Gives the page the keyboard: the chosen category in the list, or
-    /// on the overview its first category, so arrow keys, Escape and
-    /// typing reach the page at once.
+    /// Gives the page the keyboard: on the overview its first category,
+    /// else the page shown, so arrow keys, Escape and typing reach
+    /// Settings at once.
     pub(crate) fn take_focus(&self) {
         self.build_pages_once();
         self.focus_chosen_category();
@@ -495,7 +470,6 @@ impl SettingsPage {
     pub(crate) fn fit_to_width(&self, width: PageWidth) {
         self.imp().page_width.set(width);
         self.fit_sections_to_width();
-        self.fit_navigation();
         match width {
             PageWidth::Roomy => self.remove_css_class(NARROW_CLASS),
             PageWidth::Narrow => self.add_css_class(NARROW_CLASS),

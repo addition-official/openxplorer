@@ -455,6 +455,7 @@ impl BrowserWindow {
     /// Remembers both panes of the active tab before another tab is shown,
     /// including an inactive pane scrolled without receiving focus.
     pub(super) fn save_tab_view(&self) {
+        self.keep_settings_search();
         self.save_beside_view();
         // Search results still being found again: the tab keeps where it
         // was in them.
@@ -547,6 +548,7 @@ impl BrowserWindow {
             model.select_uris(&view.selected);
         });
         self.render_navigation();
+        self.restore_settings_search(id);
         self.update_content();
         self.update_details_pane();
         self.show_pane_view_state();

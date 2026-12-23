@@ -2969,7 +2969,7 @@ msgstr ""
 msgid "Set custom permissions, create multiple shares, and set other advanced sharing options."
 msgstr ""
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
+#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
 msgid "Settings"
 msgstr ""
 
@@ -6079,7 +6079,7 @@ msgstr ""
 msgid "No settings match your search."
 msgstr ""
 
-#: crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/settings_page/overview.rs
+#: crates/ox-app/src/settings_page/overview.rs
 msgid "Settings categories"
 msgstr ""
 

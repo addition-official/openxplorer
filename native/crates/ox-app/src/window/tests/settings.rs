@@ -210,6 +210,64 @@ fn settings_in_a_split_tab_takes_the_place_of_both_panes() {
     assert!(imp.end_pane_column.is_visible(), "both panes are back");
 }
 
+/// The chevron after the Settings crumb lists the nine categories, the
+/// one shown in bold, as a folder crumb's chevron lists its subfolders;
+/// a category's chevron lists the pages its rows open, and a page that
+/// leads nowhere has no menu.
+///
+/// parity: SET-019, NAV-020
+#[gtk::test]
+fn the_settings_crumbs_chevron_lists_the_categories() {
+    use crate::window::crumb_menus::settings_menu;
+    use crate::window::menu_popover::MenuEntry;
+
+    let listed = |view: SettingsView, shown: &str| -> Vec<(String, String, bool)> {
+        let entries = settings_menu(view, shown).into_iter();
+        entries
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => {
+                    let target = item.target.and_then(|target| target.get::<String>());
+                    Some((item.label, target.unwrap_or_default(), item.emphasised))
+                }
+                MenuEntry::Divider => None,
+            })
+            .collect()
+    };
+    let categories = listed(SettingsView::Overview, "ox:settings/appearance");
+    let labels: Vec<&str> = categories.iter().map(|(label, ..)| label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "General",
+            "Appearance",
+            "Menus & shortcuts",
+            "Files & folders",
+            "ZIP & archives",
+            "Confirmations",
+            "Search",
+            "Default apps",
+            "About"
+        ]
+    );
+    assert_eq!(categories[1].1, "ox:settings/appearance");
+    let bold: Vec<&str> = categories
+        .iter()
+        .filter(|(.., bold)| *bold)
+        .map(|(label, ..)| label.as_str())
+        .collect();
+    assert_eq!(bold, ["Appearance"], "the category shown is bold");
+    let pages = listed(SettingsView::Category(Category::Search), "");
+    assert_eq!(
+        pages,
+        [(
+            "Indexed folders".to_owned(),
+            "ox:settings/search/indexed-folders".to_owned(),
+            false
+        )]
+    );
+    assert!(listed(SettingsView::Category(Category::Appearance), "").is_empty());
+}
+
 /// The search box of the navigation row searches the settings while
 /// Settings is shown, and the folder is not searched.
 ///
@@ -331,9 +389,10 @@ fn closing_the_settings_tab_shows_the_tab_before_it() {
     assert!(!test.window.shows_settings());
 }
 
-/// Settings opened again after its tab was closed starts with an empty
-/// search, and so does the Settings tab shown again: the search box is
-/// the window's, which each tab shown takes empty.
+/// A Settings tab left for another tab keeps its search: the folder's
+/// tab does not show it, and the Settings tab shown again shows the text
+/// and its results. Settings opened again after its tab was closed
+/// starts with an empty search.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -345,9 +404,13 @@ fn a_closed_settings_tab_opens_again_with_an_empty_search() {
     assert_eq!(page.search_text(), "zoom");
     test.activate("previous-tab", None);
     assert_eq!(page.search_text(), "", "the folder's tab has its own search");
-    test.activate("settings", None);
-    assert_eq!(page.search_text(), "");
-    test.window.search_settings("zoom");
+    assert!(!test.window.is_searching(), "the folder is not searched");
+    test.activate("next-tab", None);
+    assert_eq!(page.search_text(), "zoom", "a tab switch keeps the search");
+    let pages = descendants::<gtk::Stack>(&page);
+    let shown = pages.iter().find(|stack| stack.has_css_class("settings-pages"));
+    let shown = shown.and_then(gtk::Stack::visible_child_name);
+    assert_eq!(shown.as_deref(), Some("search-results"), "with its results");
 
     test.activate("close-tab", None);
     assert!(!test.window.shows_settings());

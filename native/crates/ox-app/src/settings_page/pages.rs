@@ -274,18 +274,43 @@ impl SettingsView {
         Some(named.unwrap_or(SettingsView::Overview))
     }
 
+    /// The view one step up, where Up goes: a sub-page's category, a
+    /// category's overview, and none above the overview.
+    pub(crate) const fn parent(self) -> Option<SettingsView> {
+        match self {
+            SettingsView::Overview => None,
+            SettingsView::Category(_) => Some(SettingsView::Overview),
+            SettingsView::Subpage(subpage) => Some(SettingsView::Category(subpage.category())),
+        }
+    }
+
+    /// The view's name, untranslated: "Settings" for the overview, else
+    /// the category's or the sub-page's title.
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            SettingsView::Overview => crate::i18n::message_id("Settings"),
+            SettingsView::Category(category) => category.title(),
+            SettingsView::Subpage(subpage) => subpage.title(),
+        }
+    }
+
+    /// The glyph before the view's name in the address bar's menus: the
+    /// category's own, and for a sub-page its category's.
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            SettingsView::Overview => Icon::Settings,
+            SettingsView::Category(category) => category.icon(),
+            SettingsView::Subpage(subpage) => subpage.category().icon(),
+        }
+    }
+
     /// The key and title of every category and sub-page, for the titles
     /// and crumbs of their locations.
     pub(crate) fn page_titles() -> Vec<(String, String)> {
-        let title_of = |view: SettingsView| {
-            let title = match view {
-                SettingsView::Overview => return None,
-                SettingsView::Category(category) => category.title(),
-                SettingsView::Subpage(subpage) => subpage.title(),
-            };
-            Some((view.as_str().to_owned(), ox_core::i18n::gettext(title)))
-        };
-        Self::all().filter_map(title_of).collect()
+        Self::all()
+            .filter(|view| *view != SettingsView::Overview)
+            .map(|view| (view.as_str().to_owned(), ox_core::i18n::gettext(view.title())))
+            .collect()
     }
 
     /// The view whose page is called `key`, or `None` for another name.
@@ -303,8 +328,7 @@ impl SettingsView {
         Self::all().find(|view| view.as_str() == key)
     }
 
-    /// The category the list highlights for this view; none on the
-    /// overview.
+    /// The category this view belongs to; none on the overview.
     pub(crate) const fn category(self) -> Option<Category> {
         match self {
             SettingsView::Overview => None,
