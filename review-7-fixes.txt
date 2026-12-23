@@ -1,0 +1,7 @@
+WORKING
+Fixes for overnight-review-7.txt, one branch per section, all started from upstream main.
+
+1. drag-crash: in progress
+2. transfer-honest: not started
+3. odd-names: not started
+4. zip-comment: not started
