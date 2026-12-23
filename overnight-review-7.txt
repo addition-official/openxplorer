@@ -1,4 +1,4 @@
-WORKING
+DONE
 Overnight bug hunt on test-combined-69 at aee62074, compared with unmodified upstream db8b53f9. Report only: no product code changed.
 Started 2026-12-23 05:15 UTC. Release build, real app as an unprivileged user under Xvfb with Openbox, throwaway homes, fictional files.
 
@@ -78,6 +78,8 @@ CONFIRMED FINDINGS (9), most severe first
 
 SUSPICIONS, NOT REPRODUCED
 
+- Two-hour run of random input (10,236 actions, one process, no crash, no freeze): at the end an empty Gallery window in full screen, with the details pane on, redrew itself without pause and used a whole processor core (85 to 100%); closing that window dropped it to about 10%. Seen once. Not reproduced in fresh windows, also with that run's settings (default, details pane, full screen, three sizes).
+- The same process grew from 258 MB to 1.5 GB with 21 windows and many tabs open. After every window was closed it still held 1.3 GB and 27 folder watchers, so some closed windows or tabs were probably never freed. Not reproduced by closing windows in 15 different states (tabs, search, rename, media, full screen, Settings and more): watchers always went back to 2 and memory stayed at about 185 MB. "Keep OpenXplorer ready" holds such memory for up to 30 minutes after the last window closes.
 - Typing in the address bar right after Paste: when the progress window opens, about half a second later, it takes the keyboard. The rest of the typed text is lost and the address bar goes back to breadcrumbs (10 of 22 tries while 1,000 to 2,500 files were copied). Stray Enter or Space in the progress window does nothing. Depends on the window manager (seen with Openbox). Windows behavior not checked.
 - Once each, not reproduced on purpose: after New folder failed in a tab whose parent folder had just been renamed in another tab, the next Ctrl+L did not take the keyboard, so the typed text went to the file list and Enter opened the selected folders (3 of 3 in that exact sequence, 0 of 7 in simpler ones).
 - Two deletes of the same path within one second: Undo brought back the older file first (1 of 2). The second Undo brought back the other; nothing was lost. The Recycle Bin stores whole seconds.
@@ -108,6 +110,7 @@ WHAT WAS COVERED
 - Every finding of upstream origin that was tried on 2.1.4 is in it too. No bug caused by the speed changes was found.
 - Editing inside ZIP, 7z and TAR: paste in, rename, delete; what stays in the archive was compared before and after. Password-protected archives and TARs with hard links are refused with a clear message.
 - Two random keyboard and mouse runs of 25 minutes each (7,357 actions, files changing underneath): no crash, no freeze over 1.5 s.
+- Memory and CPU: a fixed cycle of tabs, search, preview, Settings and copies went from 278 MB to 374 MB in 62 rounds (32 minutes), most of it early on. An idle window used about 0.1% CPU. With no window the app stayed at 187 MB and about 0.1% CPU and ended by itself after 30 minutes, as designed; two hours without a window is therefore not possible. The two-hour run of random input is under the suspicions.
 
 WHAT WAS NOT COVERED
 
