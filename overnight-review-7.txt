@@ -9,15 +9,15 @@ CONFIRMED FINDINGS (8), most severe first
    Steps: A) Put Report.txt, report.txt and zz.txt in a folder, select all, copy, paste into a folder on an SMB share. Only Report.txt and zz.txt arrive. No window, no message, the status bar just says 2 items selected. B) Local: copy a 150 MB file and thesis.txt to a slow disk; while the big file copies, another program creates thesis.txt in the destination. The copy ends normally, the destination has the other program's file, yours was not copied. Same with Cut (the original then stays behind, also unannounced). The originals are not touched, so the loss comes when the user trusts the copy and deletes them.
    How often: A: 6 of 6 (3 of 3 on upstream). B: 3 of 3 copies, 1 of 1 moves. Checked with screenshots every 0.2 s: no message at any point.
    Where: native/crates/ox-core/src/transfer/conflicts.rs:93 (Skip returns None) and engine.rs, transfer(): Err(Exists) becomes ItemOutcome::Skipped. The items land in TransferResult.skipped, which nothing in ox-app/src/window/file_ops reads for a copy or move.
-   Upstream or ours: Upstream has it too.
+   Upstream or ours: Upstream has it too. Already in 2.1.4 (A: 3 of 3).
    Suggested fix: Items skipped by the engine that the user did not answer Skip for should be asked about as a late name conflict, or at least listed at the end ("1 item was not copied: a file with that name already exists").
 
 2. Dragging a file crashes the app when the pointer arrives on the file and presses in the same instant, as touch, a pen, remote desktop or scripted input does.
    Severity: crash
    Steps: Open a folder with files in Details view. With the pointer outside the list, let it jump onto a file name and press at once (xdotool mousemove X Y mousedown 1), move to a folder in the list within about half a second, release. The app dies with a segmentation fault or "corrupted double-linked list"; Ctrl or Shift makes no difference. With a mouse that visibly moves over the window first, or rests on the file for 4 ms or more before the press, it did not happen.
-   How often: About 7 of 10: 12 of 18 without a rest, 0 of 45 with a rest or a moving pointer. 8 of 8 on upstream with Ctrl held. The files were never harmed: the drop had not started.
+   How often: About 7 of 10: 12 of 18 without a rest, 0 of 45 with a rest or a moving pointer. 14 of 14 on upstream. The files were never harmed: the drop had not started.
    Where: In GTK 4.14.5: gtkwidget.c:13253 gtk_widget_set_active_state, called from gtkmain.c:1497 handle_pointing_event, on a widget that was freed while the button was still down. The drag starts in native/crates/ox-app/src/window/file_drag.rs (begin_file_drag); which of our widgets goes away there was not found. Tested on X11 only.
-   Upstream or ours: Upstream has it too.
+   Upstream or ours: Upstream has it too. Already in 2.1.4 (8 of 8), so not from the speed changes. Not on Wayland (Weston): 0 of 9.
    Suggested fix: Keep the pressed row and its cells alive until the button is released or the drag ends, for example by delaying any rebuild of rows or drag icon to an idle callback after drag-end. A run under AddressSanitizer or valgrind would name the widget.
 
 3. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
@@ -25,7 +25,7 @@ CONFIRMED FINDINGS (8), most severe first
    Steps: Make Trip with one.txt, two.txt and a subfolder readonly (mode 0555) holding ticket.txt. Cut Trip, paste it into a folder on another file system, click "Copy, then remove originals". The window says "An unexpected error is keeping you from moving the folder ... Error 0x80070005: Access is denied." The destination now holds a full copy and the original is still there. In a larger folder (35 entries) 29 originals were already removed, so neither the message nor the source shows where the files are. Then press Ctrl+Z: this move is not undone; the previous action is (an older copy offered "Undo copy?").
    How often: 5 of 5 (2 of 2 on upstream).
    Where: native/crates/ox-app/src/window/file_ops/failure_dialog.rs:203 (error_code_line keeps only the text after the last ": ", which drops "The item was copied to ..., but the original could not be removed. Check the copy, then delete the original."); the engine's message is at ox-core/src/transfer/engine.rs:1269. The missing Undo step: engine.rs, transfer_to returns before result.landed is filled. By reading, other messages of the same kind that name a kept backup or a leftover staging folder lose their location in the same way.
-   Upstream or ours: Upstream has it too.
+   Upstream or ours: Upstream has it too. Already in 2.1.4 (2 of 2).
    Suggested fix: For FailureCause::NeedsAttention show the engine's whole message instead of the shortened code line. Record the published copy so Undo knows about it.
 
 4. Copying a folder to an SMB share fails as a whole when it contains two names that differ only in capitals; none of its files arrive and the message names the folder, not the two files.
@@ -41,7 +41,7 @@ CONFIRMED FINDINGS (8), most severe first
    Steps: In Documents/Work/Letters put "letter one.txt", "letter two.txt" and a file whose name is not valid UTF-8 (such as bad-\xe9.txt from an old Windows ZIP) or contains a line break. Start the app, open Work, search "letter": only the folder Letters is found, neither letter. The status bar says "1 item - Cached" and an empty search says "No cached matches"; nothing says that a folder was left out (only Settings > Search shows it). Second form, while the app runs: copy a folder holding such a file plus "bill new.txt" into Documents; "bill new.txt" and other files that arrived in the same moment are not found, and live updating of all of Documents changes to "Offline / incomplete checks".
    How often: First form 3 of 3, 0 of 1 without the odd file. Second form 3 of 3.
    Where: native/crates/ox-core/src/search/policy.rs:272 (IndexScope::admit: normalise(&item.uri)? rejects the whole batch for one name); called from crawl.rs:307 and the live updates.
-   Upstream or ours: Upstream has it too (1 of 1). It affects the local folders indexed by default: Desktop, Documents, Downloads, Pictures, Music, Videos.
+   Upstream or ours: Upstream has it too (1 of 1). It affects the local folders indexed by default: Desktop, Documents, Downloads, Pictures, Music, Videos. Already in 2.1.4 (1 of 1).
    Suggested fix: Leave out only the item whose address cannot be normalized and keep the rest of the batch. When a root is incomplete, say so in the results or search the disk directly as well.
 
 6. With "Reopen my tabs" on, a folder tab in which you went to Settings is gone after a restart, together with its folder and its Back history.
