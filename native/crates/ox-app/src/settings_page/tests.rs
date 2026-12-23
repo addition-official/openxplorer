@@ -2001,7 +2001,7 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         },
         NewSwitch {
             category: Category::DefaultApps,
-            title: "Keep Open/Save dialogs modal on GNOME (like Windows)",
+            title: "Block the app while its Open/Save dialog is open, on GNOME (like Windows)",
             key: "modalDialogsOnGnome",
             default: false,
         },
