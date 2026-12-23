@@ -1,9 +1,26 @@
 DONE
 
-Branch: settings-in-window (fork), head 5cf500446f069f13a22de3ef9d6967a35083982f
+Branch: settings-in-window (fork), head 86d3453845764601db580978b9d3570cee5c1bfe
 Five commits on upstream main e01fe604: bfb0b8d6, a79b8cff, 36004dc9 (third round), 622c7ef4 (click-away fix for the Settings page), 5446e66b (the hint as a teaching tip). No pull request opened.
 The two side requests are done and reported in their own files: search-box-click-away.txt and open-save-dialog-wording.txt.
 Latest commit 5cf50044 (after 5446e66b): the teaching tip's pointer.
+Latest commit 86d34538: session restore of a folder tab that was at Settings.
+
+==== 86d34538: A FOLDER TAB AT SETTINGS WAS LOST ON RESTART ====
+Confirmed as reported: saved_session dropped every tab whose location was Settings, so with "Reopen my tabs when OpenXplorer starts" on, a folder tab taken to Settings did not come back.
+- A tab at Settings (overview, category or sub-page) is now saved at the last location before Settings in its Back history, with the history up to that point, and is restored there. Its scroll position and selection in that folder are not saved (the tab was not showing it).
+- A tab that never showed anything but Settings is left out. Settings itself is not restored.
+- A tab opened with Ctrl+, or the gear is marked as opened for Settings and left out while it shows Settings, although Back in it leads to the folder it was opened from; that folder does not come back twice. Once the user takes that tab to a folder (address bar, a place, the crumb menu) it is an ordinary folder tab; Back to the folder and saving there already saved it as a folder tab before.
+- Active tab: counted among the tabs kept. When the tab in front is left out, the last tab kept before it is in front (the first tab if there is none).
+- Known edge: Ctrl+, pressed while a folder tab is at Settings shows that tab again, as "an open Settings tab is shown again" says; it opens no tab of its own then.
+UNIT TESTS (new, in session_restore.rs): folder tab at Settings; folder tab at a Settings category; Ctrl+, tab left out and the tab in front; a Settings-only first tab before the tab in front; a window with only Settings saves nothing.
+PASS  session_restore, window::tests::settings and tab_sessions tests: 27 passed. cargo fmt --check and clippy (workspace, all targets, -D warnings) pass.
+REAL INPUT (1x dark, Xvfb, throwaway home, "Reopen my tabs" on; tabs: Documents, and a second tab at Pictures):
+PASS  Second tab: type Settings, open Appearance, close the window with its Close button, start again: Documents and Pictures return, Pictures in front.
+PASS  Second tab at Settings again, wait for the periodic save, kill -9 the app, start again: Documents and Pictures return, Pictures in front.
+PASS  Ctrl+, tab in front, close the window, start again: Documents and Pictures return; no Settings tab and no third folder tab.
+Not tested: 2x and light (no drawing involved), several windows, a split tab at Settings by real input.
+
 
 ==== 5cf50044: THE TIP'S POINTER ====
 - The pointer is a triangle 14 px wide and 7 px tall at 1x (28 by 14 at 2x), with the bubble's fill and the bubble's border on its two slanted edges, joined to the bubble's top edge under the magnifier.
