@@ -300,6 +300,8 @@ impl BrowserWindow {
             Region::Search => self.search_box().clone().upcast(),
             Region::Commands => self.command_bar().clone().upcast(),
             Region::Sidebar => self.sidebar().clone().upcast(),
+            // Settings is shown where the files are, and is their region.
+            Region::Files if self.shows_settings() => self.settings_page().clone().upcast(),
             Region::Files => self.pane_on(PaneSide::Start).clone().upcast(),
             Region::EndPane => self.pane_on(PaneSide::End).clone().upcast(),
             Region::Details => self.details_pane().clone().upcast(),
@@ -317,6 +319,11 @@ impl BrowserWindow {
     /// false when it has nothing to focus.
     fn focus_region(&self, region: Region) -> bool {
         match region {
+            Region::Files if self.shows_settings() => {
+                self.settings_page().take_focus();
+                gtk::prelude::GtkWindowExt::focus(self)
+                    .is_some_and(|focus| focus.is_ancestor(self.settings_page()))
+            }
             Region::Files | Region::EndPane => {
                 let side = if region == Region::Files {
                     PaneSide::Start

@@ -6,14 +6,13 @@
 //! Each test opens a window on the standard fixture with Settings in front
 //! and drives the page as the user would: choosing categories, typing a
 //! search, and clicking, switching and choosing options. The window-level
-//! behaviour (the tab, "Back to files", Ctrl+,) is tested in
+//! behaviour (the tab, its locations, Back, Ctrl+,) is tested in
 //! `window::tests::settings`.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::settings::{ContextMenu, Settings, Theme};
 
-use super::category_row::CategoryRow;
 use super::choice_list::ChoiceList;
 use super::pages::{Category, SettingsView, Subpage};
 use super::row::SettingRow;
@@ -57,6 +56,9 @@ impl SettingsTest {
         let test = TestWindow::open(&fixture.uri());
         test.activate("settings", None);
         let page = settings_page_of(&test);
+        // Settings opens on its overview; the tests start on its first
+        // category, as a click on it there does.
+        page.show_view(SettingsView::Category(Category::General));
         page.build_every_page();
         Self { test, page, fixture }
     }
@@ -91,8 +93,8 @@ impl SettingsTest {
     /// The category pages shown now: every one with matches among the
     /// search results, else the chosen one.
     fn shown_sections(&self) -> Vec<SettingsSection> {
-        if self.page.imp().search_entry.text().is_empty() {
-            let category = self.page.view().category();
+        if self.page.imp().search_entry().text().is_empty() {
+            let category = self.page.view().category().expect("a category is shown");
             return vec![self.page.category_section(category)];
         }
         let results = self.result_categories().into_iter();
@@ -117,28 +119,12 @@ impl SettingsTest {
         cards.into_iter().any(|card| card.is_visible())
     }
 
-    /// The categories the list shows now: none while it is hidden.
-    fn listed_categories(&self) -> Vec<Category> {
-        if !self.page.imp().category_list.is_visible() {
-            return Vec::new();
-        }
-        let rows = self.page.category_rows().into_iter();
-        let listed = rows.filter(WidgetExt::is_child_visible);
-        listed.map(|row| row.category()).collect()
-    }
-
     /// The categories whose matches the search results show, in order.
     fn result_categories(&self) -> Vec<Category> {
         let shown = Category::ALL.into_iter();
         shown
             .filter(|category| self.page.category_section(*category).get_visible())
             .collect()
-    }
-
-    /// The category the list shows as chosen.
-    fn chosen_category(&self) -> Option<Category> {
-        let chosen = self.page.imp().category_list.selected_row();
-        chosen.and_downcast::<CategoryRow>().map(|row| row.category())
     }
 }
 
@@ -193,8 +179,13 @@ fn a_window_builds_its_settings_rows_when_settings_is_first_shown() {
 
     test.activate("settings", None);
 
+    assert_eq!(
+        page.view(),
+        SettingsView::Overview,
+        "Settings opens on its overview"
+    );
+    page.show_view(SettingsView::Category(Category::General));
     assert!(!descendants::<SettingRow>(&page).is_empty());
-    assert_eq!(page.view(), SettingsView::Category(Category::General));
 }
 
 /// A window whose first tab is Settings, as `OPENXPLORER_START=ox:settings`
@@ -210,25 +201,34 @@ fn a_window_started_at_settings_shows_its_rows() {
     assert!(page.is_mapped());
 }
 
-/// The navigation column of `settingsDialog`: the heading, its subtitle,
-/// the search box, the categories and "Back to files".
+/// The overview of `settingsDialog`'s navigation column: the heading, its
+/// subtitle and every category by name with what it holds; the settings
+/// search is the window's search box. Settings has no column of its own
+/// beside a page.
 ///
 /// parity: SET-003
 #[gtk::test]
-fn the_navigation_column_names_the_page_its_search_and_categories() {
-    let settings = SettingsTest::open();
-    let imp = settings.page.imp();
-    let heading = descendants::<gtk::Label>(&settings.page)
+fn the_overview_names_the_page_and_its_categories() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("settings", None);
+    let page = settings_page_of(&test);
+    assert_eq!(page.view(), SettingsView::Overview);
+    let texts: Vec<String> = descendants::<gtk::Label>(&page)
         .into_iter()
-        .find(|label| label.has_css_class("settings-heading"))
-        .expect("the column has a heading");
-    assert_eq!(heading.text(), "Settings");
-    assert_eq!(imp.subtitle.text(), "Your explorer, your way.");
+        .filter(WidgetExt::is_mapped)
+        .map(|label| label.text().to_string())
+        .collect();
+    assert_eq!(texts[..2], ["Settings", "Your explorer, your way."]);
+    for category in Category::ALL {
+        assert!(texts.iter().any(|text| text == category.title()), "{texts:?}");
+        assert!(texts.iter().any(|text| text == category.lead()), "{texts:?}");
+    }
+    assert_eq!(page.overview_rows().len(), Category::ALL.len());
     assert_eq!(
-        imp.search_entry.placeholder_text().as_deref(),
+        page.imp().search_entry().placeholder_text().as_deref(),
         Some("Search settings")
     );
-    assert_eq!(settings.listed_categories(), Category::ALL);
     let titles: Vec<&str> = Category::ALL.iter().map(|category| category.title()).collect();
     assert_eq!(
         titles,
@@ -244,8 +244,6 @@ fn the_navigation_column_names_the_page_its_search_and_categories() {
             "About"
         ]
     );
-    let back = descendants::<gtk::Label>(&imp.back_button.get());
-    assert!(back.iter().any(|label| label.text() == "Back to files"));
 }
 
 /// parity: SET-019
@@ -255,38 +253,47 @@ fn choosing_a_category_shows_only_that_category() {
     let pages = &settings.page.imp().pages;
     assert_eq!(pages.visible_child_name().as_deref(), Some("general"));
 
-    let default_apps = settings
+    settings
         .page
-        .category_list_row(Category::DefaultApps)
-        .expect("the list has Default apps");
-    settings.page.imp().category_list.select_row(Some(&default_apps));
+        .show_view(SettingsView::Category(Category::DefaultApps));
 
-    assert_eq!(
-        settings.page.view(),
-        SettingsView::Category(Category::DefaultApps)
-    );
     assert_eq!(pages.visible_child_name().as_deref(), Some("default-apps"));
     let shown_pages = descendants::<gtk::ScrolledWindow>(&pages.get())
         .into_iter()
         .filter(|page| page.is_child_visible() && page.is_visible() && page.is_mapped());
     assert_eq!(shown_pages.count(), 1, "one category at a time");
+    assert!(
+        descendants::<gtk::ListBox>(&settings.page)
+            .iter()
+            .all(|list| !list.is_mapped()),
+        "no list of categories beside the page"
+    );
 }
 
+/// The arrow keys on the overview only move through the categories: a
+/// category opens with Enter or a click, so each visit is one step of
+/// Back.
+///
 /// parity: SET-019
 #[gtk::test]
-fn arrow_keys_move_through_the_categories() {
-    let settings = SettingsTest::open();
-    let list = &settings.page.imp().category_list;
-    // Tab moves keyboard focus onto the chosen category first.
-    let chosen = list.selected_row().expect("a category is chosen");
-    assert!(chosen.grab_focus());
+fn arrow_keys_on_the_overview_move_without_opening_a_category() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("settings", None);
+    let page = settings_page_of(&test);
+    let rows = page.overview_rows();
+    let list = rows[0].parent().and_downcast::<gtk::ListBox>().expect("a list");
+    assert!(rows[0].grab_focus());
+
     list.emit_move_cursor(gtk::MovementStep::DisplayLines, 1, false, false);
-    assert_eq!(settings.page.view(), SettingsView::Category(Category::Appearance));
     list.emit_move_cursor(gtk::MovementStep::DisplayLines, 1, false, false);
-    assert_eq!(
-        settings.page.view(),
-        SettingsView::Category(Category::MenusAndShortcuts)
-    );
+
+    assert!(rows[2].has_focus(), "Down moves to the next category");
+    assert_eq!(page.view(), SettingsView::Overview, "and opens none");
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings"));
+
+    rows[2].emit_by_name::<()>("activate", &[]);
+    assert_eq!(page.view(), SettingsView::Category(Category::MenusAndShortcuts));
 }
 
 /// A search and the category and rows it shows.
@@ -336,8 +343,6 @@ fn the_search_filters_rows_across_every_category() {
     ];
     for case in cases {
         settings.page.search(case.typed);
-        assert_eq!(settings.listed_categories(), Category::ALL, "{}", case.typed);
-        assert_eq!(settings.chosen_category(), None, "{}", case.typed);
         assert_eq!(settings.result_categories(), case.categories, "{}", case.typed);
         assert_eq!(settings.shown_rows(), case.shown, "{}", case.typed);
     }
@@ -427,7 +432,7 @@ fn enter_on_a_status_card_match_jumps_to_the_card() {
     let settings = SettingsTest::open();
     settings.page.search("refresh all");
 
-    settings.page.imp().search_entry.emit_activate();
+    settings.page.imp().search_entry().emit_activate();
 
     let section = settings.page.category_section(Category::Search);
     let card = descendants::<StatusCard>(&section)
@@ -446,8 +451,6 @@ fn a_search_that_matches_nothing_says_so() {
     let imp = settings.page.imp();
     assert_eq!(imp.match_count().text(), "No matching settings");
     assert_eq!(imp.pages.visible_child_name().as_deref(), Some("no-matches"));
-    assert_eq!(settings.listed_categories(), Category::ALL);
-    assert_eq!(settings.chosen_category(), None);
 }
 
 /// `win.default-file-explorer` names its category, so it shows all of
@@ -466,9 +469,8 @@ fn default_file_explorer_during_a_search_shows_all_of_default_apps() {
         SettingsView::Category(Category::DefaultApps)
     );
     let imp = settings.page.imp();
-    assert_eq!(imp.search_entry.text(), "", "the search is emptied");
+    assert_eq!(imp.search_entry().text(), "", "the search is emptied");
     assert_eq!(imp.pages.visible_child_name().as_deref(), Some("default-apps"));
-    assert_eq!(settings.listed_categories(), Category::ALL);
     let every_row = settings.page.category_section(Category::DefaultApps).rows();
     assert_eq!(settings.shown_rows().len(), every_row.len());
 }
@@ -479,7 +481,7 @@ fn default_file_explorer_during_a_search_shows_all_of_default_apps() {
 #[gtk::test]
 fn typing_on_the_page_starts_a_settings_search() {
     let settings = SettingsTest::open();
-    let capture = settings.page.imp().search_entry.key_capture_widget();
+    let capture = settings.page.imp().search_entry().key_capture_widget();
     assert_eq!(capture, Some(settings.page.clone().upcast()));
 }
 
@@ -491,15 +493,13 @@ fn typing_on_the_page_starts_a_settings_search() {
 ///
 /// parity: SET-019, SET-004, ACC-006
 #[gtk::test]
-fn typing_on_the_category_list_moves_the_keyboard_into_the_search() {
+fn typing_on_the_page_moves_the_keyboard_into_the_search() {
     let settings = SettingsTest::open();
-    let entry = settings.page.imp().search_entry.get();
+    let entry = settings.page.imp().search_entry().clone();
     settings.page.focus_chosen_category();
-    wait_until("the category list to have the keyboard", || {
+    wait_until("the page to have the keyboard", || {
         settings
             .page
-            .imp()
-            .category_list
             .state_flags()
             .contains(gtk::StateFlags::FOCUS_WITHIN)
     });
@@ -523,10 +523,9 @@ fn enter_in_the_search_jumps_to_the_first_match() {
     settings.page.show_view(SettingsView::Category(Category::About));
     settings.page.search("network interval");
 
-    settings.page.imp().search_entry.emit_activate();
+    settings.page.imp().search_entry().emit_activate();
 
     assert_eq!(settings.page.view(), SettingsView::Category(Category::Search));
-    assert_eq!(settings.chosen_category(), None, "the search goes on");
     let row = settings.row("Check network and unwatched folders every");
     assert!(row.has_css_class("jump-target"));
     let focus = GtkWindowExt::focus(&settings.test.window).expect("a control has focus");
@@ -542,11 +541,10 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
         .show_view(SettingsView::Category(Category::Appearance));
     settings.page.search("zoom");
 
-    settings.page.imp().search_entry.emit_stop_search();
+    settings.page.imp().search_entry().emit_stop_search();
 
-    assert_eq!(settings.page.imp().search_entry.text(), "");
+    assert_eq!(settings.page.imp().search_entry().text(), "");
     assert!(!settings.page.imp().match_count().is_visible());
-    assert_eq!(settings.listed_categories(), Category::ALL);
     assert_eq!(
         settings.shown_rows(),
         [
@@ -1299,9 +1297,9 @@ fn escape_on_a_subpage_returns_to_its_category() {
         .page
         .show_view(SettingsView::Subpage(Subpage::Troubleshooting));
     assert_eq!(
-        settings.chosen_category(),
+        settings.page.view().category(),
         Some(Category::DefaultApps),
-        "Default apps stays chosen in the list"
+        "the page belongs to Default apps"
     );
 
     let stepped = settings.page.step_back();
@@ -1646,54 +1644,36 @@ fn the_dragging_help_says_alt_creates_shortcuts() {
     assert!(!text.contains("Alt to choose"), "{text}");
 }
 
-/// The category list is one Tab stop, as Windows 11 Settings' list is:
-/// real Tab from a category goes on to "Back to files" and Shift+Tab back
-/// to the search, without opening another category. GTK's list box took
-/// Tab as Down, so each Tab opened the next category until the list
-/// ended.
+/// Real Enter on a category of the overview opens it. The search box
+/// hears every key pressed on the page before the page's own widgets do,
+/// Enter too, so the page opens the category the keyboard is on itself.
 ///
-/// parity: ACC-016
+/// parity: SET-019, ACC-016
 #[gtk::test]
-fn tab_leaves_the_category_list_without_opening_another_category() {
+fn enter_on_a_category_of_the_overview_opens_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    // Before the window opens, which a new pointer would put away.
     let mut pointer = crate::test_support::pointer::Pointer::connect();
     test.activate("settings", None);
     let page = settings_page_of(&test);
-    let list = page.imp().category_list.get();
-    wait_until("Settings shows", || list.is_mapped());
-    let chosen = list.selected_row().expect("a category is chosen");
-    chosen.grab_focus();
+    assert_eq!(page.view(), SettingsView::Overview);
+    let rows = page.overview_rows();
+    let appearance = rows[1].clone();
+    wait_until("the overview shows", || appearance.is_mapped());
+    appearance.grab_focus();
     let (x, y) = crate::test_support::pointer::screen_point(&mut pointer, &test.window, (4.0, 4.0), (8, 8));
-    // The keyboard follows the pointer on the private display. It rests on
-    // the window's edge, where no widget has a tooltip: left over a row, it
-    // stayed where later tests' windows show the navigation pane's
-    // tooltips.
     pointer.move_to(x, y);
-    wait_until("the category has the keyboard", || chosen.has_focus());
+    wait_until("the category has the keyboard", || appearance.has_focus());
 
-    pointer.tap_key(gtk::gdk::Key::Tab);
-    let back = page.back_to_files_button();
-    wait_until("Tab moves on to Back to files", || back.has_focus());
-    assert_eq!(
-        list.selected_row().as_ref(),
-        Some(&chosen),
-        "no other category opened"
-    );
+    pointer.tap_key(gtk::gdk::Key::Return);
 
-    chosen.grab_focus();
-    pointer.hold_key(gtk::gdk::Key::Shift_L);
-    pointer.tap_key(gtk::gdk::Key::Tab);
-    pointer.let_go_key(gtk::gdk::Key::Shift_L);
-    let search = page.imp().search_entry.get();
-    wait_until("Shift+Tab goes back to the search", || {
-        search.has_focus() || search.focus_child().is_some()
+    wait_until("Enter opens Appearance", || {
+        page.view() == SettingsView::Category(Category::Appearance)
     });
     assert_eq!(
-        list.selected_row().as_ref(),
-        Some(&chosen),
-        "no other category opened"
+        test.window.current_uri().as_deref(),
+        Some("ox:settings/appearance"),
+        "the category is the tab's location"
     );
 }
 
@@ -1795,14 +1775,6 @@ fn the_settings_keys_work_with_caps_lock_or_num_lock_on() {
         "Right is taken"
     );
     assert!(light.is_active(), "and chooses the next card");
-
-    let list = settings.page.imp().category_list.get();
-    let chosen = list.selected_row();
-    assert!(
-        press(&capture_keys(&list), gtk::gdk::Key::Tab),
-        "Tab leaves the list, rather than GTK's list box taking it as Down"
-    );
-    assert_eq!(list.selected_row(), chosen, "no other category opened");
 }
 
 /// "Icons from Windows icon files" is off by default with no file chosen;

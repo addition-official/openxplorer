@@ -155,10 +155,10 @@ SCENES = (
           Picture(start=SNAPSHOT_PATH),
           (Target('Documents', 'documents', 'Back to Documents', tooltip=DOCUMENTS, kind='button'),
            HOME)),
-    Scene('settings', 'Settings', 'Settings open in a tab: appearance, search and indexing, '
-          'default apps, windows and tabs.',
+    Scene('settings', 'Settings', 'Settings open in a tab, shown like a folder: appearance, '
+          'search and indexing, default apps, windows and tabs.',
           Picture(settings='appearance'),
-          (Target('Back to files', 'home', 'Back to files', kind='button'),)),
+          (HOME,)),
 )
 
 

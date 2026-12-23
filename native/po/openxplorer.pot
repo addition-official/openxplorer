@@ -214,10 +214,6 @@ msgstr ""
 msgid "Running actions"
 msgstr ""
 
-#: crates/ox-app/resources/ui/search-box.ui
-msgid "Search filenames and paths"
-msgstr ""
-
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Cache this folder"
 msgstr ""
@@ -236,18 +232,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/search-info-strip.ui
 msgid "Search information"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Back to files"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Search settings"
-msgstr ""
-
-#: crates/ox-app/resources/ui/settings-page.ui
-msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/resources/ui/status-bar.ui
@@ -2985,7 +2969,7 @@ msgstr ""
 msgid "Set custom permissions, create multiple shares, and set other advanced sharing options."
 msgstr ""
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
+#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
 msgid "Settings"
 msgstr ""
 
@@ -3383,7 +3367,7 @@ msgstr ""
 msgid "Install updates without asking for a password could not be changed."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/settings_page/about.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Keyboard shortcuts"
 msgstr ""
 
@@ -4851,7 +4835,7 @@ msgstr ""
 msgid "Folder Options"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/settings_page/pages.rs
 msgid "Folder sizes"
 msgstr ""
 
@@ -5531,7 +5515,7 @@ msgstr ""
 msgid "Folder to cache"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/indexed_folders.rs crates/ox-app/src/settings_page/indexing.rs
+#: crates/ox-app/src/settings_page/indexed_folders.rs crates/ox-app/src/settings_page/indexing.rs crates/ox-app/src/settings_page/pages.rs
 msgid "Indexed folders"
 msgstr ""
 
@@ -6093,6 +6077,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/navigation.rs
 msgid "No settings match your search."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/overview.rs
+msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
@@ -9794,6 +9782,14 @@ msgstr ""
 
 #: crates/ox-app/src/window/saved_search.rs
 msgid "Search saved to the navigation pane"
+msgstr ""
+
+#: crates/ox-app/resources/ui/search-box.ui crates/ox-app/src/window/search_box.rs
+msgid "Search filenames and paths"
+msgstr ""
+
+#: crates/ox-app/src/window/search_box.rs
+msgid "Search settings"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

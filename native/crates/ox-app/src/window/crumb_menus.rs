@@ -26,6 +26,7 @@ use ox_core::location::{same_location, ArchiveLocation, NETWORK_URI, PC_URI, TRA
 use crate::folder_view::sorting::SortKey;
 use crate::icons::Icon;
 use crate::locations::Page;
+use crate::settings_page::SettingsView;
 
 use super::menu_popover::{MenuEntry, MenuItem, MenuPopover};
 use super::window_action::WindowAction;
@@ -138,6 +139,24 @@ pub(super) fn subfolder_menu(folders: &[Subfolder], parent: &str, shown: &str) -
     entries
 }
 
+/// The menu of the Settings pages one step below `view`, the one at
+/// `shown` in bold: the categories below the overview, each with its
+/// glyph, and below a category the pages its rows open. A page that
+/// leads nowhere has none, and so no menu.
+pub(super) fn settings_menu(view: SettingsView, shown: &str) -> Vec<MenuEntry> {
+    let below = SettingsView::all().filter(|page| page.parent() == Some(view));
+    below
+        .map(|page| {
+            let uri = page.uri();
+            let label = ox_core::i18n::gettext(page.title());
+            let item = MenuItem::with_text_target(&label, page.icon(), WindowAction::GoTo, &uri)
+                .without_action_picture();
+            let emphasised = same_location(&uri, shown);
+            MenuItem { emphasised, ..item }.into()
+        })
+        .collect()
+}
+
 /// The top-level places, as the chevron after the location icon lists
 /// them: Home (at `home_uri`), This PC, Network and the Recycle Bin, the
 /// place the crumbs start at (`first_crumb`) in bold. Windows lists its
@@ -235,6 +254,12 @@ impl BrowserWindow {
 
     /// Lists `folder`'s subfolders and opens their menu under its crumb.
     fn show_subfolder_menu(&self, folder: String, shown: String) {
+        // Settings lists its categories, and a category the pages its
+        // rows open, as a folder lists its subfolders.
+        if let Some(view) = SettingsView::from_uri(&folder) {
+            self.popup_crumb_menu(&folder, settings_menu(view, &shown), true);
+            return;
+        }
         let show_hidden = self.shows_hidden_files();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]

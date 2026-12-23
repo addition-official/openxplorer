@@ -91,9 +91,10 @@ pub(crate) struct BrowserWindow {
     /// New, the edit commands, Sort, View, More, appearance and Details.
     #[template_child]
     pub(super) command_bar: TemplateChild<CommandBar>,
-    /// The workspace, or the Settings page on the Settings tab.
+    /// What a folder shows beside the navigation pane: its files and the
+    /// details pane. Hidden while the tab is at Settings.
     #[template_child]
-    pub(super) surfaces: TemplateChild<gtk::Stack>,
+    pub(super) folder_area: TemplateChild<gtk::Box>,
     /// The split between the sidebar and the folder and details panes
     /// (`.sidebar-resizer`).
     #[template_child]

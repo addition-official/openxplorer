@@ -261,7 +261,7 @@ fn ctrl_l_alt_d_the_chevron_and_blank_space_edit_the_whole_address() {
 
 /// parity: NAV-026
 #[gtk::test]
-fn the_settings_tab_has_no_address_to_edit() {
+fn the_settings_tab_edits_its_address_like_a_folder() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.activate("settings", None);
@@ -271,7 +271,9 @@ fn the_settings_tab_has_no_address_to_edit() {
 
     test.activate("location", None);
 
-    assert_eq!(test.window.address_bar().mode(), AddressMode::Crumbs);
+    let address = test.window.address_bar();
+    assert_eq!(address.mode(), AddressMode::Entry);
+    assert_eq!(address.entry().text().as_str(), "Settings");
 }
 
 /// Alt+D and Ctrl+L always select the address bar, as Explorer's
