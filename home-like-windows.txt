@@ -1,0 +1,107 @@
+STATUS: DONE
+HEAD: home-like-windows e85b25716cde74e55f32dbd1dcdc19cb4518eb9f
+QUESTION: none
+NOTE: The three new review findings on PR #316 are fixed test-first (tests fcb0dff, fix e85b257), pushed without rebase or force push.
+PASS review 2-1 (favorites by canonical address): a_favorite_is_added_and_removed_by_its_gio_address (ox-core) and a_favorite_with_parentheses_is_known_and_removed_by_its_gio_address (app) do not compile on 6f25ab4 (no favorite_key or Preferences::is_favorite) and pass on e85b257; adding, removing, the file menu and Home's rows now compare the canonical form, user names stripped
+PASS review 2-2 (Favorites list): favorites_rows_come_at_once_and_their_dates_only_when_shown does not compile on 6f25ab4 (no read counter) and passes on e85b257: rows are drawn at once from their addresses, no date is read while Recent is shown, each date is read on its own once Favorites shows, and the reads are cancelled when Home is drawn again
+PASS review 2-3 (Compact view tiles): compact_view_draws_quick_access_tiles_closer does not compile on 6f25ab4 (test helper) and passes on e85b257: tiles 60 px high, 48 in Compact view
+PASS captures: home-like-windows-{1x,2x}-{light,dark}-quick-access-compact.png (tools/native_capture.py capture(), fictional /home/demo); Recent shows its empty note there because the demo's recent dates are older than the desktop's default 30-day limit, which Recent honors
+PASS checks after the fixes: home_page 23/23, sidebar 69/69, address 81/81, context_menu 53/53, settings_page 106/106, compact_density 2/2, landing 28/28, ox-core settings 126/126; clippy pedantic, rustfmt, parity check, i18n check, public-data audit. check.py not re-run in full this round
+PASS merge a119690: conflicts in navigation.rs (place_titled keeps main's Recycle Bin and this branch's home_location() for Home) and context_menu.rs (favorite_fact kept beside main's shift_f10_menu_style); both sides kept
+PASS Shift+F10 on Home: tiles and rows open the file list's menu (the right-click style, the classic menu only with main's 'Shift+F10 opens the classic menu'), as This PC does after main's change; new test shift_f10_on_a_home_item_opens_the_file_lists_menu
+PASS main's new ctrl_t_opens_a_tab_from_* tests (3) expected the home folder; on this branch a new tab opens Home (the Home page by default), so they now expect home_location(); they pass (9/9 text_field_tab_keys)
+PASS regenerated: i18n extract (no change), sync-docs (no change); i18n check, sync-docs --check, parity check, rustfmt, clippy pedantic, public-data audit pass
+PASS touched suites on the branch build: home_page 20/20, sidebar 69/69, address 80/80, context_menu 53/53, text_field_tab_keys 9/9, settings_page 106/106 (settings rows and count tests), empty_folder_look 11/11
+FAIL check.py (all 81 executables plus doctests, run to the end): everything passed except ox_app 6 and ox_core 27 tests. Compared by name with unchanged main a119690 built here: the 9 admin_copy and 2 sandboxed-thumbnailer tests fail the same on main; the 18 admin_delete parent_path tests fail only because this checkout is owned by root (they pass on main's tester-owned checkout, and did on a tester-owned checkout of this branch before); a_long_note_wraps_inside_the_pane failed once in the full run and passes alone on the branch (11/11) and on main; the 3 ctrl_t tests are fixed above (6f25ab4). check.py was not re-run after 6f25ab4, a test-only change
+PASS review 1 (P1, Recent privacy): recent_lists_nothing_while_the_desktop_remembers_no_recent_files fails before the fix (Recent still listed the file with GNOME's remember-recent-files off) and passes after; recent_follows_the_desktops_privacy_policy (off, maximum age, undated) passes
+PASS review 2 (P1, no per-frame polling): home_leaves_the_window_idle_and_still_follows_its_width failed before the fix (36 frames in 600 ms on an unchanged page); after it, 2 frames once the lists have filled, and a narrower window still gets fewer tiles per row
+PASS review 3 (P1, normal activation): a_favorite_opens_as_a_double_click_in_its_folder_does fails before the fix (a desktop link favorite timed out instead of opening its folder) and passes after; rows now go through the double-click steps (read again, mount or sign in first, links, Item Not Found)
+PASS review 4 (P2, fold saving): folding_both_sections_at_once_saves_both fails before the fix (only one key saved) and passes after
+PASS review 5 (P2, favorites): favorites_keep_only_canonical_locations fails before the fix (the whole list was dropped) and passes after: canonical file, smb and remote addresses kept, user names stripped, passwords, other schemes, virtual places and relative paths left out
+PASS review checks: home_page 19/19, opening 21/21, activation 6/6, recent_privacy 2/2, context_menu 53/53, settings_page 105/105, landing 28/28, sidebar 28/28, ox-core settings 124/124; clippy pedantic, rustfmt, parity check, i18n check, sync-docs --check, public-data audit
+PASS spacing test-first: home_is_spaced_as_windows_11_home failed on 5f84eb1 (helper missing; then measured: pills to headers 32, headers to row 36, Name 70 px in, heading to tile name 31, tiles to pills 10, chevron 16 px in); passes on 6249148 with every metric within its slack
+PASS spacing measured in the test (1600x1000 window): row pitch 36; pills to headers 51±3; headers to first row 50±3; Name to Date accessed 484±2; Date accessed to File location 298±2; Name 90±4 from the pane; row icons under Name, names 36±4 right of them; row date and location under their headers ±1; tile height 60; heading to first tile name 37±4; tiles to pills 45±4; chevron 30±4 from the pane; tile folder 92±4 from the pane; status bar 'N items' = tiles + rows
+PASS columns narrow: the_columns_narrow_name_first (484/298/300 while they fit, Name narrows to 140, then the others to 90)
+PASS real input 1x dark (xdotool, 1920x1040 window): spacing as above on screen; Recent double-click opens the real file (mock app); Favorites pill; Compact view rows closer; 670 px window: one tile per row and all three columns in view, nothing clipped
+PASS touched suites: home_page 14/14, landing 28/28, status_bar 11/11, selection 57/57, compact_density 2/2, narrow_windows 4/4; clippy pedantic, rustfmt, parity check, i18n check, public-data audit
+PASS capture: home-like-windows-1x-dark-home-windows-spacing.png (tools/native_capture.py capture(), 1440x900, default settings, fictional /home/demo)
+NOT BUILT resizable columns (Windows' column headers can be dragged); widths are Windows' starting widths
+PASS deb29 test-first: the_address_bars_home_opens_the_home_page fails on fb1ff90 at run time (timed out waiting for the Home page from a typed Home; the chevron's Home led to the home folder; the old chevron test also expected the folder); passes on 5f84eb1
+PASS deb29 real-pointer test (XTEST, isolated display): a_real_click_on_the_home_row_opens_the_home_page_whatever_else_the_settings_hold, three cases: no settings file, an empty settings file, other keys (startupFolder ox:pc, showHidden, showFullPath) without homeOpensFolder; Home page shown and the Home row selected. It passes on fb1ff90 too: the reported bug did not reproduce
+PASS deb29 merge check: fb1ff90 merged locally with main fbd14cbc (3 keep-both conflicts in context_menu.rs, context_menu/entries.rs, redesign.rs test), debug build: xdotool click on the Home row opens the Home page with startupFolder ox:pc and with an empty settings file
+PASS deb29 real input 1x dark (xdotool, 5f84eb1): settings with startupFolder ox:pc, showHidden, no homeOpensFolder: starts on This PC; Home row click opens the Home page; typing Home in the address bar opens the Home page
+PASS deb29 touched suites: home_page 12/12, address_bar 27/27, address_input 21/21, crumb_menus 2/2, opening 21/21, history 13/13, navigation 11/11, sidebar 68/68; clippy pedantic, rustfmt
+NOTE merging into main fbd14cbc conflicts (keep both sides): ItemFacts gained is_recent on main and favorite here; the redesign test comment names both SRCH-046 and HOME-012 rows (its added-rows count may need main's row too)
+PASS layout test-first: a_quick_access_tile_shows_its_name_its_location_and_a_pin, the_list_has_name_date_accessed_and_file_location_columns, the_file_location_is_the_folder_from_home_down fail to compile on 1468ea2; pass on fb1ff90
+PASS touched suites after the layout: home_page 10/10, landing (This PC) 28/28, context_menus 26/26; clippy pedantic, rustfmt, parity check, i18n check, public-data audit
+PASS real input 1x dark (xdotool): tiles 284 px apart across, 60 down, three lines with Home and the pin; pills; header Name / Date accessed / File location; rows 36 px apart; Recent double-click opens the real file (mock app); row menu; Favorites pill shows Notes.md with Date accessed and Documents; Quick access folds; a tile opens its folder
+PASS capture: home-like-windows-1x-dark-home-windows-layout.png (tools/native_capture.py capture(), default settings, fictional /home/demo)
+NOT CONFIRMED tile emblem: Windows draws standard folders with their own full-colour folder icons; here the yellow folder carries the folder's coloured glyph (compare in the VM)
+NOT CONFIRMED accent pill text colour in dark: the app uses its accent token's text colour (dark text on light blue); the manager's note says white text (compare in the VM)
+NOT CONFIRMED Date accessed for Favorites: the file's access time (Linux relatime may update it only daily); Recent uses the desktop's recent-list time
+PASS default test-first: home_is_windows_home_by_default_and_the_setting_opens_the_home_folder and a_files_menu_adds_it_to_favorites_while_home_shows_them fail to compile on 739a1e2; pass on 1468ea2
+PASS touched suites after the new default: whole ox_app test binary run (11 tests that expected the home folder on Home or a file menu without Add to Favorites were updated: NAV-012/015/038, TAB-001 style ones now turn the setting on first, TAB-042 and TAB-023 and the classic file menu expect the new default; all 11 then pass), home_page 6/6, settings redesign 10/10, ox-core settings 120/120, ox-core integration_* 7 binaries all pass, ox-app display_scale and launch pass; the 2 sandboxed-thumbnailer tests still fail as on main
+PASS clippy (pedantic) and rustfmt after the new default
+PASS real input 1x dark, default settings: a new window opens the Home page; Recent double-click opens the real file (mock app); Quick access folds by click; Favorites tab lists the favorite; Alt+Home and Ctrl+T open the Home page
+PASS real input 1x dark: Settings > General > Start up > "Open the home folder on Home" switched on by click (homeOpensFolder saved); Alt+Home then opens the home folder, titled Home and highlighted as on main
+PASS capture at default: home-like-windows-1x-dark-home-default.png (tools/native_capture.py capture(), no Home setting)
+NOTE earlier PASS lines below were taken while the page was opt-in (homeSections); the page's behavior is unchanged, only the default moved
+PASS test-first: window/tests/home_page.rs (7 tests) fails to compile on upstream main 086aa19 (no home_sections preference, no home_page module); all 7 pass on the branch
+PASS Home opens with Quick access and the Recent / Favorites switcher (navigation pane Home row, Alt+Home, new tab, typed home:) (xdotool, 1x light; smoke 1x/2x light/dark normal/compact)
+PASS option off: Home still opens the home folder (test the_option_turns_home_into_quick_access_recent_and_favorites)
+PASS Quick access folds/unfolds by click on its heading (all 8 combinations)
+PASS Quick access folds by Left, unfolds by Right on the heading (xdotool, 1x light; Right unfold in all 8 combinations)
+PASS Recent/Favorites folds/unfolds by click on its chevron and by Left/Right (xdotool 1x light; test)
+PASS folded state saved as homeFolded and kept after F5 (settings file checked; test)
+PASS Quick access: Pin to Quick access from a folder's right-click menu adds its tile (and the navigation pane row)
+PASS Quick access: Unpin from Quick access from the tile's menu removes the tile and the row ("Unpinned. The folder was not deleted.")
+PASS Quick access: double-click on a tile opens the folder; middle-click opens it in a background tab
+PASS Quick access: right-click menu is the pin's menu (Open, Open in new tab, Open in new window, Open in Terminal, Open folder with…, Cache this folder for search, Edit…, Unpin from Quick access, Previous versions, Properties)
+PASS Favorites: Add to Favorites from a file's menu in Documents adds it (settings favorites checked), listed under Favorites
+PASS Favorites: double-click opens the real file in the mock app (opened.log)
+PASS Favorites: Remove from Favorites from the row's menu removes it; empty state shown
+PASS Recent: fictional recently used files (recently-used.xbel) listed newest first from GVfs recent:///
+PASS Recent: double-click opens the real file in the mock app (opened.log shows Documents/Report.txt), in all 8 combinations
+PASS Recent: Open file location opens Documents with Report selected
+PASS Recent: right-click menu has Open, Open file location, Add to Favorites, Copy as path, Properties (all 8 combinations)
+PASS Recent: list follows the desktop's recent list as it changes (test a_recent_file_opens_the_real_file_and_its_location needs it)
+NOT BUILT Recent: Remove from list (not documented by Microsoft)
+PASS empty states: Quick access "Folders you pin to Quick access show here.", Recent "Files you open recently show here.", Favorites "Files you add to Favorites show here." (xdotool, fictional empty home; captures)
+PASS keyboard: Down from heading to tiles, arrows within tiles, Down from last row to the shown tab, Right/Left switch Recent/Favorites, Down to rows, Up back to tab and to Quick access's last tile, focus ring visible
+PASS keyboard: Tab moves heading -> each tile in turn (as on This PC) -> chevron -> tab -> list (note: Tab stops at every tile)
+PASS Back/Forward to and from Home (Alt+Left/Alt+Right; titles and page checked); Back puts focus on the Quick access heading
+PASS F5 on Home draws it again, keeping folded sections
+PASS narrow window 670 px: tiles reflow to one per row, page scrolls to Recent
+PASS 1x and 2x, light and dark, normal and Compact view (smoke pass with xdotool in all 8 combinations; captures in all 8)
+PASS search box disabled on Home, as on This PC
+PASS rustfmt --check
+PASS clippy (CONTRIBUTING.md pedantic command, Rust 1.92.0)
+PASS python3 native/parity/check.py (HOME-012 to HOME-016 added, done, with parity markers)
+PASS python3 native/tools/i18n.py check (template regenerated)
+PASS python3 tools/audit-public-data.py
+FAIL python3 native/tools/check.py (run with python3 = 3.12 through a wrapper that keeps going past failing executables, 78 executables plus doctests): ox_app 2149 passed, 3 failed: a_sandboxed_thumbnailer_runs_within_its_limits and a_sandboxed_thumbnailer_sees_only_its_item (fail the same on unchanged upstream main once bubblewrap is installed) and every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages (caused by the new Settings row; fixed in 739a1e2, the redesign tests then pass: 10 of 10); ox_core lib 27 failed: the 9 admin_copy tests also fail on unchanged upstream main here (no folder only the test user can change), and the other 18 (admin_delete parent_path) fail only because this checkout is owned by root; built from a tester-owned worktree of the branch, ox_core lib has only the same 9 failures as main; integration_file_chooser exited with status 133 once (flaky, see notes). Everything else passed, doctests included. Not re-run after 739a1e2 (test-only change), to save usage.
+PASS captures: home-like-windows-{1x,2x}-{light,dark}-<case>[-compact].png, cases home, quick-access, recent, favorites, folded, quick-access-menu, recent-menu, favorites-menu, file-menu-add-to-favorites, empty, empty-favorites (88 pictures; tools/native_capture.py capture() with the snapshot hook, fictional demo home; the hook's select= step was taught to select Home's tiles, rows, tabs and heading)
+
+NOT CONFIRMED, check in the VM (Windows 11 Home, current build):
+- Layout and sizes: are Quick access items tiles (size, icon size, columns), how tall are Recent/Favorites rows, spacing between sections.
+- Order on screen: Quick access first, then the Recent/Favorites/Shared tabs? Which tab is selected when Home opens?
+- Recent: which columns (Name, Date modified, Location, Activity?), their order, how many files are listed, whether folders appear.
+- Exact wording of the file menu items that add and remove a favorite ("Add to Favorites" / "Remove from Favorites"?) and where they sit in the compact and classic menus.
+- Does Recent's menu have "Remove from list" (or "Remove from Recent")? What else is in Recent's and Favorites' row menus besides Open file location?
+- Are frequent folders still shown in Home's Quick access (Microsoft documents it only for Windows 10)?
+- Section headings: is there a chevron, a count "(N)", a line to the right? Can the tab area itself be folded?
+- Empty-state text for an empty Quick access, Recent and Favorites (the app uses its own sentences).
+- Does a single click open a Quick access item on Home, or a double-click?
+- Keyboard: does Tab stop at each tile or jump between sections? What do arrows do across sections?
+- Home in a narrow window (about 670 px): how tiles and the list reflow.
+- Search on Home (Microsoft: "Recent and pinned files displayed in Home are now searchable", build 22593): what typing in the search box on Home searches. Not built: search stays disabled on Home.
+- The Recommended section (shown for some accounts instead of Quick access): not built.
+
+CONFLICT (owner decision kept as default; Windows behavior noted):
+- NAV-038: Home opens the real home folder vs Windows 11 Home page: DECIDED by the user, Windows Home page is the default, home folder behind "Open the home folder on Home" (PR asks the maintainer).
+- NAV-038 / LOOK icon note: the home folder's tab and first crumb stay titled "Home" as on main (DECIDED by the user); the Home page is also "Home".
+- Pin to Quick access takes folders only (pinEntries: "Only folders and network shares can be pinned.") vs Windows 22557 extending Pin to Quick access to files (which became Favorites): kept; Favorites has its own Add to Favorites / Remove from Favorites commands.
+- HOME-011 note: showing recent files on Home "would be a new feature for the owner to schedule": built only behind the option.
+- HOME-001: This PC's Tab stops at every tile; Home does the same for consistency (Windows not confirmed).
+
+Environment notes: xdotool and bubblewrap were not installed; I installed them with apt (bubblewrap is needed by tools/native_capture.py). With bubblewrap installed, the two sandboxed-thumbnailer tests fail (same on unchanged upstream main). The container's python3 is 3.13, under which ox-core location_fixture_drift fails (same on unchanged upstream main); check.py was run with python3 = 3.12. integration_file_chooser once exited with status 133 (GLib critical in a_refused_call_is_an_error) and passed in the run before and 3 of 3 times alone: flaky, not in code this branch touches.

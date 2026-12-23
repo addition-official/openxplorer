@@ -1,0 +1,860 @@
+STATUS: DONE
+HEAD: icons-explorer-map-complete 16b34708 (one commit on upstream AKolenda/openxplorer main 197cbfd2)
+QUESTION: none.
+NOTE: Round 21. The Explorer-folder map now follows Windows' own rules as read from FileExplorerExtensions.dll by the PC manager workflow. A menu row looks up its window action first, so rows sharing an icon get Windows' own picture (Expand/Collapse group rows and the navigation pane's section Expand/Collapse, Open on a folder, Open file location = windows.openwith as Windows' openfilelocation draws it), then its icon. The Details pane toggle now draws windows.previewpane and the Preview pane toggle windows.readingpane (swapped from the names, as Windows' toggles are). Without the folder nothing changes, apart from one leftover: our own Details pane glyph is still the outline with the filled pane in the accent, while Windows' previewpane picture has three lines; say if the fallback should get lines too.
+NOTE: Tests (icon tests only): explorer_icons 6/6 (new a_rows_action_picks_its_own_picture), icons:: 57/57, menu_popover 21/21, windows_icon_files 4/4, group_headings 4/4; clippy on ox-app clean; parity/check.py passes. tools/check.py's workspace clippy fails on Duration lints in ox-core files this commit does not touch (background_portal.rs, email_portal.rs, wallpaper_portal.rs, network/prompts.rs).
+MAP (round 21). Rule: a menu row takes the picture of the window action it runs (first table), else its icon's (second table); "no Windows file" keeps our icon.
+By action (menu rows):
+collapse-group | windows.collapse.svg
+expand-group | windows.expand.svg
+collapse-all-groups | windows.collapseall.svg
+expand-all-groups | windows.expandall.svg
+toggle-sidebar-section (Expand) | windows.expand.svg
+toggle-sidebar-section (Collapse) | windows.collapse.svg
+open (on a folder) | windows.openfolder.svg
+open-file-location / open-file-location-of | windows.openwith.svg
+file-name-extensions | windows.showfileextensions.svg
+mount-disk-image | windows.mount.svg
+format-drive | windows.diskformat.svg
+open-as-administrator | RunAsAdmin.svg
+send-to | windows.sendto.svg
+restore-all-items | windows.recyclebin.restoreall.svg
+change-app | windows.openwith.svg
+open-window | windows.opennewwindow.svg
+sort | windows.sortbycolumn.svg
+By icon (command bar, View menu and button, pane buttons, menu rows):
+Icon::Add | windows.newitem.svg
+Icon::Cut | windows.cut.svg
+Icon::Copy | windows.copy.svg
+Icon::ClipboardPaste | windows.paste.svg
+Icon::Rename | windows.rename.svg
+Icon::Share | Windows.ModernShare.svg
+Icon::Delete | windows.ribbondelete.svg
+Icon::ArrowSort | SortBy.svg
+Icon::Grid | View.svg
+Icon::FolderAdd | newfolder.svg
+Icon::Link | link.svg
+Icon::FolderZip | Windows.Zip.Action.svg
+Icon::RotateLeft | windows.rotate270.svg
+Icon::RotateRight | windows.rotate90.svg
+Icon::SetAsBackground | windows.setdesktopwallpaper.svg
+Icon::ArrowEject | windows.eject.svg
+Icon::MapNetworkDrive24 | windows.mapnetworkdrive.svg
+Icon::DisconnectNetworkDrive24 | windows.disconnectnetworkdrive.svg
+Icon::AddNetworkLocation24 | windows.addnetworklocation.svg
+Icon::TextDescription | windows.iconsize.details.svg
+Icon::ViewExtraLarge | windows.iconsize.extralarge.svg
+Icon::ViewLarge | windows.iconsize.large.svg
+Icon::ViewMedium | windows.iconsize.medium.svg
+Icon::ViewSmall | windows.iconsize.smallicon.svg
+Icon::TextColumnTwo | windows.iconsize.list.svg
+Icon::AppsListDetail | windows.iconsize.tile.svg
+Icon::ContentView | windows.iconsize.content.svg
+Icon::ArrowAutofitHeight | windows.compactmode.svg
+Icon::PanelLeft | windows.navpane.svg
+Icon::PanelRight | windows.previewpane.svg
+Icon::PanelRightGallery | windows.readingpane.svg
+Icon::CheckboxChecked | windows.selectioncheckboxes.svg
+Icon::Eye | windows.showhiddenfiles.svg
+Icon::ArrowUndo | windows.undo.svg
+Icon::ArrowRedo | windows.redo.svg
+Icon::SelectAll24 | windows.selectall.svg
+Icon::SelectNone24 | windows.selectnone.svg
+Icon::InvertSelection24 | windows.invertselection.svg
+Icon::Options24 | windows.folderoptions.svg
+Icon::OpenInNewTab | windows.opennewtab.svg
+Icon::OpenInNewWindow | windows.opennewwindow.svg
+Icon::OpenWith | windows.openwith.svg
+Icon::CopyAsPath | windows.copyaspath.svg
+Icon::Wrench | windows.properties.svg
+Icon::Info | windows.properties.svg
+Icon::WindowConsole | windows.powershell.run.svg
+Icon::Pin | windows.pintohome.svg
+Icon::Unpin | windows.unpinfromhome.svg
+Icon::Star | windows.pintohomefile.svg
+Icon::ShowMoreOptions | expandtoclassic.svg
+Icon::ArrowClockwise | windows.refresh.svg
+Icon::Filter | windows.ribbonfiltercommand.svg
+Icon::ExtractAll | windows.compressedfile.extract.svg
+Icon::TextBulletList | windows.groupbycolumn.svg
+Icon::ArrowCounterclockwise | windows.recyclebin.restoreitems.svg
+Icon::DeleteDismiss | windows.recyclebin.empty.svg
+Icon::Dismiss | windows.close.svg
+Icon::Dismiss16 | windows.searchclosetab.svg
+Icon::SearchSettings | SearchAdvancedOptions.svg
+Address bar root:
+Icon::Home | addressbar.home.svg
+Icon::Desktop | addressbar.desktop.svg
+Icon::Image | addressbar.gallery.svg
+Icon::GlobeDesktop | addressbar.network.svg
+No Windows file (our icon stays): Back, Forward, Up, See more (...), the New caret, Settings, the search box glyph, Open on a file, Open file location in a new tab/window, Expand to current folder, Folders first, Show all folders, Browse folders, Larger/Smaller/Reset text size, the appearance choices, Privacy, Mail recipient, Bluetooth device, Desktop (create shortcut), Compare files, Duplicate, Text Document/Bitmap image (New), Calculate folder size(s), Analyse disk usage, Mount volume, Restore previous versions, Cache this folder for search, Select items matching..., Scroll to the folder shown, Move here, Minimize/Maximize/Restore (window menu), Condensed dates, Size column(s) to fit, Service actions, OpenXplorer settings, Open in Disks, network discovery help.
+PR TEXT: pr-icons-map.md at this branch's root.
+NOTE: Round 20, the matcher's results wired in one commit. The status bar toggles draw shell32 51681 (Details) and 51685 (Large icons) at 16 px; their twins 62998/63008 scored worse and are no longer used; the current view's gray square stays. Delete confirmations (Delete File, Delete Folder, Delete Multiple Items) show shell32 16777, the page with a red cross, beside the question (new role DeleteConfirmation); the bundled warning stays without icon files. Confirmed and unchanged: Home 51380, Gallery 51586, Documents 112, Pictures 113, Music 108, Videos 189, Downloads 184, This PC 109, Network 25, ZIP 174, generic file 2, text 102, image 132; kept as planned: Folder 3, FolderWithFiles 162, FolderBack 5, OpticalDrive 56, Drive 32, and every row without coordinates.
+NOTE: Desktop kept at imageres 183. The matcher's best was 110 (8.4), but I do not have imageres to compare the two at 16 px, and 183 is what Windows 11's Desktop DefaultIcon names (round 9). Please compare them on the user's PC; if the navigation pane shows 110, it is one line in roles.rs.
+NOTE: Tests (touched only): ox-core windows_icons 8/8; windows_icon_files 4/4 (the toggles at 16 px and the delete confirmation's picture, on synthetic files); user_icons 2/2; delete_confirm 1/1; permanent 6/6; message_box 4/4; dialog:: 14/14; icons_from_windows_icon_files 1/1. parity/check.py passes; tools/check.py and clippy only show their pre-existing findings (menu_popover.rs DrawingArea; home_page.rs and tests/nav_tree.rs lints).
+ROUND 19e
+NOTE: Round 19, Windows Explorer's own command pictures (LOOK-034; LOOK-032 was taken). Settings > Appearance > File icons has a new row "Windows Explorer icons folder" (Choose folder..., Clear) under the symbol font; only the path is stored (explorerIcons), nothing is bundled or copied. While Icons from Windows icon files is on, the folder's contrast-standard/theme-dark, contrast-standard/theme-light, contrast-black and contrast-white are listed off the main thread (names in any case; the Assets folder above images is accepted too) and the picture of the look drawn is used: theme-dark/theme-light by the app's appearance, contrast-black (dark) / contrast-white (light) in high contrast, redrawn when either changes. Pictures keep their own colors (two-tone accent included; our accent overlay steps aside) and are drawn at 16 px in the app's square, crisp at the window scale. Missing, damaged (not one svg element), unreadable or over 256 KiB pictures keep the app's icon. Without the folder nothing changes.
+NOTE: Where: command bar buttons, the View button and View menu, every menu row with a glyph (command_image / accented_image), the Details pane button, and the address bar's root. Not changed: navigation pane places, Home tiles, Settings, classic (legacy) menus, the navigation buttons.
+NOTE: Also changed so each command can take its own picture: new roles ViewMedium, ViewSmall (Medium/Small icons used Desktop and Grid, shared with other places) and ExtractAll (Extract all used Compress to's FolderZip); the item menu's Rotate left/right now use the RotateLeft/RotateRight roles (were ArrowCounterclockwise/ArrowClockwise, shared with Restore and Refresh); the "..." menu's Unpin from Quick access uses Icon::Unpin (was Icon::Pin).
+NOTE: Checked locally, not committed: all 252 mapped files (63 commands x 4 looks) of the user's FileExplorerAssets render through GDK's SVG loader once nested as the app nests them; contact sheets were sent in chat only. The user's FileExplorerAssets copy stays outside the repository (/tmp) and will be deleted at the end of this round.
+NOTE: Tests run (touched modules only): explorer_icons 5/5 (synthetic folder, made-up square pictures, four looks by color), settings_page:: 133/133 (new the_explorer_icons_folder_row_says_what_the_folder_draws), ox-core settings:: 151/151, command_bar 62/62, address_bar 40/40, menu_popover 21/21, windows_icon_files 4/4, view_styles 19/19, place_menus 11/11, sidebar:: 43/43, tab_menu 4/4, context_menus 27/28 as root (the permission test passes as nobody, 1/1), icons:: 55/56 (high_contrast_paints_the_place_glyphs_in_the_text_colour, the flake origin/test-combined-61 has too). parity/check.py passes; tools/check.py only fails on menu_popover.rs:2238/2288 (pre-existing). Clippy: only home_page.rs:431 and tests/nav_tree.rs:307, pre-existing. The .pot was regenerated; no .po file touched.
+NOTE: Commands that still have no picture from the folder: Back, Forward, Up (navigation buttons; Windows draws them from the font), See more (...), the New button's caret, Settings, the search box's glyph, Open, Open file location (windows.shortcut.opencontaining exists, but our row uses the generic folder icon), File name extensions (windows.showfileextensions exists, our row uses the generic document icon), Expand / Collapse in the navigation pane's menu (windows.expand/collapse exist, our rows use generic chevrons), Browse folders, Folders first, Larger/Smaller/Reset text size, the appearance choices, Privacy, Mail recipient, the Sort menu's field rows and the Search options rows (both drawn without glyphs by the app's own menu design, SRCH-046). Files in the folder no command of ours uses yet: print, RunAsAdmin, PinToStartScreen, windows.unpinfromstartscreen, windows.sendto, windows.pasteshortcut, windows.mount, windows.burn.action, windows.discimage.burn, windows.diskformat, windows.install, windows.cleanup, windows.openfolder, windows.sortbycolumn, windows.searchoption*/searchfilter*, windows.customizemenu and others. Say which of these should get their own role.
+NOTE: Round 19e, two requests from the PC manager workflow. (1) Status bar view toggles: with Windows icon files on they draw shell32 groups by resource ID, Details 51681 (else 62998) and Large icons 51685 (else 63008), at Windows' 16 px (our own glyphs stay at 18 px without the files); the current view's gray square stays behind. New roles StatusBarDetails and StatusBarLargeIcons. NOT DONE: which pair Windows uses in dark versus light. I do not have shell32, so I cannot compare the bitmaps; the first of each pair is used whatever the theme. Tell me which group is dark and which is light and I will pick by appearance. Tests: windows_icon_files 4/4 (the toggles show the synthetic file's pictures at 16 px and go back to our glyphs when off), ox-core windows_icons 8/8, user_icons 2/2. panes_layout's the_status_bar_view_buttons_are_flat... fails, but it fails the same way on 0434c84e, before this change.
+NOTE: (2) Batch plan: icons-wanted.tsv at this branch's root lists 55 icon spots that do not come from the Explorer SVG folder. Columns: role | where | ref | x | y | w | h | size | current_source. role is our ox_core IconRole name (the roles the Windows files draw), or a name marked "no role yet". x/y/w/h is the ink box of Windows' icon in that ref at 1x, measured by script from a window I placed by eye. "none" means no reference shows that spot. Known caveats: the Local Disk tile in ref-25 is Windows' drive with its logo, which we deliberately do not draw. The CD tile is the empty drive. The .pdf rows show Edge's app-registered icon, not a DLL icon. The Home Recent rows measure 16-17 x 22 px, so I listed them at 24. The Delete File dialog's page-with-a-red-cross is not drawn by any role yet.
+NOTE: Round 19d, from the PC manager workflow's coordination: Pass 10 wires Home's Filter button to Icon::Filter on home-tests-fix, so this branch no longer touches the button (its funnel from round 19c is taken back out). Icon::Filter keeps its map here: with the Explorer folder, windows.ribbonfiltercommand.svg. That is my pick for Home's Filter, a command-bar command, over SearchFilter.svg, which I take to be the search box's; I picked it from the names and my earlier contact sheet, and could not open the files again, so please confirm on the user's PC. Swapping it is one line in explorer_icons.rs (command_file). The Details pane's two-tone fix stays here. Tests: home_filter 3/3, explorer_icons 5/5, the Details look test 1/1.
+NOTE: Round 19c, deb 61 reports via the PC manager workflow. (1) Home's Filter had no glyph at all: its button was built with only the label and the chevron (the code said no funnel was bundled). It now shows Icon::Filter before the label like every command: the font's Filter funnel U+E71C with the symbol font; with the Explorer folder windows.ribbonfiltercommand.svg (the command bar's funnel; SearchFilter.svg is the search box's, and windows.ribbonselectedfiltercommand.svg is the filled one for an active filter, not used yet); else the bundled filter_20_regular lines. (2) The Details button with the pane open tinted its whole glyph in the accent (a CSS rule). Now, as Windows' windows.readingpane: the outline in the text color, and the divider and the filled pane in the accent (#4cc2ff dark, the two-tone token), drawn as panel_right_20_regular with panel_right_20_filled over it clipped to the pane, only while the pane is open; one color while closed. With the symbol font the button no longer takes DockRight U+E90D, which is one color. With the Explorer folder the picture is windows.readingpane.svg (Details pane); windows.previewpane.svg (lines in the pane) stays the Preview pane's. I chose these from the file names and the contact sheet I made before deleting the user's folder; I can no longer open the files, so please confirm on the user's PC.
+NOTE: panel_right_20_filled was added byte for byte from the pinned @fluentui/svg-icons 1.1.343 (tarball SHA-1 checked), listed in SOURCES.md with its SHA-256, awaiting the owner's review.
+NOTE: Tests: the_command_bar_keeps_its_right_group_and_shows_details_as_selected (now checks the outline is not accent, the pane part is #4cc2ff and hides when closed), home_filter 3/3 (the funnel is first), command_bar 62/62, explorer_icons 5/5, windows_icon_files 4/4, tooltips 9/9, icons:: 55/56 (known flake). accessibility 23/25: alt_alone_moves_the_keyboard... passes alone (fails only after other tests in the batch) and animations_stay_off... flags gallery_view.rs, which is unchanged from origin/test-combined-61.
+NOTE: Round 19b, from the PC manager workflow: the Windows icon files list now recognizes every file it named (by name, any case, with or without .mun): imageres, shell32, DDORes, wpdshext, networkexplorer, netshell, ntshrui, zipfldr, mydocs, mycomput, ExplorerFrame, dmdskres (16 files at most, as before). Each role has an ordered list of (file, group) sources and each group is looked up in its own file only; a role takes the first source whose file is chosen and has the group, whatever order the user chose the files in. Windows 11's verified imageres/shell32 groups stay first, so the older files only draw a role when imageres is not chosen. New role: PortableDevice (the phone This PC lists, e.g. "SAMSUNG Android" over MTP; it was the app's own phone glyph).
+NOTE: UNVERIFIED group numbers. These are my best guesses, not checked on Windows; my confidence is low, so please render each from the user's file and send the right numbers (or list each file's RT_GROUP_ICON IDs and say which picture is which):
+UNVERIFIED role | file | group (resource ID) | used when
+UNVERIFIED PortableDevice (phone in This PC) | wpdshext.dll.mun | 704 | always first
+UNVERIFIED PortableDevice (phone in This PC) | DDORes.dll.mun | 2010 | when wpdshext is not chosen or lacks 704
+UNVERIFIED Documents | mydocs.dll.mun | 101 | only without imageres (imageres 112 is verified)
+UNVERIFIED ThisPc | mycomput.dll.mun | 101 | only without imageres (imageres 109 is verified)
+UNVERIFIED NetworkComputer | networkexplorer.dll.mun | 1 | only without imageres (imageres 109 is verified)
+UNVERIFIED ZipFolder | zipfldr.dll.mun | 101 | only without imageres (imageres 174 is verified)
+UNVERIFIED Drive | dmdskres.dll.mun | 31 | only without imageres (imageres 32 is verified)
+NOTE: Not mapped, because the app draws no such place yet: Network's media servers and printers (network discovery skips printers and lists no media servers), and a shared folder's overlay (the app draws no sharing overlay). netshell.dll (adapters) and ExplorerFrame.dll are recognized but no role uses them. Once you send the right group numbers for media servers, printers and the share overlay, these need a place in the app first; say if you want that.
+NOTE: Tests (touched modules only): ox-core windows_icons 8/8 (new every_explorer_icon_file_is_recognized and each_role_takes_its_first_chosen_source, on synthetic files), ox-core settings:: 151/151, windows_icon_files 4/4 (fixtures now include a synthetic wpdshext.dll.mun), user_icons 2/2, icons_from_windows_icon_files 1/1, this_pc 27/27, volumes 11/11, settings_page:: 133/133, icons:: 55/56 (the known high_contrast flake). parity/check.py passes; tools/check.py and clippy only show the pre-existing items.
+NOTE: The user's FileExplorerAssets.zip, its extracted copy and every render made from it were deleted from this container after the contact sheets were sent; nothing of it was committed or pushed.
+MAP (command (our icon) | file in Assets\images\<look>\)
+command bar New; menus New (Icon::Add) | windows.newitem.svg
+Cut (Icon::Cut) | windows.cut.svg
+Copy (Icon::Copy) | windows.copy.svg
+Paste (Icon::ClipboardPaste) | windows.paste.svg
+Rename (Icon::Rename) | windows.rename.svg
+Share (Icon::Share) | Windows.ModernShare.svg
+Delete (Icon::Delete) | windows.ribbondelete.svg
+Sort button; Sort by row (Icon::ArrowSort) | SortBy.svg
+View button (before the view is known); View submenu row (Icon::Grid) | View.svg
+New > Folder (Icon::FolderAdd) | newfolder.svg
+New > Shortcut; Create shortcut (Icon::Link) | link.svg
+Compress to (Icon::FolderZip) | Windows.Zip.Action.svg
+Rotate left (Icon::RotateLeft) | windows.rotate270.svg
+Rotate right (Icon::RotateRight) | windows.rotate90.svg
+Set as background (Icon::SetAsBackground) | windows.setdesktopwallpaper.svg
+Eject (Icon::ArrowEject) | windows.eject.svg
+Map network drive (Icon::MapNetworkDrive24) | windows.mapnetworkdrive.svg
+Disconnect network drive (Icon::DisconnectNetworkDrive24) | windows.disconnectnetworkdrive.svg
+Add a network location (Icon::AddNetworkLocation24) | windows.addnetworklocation.svg
+View: Details (menu and button) (Icon::TextDescription) | windows.iconsize.details.svg
+View: Extra large icons (Icon::ViewExtraLarge) | windows.iconsize.extralarge.svg
+View: Large icons (Icon::ViewLarge) | windows.iconsize.large.svg
+View: Medium icons (Icon::ViewMedium) | windows.iconsize.medium.svg
+View: Small icons (Icon::ViewSmall) | windows.iconsize.smallicon.svg
+View: List (Icon::TextColumnTwo) | windows.iconsize.list.svg
+View: Tiles (Icon::AppsListDetail) | windows.iconsize.tile.svg
+View: Content (Icon::ContentView) | windows.iconsize.content.svg
+View: Compact view (Icon::ArrowAutofitHeight) | windows.compactmode.svg
+View > Show: Navigation pane (Icon::PanelLeft) | windows.navpane.svg
+Details pane (button and View row) (Icon::PanelRight) | windows.readingpane.svg
+Preview pane (Icon::PanelRightGallery) | windows.previewpane.svg
+Item check boxes (Icon::CheckboxChecked) | windows.selectioncheckboxes.svg
+Hidden items; View > Show (Icon::Eye) | windows.showhiddenfiles.svg
+Undo (and Redo, mirrored, in the "..." menu) (Icon::ArrowUndo) | windows.undo.svg
+Redo (item menu) (Icon::ArrowRedo) | windows.redo.svg
+Select all (Icon::SelectAll24) | windows.selectall.svg
+Select none (Icon::SelectNone24) | windows.selectnone.svg
+Invert selection (Icon::InvertSelection24) | windows.invertselection.svg
+Options (Icon::Options24) | windows.folderoptions.svg
+Open in new tab (Icon::OpenInNewTab) | windows.opennewtab.svg
+Open in new window (Icon::OpenInNewWindow) | windows.opennewwindow.svg
+Open with (Icon::OpenWith) | windows.openwith.svg
+Copy as path (Icon::CopyAsPath) | windows.copyaspath.svg
+Properties (Icon::Wrench) | windows.properties.svg
+Properties (folder tree, Home) (Icon::Info) | windows.properties.svg
+Open in Terminal (Icon::WindowConsole) | windows.powershell.run.svg
+Pin to Quick access (Icon::Pin) | windows.pintohome.svg
+Unpin from Quick access (Icon::Unpin) | windows.unpinfromhome.svg
+Add to Favorites (Icon::Star) | windows.pintohomefile.svg
+Show more options (Icon::ShowMoreOptions) | expandtoclassic.svg
+Refresh (menu rows) (Icon::ArrowClockwise) | windows.refresh.svg
+Filter (Home) (Icon::Filter) | windows.ribbonfiltercommand.svg
+Extract all (Icon::ExtractAll) | windows.compressedfile.extract.svg
+Group by (Icon::TextBulletList) | windows.groupbycolumn.svg
+Restore (Recycle Bin) (Icon::ArrowCounterclockwise) | windows.recyclebin.restoreitems.svg
+Empty Recycle Bin (Icon::DeleteDismiss) | windows.recyclebin.empty.svg
+Close (tab menu rows, title bar menu rows that are not legacy) (Icon::Dismiss) | windows.close.svg
+Close search (Icon::Dismiss16) | windows.searchclosetab.svg
+Search options (Icon::SearchSettings) | SearchAdvancedOptions.svg
+address bar root: Home (Icon::Home) | addressbar.home.svg
+address bar root: This PC (Icon::Desktop) | addressbar.desktop.svg
+address bar root: Gallery (Icon::Image) | addressbar.gallery.svg
+address bar root: Network (Icon::GlobeDesktop) | addressbar.network.svg
+ROUND 18
+NOTE: Round 18, Fluent asset audit, from the PC manager workflow. Every command bar, navigation, address bar, tab, View button and menu-row icon on the reference captures was cropped and scored against every 16 and 20 pixel regular and filled icon of the pinned @fluentui/svg-icons 1.1.343 (tarball SHA-1 2b74740b18af25923a00061d80a00245a207f5f9), each rasterized at 12 to 20 pixels and compared by ink overlap with the crop (1.000 = identical ink). Where the user's Segoe Fluent Icons glyph scored higher in rounds 15 to 17, Windows draws the font glyph and ours keeps it with the font on.
+NOTE: Added byte for byte to resources/icons, listed in SOURCES.md with their SHA-256 (awaiting the owner's review like the earlier additions): text_description_ltr_20_regular, desktop_16_regular, expand_up_right_20_regular, pin_off_20_regular. They draw with or without the symbol font where marked "Fluent always" below; where marked "Fluent without the font", the Segoe glyph wins with the font on.
+NOTE: New roles: Icon::ViewExtraLarge (desktop_20), Icon::OpenInNewTab (window_new_20, used by every "Open in new tab" row: place menus, folder tree, navigation pane, item menu, address menu), Icon::TextDescription; plain icons Icon::Desktop16, Icon::ExpandUpRight, Icon::PinOff so every bundled file is an icon's name. Large icons no longer use the font's E7F4 (Fluent's desktop_16 scores 0.937).
+NOTE: Windows' crops are not committed anywhere (Microsoft artwork rule); the contact sheet of Windows crop beside ours was sent in chat only, not pushed. ours-icons/audit.png is therefore not on this branch.
+NOTE: Tests run (touched modules only): icons:: 52/52 (one run of three fails window::tests::icons::high_contrast_paints_the_place_glyphs_in_the_text_colour; origin/test-combined-61's own build fails it one run of three too, it passes alone), menu_marks_are_dots 1/1, the_view_button 1/1, the_more_and_view_menus 1/1, windows_icon_files 4/4, place_menus 11/11, folder_tree 11/11, menu_popover 21/21, view_styles 19/19. Clippy on ox-app: only home_page.rs:431 and tests/nav_tree.rs:307, both identical on origin/test-combined-61. tools/check.py: only the drawn-icon guard on menu_popover.rs:2238/2288, untouched and the same on origin/test-combined-61. Also failing identically on origin/test-combined-61: tab_after_escaping_the_address, the_sidebar_recycle_bin_shows_it_is_full (left_and_right_stop_at_the_first_chevron failed once on the baseline, passed on this branch).
+TABLE (place | Windows ref crop | Fluent asset chosen | match score | ours before -> now)
+cmd New | ref-01-details-folder.png 18,97 15x15 | add_circle_16_regular@17 | 0.995 | font ECC8 (two-tone) kept with the font; same file family without
+cmd New chevron | ref-01 73,103 6x4 | none (caret_down_16_filled 0.826) | 0.826 | font E70D kept
+cmd Cut | ref-04-menu-file.png 116,97 14x16 | cut_20_regular@20 | 0.989 | font E8C6 (0.99+, two-tone) kept; Fluent without the font
+cmd Copy | ref-04 164,98 14x14 | copy_20_regular@20 | 0.991 | font E8C8 kept; Fluent without the font
+cmd Paste | ref-01 212,97 14x16 | clipboard_paste_20_regular@20 | 0.995 | font E77F (0.996) kept; Fluent without the font
+cmd Rename | ref-04 259,97 16x16 | rename_a_20_regular@20 | 0.992 | font E8AC (0.993) kept; Fluent without the font
+cmd Share | ref-04 308,98 15x14 | share_20_regular@19 | 0.923 | font E72D (0.990) kept
+cmd Delete | ref-04 355,97 15x16 | delete_20_regular@20 | 0.971 | font E74D kept; Fluent without the font
+cmd Sort | ref-01 406,99 16x12 | none (arrow_sort_16_filled 0.743) | 0.743 | font E8CB (0.998) kept
+cmd More | ref-01 590,104 16x3 | none (0.888) | 0.888 | font E712 at a 20 px em kept
+cmd Details pane | ref-01 1837,99 16x12 | none (rectangle_landscape_20_regular 0.841) | 0.841 | unchanged
+nav Back | ref-01 21,50 12x12 | arrow_left_20_filled@15 | 0.955 | font E72B at a 12 px em kept
+nav Up | ref-01 117,50 12x12 | arrow_up_20_filled@15 | 0.954 | font E74A kept
+nav Refresh | ref-01 | arrow_clockwise_16_regular@16 | 0.973 | font E72C kept
+addr root | ref-01 | desktop_16_regular@20 | 0.947 | unchanged (Windows shows This PC's monitor there)
+addr crumb | ref-01 | chevron_right_16_regular@14 | 0.971 | font E76C kept
+addr search | ref-01 | search_16_filled@13 | 0.945 | font E721 kept
+tab close | ref-01 | dismiss_16_filled@13 | 0.964 | font E711 kept
+tab new | ref-01 | add_20_filled@13 | 0.992 | font E710 kept
+caption max / close | ref-01 | stop_20_regular@14 / dismiss_20_filled@16 | 0.996 / 0.999 | unchanged
+pane pin | ref-01 | pin_16_filled@14 | 0.977 | PinFilled (round 16) unchanged
+view Details | View button | text_description_ltr_20_regular@20 | 0.961 | bulleted lines (TextBulletList / E8FD) -> Fluent always
+view Extra large | View menu | desktop_20_regular@18 | 0.925 | rectangle -> Fluent always (ViewExtraLarge)
+view Large | View menu | desktop_16_regular@16 | 0.937 | font E7F4 / rectangle -> Fluent always
+view Medium | View menu | none (0.809) | 0.809 | unchanged, needs owner-approved icon
+view Small | View menu | grid_16_regular@18 | 0.945 | font E8A9 (0.98) kept
+view List | View menu | none (text_description 0.885) | 0.885 | unchanged
+view Tiles | View menu | none (0.760) | 0.760 | unchanged
+view Content | View menu | none (0.712) | 0.712 | unchanged
+row Open with | ref-04 | none (0.781) | 0.781 | font E7AC (0.994) kept
+row Add to Favorites | ref-04 | star_20_regular@20 | 0.907 | font E734 kept
+row Compress to | ref-04 | none (0.795) | 0.795 | font F012 (0.997) kept
+row Copy as path | ref-04 | none (0.831) | 0.831 | font E62F (0.969) kept
+row Properties | ref-04 | wrench_16_regular@19 | 0.907 | font E90F (0.995) kept
+row Show more options | ref-04 | expand_up_right_20_regular@20 | 0.989 | more dots -> Fluent without the font; font E93A (0.996) kept with it
+row Open in new tab | ref-31 | window_new_20_regular@20 | 0.974 | plus (Add / E710) -> Fluent always (OpenInNewTab)
+row Open in new window | ref-31 | none (open_16_filled 0.836) | 0.836 | font E8A7 (0.991) kept
+row Unpin from Quick access | ref-31 | pin_off_20_regular@20 | 0.920 | plain pin -> Fluent without the font; font E77A (0.997) kept with it
+row Pin to Start | ref-31 | pin_16_regular@20 | 0.898 | font E718 kept
+row New | ref-06 | add_circle_16_regular@17 | 0.996 | font ECC8 kept
+row Open in Terminal | ref-31 | none (0.794) | 0.794 | unchanged
+ROUND 17
+NOTE: Round 17, from the PC manager workflow's answer (no new bundled shapes): the View button and the View menu take the closest glyph of Segoe Fluent Icons 1.54 where one is close, and keep their current glyph where nothing is. Small icons: E8A9 (0.98, already used). Large icons: E7F4, Windows' monitor, at a 12-pixel em (0.93), as a new role Icon::ViewLarge, which still draws the rectangle without the font. Tests: icons:: 52/52, the_more_and_view_menus_show_windows_glyphs (Large icons now ViewLarge), the_view_button 1/1, windows_icon_files 4/4; clippy clean.
+NOTE: Needs owner-approved icon (no glyph of the font is close to Windows' View-button shape; ours kept): Details (Windows: four plain lines; ours bulleted lines, best font match 0.76), Extra large (a monitor on a stand; ours the rectangle, best 0.88), Medium (a small monitor with stand lines; ours the monitor E7F4, best 0.83), List (two columns of lines; ours E8FD-like columns, best 0.71), Tiles (two rows of circle and line; ours Tiles ECA5, best 0.60), Content (three rows of circle and lines; ours ContentView, best 0.84).
+NOTE: Merge check: `git merge-tree --write-tree origin/main 39907895` exits 0 against this fork's main (8803be65); the fork's main does not hold upstream's 5243f3ea, which this session cannot reach.
+NOTE: FOR PASS 10 (Home's Filter button): use Icon::Filter, i.e. `crate::icons::image(Icon::Filter, size)` (or `icons::set_icon`); its icon name is ox-filter-20-symbolic, and with the symbol font on it draws as ox-win-filter-20-symbolic (U+E71C, the Filter funnel, checked in the user's SegoeIcons.ttf). Without the font it is Fluent's filter_20_regular: the pinned Fluent package has no funnel, so its three filter lines stand in. Merge icons-command-bar (6bba472f or later) to have it.
+NOTE: Round 16: the filled pin is now its own icon, Icon::PinFilled (ox-pin-16-filled-symbolic, Fluent's pin_16_filled without the font, PinnedFill U+E842 with it), used beside pinned folders in the navigation pane and on Home's Quick access tiles. filter_20_regular and pin_16_filled were added byte for byte from the pinned @fluentui/svg-icons 1.1.343 (tarball SHA-1 checked) and listed in SOURCES.md with their SHA-256, awaiting the owner's review like the earlier additions. Tests: icons:: 52/52 (each file checked against SOURCES.md), sidebar 73/73, home_page 33/33, windows_icon_files 4/4; the drawn-icon guard finds nothing new (its two DrawingArea lines in menu_popover.rs are test-combined-60's own).
+NOTE: The user's SegoeIcons.ttf and every capture rendered with it were deleted from this container at the end of round 16; nothing of it was committed or pushed.
+NOTE: Round 15. With the user's own SegoeIcons.ttf (Version 1.54, sent with the user's OK, kept at /tmp/userfont outside the repository, never committed, deleted at the end of this round) and KDE's Breeze icon theme installed and chosen (gtk-icon-theme-name=breeze), at 1x, dark.
+ROOT CAUSE (corrected; my "font refused" guess in round 14 was wrong): the font is read and drawn, under Breeze too: the command bar, menus, tabs and address bar show Segoe's own glyphs at Windows' size (each base glyph matches Windows' ink at 0.990-0.998 on ref-04). What made them "not Windows" is that Windows 11 File Explorer draws its command glyphs TWO-TONE: part of each in the accent blue (#4cc2ff in dark): New's plus, Cut's finger rings, Copy's front sheet, Rename's text, Share's arrow, Sort's down arrow, and in the menus Open with's arrow, Add to Favorites' star, Compress to's zipper, Copy as path's path, Show more options' arrow. Ours were one colour. No glyph of the font draws those parts alone (every private-use glyph tried), so Windows takes them from its own assets. Second cause: several menu rows used the wrong glyph (Properties an info circle where Windows has a wrench, and so on, below).
+NOTE: The Breeze lookup is fine: with Breeze chosen the app shows its cached ox-win-* icons (captured), and a competing ~/.local/share/icons/hicolor/index.theme without scalable/actions did not hide them either (tested). The deb is not sandboxed; the font is read from its path, not registered with fontconfig.
+
+VISIBLE CHANGES on icons-command-bar (with the font; without it the app's own icons, unchanged unless said)
+1. Two-tone command glyphs: the same glyph drawn again over itself in the accent colour, clipped to its accent part (a rectangle of the em measured against Windows' capture: New 4,4-11,11; Cut 0,10-15,16; Copy 5,0-15,12; Rename 3,0-12,16; Share 4,0-15,11; Sort 9,0-16,14; Open with 7,3-16,16; star whole; Compress to 10,0-13,14; Copy as path 2,4-14,12; Show more options 7,0-15,7, in sixteenths of the em). Command bar, the menus' strip and the menus' rows. New colour token ox_glyph_accent: #4cc2ff dark (measured), #0078d4 light (not measured; no light reference).
+2. Menu rows take Windows' glyphs, each matched against the real font on ref-04 and ref-31 (score 0.94-0.997): Properties E90F wrench (the app's own wrench without the font too, was an info circle), Copy as path E62F, Open with E7AC, Open in new window E8A7, Unpin from Quick access E77A, Show more options E93A. Already right: Share E72D, Add to Favorites E734, Compress to F012, Pin E718, New ECC8.
+3. See more's dots: E712 at a 20-pixel em, 16x3 as Windows' (was 12 wide).
+4. View button shows the view on screen (round 14).
+5. The pins of pinned folders: PinnedFill E842 (confirmed filled in the user's font).
+6. Settings row and log say why a font cannot be read (round 14).
+
+VIEW BUTTON, brute-forced over every private-use glyph at 12 to 20 pixels against ref-01 and ref-11..17 (score: 1 is exact): Small icons E8A9 at 16, 0.98 (ours, kept); Large E7F4 at 12, 0.93 (a monitor); Extra large best 0.88; Medium 0.83; Details 0.76; List 0.71; Tiles 0.60; Content 0.84. Only Small has a real match, as your own search found: Windows' View button draws the others from its own assets. Ours keep the View menu's glyphs until new bundled shapes are approved (QUESTION).
+NOT CHANGED, not glyphs: Windows' "Open" row shows the default app's own icon (Notepad), ours the folder glyph; Windows' menu has Share with and Edit in Notepad rows; the address bar's root shows Windows' This PC monitor where ours shows the location's folder.
+
+TESTS (touched modules only, synthetic fixture font; never the user's files): windows_icon_files 4/4 (fixture font in ~/.local/share/fonts; command bar, menu strip with Copy's accent part, menu rows with Properties' wrench), icons:: 52/52, menu_popover 21/21, command_bar 61/61, place_menus 11/11, sidebar 73/73, tab_menu 4/4, home_page 33/33, shift_f10 13/13, the_view_button 1/1, context_menu 55/56 and send_to 12/13 as root (each failing test is a permission test that passes as user nobody, root bypasses the permission), menu_sweep 6/7 (Network background menu, fails the same on test-combined-60 itself), ox-core windows_glyphs 5/5. Clippy clean.
+
+ROUND 14
+NOTE: Round 14, branch icons-command-bar, from the PC manager workflow's deb 60 reports.
+
+ROOT CAUSE, so far
+- Not the codepoints: the command bar asks for exactly Windows' list (Cut E8C6, Copy E8C8, Paste E77F, Rename E8AC, Share E72D, Delete E74D, Sort E8CB, More E712, Back E72B, ...); New asks for AddTo ECC8, the circled plus, because Windows' New inks 15x15, which ECC8 gives at a 16-pixel em (you measured) and E710 does not (13x13).
+- Not the setting or the timing: preferences.symbolFont and useIconFiles are read at startup and on every change (app_context follows the settings), menus are built when they open, after the font was read, and every image already shown is drawn again when the font is read.
+- Not the path: a font in ~/.local/share/fonts is read and drawn (the window test now chooses it there). The app reads the file itself; it never registers the font with fontconfig or Pango, so the family name ("Segoe Fluent Icons") does not matter and no sandbox or portal is involved (the deb is not sandboxed).
+- Not the icon theme here: the glyphs are written as symbolic SVGs into ~/.cache/winspace/windows-glyphs/<key>/hicolor/scalable/actions and that folder is added to GTK's icon theme search path; the system hicolor index.theme here lists scalable/actions, as Debian's and Ubuntu's do.
+- Most likely: the reader refuses the user's SegoeIcons.ttf as a whole (if its outlines are CFF, "OTTO", or a table the reader requires is missing), and until now it said nothing: every glyph fell back to the app's own and the row said the font had none of the glyphs. That fits "the bundled glyphs everywhere". The script above tells which check fails; deb 61 with this branch would say it on the row.
+FIXED meanwhile: the reason now reaches the Settings row ("OpenXplorer cannot read it (the file is not a TrueType font), so its own glyphs are shown") and the log; a font that cannot be read is not cached, so a replaced file is read again.
+
+VISIBLE CHANGES on icons-command-bar
+1. View button shows the view on screen (Windows does), instead of always the 2x2 grid: the glyph of the view's own item in the View menu, set when a window opens, when a folder's own view applies and when the view changes. Measured at 1x in Details: lines, built-in 14x11, font 16 (Windows 16x10).
+2. With the symbol font: the navigation pane's pins (14-pixel square) and Home's Quick access pins (12) use PinnedFill U+E842 (filled), menus' "Pin to Quick access" keeps the outline Pin E718. NOT DONE: a filled pin without the font needs a new bundled icon (Fluent's pin_16_filled) outside the owner-approved set in resources/icons/SOURCES.md; the owner has to approve adding it.
+3. The Settings row and the log say why a symbol font cannot be read (above).
+4. Home's Recent chip already asks for History U+E81C (clock with circular arrow) and Favorites for FavoriteStar U+E734; with the font read, they show those. There is no Shared chip in the app (Windows' Shared lists OneDrive shares), so nothing to match.
+
+VIEW BUTTON, Windows' glyph per view (measured on ref-01 and ref-11 to ref-17, ink at 1x) | ours now (the View menu's glyph)
+Details      | four plain lines, 16x10                 | TextBulletList (bulleted lines) E8FD, built-in 14x11: lines with bullets, not plain lines
+Extra large  | a monitor on a stand, 14x14             | RectangleLandscape: a plain rectangle, no stand
+Large        | a smaller monitor, 12x12                | RectangleLandscape: a plain rectangle
+Medium       | a small monitor with stand lines, 10x12 | Desktop E7F4 (monitor)
+Small icons  | 2x2 rounded squares, 14x14              | Grid E8A9 (ViewAll)
+List         | two columns of lines, 16x10             | TextColumnTwo EA37 (List)
+Tiles        | two rows of circle and line, 16x12      | AppsListDetail ECA5 (Tiles)
+Content      | three rows of circle and lines, 14x14   | ContentView
+Please identify the Segoe Fluent codepoints of the Details, Extra large and Large shapes (QUESTION 4); the View menu's items and the button will both take them.
+
+ICON AUDIT, place | Windows source | ours with the user's setup (when the font is read) | ours with nothing chosen
+command bar New | ECC8 AddTo (circled plus) | ECC8 | Fluent add (plus)
+command bar Cut, Copy, Paste, Rename, Share, Delete | E8C6, E8C8, E77F, E8AC, E72D, E74D | same | Fluent cut, copy, clipboard paste, rename, share, delete
+command bar Sort | E8CB | E8CB | Fluent arrow sort
+command bar View | per view (table above) | per view (changed) | per view (changed)
+command bar "..." | E712 More | E712 | Fluent more horizontal
+command bar carets | E70D at 8 | E70D at 8 | Fluent chevron down
+compact menu strip | Cut, Copy, Rename, Share, Delete as above | same | Fluent
+compact menu rows | each row's Windows glyph (Open, Open with, Compress to, Copy as path, Properties E946, Open in Terminal, Show more options) | per the glyph table in user_glyphs.rs | Fluent
+classic menu | no glyphs for most rows, app pictures for some | text only where Windows has none | same
+navigation buttons | E72B, E72A, E74A, E72C at 12 | same | Fluent arrows
+address bar | place icon (picture), crumb chevrons E76C at 11, history chevron E70D at 12 | same | Fluent
+tab strip | tab place icon (picture), + E710 at 14, x E711 at 13 | same | Fluent
+title bar | E921, E922/E923, E8BB at 10 | same | Fluent subtract, maximize, dismiss
+status bar view toggles | E8FD, E80A | same | Fluent
+navigation pane rows | imageres/shell32 pictures (icon files) | the pictures | Fluent tinted glyphs
+navigation pane pins | E842 PinnedFill (filled) | E842 (changed) | Fluent pin outline (filled needs approval)
+Home chips | History E81C, FavoriteStar E734 | same | Fluent history, star
+Home Quick access pins | E842 | E842 (changed) | Fluent pin outline
+This PC, Network, Recycle Bin, drives | imageres pictures (round 12 groups) | the pictures | Fluent glyphs and drive pictures
+file type icons | imageres pictures | the pictures | the app's colored pictures
+NEED VM REF (no reference shows them): the navigation pane's right-click menu (ref-31 exists, but the snapshot hook cannot open it here), Properties' other tabs' glyphs, the copy and replace dialogs (ref-33 covers only the delete question), error dialogs, Gallery, the tab strip's menu glyphs other than Close tab and Duplicate, Settings rows' glyphs.
+
+PASS round 14 on 79f8836e: cargo fmt; cargo clippy -p ox-core -p ox-app --all-targets --no-deps -D warnings (clean); python3 native/tools/i18n.py check (the .pot gains the new row sentence; no .po touched); ox-core windows_glyphs 5/5 (an unreadable font says why and is not cached); ox-app windows_icon_files 4/4 (font from ~/.local/share/fonts; the folder menu's strip Copy and Properties row draw from it), icons:: 52/52, settings_page:: 132/132, the_view_button_shows_the_view_on_screen 1/1 (new), view_styles 19/19, split_view 10/10, command_bar 61/61, sidebar 73/73, home_page 33/33.
+NOT RUN round 14: the full suite; the user's real font.
+
+ROUND 13 (continued)
+NOTE: Branding checked on the user's sheet by the PC manager workflow: Home (shell32 51380, a house), Gallery (shell32 51586, a picture stack), the Settings tab (shell32 16826, a gear), Script (imageres 68, a window with gears), Program and Shortcut (imageres 15, a window with a blue pane) and This PC and network computers (imageres 109, a plain monitor) carry no Windows logo or Microsoft branding; kept. No group in use now is branded.
+NOTE: Round 13, from the PC manager workflow: Local Disk must not show the drive with the Windows logo (imageres 36) on a system that is not Windows; the icon files make the app Windows-like, not Windows-branded. Every fixed drive, Local Disk included, is the plain fixed drive (imageres 32). The root keeps its own art (SystemDrive) and draws as the plain drive; the separate role for it is removed, so the role table and the cache key are as before round 12 apart from the other round 12 groups.
+NOTE: Other branding in the table, as far as the names go: the groups in use are folders, drives, a monitor, network places, the Recycle Bin and plain file pages; none is a Windows or Microsoft logo as checked so far (see QUESTION for the ones not yet looked at). The symbol font's glyphs are interface symbols; the app maps no logo glyph (Segoe's WindowsLogo and similar are not in the glyph table).
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-55 fb1ba943` exits 0.
+
+GROUPS (Windows icon files on), as now: Folder 3; Desktop 183; Downloads 184; Documents 112; Pictures 113; Music 108; Videos 189; Home shell32 51380; Gallery shell32 51586; This PC 109; Network 25; Network computer 109; Network share 143; Mapped drive 33; Mapped drive disconnected 31; Fixed drive, Local Disk too, 32; Removable drive 35; Optical drive (with its disc) 56; Recycle Bin empty 55 / full 54; ZIP and archives 174; Text 102; Picture 132; Audio 131; Video 133; Program 15; Shortcut 15; Script 68; Generic 2; Settings tab shell32 16826.
+
+PASS round 13 on fb1ba943: cargo fmt; cargo clippy -p ox-app --all-targets --no-deps -D warnings (only test-combined-53's two leftovers); python3 native/parity/check.py (LOOK-030's note says the plain drive for every fixed drive); ox-core windows_ 38/38; ox-app user_icons 2/2, windows_icon_files 3/3.
+NOT RUN round 13: the full suite.
+
+ROUND 12
+NOTE: Round 12, from the PC manager workflow's real-font ink table (SegoeIcons.ttf, every em 6 to 20) and its check of the groups against the user's extracted imageres.
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-54 da81802a` exits 0.
+
+GLYPH ems from the real font's ink: place | codepoint | square | em before -> now | real ink at the new em | Windows ink
+command bar carets          | E70D | 12 | 8 -> 8    | 6x4   | 6x4
+caption min / max / close   | E921 / E922 / E8BB | 15 | 10 -> 10 | 10x1 / 10x10 / 10x10 | 10x1 / 10x10 / 10x10
+tab close X                 | E711 | 12 -> 13 | 12 -> 13 | 9x9 | 9x9 (the square grows to 13; the app's own X inks about 9 there too)
+new tab +                   | E710 | 14 | 12 -> 14  | 11x11 | 11x11
+search magnifier            | E721 | 15 | 12 -> 13  | 11x11 | 11x11
+breadcrumb separators       | E76C / E76B | 12 | 10 -> 11 | 5x8 | 5x8
+submenu chevrons            | E76C | 16 | 12 -> 13  | 5x10  | 5x10 (heading and tree expanders in 16-pixel squares follow)
+Windows-style sort chevron  | E70E / E70D | 13 | 8 -> 11 | 8x5 | 7x5
+app-style sort indicator, drop-down lists, address history chevron | E70E / E70D | 12 | 12 | 9x5 | (not in the references; WinUI's ComboBox 12)
+Quick access pins           | E718 | 14 | 11 -> 10 | 10x10 | 10x10
+Back / Forward / Up / Refresh | E72B / E72A / E74A / E72C | 16 | 12 | 12x11 / 12x11 / 11x12 / 12x12 | 12x12
+command bar New             | ECC8 AddTo | 18 | 16 | 15x15 circled plus | 15x15
+menu "Close tab"            | E711 | 18 | 16 | 11x11 | 11x11
+Details button              | E90C | 18 | 16 | 16x12 | 16x12
+status bar list / tiles     | E8FD / E80A | 18 | 16 | 16x11 / 14x14 | 16x16 incl. the selected button's frame (not changed)
+
+GROUPS (Windows icon files on): role | group before -> now | as checked on the user's sheet
+Network computer            | 104 -> 109 | the plain monitor, as Network shows computers (104 is a shield with ?)
+Network share               | 28 -> 143  | the yellow network folder with a green bar (28 is a drive with a floppy)
+Removable drive             | 30 -> 35   | the plain dark drive, as the VM's USB stick (30 is the optical drive)
+Local Disk (system drive)   | 32 -> 36   | the drive with the Windows logo; new role SystemDrive and art for the root drive
+Other fixed drives          | 32         | unchanged
+Optical drive               | 56         | kept: the app lists an optical drive only while its disc is mounted, so it always has a disc (an empty drive would be 30)
+Confirmed and now marked Verified: mapped drive 33 and disconnected 31, pictures 132, audio 131, video 133, programs 15 (also: folder 3, This PC 109, Network 25, Recycle Bin 55/54, ZIP 174, text 102, generic 2)
+Still BestMatch: Shortcut 15, Script 68, Settings tab shell32 16826.
+
+PASS round 12 on da81802a: cargo fmt; cargo clippy -p ox-app --all-targets --no-deps -D warnings (only test-combined-53's two leftovers); python3 native/parity/check.py (LOOK-030's note lists the new groups); ox-app icons:: 52/52, windows_icon_files 3/3, tab_strip 4/4, window::tests::tabs 21/21, volumes 10/10, location_view 8/8 (the root's tab art is now SystemDrive), address_bar 36/36, landing 31/31, sidebar 72/72, file_drag 13/13; ox-core windows_ 38/38.
+NOT RUN round 12: the full suite, 3x runs; the real font and icon files (not here by design).
+
+ROUND 11
+NOTE: Round 11, deb 54 reports via the PC manager workflow: (a) with the user's real SegoeIcons.ttf, Back, Forward, Up and Refresh were too big: the real arrows ink their whole em (E72B/E72A 12x11 at 12, E74A 11x12, E72C 12x12), so they now draw at a 12-pixel em in their 16-pixel squares, matching Windows' 12x12. (b) New is Windows' circled plus: AddTo U+ECC8 in the command bar's 18-pixel square (and in menu rows' 18-pixel squares, where Add shows); the new-tab button keeps the plain plus E710. (c) .zip files showed imageres 175 (folder with arrows); now 174 (folder with a zipper), as checked on the user's file.
+NOTE: Also fixed: a square whose em fills it (the address bar's 12-pixel history chevron, now at WinUI's 12-pixel ComboBox em) showed the 16-pixel square's padded glyph shrunk; the glyph drawn filling its em is now always requested and used there.
+NOTE: Side effect to check: Refresh (ArrowClockwise) also draws at a 12-pixel em wherever it sits in a 16-pixel square: Settings' Reset and Refresh buttons and the stop-listing bar's Refresh. If those should stay at 16, say so.
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-54 ef14eee7` exits 0.
+
+GLYPH table (font on): place | codepoint | square | em now | Windows ink (ref) | real-font ink at that em
+Back / Forward             | E72B / E72A | 16 | 12 (was 16) | 12x12 | 12x11 (measured by you) -> ok
+Up                         | E74A | 16 | 12 (was 16) | 12x12 | 11x12 (measured) -> ok
+Refresh                    | E72C | 16 | 12 (was 16) | 12x12 | 12x12 (measured) -> ok
+address history chevron    | E70D | 12 | 12 (was 10) | not in the references | need ink at 12
+command bar icons          | various | 18 | 16 | 14-16 | ok per your check
+command bar New            | ECC8 AddTo | 18 | 16 | 15x15 circled plus | need ink at 16, and whether ECC8 is the circled plus
+command bar carets         | E70D | 12 | 8 | 6x4 | need ink at 8
+caption min / max / close  | E921 / E922 / E8BB | 15 | 10 | 10x1 / 10x10 / 10x10 | need ink at 10
+tab close                  | E711 Cancel | 12 | 12 | 9x9 | need ink at 12
+new tab +                  | E710 Add | 14 | 12 | 11x11 | need ink at 12
+search magnifier           | E721 | 15 | 12 | 11x11 | need ink at 12
+breadcrumb separators      | E76C / E76B | 12 | 10 | 5x8 | need ink at 10
+submenu chevrons           | E76C | 16 | 12 | 5x10 | need ink at 12
+sort chevron (app style)   | E70E / E70D | 12 | 10 | 7x5 (Windows style) | need ink at 10
+sort chevron (Windows style)| E70E / E70D | 13 | 8 | 7x5 | need ink at 8
+menu "Close tab"           | E711 Cancel | 18 | 16 | 11x11 | need ink at 16
+menu row icons             | various | 18 | 16 | 12-16 | ok
+Quick access pins          | E718 Pin | 14 | 11 | 10x10 | need ink at 11
+status bar view buttons    | E8FD / E80A | 18 | 16 | 16x16 incl. frame | need ink at 16
+Details button             | E90C | 18 | 16 | 16x12 | need ink at 16
+
+GROUP table (Windows icon files on): role | file | group | provenance
+Folder | imageres | 3 | Verified
+Desktop | imageres | 183 | Verified
+Downloads | imageres | 184 | Verified
+Documents | imageres | 112 | Verified
+Pictures | imageres | 113 | Verified
+Music | imageres | 108 | Verified
+Videos | imageres | 189 | Verified
+Home | shell32 | 51380 | Verified
+Gallery | shell32 | 51586 | Verified
+This PC | imageres | 109 | Verified
+Network | imageres | 25 | Verified
+Network computer | imageres | 104 | BestMatch
+Network share | imageres | 28 | BestMatch
+Mapped drive, connected | imageres | 33 | BestMatch
+Mapped drive, disconnected | imageres | 31 | BestMatch
+Fixed drive (Local Disk too) | imageres | 32 | Verified
+Removable drive | imageres | 30 | BestMatch
+Optical drive | imageres | 56 | BestMatch
+Recycle Bin empty / full | imageres | 55 / 54 | Verified
+ZIP and other archives | imageres | 174 (was 175) | Verified on the user's file
+Text file | imageres | 102 | Verified
+Picture file | imageres | 132 | BestMatch
+Audio file | imageres | 131 | BestMatch
+Video file | imageres | 133 | BestMatch
+Program and shortcut | imageres | 15 | BestMatch
+Script | imageres | 68 | BestMatch
+Generic file | imageres | 2 | Verified
+Settings tab | shell32 | 16826 | BestMatch
+Neighbors worth a look on the sheet: folder 3 against 4 and 5; drives 28 to 36 (Local Disk with the Windows logo may be 36 rather than 32 on Windows 11); Recycle Bin 54/55; the library folders against their neighbors (107 to 113, 183 to 189).
+
+PASS round 11 on ef14eee7: cargo fmt; cargo clippy -p ox-app --all-targets --no-deps -D warnings (only test-combined-53's two leftovers: properties/general_tab.rs too_many_lines, window/tests/shortcuts.rs:300 empty line after doc); python3 native/parity/check.py; ox-app icons:: 52/52, windows_icon_files 3/3 (Back and New expect their new names), navigation 28/28, command_bar 60/60, user_icons 2/2; ox-core windows_ 38/38.
+NOT RUN round 11: the full suite, 3x runs; the real SegoeIcons.ttf (not here by design).
+
+ROUND 10
+NOTE: Round 10, from the PC manager workflow: deb 53 skipped 31929ba8 (icons grow with text size) because it conflicted with Pass 7's 3b6ef52d (Windows-measured spacing). origin/test-combined-53 (8ea787de) is merged into this branch with a merge commit, no rebase or force-push.
+NOTE: Resolution in folder_view/icon_size.rs and theme/fonts.rs: Pass 7's spacing kept as it is at 100%: icon column pitch (Extra large 291, Large 109, Medium 75), the row height (icon + two name lines + 2 px above and below; 289 in Extra large), Tiles 254 apart, Content rows 48, compact Tiles 57, which already grow with larger text as Windows' scaling grows them. On top: the icon in each cell grows with the text (rendered at that size), the row height uses the grown icon, and Tiles', Content's and compact Tiles' minimum heights and the tiles' minimum widths use it.
+NOTE: The text-size stylesheet's sort chevrons follow Pass 7's skin, which changed them: the 12-pixel sort indicator, and in Windows' header style the 13-pixel chevron with the indicator hidden (otherwise the text-size layer, which outranks the skin, would have shown the indicator and drawn the Windows chevron at 10 px).
+NOTE: Found by the script and fixed (c1496e0b): the icon scale kept every measure at least a pixel, so a 0-pixel margin became 1 and the archive folder's zipper badge rose a pixel at 100%; 0 stays 0 now.
+NOTE: Tests: Pass 7's spacing test gains the icon's growth at 150%; the font override test takes the 12- and 13-pixel sort squares. The Windows icon files' tests test-combined-53 had dropped were kept in the merge, with the badge helper they use, but c59ec8e4 (pushed to this branch meanwhile) drops them again, and its removals are kept; the settings tests keep test-combined-53's launcher test without the orphaned documentation of the removed symbol font test.
+NOTE: Not fixed, from test-combined-53 unchanged: cargo clippy -D warnings still fails on properties/general_tab.rs (too_many_lines 103/100), window/tests/shortcuts.rs:300 (empty line after a doc comment) and ox-core settings/preferences.rs apply (too_many_lines 101/100). These files are identical to test-combined-53's; my own changes lint clean (clippy --no-deps on ox-app shows only these).
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-53 ebe2dbd9` exits 0.
+
+CHECK BY SCRIPT, merged build (c1496e0b) vs test-combined-53 (8ea787de), 1920x1032, 1x, dark, built-in icons, RefTest folder; folder icons found by their yellow, ink in px
+At 100%: Extra large, Large, Medium and Tiles: 0 differing content pixels; Content and Details: only the "Date modified" minutes differ (files made at capture time). So Pass 7's spacing and sizes are unchanged at 100%.
+view        | step | icon w x h merged (53)        | column pitch merged (53) | first row top merged (53)
+Extra large | 100% | 224x208 (224x208)             | 291 (291) | 176 (176)
+Extra large | 125% | 280x260 (224x208)             | 364 (364) | 189 (181)
+Extra large | 150% | 336x312 (224x208)             | 437 (437) | 210 (194)
+Large       | 100% | 84x78 (84x78)                 | 109 (109) | 156 (156)
+Large       | 125% | 104x97 (84x78)                | 137 (137) | 164 (161)
+Large       | 150% | 126x117 (84x78)               | 164 (164) | 180 (174)
+Medium      | 100% | 42x39 (42x39)                 | 75 (75)   | 150 (150)
+Medium      | 125% | 52x48 (42x39)                 | 94 (94)   | 157 (155)
+Medium      | 150% | 62x58 (42x39)                 | 113 (113) | 171 (168)
+Tiles       | 100% | 42x39 (42x39)                 | 254 (254) | 161 (161)
+Tiles       | 125% | 52x48 (42x39)                 | 317 (317) | 169 (173)
+Tiles       | 150% | 62x58 (42x39)                 | 381 (381) | 183 (192)
+Content     | 100% | 28x26 (28x26)                 | -         | 153 (153)
+Content     | 125% | 34x32 (28x26)                 | -         | 161 (164)
+Content     | 150% | 42x39 (28x26)                 | -         | 177 (183)
+Details     | 100% | 14x13 (14x13)                 | -         | 184 (184)
+Details     | 125% | 18x15 (14x13)                 | -         | 197 (198)
+Details     | 150% | 20x19 (14x13)                 | -         | 217 (220)
+Icons grow by the text's factor (Large 84 -> 104 -> 126, Windows' 85 x 1.25 = 106 and x 1.5 = 127.5) while Pass 7's pitch is kept at every step.
+
+PASS round 10 on ebe2dbd9 (fmt; build): ox-app icons:: 52/52, folder_view:: 115/115, theme:: 50/50, windows_icon_files 3/3, settings_page:: 126/126; ox-core windows_ 38/38. Before c59ec8e4 was merged, on c1496e0b: icons:: 66/66, menu_popover 21/21, text_size 26/26.
+NOT RUN round 10: the full suite, 3x runs (by the user's rule).
+
+ROUND 9
+NOTE: Round 9, from the PC manager workflow's answer: icons, row glyphs, menu glyphs and the row and tile boxes grow with the app's text size (Ctrl+plus/minus, 80% to 200%), as at a Windows display scale. Windows' own Ctrl+plus/minus in Details is left to the "Behave like Windows Explorer" switch, as that session said.
+NOTE: How: one icon scale follows the drawn text size (theme draw_text). set_icon and art images keep each icon's 100% size and draw it at that size times the scale, rounded to whole pixels: vector icons rendered at that size, Windows icon files' pictures resampled to it (f9990748), the symbol font's glyphs at the em they have in their 100% square. Every icon shown is drawn again when the text size changes (a registry of weak references; file cells re-size their custom-icon and folder-picture places). Tiles, Tiles' and Content's rows, menu slots and the skin's chevrons (sort arrows, address dividers, tree expanders) grow with it. Details rows already grew with the text.
+NOTE: For the merge into test-combined-52: its new thumbnail lookup (custom_icon.rs start_preview) asks for previews at the cell's 100% size. On the combined branch it should ask for crate::icons::scaled(icon_size) device pixels, or thumbnails above 100% are upscaled; this branch left that line alone so it merges cleanly.
+NOTE: Merge checks: `git merge-tree --write-tree origin/test-combined-51 31929ba8` exits 0 (tree 75899a28); onto origin/test-combined-52 exits 0 (tree 7f1ab16f).
+
+TEXT SIZE STEPS, ink w x h measured by script at 1x, dark, Details of the RefTest folder; Windows = the 1x reference's ink x the step's factor.
+step | place          | Windows x factor | ours built-in | ours font (em)
+ 80% | file folder     | 12.8 | (not found by the script at 80%) | -
+ 80% | command New     | 12.0 | 10x10 | 12x12
+ 80% | New caret       |  4.8 | 6x3   | 6x6
+ 80% | caption close   |  8.0 | 8x8   | 9x9
+ 90% | command New     | 13.5 | 12x12 | 14x14
+ 90% | caption close   |  9.0 | 8x8   | 9x9
+100% | file folder     | 16.0 | 14x13 | 14x13 (picture)
+100% | command New     | 15.0 | 14x14 | 16x16
+100% | New caret       |  6.0 | 6x3   | 8x8
+100% | caption close   | 10.0 | 9x9   | 10x10
+110% | file folder     | 17.6 | 16x15 | 16x15
+110% | command New     | 16.5 | 14x14 | 18x18
+110% | caption close   | 11.0 | 11x11 | 12x12
+125% | file folder     | 20.0 | 18x15 | 18x15
+125% | command New     | 18.8 | 17x17 | 21x21
+125% | New caret       |  7.5 | 9x4   | 11x11
+125% | caption close   | 12.5 | 11x11 | 13x13
+150% | file folder     | 24.0 | 22x18 | 22x18
+150% | command New     | 22.5 | 21x21 | 25x25
+150% | caption close   | 15.0 | 13x13 | 16x16
+150% | Large icons folder | 127.5 (85 x 1.5) | 126 wide | -
+175% | file folder     | 28.0 | 26x23 | 26x23
+175% | command New     | 26.2 | 24x24 | 28x28 (by eye check of the crop; the script's box caught the bar's border)
+175% | caption close   | 17.5 | 16x16 | 18x18
+200% | file folder     | 32.0 | 28x25 | 28x25
+200% | command New     | 30.0 | 28x28 | 32x32
+200% | New caret       | 12.0 | 14x8  | 16x16
+200% | caption close   | 20.0 | 18x18 | 20x20
+nav pane icons (height, the width ran into the label): built-in 12, 14, 15, 19, 21, 24 and font 16, 18, 20, 24, 28, 32 at 100, 110, 125, 150, 175, 200%.
+Before this round every row above stayed at its 100% numbers at every step (built-in at 200%: nav 12-14, files 14x13, command bar 14-16, carets 6x3).
+
+PASS round 9 on 31929ba8: cargo fmt; cargo clippy -p ox-app --all-targets -D warnings; python3 native/parity/check.py; ox-app icons:: 67/67 (one test of the removed icon_named helper dropped with it), theme:: 48/48, folder_view:: 108/108 (the 150% web cell's expectation now includes the icon's growth), menu_popover 20/20, text_size 25/25, windows_icon_files 3/3, settings_page:: 117/117, sidebar 71/71, command_bar 57/57, status_bar 16/16, caption_buttons 3/3. No new tests.
+NOT RUN round 9: the full suite, 3x runs; a GPU renderer.
+
+ROUND 8
+NOTE: Round 8, deb 52 report on Ctrl+plus/minus. Measured by script, not by eye, on 1920x1032, 1x, dark captures of the RefTest folder: every text size (80, 90, 100, 110, 125, 150, 175, 200%) in Details, a menu at 80, 150 and 200%, every named view (Extra large, Large, Medium, Small, List, Tiles, Content) with built-in icons and with the synthetic font, and the zoom steps between (32, 80, 128, 256) with synthetic Windows icon files on.
+NOTE: Found: (1) Text size: no icon changes size with text, before or after my commits; 873181e6 and 97a1e3cd changed only the 1x boxes (built-in at 200%: nav 12-14, files 14x13, command bar 14-16, carets 6x3; font: 16 and 8), so they did not cause the report and are kept, as the PC manager workflow asked. (2) Views: each view's icon is Windows' size and sharp (vector art drawn at its size). (3) With Windows icon files on, the zoom steps between the named views took the next larger bitmap (256 for 80 or 128, 48 for 40) and left the renderer to scale it; the GPU renderers' linear filter shrinks it jagged and soft (Xvfb's software renderer filters better, so the captures understate it). FIXED in f9990748: each picture is resampled once with gdk-pixbuf's area filter to exactly its device pixels and kept per size. Measured on the 80 px step: mean difference from an area-filtered resample of the source 4.47 -> 1.36 (lanczos 3.97 -> 1.43), drawn pixel for pixel.
+NOTE: Merge checks: `git merge-tree --write-tree origin/test-combined-51 f9990748` exits 0 (tree d471cdcd); against origin/test-combined-52 also exits 0 (tree b783f813).
+
+ZOOM STEPS (views), the second item's icon, ink w x h at 1x (Windows ref-11..17 | ours built-in, f9990748). Icon size = the view's nominal edge, the same in both.
+view          | icon size Windows / ours | Windows ink | ours ink | sharp
+Extra large   | 256 / 256 | 224x176 | 226x210 | yes (vector; icon files: resampled to 256)
+Large         | 96 / 96   | 85x67   | 86x80   | yes
+Medium        | 48 / 48   | 43x34   | 44x44   | yes
+Small icons   | 16 / 16   | 16x13   | 14x14   | yes
+List          | 16 / 16   | 16x12   | 16x14   | yes
+Tiles         | 48 / 48   | 43x26   | 46x42   | yes
+Content       | 32 / 32   | 28x19   | 32x30   | yes
+Widths agree within 2 px except Tiles (+3) and Content (+4), where the measurement box may have caught more than the icon. Heights differ because the app's folder artwork is taller than Windows' flatter folder (artwork shape, not size). Steps between (22, 28, 32, 40, 56, 64, 80, 128, 160, 192) draw the same artwork at their own size; with Windows icon files on they are now resampled to it.
+TEXT SIZE (Ctrl+plus/minus), Details, built-in | font: icons unchanged at every step: nav 12-14 | 16, files 14x13 (pictures), command bar 14-16 | 16, carets 6x3 | 8. Rows, text and menus grow with the text (theme/fonts.rs); icons do not. See QUESTION.
+Layout differences in the views (tile spacing: ours about 187 px apart in Large, Windows 109; Windows' Small icons lays out in rows) are not icon sizes and are left to the views job.
+
+PASS round 8 on f9990748: cargo fmt; cargo clippy -p ox-app --all-targets -D warnings; ox-app icons:: 67/67 (two texture-size expectations updated to the exact-size rule, no new tests), windows_icon_files 3/3, settings_page:: 117/117.
+NOT RUN round 8: the full suite, 3x runs; a GPU renderer (this container has none).
+
+ROUND 7
+NOTE: Round 7, from the answers relayed by the PC manager workflow session. (1) The built-in icons are resized on this branch to the sizes measured on Windows 11. Each gets a square that gives Windows' ink; the artwork is unchanged and the font keeps its measured ems in each place. (2) The CLA line stays out of the PR text; that session adds it when it opens the PR.
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-51 97a1e3cd` exits 0 (tree ec8cc281).
+
+BUILT-IN ICONS, BEFORE (873181e6) -> AFTER (97a1e3cd), ink w x h at 1x, dark, same script and RefTest captures
+place                          | Windows | built-in before | built-in after | square before -> after
+caption minimize               | 10x1    | 8x2             | 11x1           | 12 -> 15
+caption maximize               | 10x10   | 8x8             | 11x11          | 12 -> 15
+caption close                  | 10x10   | 8x8             | 9x9            | 12 -> 15
+command bar New / Sort / View  | 15x15, 16x12, 16x10 | 13x13, 15x13, 15x15 | 14x14, 16x12, 14x14 | 17 -> 18
+command bar Cut..Delete (disabled in ref-01; ref-04) | 14-16 | 13-15 | 14-16 | 16 -> 18
+command bar drop-down carets   | 6x4     | 9x5             | 6x3            | 17 -> 12
+command bar See more           | 16x3    | 10x2            | 12x2           | 16 -> 18 (shape: the app's dots are narrower; not fixable by size)
+Details button                 | 16x12   | 15x12           | 14x13          | 17 -> 18
+status bar view buttons        | 16x16   | 14x11, 14x14    | 16x11, 14x14   | 16 -> 18
+Quick access pins              | 10x10   | 8x8             | 10x10          | 11 -> 14
+compact menu icons (ref-04)    | 12-16   | 13-14           | 14              | 16 -> 18
+compact menu strip (ref-04)    | 14-16   | 12-14           | 14-15           | 16 -> 18
+blank-space menu (ref-06)      | 14-16   | 12-14           | 14-16           | 16 -> 18
+New menu (ref-07)              | 12-16   | 10-14           | 12-15           | 16 -> 18
+View menu (ref-09)             | 10-16   | 12-14           | 12-14           | 16 -> 18
+See more menu (ref-10)         | 14-16   | 12-14           | 12-14           | 16 -> 18
+tab menu (ref-30)              | 11-14   | 10-14           | 10-15           | 16 -> 18
+menu text start (compact)      | 42      | 40              | 42              | follows the 18 square
+unchanged, already within 1 px: tab close 8 vs 9, new tab 10 vs 11, Back/Forward/Up/Refresh 12 vs 12, breadcrumbs 4x8 vs 5x8, search 11 vs 11, submenu chevrons 5x10 vs 5x10, menu marks 6x6 vs 6x6.
+not resized: navigation pane icons (Windows shows color pictures there, 16 px, which Windows icon files give ours; the same code draws those pictures, so a larger square would make them 20); column sort arrow 6x3 vs 7x5 and See more 12x2 vs 16x3 (the artwork's shape differs, not its size).
+FONT (synthetic, ink = em) after: unchanged from round 6: menus 16, submenu chevrons 12, caption 10, carets 8, command bar 16, pins 11, search 12, new tab 12, breadcrumbs 10.
+
+PASS round 7 on 97a1e3cd: cargo fmt; cargo clippy -p ox-app --all-targets -D warnings; python3 native/parity/check.py; ox-app icons:: 67/67 (chevron test's em table follows the caret rule), windows_icon_files 3/3, menu_popover 20/20, caption_buttons 3/3, command_bar 57/57, status_bar 16/16, sidebar 71/71. No new tests.
+NOT RUN round 7: the full suite, 3x runs (by the user's rule).
+
+ROUND 6
+NOTE: Round 6, measured with a script against the Windows 11 references on this branch (reference/, 1920x1080, 1x, dark). Ours were captured the same way: 1920x1032 window (the reference's screen minus its taskbar), 1x, dark, a RefTest folder with the reference's file names (Music, Photos, Projects, Archive.zip, Budget 2026.xlsx, a 108-character .jpg, Invoice 1042.pdf, Meeting notes.txt, Report final.docx), once with built-in icons and once with a synthetic symbol font. The test font's glyph for every codepoint is a solid square filling the em, so its ink is exactly the em the app drew; nothing from a Microsoft font. Captures are chat only.
+NOTE: Method: ink = pixels differing from the region's most common color by more than 48 on any channel, grouped by gaps (3 px across, 4 px in menus), bounding boxes in px (w x h). Windows draws Segoe Fluent glyphs, whose ink is smaller than their em, so for each Windows glyph the table gives the em its ink implies, worked out from the same glyph or the same glyph family elsewhere on the same screen (for example the 5x10 submenu chevron and the 6x4 New caret are one chevron at 12 and 8). A font row matches when our em equals that em.
+NOTE: Scope: icon and glyph sizes are fixed here. Row heights, text positions and menu widths are measured and listed but belong to the other UI jobs, so they are not changed on this branch.
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-51 873181e6` exits 0 (tree 5228813c).
+
+FOUND AND FIXED THIS ROUND (font on)
+1. Half-pixel blur: a glyph in an odd-sized square was centered on half a pixel, so the command bar's 16 px glyphs in their 17 px squares inked 17 px and its 8 px carets 9 px, blurred. The em now starts on a whole pixel: 16 and 8, as Windows.
+2. Caption buttons: em 12 -> 10 (Windows ChromeMinimize 10 px wide, ChromeMaximize 10x10, ChromeClose 10x10).
+3. Caption and dialog close: Cancel -> ChromeClose again. Round 5 had changed it with the menus' X by mistake; the menus' Close tab keeps Cancel (Windows 11x11 at em 16).
+4. New tab +: em 14 -> 12 (Windows 11x11).
+5. Search magnifier: em 15 -> 12 (Windows 11x11).
+6. Breadcrumb separators: em 8 -> 10 (Windows 5x8, the chevron whose 12 px em inks 5x10).
+7. Submenu chevrons: em 8 -> 12 (Windows 5x10 in every menu: compact, blank-space, navigation pane). Heading and tree expanders in 16 px squares follow.
+8. Nav expanders (9 px), pins (11 px) and the search magnifier (15 px) now have their own squares, rather than a 16 px icon scaled down.
+
+WINDOW (ref-01-details-folder): Windows ink | Windows em | ours built-in ink | ours font em before -> now | result
+tab place icon      | 16x13 (picture) | -   | 14x13       | picture, not a glyph   | picture
+tab close X         | 9x9   | 12 | 8x8   | 12 -> 12          | ok
+new tab +           | 11x11 | 12 | 10x10 | 14 -> 12          | FIXED
+caption minimize    | 10x1  | 10 | 8x2   | 12 -> 10          | FIXED (built-in 2 px narrower)
+caption maximize    | 10x10 | 10 | 8x8   | 12 -> 10          | FIXED (built-in 2 px smaller)
+caption close       | 10x10 | 10 | 8x8   | 12 (Cancel) -> 10 (ChromeClose) | FIXED (built-in 2 px smaller)
+Back/Forward/Up/Refresh | 12x12 | 16 | 12x12 | 16 -> 16      | ok
+address place icon  | 16x15 (picture) | - | 14x13 | picture         | picture
+breadcrumb separator| 5x8   | 10 | 4x8   | 8 -> 10           | FIXED
+search magnifier    | 11x11 | 12 | 11x11 | 15 -> 12          | FIXED
+command New/Cut/Copy/Paste/Rename/Share/Delete/Sort/View | 14-16 | 16 | 13-15 | 16 (blurred to 17) -> 16 | FIXED (blur)
+command New/Sort/View carets | 6x4 | 8 | 9x5 | 8 (blurred to 9) -> 8 | FIXED (blur); built-in 3 px wider
+See more ...        | 16x3  | 16 | 10x2  | 16 -> 16          | ok (built-in 6 px narrower)
+Details button      | 16x12 | 16 | 15x12 | 16 (blurred to 17) -> 16 | FIXED (blur)
+column sort arrow   | 7x5   | 8  | 6x3   | 8 -> 8            | ok
+nav pane icons      | 12-16 (pictures) | 16 | 10-14 | 16 -> 16   | ok (Windows shows color pictures here; the icon files give ours)
+nav pane pins       | 10x10 | ~11-12 | 8x8 | 11 -> 11         | ok within the measurement (built-in 2 px smaller)
+file list icons     | 12-16 (pictures) | - | 10-14 | pictures    | pictures
+status bar view buttons | 16x16 | 16 | 14x11, 14x14 | 16 -> 16 | ok (built-in 2 px smaller)
+
+MENUS (icon ink w x h; chevron ink; row pitch; text start from the menu's left edge; menu width)
+compact menu on a file (ref-04): Windows icons 12-16 (em 16), chevrons 5x10 (em 12), pitch 32, text 42 px in, width 327 | ours built-in icons 13-14x12-14, chevrons 5x10, pitch 33, text 40, width 274 | font icons 16, chevrons 8 -> 12 FIXED
+classic Show more options (ref-05): Windows icons 12-15 (em 16), chevrons 5x7, pitch 24, text 36 px in, width 277 | built-in 11-14, chevron 5x10, pitch 32, text 40, width 262 | font icons 16, chevron 12
+blank-space menu (ref-06): Windows icons 14-16, chevrons 5x10, pitch 31-33, text 42, width 266 | built-in 12-14, chevrons 5x10, pitch 33, text 40, width 274 | font 16, chevrons 12
+New (ref-07): Windows icons 12-16, pitch 32, text 40, width 232 | built-in 10-14, pitch 32, text 40, width 262 | font 16
+Sort (ref-08): Windows radio dot 6x6, chevrons 5x10, pitch 31-36, text 43, width 152 | built-in dot 6x6, chevrons 5x10, pitch 31-34, text 40, width 262 | font chevrons 12
+View (ref-09): Windows dot 6x6 + icons 10-16, chevron 5x8, pitch 31-33, text 71, width 187 | built-in dot 6x6 + icons 12-14, chevron 5x10, pitch 31-33, text 65, width 262 | font 16, chevron 12
+See more (ref-10): Windows icons 14-16, pitch 32 and 41 across separators, text 38, width 169 | built-in 12-14, same pitch, text 40, width 262 | font 16
+tab menu (ref-30): Windows Close tab X 11x11 (Cancel at 16), Duplicate 14x14, pitch 32-37, text 43, width 221 | built-in 10-14, pitch 32, text 40, width 262 | font 16 (Cancel)
+navigation pane menu (ref-31): Windows icons 14-16, chevrons 5x10 (em 12) | not captured: the snapshot hook has no step that opens it; it uses the same menu rows as the others.
+
+NOT CHANGED, OVER 1 PX (listed for the owner and the other UI jobs)
+- Built-in icons: menus 12-14 vs 14-16; status bar 14 vs 16; caption 8 vs 10; carets 9x5 vs 6x4; pins 8 vs 10. See QUESTION (1).
+- Layout, not icons: classic menu row pitch 32 vs Windows 24; menu widths fixed at 262-274 vs Windows' fit-to-content 152-327; text start 40 vs 42-43 (compact), 36 (classic), 71 (View). Window chrome offsets differ as well (title bar row at y 9-22 vs ours 18-31); none of these are icon sizes.
+
+PASS round 6 on 873181e6: cargo fmt; cargo clippy -p ox-app -p ox-core --all-targets -D warnings; python3 native/parity/check.py; ox-core windows_ 45/45; ox-app icons:: 67/67 (chevron test updated to the measured ems, no new tests), windows_icon_files 3/3, settings_page:: 117/117.
+NOT RUN round 6: the full suite, 3x runs (both stopped by the user's rule).
+
+ROUND 5
+NOTE: Round 5, deb 51 "only some of the icons are normal sized". Size audit of every glyph and icon at 1x, built-in and with the font, in the table below. Per the new rule: no full run, no 3x runs, no new per-icon tests; only the touched modules' tests and the captures (chat only, not on this branch).
+NOTE: Merge check: `git merge-tree --write-tree origin/test-combined-51 8f070e7e` exits 0 (tree 1c72b10e), so the branch merges cleanly onto test-combined-51. The branch stays icon-scoped; it does not carry test-combined-51's other commits.
+
+SIZE AUDIT, 1x (box = the square the place gives the icon; em = the font size the glyph is drawn at. "Built-in" is the bundled SVG in the same box.)
+Windows 11 target: 16 px for command, navigation, menu and place icons; about 8 px for chevrons, dropdown arrows and submenu chevrons.
+area | icon | box | built-in | font em before | font em now | Windows 1x | change
+title bar | minimize / maximize / close | 12 | 12 | 12 | 12 | outside the 16/8 rule | unchanged (owner's caption size)
+tab strip | tab's place icon | 16 | 16 | 16 | 16 | 16 | ok
+tab strip | tab close X | 12 | 12 | 12 | 12 | small X, outside the 16/8 rule | glyph ChromeClose -> Cancel (Windows' thin X)
+tab strip | scroll left / right chevrons | 12 | 12 | 12 | 8 | ~8 | FIXED (em 12 -> 8)
+tab strip | new tab + | 14 | 14 | 14 | 14 | outside the 16/8 rule | unchanged
+address bar | Back, Forward, Up, Refresh | 16 | 16 | 16 | 16 | 16 | ok
+address bar | place icon (folder, Home, drive) | 16 | 16 | 16 | 16 | 16 | ok
+address bar | breadcrumb dividers (CSS, ltr and rtl) | 12 | 12 | 12 | 8 | ~8 | FIXED (em 12 -> 8)
+address bar | history dropdown chevron | 12 | 12 | 12 | 8 | ~8 | FIXED (em 12 -> 8)
+address bar | search magnifier | 15 | 15 | 15 | 15 | outside the 16/8 rule | unchanged
+command bar | New, Cut, Copy, Paste, Rename, Share, Delete, Sort, View, See more, Details, Settings | 17 | 16 | 16 | 16 | 16 | ok (16 em in the 17 box)
+command bar | New / Sort / View dropdown chevrons | 16 | 16 | 16 | 8 | ~8 | FIXED (em 16 -> 8)
+navigation pane | every place and glyph (Home, Gallery, folders, This PC, drives, Network, Recent) | 16 | 16 | 16 | 16 | 16 | ok
+navigation pane | pin marks | 16 | 16 | 16 | 16 | 16 | ok
+navigation pane | tree expanders | 9 (CSS 16) | 9 | 9 / 16 | 8 | ~8 | FIXED (em -> 8)
+file list | column sort arrow (CSS) | 10 | 10 | 10 | 8 | ~8 | FIXED (em 10 -> 8)
+status bar | Details / Tiles view buttons | 16 | 16 | 16 | 16 | 16 | ok
+Details pane header | icons | 16 | 16 | 16 | 16 | 16 | ok
+Preview pane header | icons | 16 | 16 | 16 | 16 | 16 | ok
+menus (all) | compact strip (Cut, Copy, Rename, Delete) | 16 | 16 | 16 | 16 | 16 | ok
+menus (all) | row icons and check / radio marks | 16 | 16 | 16 | 16 | 16 | ok
+menus (all) | submenu chevron (Compress to, Send to, Group by, Open with) | 16 | 16 | 16 | 8 | ~8 | FIXED (em 16 -> 8)
+menus | "Remove from list", tab menu's Close | 16 | 16 | 16 | 16 | 16 | glyph ChromeClose -> Cancel
+The menu rows, strip and submenu chevrons share one widget (menu ROW_GLYPH 16), so the compact menu, "Show more options", New, Sort, View, Group by, See more, Open with, the address-bar, tab, navigation-pane, Recycle Bin, ZIP and This PC menus all get the same sizes.
+Built-in icons: every built-in box already matched the 16/8 target or was outside it, so no built-in size changed. The mismatch was the font: its chevrons were drawn at the box's full em instead of WinUI's 8 px. Each chevron now has its own icon per box (ox-win-<name>-box<N>-symbolic) with the glyph at 8 px in the middle.
+NOT CHANGED: New's circled plus. Windows 11's New uses a different glyph than the plain Add; drawing it needs a new bundled icon outside the owner-approved set, and the candidate codepoint (U+ECC8 AddTo) is not verified as the circled plus.
+CAPTURED (chat only, 1x, light and dark, built-in and with a synthetic full-em font next to each other): the window (title bar, tabs, address bar, command bar, navigation pane, file list, status bar), the compact menu, Show more options, New, Sort, Sort > Group by, View, See more, and the tab menu.
+NOT CAPTURED: the address-bar, navigation-pane, Recycle Bin, ZIP and This PC menus and Open with. The snapshot hook has no scene step that opens them, so there is no picture of them. They use the same menu row widget as the captured menus.
+
+PASS round 5 on 8f070e7e: cargo fmt; cargo clippy -p ox-app -p ox-core --all-targets -D warnings; python3 native/parity/check.py; ox-app icons:: 67/67, windows_icon_files 3/3, settings_page:: 117/117 (with OX_PYTHON_APP from v2.0.0:desktop); ox-core windows_ 45/45.
+NOT RUN round 5: the full suite (stopped by the user's rule), 3x runs, Microsoft's own fonts (never here by design).
+
+EARLIER ROUNDS
+
+NOTE: Round 3 after the deb 46 test.
+(1) Merged upstream main 5336b108 (OpenXplorer 2.0.21) with a merge commit, no rebase or force-push. #366 landed squashed (4689b74e); the conflicting files were merged with its PR head b80e9b0a as base, so only the owner's final File icons changes met mine, and none conflicted. The branch no longer depends on an open PR.
+(2) Windows symbol font (LOOK-031). Settings > Appearance > File icons now ends with three rows: Icons from Windows icon files (the switch), Windows icon files, and Windows symbol font (Choose font... / Clear). Only the path is stored (symbolFont). The font is read with a small bounds-checked TrueType reader in ox-core (cmap formats 4 and 12, simple and composite glyf, every offset checked, counts capped, PostScript-outline fonts refused). Each glyph the app uses is written as a symbolic SVG into ~/.cache/winspace/windows-glyphs/<key>/hicolor/scalable/actions/, and that folder joins GTK's icon theme search path. The font is never installed, copied or registered with fontconfig, so no FFI or unsafe code is needed. GTK recolors only themed -symbolic icons, hence the hicolor layout. icons::set_icon draws drawn_name(icon), so every symbolic glyph comes from the font at the same size and in the same CSS color (it follows the theme). The skin's CSS chevrons follow through a generated stylesheet that repeats only the -gtk-icontheme declarations with the font's names. A glyph the font lacks keeps the built-in Fluent icon; a damaged font gives none; turning the switch off restores every bundled glyph at once. Codepoints are Microsoft's published Segoe Fluent Icons table (learn.microsoft.com, version 1.56), read for this round, with names as in the table. Segoe MDL2 Assets shares most of them, but Microsoft's page does not say so; glyphs missing from segmdl2.ttf simply fall back. No crate added; cargo-sources.json unchanged.
+(4) Round 4, deb 47 "looks too big": glyphs are now drawn as a renderer draws them at a font size. The font's units per em map to the em alone, keeping the font's own side bearings and baseline (the em is centered by the line's ascender and descender), and the glyph is never stretched to its box. The em per place is Windows': the square itself up to 16 px (16 for the command bar, navigation buttons, address bar and menus, 12 for the tab close; these already were the app's sizes), 16 px centered in the app's 17 to 24 px squares (the command bar's text commands are 17 px, and 20 px glyph rows), which get glyph icons of their own (ox-win-<icon>-box<size>-symbolic), and the square itself above 24 px, where the user enlarged icons. Display scale is GTK's; the app's glyph sizes don't change with text size, so neither does the em. Measured through GTK with a synthetic glyph from 256 to 768 of a 1024-unit em: its ink is exactly 4 to 11 px of a 16 px em (a_glyph_is_drawn_at_its_em_with_the_fonts_own_padding); a full-em glyph in a 20 px square inks 2 to 17 (a_larger_square_draws_the_glyph_at_a_16_pixel_em). Before this round, a 16 px square already drew the em at 16 px, so if the user's SegoeIcons.ttf still looks large at 16 px, the font's own ink fills more of its em than the built-in Fluent icons, which are 20 px designs drawn at 16; a capture of the user's deb 48 next to Windows would tell. A 1x capture of the command bar with a synthetic font (a frame inset 1/16 em, drawn 14 px square at a 16 px em) next to the built-in icons is in the chat only.
+(3) Coverage audit below (three parts): every Art the app draws, every one of the 126 bundled icons, and the other pictures. Icons: 79 are covered by font glyphs, 24 are color pictures covered through their Art roles, and 23 have no Windows glyph (each with its reason: Microsoft's table names none, Windows shows a file-type picture there, or the icon is kept from an earlier design and not drawn). Not mapped though Windows has an equivalent: the link emblem (Windows' shortcut-arrow overlay is in imageres, group not verified) and the message-box warning and error icons (imageres, groups not verified); listed for a later round.
+
+ROLE TABLE (file, group, provenance; SHEET = checked on the imageres sheet from the user's file, still marked BestMatch in code until the VM registry check)
+VERIFIED  Folder ............................ imageres 3
+VERIFIED  Desktop ........................... imageres 183 (per the VM note: its line scrolled off; 183 is the blue desktop tile on the sheet)
+VERIFIED  Downloads ......................... imageres 184
+VERIFIED  Documents ......................... imageres 112
+VERIFIED  Pictures .......................... imageres 113
+VERIFIED  Music ............................. imageres 108
+VERIFIED  Videos ............................ imageres 189
+VERIFIED  Home .............................. shell32 51380
+VERIFIED  Gallery ........................... shell32 51586
+VERIFIED  This PC ........................... imageres 109
+VERIFIED  Network (nav item and page) ....... imageres 25
+VERIFIED  Fixed drive, Local Disk included .. imageres 32
+VERIFIED  Recycle Bin empty / full .......... imageres 55 / 54 (nav pane row, tab, address bar)
+VERIFIED  ZIP folder ........................ imageres 175
+VERIFIED  Text file ......................... imageres 102
+VERIFIED  Generic / unknown file ............ imageres 2 (also PDFs, office documents, spreadsheets, code: Windows shows the blank page when no installed app claims them; PDF's own icon in Windows is Edge's, not in these files)
+BEST MATCH Network computer / server ........ imageres 104 (UNVERIFIED, as asked)
+SHEET     Network share .................... imageres 28
+SHEET     Mapped drive, connected .......... imageres 33
+SHEET     Mapped drive, disconnected ....... imageres 31
+SHEET     Removable / USB drive ............ imageres 30
+SHEET     Optical drive .................... imageres 56
+SHEET     Archives other than ZIP (7z, tar.*, rar) imageres 175
+SHEET     Picture file ..................... imageres 132 (document with a picture; was 72, a picture tile)
+SHEET     Audio file ....................... imageres 131 (document with a music note; was 125, a font file)
+SHEET     Video file ....................... imageres 133 (document with film; was 127)
+SHEET     Program (.exe, AppImage, ELF) .... imageres 15
+SHEET     Script (.sh, .bat, .cmd, .ps1) ... imageres 68
+BEST MATCH Shortcut (.desktop, .lnk) ........ imageres 15 (Windows draws a .lnk as its target's icon; the program icon stands in)
+BEST MATCH Settings tab (gear) .............. shell32 16826 (VM registry check pending)
+
+PASS round 4 on 1c37a0bc: ox-core windows_glyphs 9/9 (a_glyph_in_a_larger_square_keeps_its_em added); ox-app icons::, windows_icon_files and settings_page:: 185/185; full run 78 executables green as root, ox_app 2590/2604 as root with all 14 failures passing as user nobody (search_history among them this time), ox_core 1316/1317 with its one failure passing as nobody; the two Python-environment tests fail as before
+PASS python3 native/parity/check.py (LOOK-029 owner's, LOOK-030 icon files, LOOK-031 symbol font)
+PASS check.py stages with Rust 1.92.0 on b8011241: parity and driver unit tests, i18n check (.pot regenerated, no .po touched), drawn-icon and stray-image guards, rustfmt, clippy -D warnings, doctests
+PASS new tests: ox-core windows_glyphs 8/8 (cmap 4 and 12, outline to SVG, implied points, composites, self-referencing composite refused, non-TrueType refused, every truncation plus 4,000 seeded mutations plus every byte at its extremes, cache as a hicolor theme); preferences the_symbol_font_is_unset_by_default_and_takes_only_font_paths; ox-app user_glyphs 5/5 (audit of every icon with the listed codepoints pinned, off by default, the font's glyphs replace the bundled ones, symbolic, from the cache, missing glyph falls back, off restores, damaged font, CSS override); window test the_windows_glyphs_come_from_the_chosen_symbol_font (New, Back, tab close from the font, Cut kept, off restores); settings test the_windows_symbol_font_row_saves_the_path_and_counts_the_glyphs. All use a tiny synthetic TrueType font built in the test, never Microsoft's.
+PASS full run under check.py isolation on b8011241: 78 executables green as root; ox_app 2588/2601 and ox_core 1315/1316 as root. Every failure except one passes as user nobody: root-bypassed permission tests and the app refusing to start as root.
+NOTE window::tests::search_history::a_tab_on_results_keeps_its_selection_and_scroll_position fails here, as root and as nobody. Traced: when the results tab returns to the front it shows 82 results at once and the re-run search adds "notes inside.txt" from a subfolder after the scroll position was restored, so GTK re-anchors the list at the top. The same instrumentation on plain upstream 5336b108 shows the same late result, ending at scroll 0 in one run and 300 in another, so it's a timing race already in the app, which this branch loses consistently in this container. The owner's PR head b80e9b0a also failed it here. The test is unchanged; a fix belongs in the search tab's restore and is not part of this branch.
+NOTE location_fixture_drift and network_python's fuse_export test fail in this container only (Python 3.13 without the gi module, different ipaddress answers); unrelated.
+NOT RUN Microsoft's SegoeIcons.ttf / segmdl2.ttf (never here by design; the user will point the setting at their own copies); GTK's file dialog; captures this round.
+
+COVERAGE AUDIT
+
+PART 1: EVERY ART THE APP DRAWS -> WINDOWS SOURCE (icon files) -> COVERED
+place | art | Windows source | covered
+folders in lists, tabs, Properties, folder tree | Folder | imageres 3 | yes
+standard folders in lists and Home's Quick access tiles | StandardFolder(Desktop/Downloads/Documents/Pictures/Music/Videos) | imageres 183/184/112/113/108/189 | yes
+Templates and Public listed | StandardFolder(Templates/Public) | imageres 3 (the folder; Windows has no tile for them) | yes
+nav pane, tabs and address bar of the standard folders | TintedGlyph(_, KnownFolder) | imageres 183/184/112/113/108/189 | yes
+ZIP archives | ZipFolder | imageres 175 | yes
+File icons' "Document with a zipper" choice (LOOK-029) | ZipDocument | none in imageres/shell32: the app's own | no (no Windows equivalent)
+text files | File(Text) | imageres 102 | yes
+pictures | File(Image) | imageres 132 | yes
+audio | File(Audio) | imageres 131 | yes
+video | File(Video) | imageres 133 | yes
+7z, tar.*, rar | File(Archive) | imageres 175 | yes
+programs (.exe, AppImage, ELF) | File(Executable) | imageres 15 | yes
+scripts (.sh, .bat, .cmd, .ps1) | File(Script) | imageres 68 | yes
+shortcuts (.desktop, .lnk) | File(Shortcut) | imageres 15 | yes
+PDFs, office documents, spreadsheets, code, unknown files | File(Pdf/Document/Spreadsheet/Code) | imageres 2 (Windows' blank page when no app claims the type) | yes
+Home | Glyph/TintedGlyph(Home) | shell32 51380 | yes
+Gallery | TintedGlyph(Image, Home) | shell32 51586 | yes
+This PC | Glyph/TintedGlyph(Laptop) | imageres 109 | yes
+Network (nav item, page, tab) | Glyph/TintedGlyph(Organization) | imageres 25 | yes
+fixed drives, Local Disk included | Glyph(HardDrive) | imageres 32 | yes
+removable drives / optical drives | RemovableDrive(Disk/Optical) | imageres 30 / 56 | yes
+Recycle Bin empty / full | Glyph(Delete) / TintedGlyph(Delete) | imageres 55 / 54 | yes
+network computers and servers | Network(Server) | imageres 104 (unverified best match) | yes
+connected shares | Network(Share, Connected) | imageres 28 | yes
+disconnected shares | Network(Share, Disconnected) | none: Windows has no disconnected-share icon; the app keeps its red cross | no (no Windows equivalent)
+mapped drives connected / disconnected | Network(MappedDrive) | imageres 33 / 31 | yes
+a standard folder moved onto the network | Network(KnownFolder) | that folder's tile | yes
+Settings tab | Glyph(Settings) | shell32 16826 (VM check pending) | yes
+other glyph art (Recent files, Recent locations, phones, saved searches, Templates' glyph) | Glyph(History/Clock/Phone/Search/Document) | font glyph (part 2) when the symbol font is on; no imageres equivalent | via the font
+
+PART 3: OTHER PICTURES THE APP DRAWS
+place | what | Windows source | covered
+the skin's CSS chevrons (address bar dividers and « button, folder tree expanders, column sort arrows) | -gtk-icontheme names in resources/skin/*.css | Segoe Fluent Icons via an override stylesheet (ChevronRight/Left/Down/UpSmall); the « buttons have no glyph | yes, except the double chevrons
+link and read-only emblems over items | ox-link / lock overlays (icons/emblem.rs) | Windows draws the shortcut arrow overlay from imageres (group not verified) and no lock | no (not mapped)
+message boxes' warning and error | WarningColor32, DismissCircleColor32 | Windows' message-box icons come from imageres (groups not verified) | no (not mapped)
+Send to > Mail recipient | MailColor20 | Windows shows the mail app's icon | no (no file equivalent)
+thumbnails, previews, folder pictures, custom icons, File icons' own pictures | the files' own content | not icons | n/a
+the app's own window icon | openxplorer.svg | not a Windows icon | n/a
+
+PART 2: EVERY BUNDLED ICON (126) -> WINDOWS SOURCE -> COVERED
+place | bundled icon | Windows source | covered
+New, the new-tab "+", Map network drive and Larger text. | ox-add-20-symbolic | Segoe Fluent Icons U+E710 Add | yes
+Add a network location in This PC's "…": an original icon made for `OpenXplorer` to match Windows 11's command-bar gl... | ox-add-network-location-24-symbolic | none: an original glyph matching Windows 11's; Microsoft's table names none for it | no
+the Default apps settings. | ox-apps-20-symbolic | Segoe Fluent Icons U+E71D AllApps | yes
+View > Tiles. | ox-apps-list-detail-20-symbolic | Segoe Fluent Icons U+ECA5 Tiles | yes
+View > Show > Compact view, as Windows 11 draws it. | ox-arrow-autofit-height-20-symbolic | none: Microsoft's table names no glyph for this command | no
+Refresh, Check for updates, and the Refresh and Reset buttons of Settings. | ox-arrow-clockwise-20-symbolic | Segoe Fluent Icons U+E72C Refresh | yes
+Restore, in the Recycle Bin. | ox-arrow-counterclockwise-20-symbolic | Segoe Fluent Icons U+E777 UpdateRestore | yes
+the Descending sort. | ox-arrow-down-20-symbolic | Segoe Fluent Icons U+E74B Down | yes
+Eject, Safely remove, Disconnect and Sign out of server, the commands app.js drew with its eject glyph, and the eject... | ox-arrow-eject-20-symbolic | Segoe Fluent Icons U+F847 Eject | yes
+the Downloads folder and the Brave & downloads settings. | ox-arrow-download-20-symbolic | Segoe Fluent Icons U+E896 Download | yes
+Back, Back to files and a settings page's way back. | ox-arrow-left-20-symbolic | Segoe Fluent Icons U+E72B Back | yes
+Redo. | ox-arrow-redo-20-symbolic | Segoe Fluent Icons U+E7A6 Redo | yes
+Reset text size. | ox-arrow-reset-20-symbolic | none: no glyph of this name in Microsoft's table (Reset, EmptyRecycleBin, Server, double chevrons) | no
+Forward. | ox-arrow-right-20-symbolic | Segoe Fluent Icons U+E72A Forward | yes
+Sort and its columns. | ox-arrow-sort-20-symbolic | Segoe Fluent Icons U+E8CB Sort | yes
+Invert selection until "…" took Windows 11's glyph for it (2026-11-03); still bundled with the approved set, for the ... | ox-arrow-swap-20-symbolic | none: kept from an earlier design; not drawn | no
+Undo, and "Skip this file" in Replace or Skip Files. | ox-arrow-undo-20-symbolic | Segoe Fluent Icons U+E7A7 Undo | yes
+Up and the Ascending sort. | ox-arrow-up-20-symbolic | Segoe Fluent Icons U+E74A Up | yes
+Send to ▸ Bluetooth device. | ox-bluetooth-20-symbolic | Segoe Fluent Icons U+E702 Bluetooth | yes
+New JSON file until New took Windows 11's list (2026-11-06); still bundled with the approved set, for the owner to ke... | ox-braces-20-symbolic | none: kept from an earlier design; not drawn | no
+View > Show > Item check boxes. | ox-checkbox-checked-20-symbolic | Segoe Fluent Icons U+E73A CheckboxComposite | yes
+a checked menu item, the chosen option of a settings drop-down, and "Replace the file in the destination". | ox-checkmark-20-symbolic | Segoe Fluent Icons U+E73E CheckMark | yes
+the menu carets of New, Sort and View. | ox-chevron-down-20-symbolic | Segoe Fluent Icons U+E70D ChevronDown | yes
+the address bar's « button, which lists the crumbs a long path hides (named by `resources/skin/navigation.css`). | ox-chevron-double-left-16-symbolic | none: no glyph of this name in Microsoft's table (Reset, EmptyRecycleBin, Server, double chevrons) | no
+the same button in a right-to-left language. | ox-chevron-double-right-16-symbolic | none: no glyph of this name in Microsoft's table (Reset, EmptyRecycleBin, Server, double chevrons) | no
+the small carets (the address bar's edit chevron, a column title's sort arrow, the sidebar's expanders and a settings... | ox-chevron-down-16-symbolic | Segoe Fluent Icons U+E96E ChevronDownSmall | yes
+the address bar's crumb dividers in a right-to-left language (named by `resources/skin/navigation.css`) and the tab s... | ox-chevron-left-16-symbolic | Segoe Fluent Icons U+E96F ChevronLeftSmall | yes
+a settings row that opens a page of its own, and the tab strip's arrow that scrolls it forward. | ox-chevron-right-16-symbolic | Segoe Fluent Icons U+E970 ChevronRightSmall | yes
+the progress window's "Fewer details". | ox-chevron-up-16-symbolic | Segoe Fluent Icons U+E96D ChevronUpSmall | yes
+the dot a menu shows beside the chosen view or sort, and the open Details pane, as Windows 11 marks a choice. | ox-circle-small-20-filled-symbolic | Segoe Fluent Icons U+E915 RadioBullet | yes
+Paste. | ox-clipboard-paste-20-symbolic | Segoe Fluent Icons U+E77F Paste | yes
+Previous versions, and the banner of a tab that browses one (`icon('clock')` in app.js). | ox-clock-20-symbolic | Segoe Fluent Icons U+E917 Clock | yes
+the address menu's Keep address editable. | ox-code-20-symbolic | Segoe Fluent Icons U+E943 Code | yes
+code, HTML and JSON files at small sizes. | ox-code-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+code, HTML and JSON files at larger sizes, the largest design of this picture. | ox-code-24-color | a color picture, drawn by its Art role (part 1) | by Art role
+View > Content. | ox-content-view-20-symbolic | none: Microsoft's table names no glyph for this command | no
+Copy, and the details pane's picture of several selected items. | ox-copy-20-symbolic | Segoe Fluent Icons U+E8C8 Copy | yes
+Cut. | ox-cut-20-symbolic | Segoe Fluent Icons U+E8C6 Cut | yes
+Move to Trash. | ox-delete-20-symbolic | Segoe Fluent Icons U+E74D Delete | yes
+Empty Recycle Bin. | ox-delete-dismiss-20-symbolic | none: no glyph of this name in Microsoft's table (Reset, EmptyRecycleBin, Server, double chevrons) | no
+the Desktop folder, the open-windows menu's windows, Use system appearance, Discovered servers and Settings' Open win... | ox-desktop-20-symbolic | Segoe Fluent Icons U+E7F4 TVMonitor | yes
+Disconnect network drive in This PC's "…": an original icon made for `OpenXplorer` to match Windows 11's command-bar ... | ox-disconnect-network-drive-24-symbolic | none: an original glyph matching Windows 11's; Microsoft's table names none for it | no
+the window's close button and Quit `OpenXplorer`. | ox-dismiss-20-symbolic | Segoe Fluent Icons U+E8BB ChromeClose | yes
+the close buttons of tabs and the details pane. | ox-dismiss-16-symbolic | Segoe Fluent Icons U+E711 Cancel | yes
+the badge of a disconnected network share or mapped drive, as Windows marks one with a red cross. | ox-dismiss-circle-16-filled-symbolic | none: a coloured status badge, not a command glyph | no
+the error icon of a message box, such as the one that says a typed address was not found, in colour as Windows draws it. | ox-dismiss-circle-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the Documents and Templates folders, License & source, and New ▸ Rich Text Document and the user's templates. | ox-document-20-symbolic | Segoe Fluent Icons U+E8A5 Document | yes
+the panel of a file being created. | ox-document-add-20-symbolic | none: Windows shows the file type's picture here, not a glyph | no
+documents, PDFs, slides and unknown files at small sizes, and Send to ▸ Documents. | ox-document-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at medium sizes. | ox-document-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at large sizes. | ox-document-48-color | a color picture, drawn by its Art role (part 1) | by Art role
+Duplicate, Compare files, and "Compare info for both files". | ox-document-copy-20-symbolic | none: Windows shows the file type's picture here, not a glyph | no
+New text document. | ox-document-text-20-symbolic | none: Windows shows the file type's picture here, not a glyph | no
+text and Markdown files at small sizes. | ox-document-text-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at medium sizes. | ox-document-text-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at large sizes. | ox-document-text-48-color | a color picture, drawn by its Art role (part 1) | by Art role
+Show hidden files. | ox-eye-20-symbolic | Segoe Fluent Icons U+E890 View | yes
+the yellow folder of folders, tabs, the address bar, Quick access and network shares. | ox-file-folder-flat | a color picture, drawn by its Art role (part 1) | by Art role
+the empty-folder page and Default file explorer. | ox-folder-20-symbolic | Segoe Fluent Icons U+E8B7 Folder | yes
+New folder. | ox-folder-add-20-symbolic | Segoe Fluent Icons U+E8F4 NewFolder | yes
+the badge that marks a ZIP archive, and New ▸ Compressed (zipped) Folder. | ox-folder-zip-20-symbolic | Segoe Fluent Icons U+F012 ZipFolder | yes
+View and the icon views. | ox-grid-20-symbolic | Segoe Fluent Icons U+E8A9 ViewAll | yes
+Local Disk, drives and mapped network drives. | ox-hard-drive-20-symbolic | Segoe Fluent Icons U+EDA2 HardDrive | yes
+audio files at small sizes. | ox-headphones-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at medium sizes. | ox-headphones-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at large sizes. | ox-headphones-48-color | a color picture, drawn by its Art role (part 1) | by Art role
+Previous versions. | ox-history-20-symbolic | Segoe Fluent Icons U+E81C History | yes
+Home. | ox-home-20-symbolic | Segoe Fluent Icons U+E80F Home | yes
+the Pictures folder and New ▸ Bitmap image. | ox-image-20-symbolic | Segoe Fluent Icons U+E8B9 Picture | yes
+pictures at small sizes. | ox-image-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at medium sizes. | ox-image-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at large sizes. | ox-image-48-color | a color picture, drawn by its Art role (part 1) | by Art role
+About this build, the details pane's note, and the About settings and the notes of Settings. | ox-info-20-symbolic | Segoe Fluent Icons U+E946 Info | yes
+Invert selection in the "…" menu: an original icon made for `OpenXplorer` to match Windows 11's command-bar glyph (`n... | ox-invert-selection-24-symbolic | none: an original glyph matching Windows 11's; Microsoft's table names none for it | no
+This PC. | ox-laptop-20-symbolic | Segoe Fluent Icons U+E7F8 DeviceLaptopNoPic | yes
+Copy as path in the context menus, and New ▸ Shortcut. | ox-link-20-symbolic | Segoe Fluent Icons U+E71B Link | yes
+Send to ▸ Mail recipient, in colour as in Windows. | ox-mail-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+Map network drive in This PC's "…": an original icon made for `OpenXplorer` to match Windows 11's command-bar glyph (... | ox-map-network-drive-24-symbolic | Segoe Fluent Icons U+E8CE MapDrive | yes
+New Markdown document until New took Windows 11's list (2026-11-06); still bundled with the approved set, for the own... | ox-markdown-20-symbolic | none: kept from an earlier design; not drawn | no
+the window's maximise button. | ox-maximize-20-symbolic | Segoe Fluent Icons U+E922 ChromeMaximize | yes
+More options. | ox-more-horizontal-20-symbolic | Segoe Fluent Icons U+E712 More | yes
+the Music folder. | ox-music-note-2-20-symbolic | Segoe Fluent Icons U+E90B MusicInfo | yes
+the details pane's Open and a link's Show target. | ox-open-20-symbolic | Segoe Fluent Icons U+E8E5 OpenFile | yes
+Options in the "…" menu: an original icon made for `OpenXplorer` to match Windows 11's command-bar glyph (`native/ico... | ox-options-24-symbolic | none: an original glyph matching Windows 11's; Microsoft's table names none for it | no
+Network, its page, SMB addresses, Map network location and a location that cannot be reached. | ox-organization-20-symbolic | Segoe Fluent Icons U+E968 Network | yes
+the Appearance settings. | ox-paint-brush-20-symbolic | Segoe Fluent Icons U+E771 Personalize | yes
+View > Show > Navigation pane. | ox-panel-left-20-symbolic | Segoe Fluent Icons U+E90C DockLeft | yes
+the details pane toggle. | ox-panel-right-20-symbolic | Segoe Fluent Icons U+E90D DockRight | yes
+View > Preview pane. | ox-panel-right-gallery-20-symbolic | Segoe Fluent Icons U+E8A1 PreviewLink | yes
+pausing an action in the progress window. | ox-pause-16-symbolic | Segoe Fluent Icons U+E769 Pause | yes
+phones and other devices. | ox-phone-20-symbolic | Segoe Fluent Icons U+E8EA CellPhone | yes
+resuming a paused action in the progress window. | ox-play-16-symbolic | Segoe Fluent Icons U+E768 Play | yes
+pins and the Quick access headings. | ox-pin-16-symbolic | Segoe Fluent Icons U+E718 Pin | yes
+View > Extra large icons and Large icons. | ox-rectangle-landscape-20-symbolic | none: Microsoft's table names no glyph for this command | no
+Rename. | ox-rename-20-symbolic | Segoe Fluent Icons U+E8AC Rename | yes
+the search box, Cache this folder for search, Select items matching, the settings search and the Search & indexing se... | ox-search-20-symbolic | Segoe Fluent Icons U+E721 Search | yes
+Search options in the command bar while searching, as Windows 11 File Explorer shows it (SRCH-046). | ox-search-settings-20-symbolic | none: Microsoft's table names no glyph for this command | no
+Select all in the "…" menu: an original icon made for `OpenXplorer` to match Windows 11's command-bar glyph (`native/... | ox-select-all-24-symbolic | Segoe Fluent Icons U+E8B3 SelectAll | yes
+Select none until "…" took Windows 11's four squares for it (2026-11-03); still bundled with the approved set, for th... | ox-select-all-off-20-symbolic | none: kept from an earlier design; not drawn | no
+Select all until "…" took Windows 11's blue squares for it (2026-11-04); still bundled with the approved set, for the... | ox-select-all-on-20-symbolic | none: kept from an earlier design; not drawn | no
+Select none in the "…" menu: an original icon made for `OpenXplorer` to match Windows 11's command-bar glyph (`native... | ox-select-none-24-symbolic | Segoe Fluent Icons U+E8E6 ClearSelection | yes
+an SMB server on the network bar. | ox-server-20-symbolic | none: no glyph of this name in Microsoft's table (Reset, EmptyRecycleBin, Server, double chevrons) | no
+Settings. | ox-settings-20-symbolic | Segoe Fluent Icons U+E713 Settings | yes
+Share in the command bar. | ox-share-20-symbolic | Segoe Fluent Icons U+E72D Share | yes
+the search index's privacy note. | ox-shield-lock-20-symbolic | Segoe Fluent Icons U+EA18 Shield | yes
+the window's restore button. | ox-square-multiple-20-symbolic | Segoe Fluent Icons U+E923 ChromeRestore | yes
+an empty star of the Details tab's Rating. | ox-star-20-symbolic | Segoe Fluent Icons U+E734 FavoriteStar | yes
+a star the Rating gives. | ox-star-20-filled-symbolic | Segoe Fluent Icons U+E735 FavoriteStarFill | yes
+the window's minimise button and Smaller text. | ox-subtract-20-symbolic | Segoe Fluent Icons U+E921 ChromeMinimize | yes
+New CSV file until New took Windows 11's list (2026-11-06); still bundled with the approved set, for the owner to kee... | ox-table-20-symbolic | none: kept from an earlier design; not drawn | no
+spreadsheets and CSV files at small sizes. | ox-table-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at medium sizes. | ox-table-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at large sizes. | ox-table-48-color | a color picture, drawn by its Art role (part 1) | by Art role
+the details view. | ox-text-bullet-list-ltr-20-symbolic | Segoe Fluent Icons U+E8FD BulletedList | yes
+View > List. | ox-text-column-two-20-symbolic | Segoe Fluent Icons U+EA37 List | yes
+the Videos folder. | ox-video-20-symbolic | Segoe Fluent Icons U+E714 Video | yes
+videos at small sizes. | ox-video-20-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at medium sizes. | ox-video-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the same at large sizes. | ox-video-48-color | a color picture, drawn by its Art role (part 1) | by Art role
+the warning icon of a message box, such as Rename's question about a changed extension and Confirm Save As, in colour... | ox-warning-32-color | a color picture, drawn by its Art role (part 1) | by Art role
+the dark appearance. | ox-weather-moon-20-symbolic | Segoe Fluent Icons U+E708 QuietHours | yes
+the light appearance. | ox-weather-sunny-20-symbolic | Segoe Fluent Icons U+E706 Brightness | yes
+Open in Terminal. | ox-window-console-20-symbolic | Segoe Fluent Icons U+E756 CommandPrompt | yes
+the General settings. | ox-window-multiple-20-symbolic | Segoe Fluent Icons U+E7C4 TaskView | yes
+New window, in menus and in Settings. | ox-window-new-20-symbolic | Segoe Fluent Icons U+E78B NewWindow | yes
+Properties in the "…" menu, as Windows 11 draws it. | ox-wrench-20-symbolic | Segoe Fluent Icons U+E90F Repair | yes

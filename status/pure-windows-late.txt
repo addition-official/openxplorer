@@ -1,0 +1,52 @@
+DONE
+HEAD: a119de52c15fac804c7de3d57ee84b9e6f8f4c0e
+Branch: pure-windows-late-settings, now with upstream main e01fe604c merged in (merge commit, no rebase, no force-push). No PR opened or edited.
+
+Conflict: #635 and this change each added one call at the same place in startup() in application.rs. Both are kept: the late Windows settings are queued for saving first, then stay_ready::follow runs. The fix is unchanged: its diff against upstream main has the same added and removed lines as before the merge.
+
+Once per start: startup() is the only caller of the save, and GTK runs it once per process. A new window in an app that stayed loaded goes through activate() or open(), which do not save. This was checked by reading the code; no test covers it.
+
+Tests on the merged tree
+- PASS ox-core settings: 174 passed, 0 failed
+- PASS ox-app settings_page, including its windows_mode tests: 136 passed, 0 failed
+- PASS ox-app other windows_mode, startup and application tests: 45 passed, 0 failed
+- PASS cargo check --workspace, cargo fmt --check
+- Note: 4 of the settings_page tests failed on the first run because OX_PYTHON_APP was not set. They passed when rerun with the v2.0.0 sources they need.
+- NOT RUN: full suite, and a real app start
+
+Questions: none.
+
+--- Before the merge (commit ed16b7dd) ---
+Branch: pure-windows-late-settings (one commit on upstream main 31b5f60b). No PR opened.
+
+Cause: the reading was right. Nothing completed the remembered values after the mode was turned on, except a special case for askToMakeDefault, which this change replaces.
+
+What changed for the user
+- With Pure Windows mode on, settings added by a later version take their Windows value at the next start. "Open as administrator..." leaves the menus.
+- Turning the mode off restores their earlier values.
+- A setting already changed by hand from its default is kept, and the mode reads Custom.
+- Later changes by hand survive restarts. Settings import works the same way.
+- Saved once, at startup. An unreadable file is left as it is.
+
+Limit: a default is not stored in settings.json. If a user turned a late setting off and back on by hand in an earlier version, the file does not show it, so it takes the Windows value once. Changing it again keeps it.
+
+MAX_REMEMBERED is 128 and the registry fits; the build now fails if it outgrows that.
+
+Tests (new, in ox-core settings::windows_mode)
+- PASS late entry takes the Windows value, off restores it (failed before the fix)
+- PASS hand-set value is kept (failed before)
+- PASS saved once, second load changes nothing (failed before)
+- PASS import (failed before)
+- PASS damaged or full list of remembered values (failed before)
+- PASS mode off changes nothing, unreadable file left alone (also passed before: it guards behavior that was already right)
+
+Other checks
+- PASS ox-core settings tests: 174 passed, 0 failed
+- PASS ox-app windows_mode, settings_page windows_mode and default_prompt tests: 10 passed, 0 failed
+- PASS cargo check --workspace, cargo fmt --check, native/parity/check.py, tools/audit-public-data.py
+- FAIL clippy with Rust 1.97: 8 errors, all in files this change does not touch (7 duration units in ox-core, 1 in ox-app window/group_day.rs). None in the changed files.
+- NOT RUN: full suite, website build, a real start of the app with an old settings file
+
+Also changed: one sentence in the interface guide (docs.json and generated Markdown) and the SET-020 note in native/parity/features.toml. No .po files, no images.
+
+Questions: none.

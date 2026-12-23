@@ -1,0 +1,32 @@
+STATUS: DONE (deb ready; built by GitHub Actions)
+HEAD: test-combined-69 aee62074eac8c32f1830e68d237ff7525185307c
+DEB: claude/test-combined-69-deb b273bdfcea6baa1dbc87605855f9145a24d4105a
+  openxplorer_2.1.7+test69_all.deb (io.winspace.Development)
+SHA256: b794cb1693984991ffd6b0e6e77aef2cae008821f6dda1d7c61eecdd975b30cd
+RUN: https://github.com/addition-official/openxplorer/actions/runs/51243676356
+
+BRANCH: test-combined-69 aee62074, started from test-combined-68 1946e2e8 (incremental; the workflow's Rust 1.95.0 kept). Upstream main had moved one commit past 79125977; it is merged at db8b53f9 (#639, three test fixes). Version 2.1.7, so the deb is 2.1.7+test69.
+
+MERGES (in this order):
+- upstream main db8b53f9 -> ad0b4ee0: no conflicts.
+- pure-windows-late-settings a119de52c: already fully in (deb 68); nothing new to merge.
+- settings-in-window 5cf500446 -> 77bcb3b3 (new since deb 68: Settings like Control Panel with no folders pane and a column of categories, the teaching tip at the search box, the keyboard leaving the search box on a click on the page): only the generated markdown.json conflicted, regenerated.
+- search-box-click-away 14d5d5940 -> 59cb7b42, open-save-dialog-wording 3551a7b2e -> aee62074: no conflicts. settings-in-window shares navigation.rs, window/actions.rs, the Settings tests and features.toml with both, and the .pot with the second; git merged them line by line with no conflict, so both behaviors are kept as each branch wrote them. The tests below cover both.
+
+TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite):
+- cargo check of the workspace (and of all targets): no errors or warnings; rustfmt clean; parity, i18n and sync-docs --check pass.
+- ox-core lib settings:: : 174 of 174 passed.
+- ox-app lib, one process, 318 of 318 passed, no crash: windows_mode, settings_page::, window tests focus, search, settings, address_input, home_page, details_pane and tooltips; window::search_box, window::details_pane, window::navigation, window::focus_regions, window::settings_tab. (search-box-click-away adds no test of its own; its two files, home_page.rs and details_pane.rs, are covered by the Home page and Details pane tests.)
+- Real start under Xvfb, as a regular user in a throwaway session, the built dev binary, with the same old settings.json as deb 68 (Pure Windows mode on with an old behaveLikeWindows object without ownMenuCommands, other preferences, two fictional pins and a share), window 1200x800:
+  - Ctrl+, (pressed with xdotool) shows Settings with the list of the nine categories, and the "Search has moved here." tip, with its close button, under the Search Settings box: PASS.
+  - A real pointer click on Appearance opens it with the categories column on the left (Settings, General, Appearance highlighted, Menus & shortcuts, Files & folders, ZIP & archives, Confirmations, Search, Default apps, About) and the crumbs Settings > Appearance: PASS.
+  - No critical in the app's output, and the app still running after the click: PASS.
+  - Observed: the tip is still shown after moving into Appearance; if it should close when a category opens, that is for settings-in-window.
+
+IDENTITY AND SAFETY: the 20 commits on top of upstream main db8b53f9 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers, no personal names; no image or other binary added; no .po file changed. The Actions run checked the package for Windows icon, font and program files (none) and that the polkit rule is written only after the "off" test.
+
+OPEN QUESTIONS:
+- Password-free updates: as in deb 68, upstream's postinst turns "Install updates without asking for a password" on for a fresh installation and for an upgrade from a version without the record; a record of "off" keeps it off. Unchanged here (the standing rule says not to change postinst). Still open.
+- Should the "Search has moved here." tip close when a category opens?
+- The fork's main still installs Rust 1.92.0 in its workflow; this branch carries the 1.95.0 fix from test-combined-68.
+- status-fresh: waiting for the go.

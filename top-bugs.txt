@@ -1,0 +1,108 @@
+STATUS: DONE
+HEAD: top-bugs 9cc46965
+QUESTION: none
+NOTE: Merged upstream main 7f70b0ac (2.0.18, with #339) into top-bugs as 9cc46965 (a merge, no force-push). Kept the owner's Ctrl+A-in-rename fix (inline_rename.rs and OPS-010 as on main, renaming::ctrl_a_selects_the_whole_name_being_edited) and removed mine (keep_select_all_in_field, ctrl_a_while_renaming_selects_the_name_not_the_items); inline_rename.rs and tests/renaming.rs now equal main. Everything else stays. Deb 35 Home search: fixed on branch top-bugs, commit 6cdb4647 (fix) and e74f8868 (tooltip test); search-pass is not the cause and was not changed. Cause: on the Home page the pane shows the "No matching items" page when the search starts, and the walk's results never switched it back to the list until the whole home folder had been walked; on a real home that takes long, so the user saw "No items found". The search box tooltip is upstream main's old text, not from search-pass; reworded. Merge notes for the combined build in the DEB 35 section. All six fixed on top-bugs (cut from upstream main 04065186), plus the hidden-selection bug on Home and the deb 34 Home search miss, each with a test that failed before its fix; PR text in top-bugs-pr.md. Deb 34 cause: with pinned (cached) folders under home, a search of home was "own listing + cached subfolders" and never walked uncached folders such as OX-Test; the Home page has no listing, so only cached folders were searched. The branch is on 04065186; upstream main is now dd39e3ba (8 commits on), not rebased.
+
+Commits on upstream main 04065186: b63bcce3 tests and the six fixes, a1c730cb tooltips stay hidden until the pointer moves (real-input follow-up), 534a8dee status bar counts Home search results, 2bf0edc1 no hidden rows behind Home and This PC (Ctrl+A and the file commands never act on the folder shown before), de6686f5 a local folder with only some subfolders cached is walked whole (Home and the home folder find files in uncached folders).
+
+TESTS FIRST (each failed on main 04065186, passes now)
+PASS searching_from_home_searches_the_home_folder_and_its_subfolders (main: "the search box works on Home" failed)
+REMOVED (superseded by #339 on main) ctrl_a_while_renaming_selects_the_name_not_the_items (real XTEST keys; main: all 4 items selected in Details)
+PASS no_tooltip_stays_over_a_menu_the_rename_box_or_the_next_folder (real XTEST pointer and keys; main: timed out waiting for no tooltip over the Shift+F10 menu)
+PASS every_new_search_names_its_own_words_in_the_tab_and_title (main: tab kept "notes - Search Results in ..." after typing on to "notes 1")
+PASS the_keyboard_comes_back_to_the_item_whose_menu_closed (main: timed out waiting for focus on the tile after Shift+F10)
+PASS a_saved_size_larger_than_the_screen_opens_fitted_to_it under Weston 825x525 (200 % of 1650x1050) and 1366x768 (main under Weston: the window was the whole monitor and the fitted size overwrote the saved one). It passes on Xvfb on main too: GTK already fits windows on X11.
+PASS a_window_fits_small_and_scaled_screens (new unit test of the fitting rule)
+PASS ctrl_a_on_a_page_never_selects_the_hidden_folder (before 2bf0edc1: "Home, after Ctrl+A selects nothing hidden" failed with Documents, Notes 2.txt, Notes 10.txt, Résumé.txt selected; that code is unchanged from main, where real input showed the same)
+PASS searching_from_home_finds_files_deep_in_uncached_folders (before de6686f5: "timed out waiting for every extra file from Home"; fictional home with a cached Documents, OX-Test/Deb32/Logs/extra_2,3,30,31.txt three levels down, a 400-file checkout; also from the home folder)
+PASS a_folder_with_an_indexed_subfolder_shows_both, updated: own matches first, then the cached one and the one in an uncached subfolder; caption "Current folder + subfolders"
+PASS no_tooltip_stays_over_a_menu_the_rename_box_or_the_next_folder made deterministic: each pointer move waits until the window has seen the pointer there (GTK merges quick moves), the pointer first rests on the empty part of the list until no tooltip shows and tooltips may show, real keys wait until the window has the X keyboard (it can be left on the root window after an earlier test's window closes), and rows and column titles are waited for until drawn. Run after tiles_and_content in one process: 20 of 20, and 20 of 20 with six CPU-bound loops running (before the last change, 1 of 10 failed under load at "the view shows Notes 2.txt")
+PASS searching_from_a_big_home_shows_matches_as_they_are_found (before 6cdb4647: rows found while the "No matching items" page stayed up); combines a cached Documents (as pinned folders are), an uncached OX-Test three levels down and 1,500 more folders, and checks the search box tooltip
+PASS settings_and_closed_search_results_keep_no_hidden_selection (Settings and results after Close search; these already kept no hidden selection)
+
+CHECKS AFTER MERGING MAIN 7f70b0ac (9cc46965)
+PASS rustfmt, Clippy (workspace lints), python3 native/parity/check.py, tools/i18n.py check
+PASS every test executable and the doctests, isolated with check.py's run_isolated, on the branch and on unchanged main 7f70b0ac: 77 of 81 executables plus the doctests pass on the branch
+PASS no test fails on the branch that passes on main (compared by name). Both fail: ox_app thumbnails::thumbnailers::tests::a_sandboxed_thumbnailer_runs_within_its_limits and a_sandboxed_thumbnailer_sees_only_its_item; ox_core admin_copy::tests (9); location_fixture_drift and network_python (gi import). ox_app: branch 2384 passed, main 2373 passed (the branch adds tests)
+NOTE main also failed 18 ox_core admin_delete::tests::parent_path tests only because its checkout's folders were group-writable (775), which those tests refuse; the branch does not change ox-core
+
+CHECKS (before the merge)
+PASS rustfmt (cargo fmt --all --check, Rust 1.92.0)
+PASS clippy (cargo clippy --workspace --all-targets --locked -- -D warnings, workspace lints)
+PASS python3 native/parity/check.py (exit 0) and its unit tests; new HOME-017 and VIEW-073; notes of SRCH-046, HOME-016, TAB-054, OPS-010, SEL-004 updated; BACKLOG unchanged (both new items are done)
+FAIL python3 native/tools/check.py: inventory, driver self-test, icons, rustfmt and Clippy stages passed; it stopped at location_fixture_drift (Python cannot import gi here: "cannot import name '_gi'"), so every executable was then run with check.py's own run_isolated
+PASS 78 of 82 test executables plus the doctests, isolated as check.py does
+FAIL ox_app at de6686f5: 2351 passed, 3 failed: window::tests::renaming::the_name_fields_own_menu_keeps_the_rename_going failed once (its last check races the field closing on idle after the file is renamed); it passed 3 of 3 alone, in the renaming suite (25/25) and in both earlier full runs. And thumbnails::thumbnailers::tests::a_sandboxed_thumbnailer_runs_within_its_limits and a_sandboxed_thumbnailer_sees_only_its_item; both fail on main 04065186 too (run by name on a main build)
+FAIL location_fixture_drift, network_python: the same gi import error (environment, as in the overnight review)
+FAIL ox_core: 9 admin_copy::tests (environment, as in the overnight review); ox-core is not changed by this work
+PASS public-data audit (tools/audit-public-data.py: no issues)
+
+HOME SEARCH (real input, xdotool)
+PASS click the box, type zebra, Enter: "zebra - Search Results in Home", Quarterly zebra plan from Documents/Projects/Sub, Folder path column (X11 1x light)
+PASS Ctrl+E then typing (X11 1x light; Wayland 1x dark Compact); F3 then typing (X11 1x, release build)
+PASS Back: the Home page again, search box empty (X11 1x)
+PASS Close search returns to Home (unit test); Back by Alt+Left with real input
+PASS the status bar counts the results ("1 result"; it read "7 items", the Home count, before 534a8dee; Wayland 1x dark Compact)
+PASS Quick access off: Home is the home folder, Ctrl+E zebra finds the file (X11 1x, release build)
+NOTE pre-existing: with a pinned folder cached, a search of the home folder is "Current folder + cached subfolders", so "notes" (in Documents, not cached) is found neither from Home nor from the home folder on main; unchanged here
+
+RENAME CTRL+A (real input, before the merge; the fix on the branch is now main's #339)
+PASS Details, List, Tiles, Large icons, Content: F2, Ctrl+A selects the name only, "1 item selected"; Esc: "1 item selected" (X11 1x light, X11 2x dark)
+PASS Compact view (Wayland 1x dark Compact, Details)
+PASS search results ("3 results · Cached": 1 item selected after Ctrl+A and after Esc)
+PASS Ctrl+A outside the box selects all 15 (X11 1x and 2x)
+PASS Home rows: Home offers no Rename, nothing to rename there
+
+TOOLTIPS (real input)
+PASS X11 1x and 2x: a file row's tooltip, then Shift+F10, the Menu key or a right-click: only the menu is mapped
+PASS X11 1x and 2x: a column title's tooltip, then a right-click: only the column menu
+PASS X11 1x and 2x: F2: no tooltip over the rename box, also after the pointer moves over other rows
+PASS X11 1x: double-click a folder with its "Date created" tooltip: none over the next folder (it still stayed at b63bcce3, fixed in a1c730cb); a new one shows only after the pointer moves
+PASS Wayland 1x: Shift+F10 and the Menu key hide the tooltip (main keeps it)
+FAIL Wayland right-click, column right-click, F2 and the menus themselves: in this nested Weston, xdotool's right-click and the keyboard menus open nothing on main either; checked on X11 instead
+
+SEARCH TITLE (real input)
+PASS three searches typed in a row (notes, notes 1, report): the window title follows each (main kept "notes"), X11 2x light Compact
+PASS Back, Back, Forward, Forward: Documents, Home, Documents, "report - Search Results in Documents"
+PASS split view (beginInSplitView): the active pane's searches retitle (X11 1x dark)
+
+HOME SEARCH, DEB 34 CASE (real input, X11 1x light)
+PASS fictional home: six pinned (cached) standard folders, OX-Test/Deb32/Logs/extra_2,3,30,31.txt, Documents/extra_notes.txt, a 3,000-file code checkout, snap, .cache with extra_hidden.txt; Quick access on; Ctrl+E "extra" Enter on Home: 5 results, the four in OX-Test/Deb32/Logs and the one in Documents, not the hidden one (main at 04065186 has no Home search to compare; the before case is the failing test above)
+
+HIDDEN SELECTION (real input, X11 1x light)
+PASS Quick access on: Documents, Ctrl+A, Alt+Home, Ctrl+A: "7 items", nothing selected, Cut/Copy/Delete disabled; Delete recycled nothing (15 files left in Documents); main: "15 items selected" with Cut/Copy/Delete active
+PASS This PC after a folder: Ctrl+A selects only the visible drive tile
+PASS Quick access off: Home is the home folder; Ctrl+A selects its 6 visible folders ("6 items selected"), as in any folder
+PASS Settings, search results after Close search: no hidden selection (unit test)
+PASS Recycle Bin: a listed folder, Ctrl+A selects what it shows (no change); no Gallery page on this main
+PASS navigation to a page clears the rows and selection of the folder left (unit test, "on arrival")
+
+HOME FOCUS (real input on tiles; rows by unit test)
+PASS tile, Right, Shift+F10, Esc, Left, Enter opens Desktop (the reported steps)
+PASS Menu key, click away, Right, Enter opens Documents
+PASS Menu key, choose "Cache this folder for search" (stays on Home), Left, Enter opens Desktop
+PASS rows (Favorites) with Shift+F10 and the Menu key: the_keyboard_comes_back_to_the_item_whose_menu_closed
+
+WINDOW SIZE (real input)
+PASS X11 1366x768 1x first start: 1320x768
+PASS X11 1366x768 saved 3000x2000: opens 1366x768, saved size kept
+PASS X11 1366x768 saved 900x640: opens 900x640
+PASS Wayland 1650x1050 at 200 % (825x525 logical) first start: fits under the panel, status bar and close button visible (main: ran off the right and bottom)
+PASS Wayland 200 % saved 3000x2000: fits, saved size kept
+PASS Wayland 1366x768 1x first start: fits
+PASS Wayland maximize and restore (double-click on the title area)
+
+GENERAL
+PASS no crash, no GTK criticals in any session's log (X11 and Wayland)
+PASS captures with tools/native_capture.py (fictional /home/demo), 1x and 2x, light and dark: top-bugs-<1x|2x>-<light|dark>-<home-search|menu-no-tooltip|rename-ctrl-a>.png
+
+DEB 35 (test-combined-35 ccd67a63, merged locally with top-bugs; not pushed)
+PASS reproduced on test-combined-35 itself: big fictional home (1,500 code folders, 1,500 snap folders, 300 picture folders, six pinned standard folders, OX-Test/Deb32/extra_2,3,30,31.txt): 2 s after Enter "No matching items. No items found in this folder or its subfolders." with "Searching..." in the status bar; the files showed only when the walk ended. The walk itself did find them: neither search-pass's cache code nor a skip list cuts it off
+PASS with top-bugs merged: the four files listed at 2 s while still "Searching...", 4 results at the end; searching_from_a_big_home, searching_from_home (2), home_page:: (32), search:: (71) all pass; Clippy clean
+PASS tooltip test after tiles_and_content: 20 of 20 on top-bugs; 20 of 20 for the tooltip test in the merge (2 of those 20 runs failed only in tiles_and_content's own "the view to lay out its items" wait, a file unchanged from upstream main)
+NOTE merge conflicts when combining: pane_content.rs (keep the combined error: Option<EntryError> and add searching: bool, searching: false); tests/tooltips.rs column_title and the column step (keep VIEW-029's "no tooltip on column titles": find GtkColumnViewTitle with drawn_in_view, then move_and_wait onto it, no tooltip wait)
+
+CHANGED OWNER DECISIONS
+- SRCH-001: the search box tooltip quoted the Python app, "Search cached filenames and paths. Enable folders in Settings → Search."; it now reads "Search names in this folder and its subfolders. Folders cached in Settings → Search are searched faster.", as the native search walks uncached folders (zh_CN updated too).
+- SRCH-007 (ported from the Python app's 1.1.0 fix): a folder on this computer with only some subfolders indexed was searched as its own listing plus the cached subfolders ("Other subfolders are not indexed."). It is now walked whole, its own matches first, so uncached subfolders are searched too; a network folder keeps the old rule. Needed so Home and the home folder find files anywhere under home once folders are pinned.
+- The window's least size of 670x470 (from the Python app's set_size_request) now shrinks on a screen too small for it plus 32x64 logical pixels of panel room on Wayland, so the window still fits; on larger screens it is unchanged.

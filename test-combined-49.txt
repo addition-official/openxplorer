@@ -1,0 +1,75 @@
+STATUS: DONE (deb ready; long tests running)
+HEAD: test-combined-49d e0ce5c82 (the deb was built from exactly this tree; cargo clean before the release build; guard on HEAD and a clean tree before and after)
+DEB: claude/test-combined-49-deb 784e0448
+  openxplorer_2.0.23+test49_all.deb (io.winspace.Development)
+  SHA256: 26b6a2bbc2aa5fae0ac8c2329fa13e5b7b16b457a1c6400ba1142ae43e52aaae
+BASE: upstream main 3ef87f79 (2.0.23), as asked.
+CONTENT: option D, as chosen: the nine passes and user-icon-files. network-like-windows 4790c970 is NOT in this deb: it implements the navigation pane's Network computers separately from pass-4's 5cb3a27c (window/sidebar/network_tree.rs and network_pane.rs against window/network_computers.rs), conflicting in 8 files; it goes into a later deb once that overlap is resolved on its branch. (test-combined-49 e614b4b4 is the same tree before user-icon-files.)
+
+MERGED HEADS, in this order (each the branch tip):
+   1 pass-1-copy-move    ac63a204 -> 69ea3725: transfer.rs, main's open_local_staging and pass-1's keep_without_modes on the same `use modes::{...}` line; kept both, wrapped as rustfmt does.
+   2 pass-2-undo-redo    813aab9d -> d20f221f (clean)
+   3 pass-3-rename       ac5a340a -> 2a7c214d (clean)
+   4 pass-4-nav-pane     d17c3b4c -> bb8dd9e8 (clean)
+   5 pass-5-address-bar  a3c6c481 -> d84af361 (clean)
+   6 pass-6-context-menu e2c7dafe -> e477ca47 (contains the menu_sweep fix 1603b85c): status_bar.rs module comment as in debs 44-48; markdown.json regenerated. The deb 48 sidebar/menu.rs conflict no longer occurs.
+   7 pass-7-views        47f23ab9 -> c1e4c50e: sidebar/menu.rs, comment only. Kept pass-6's code and comment ("Home, Gallery and the computers under Network with their shared folders open in a new tab or window"), which describes the code; pass-7's comment named only Home and Gallery. markdown.json regenerated.
+   8 pass-8-open-with    7d90128a -> 87ba1ec3: openxplorer.pot and markdown.json, regenerated.
+   9 pass-9-scaling      c60ab4ab -> e614b4b4: markdown.json, regenerated.
+  10 user-icon-files     1c37a0bc -> 893b6675, then e0ce5c82:
+     - icons/icon.rs, ALL_ICONS: the passes kept it test-only with 125 icons; user-icon-files makes it non-test (its glyph lookup uses it) with 126. Kept user-icon-files' doc and visibility; the count is 125, matching the merged list, which holds every Icon variant once and in enum order.
+     - icons/user_glyphs.rs (commit e0ce5c82, not a conflict but a build break): pass-5's 8952ead6 removed Icon::Code, which user-icon-files maps to a Windows glyph (0xE943). Dropped that one mapping; ox-app then compiles with no warnings.
+
+QUICK CHECKS (before pushing):
+- parity/check.py, i18n check, sync-docs --check and rustfmt pass on e0ce5c82.
+- IDENTITY: 149 commits on top of main: 147 (branches, merges and e0ce5c82) by addition-official <239187859+addition-official@users.noreply.github.com>, and the owner's 2 #366 commits (5cfe748c, b80e9b0a) by AKolenda <akole779@mtroyal.ca>, carried by user-icon-files. No trailers; no other author or committer. In the deb, AKolenda appears only in the upstream repository and update-check URLs (as in main); the other addresses are third-party crate licence files and the translator credit already in main's zh_CN.po.
+- POLKIT: record /var/lib/openxplorer/install-updates-without-password = "off" before install -> /etc/polkit-1/rules.d empty after install, record still "off". Purged afterwards.
+- NO WINDOWS ICON OR FONT DATA: 683 files; none named .ttf/.otf/.ttc/.fon/.woff/.woff2/.ico/.cur/.exe/.dll/.mun/.res; none starting with a TrueType/OpenType/collection/WOFF, PE (MZ) or ICO/CUR header; file(1) reports no font and no Windows type.
+- ZH_CN: native/po/zh_CN.po is byte-identical to main 3ef87f79's, and the deb's zh_CN openxplorer.mo is byte-identical to main's zh_CN.po compiled with main's i18n.py.
+- UNIQUE STRINGS IN THE BUILT BINARY (text with grep -caF, functions with nm; none in main 3ef87f79's sources):
+   1 pass-1-copy-move:    function mounted_kind
+   2 pass-2-undo-redo:    function remember_extraction
+   3 pass-3-rename:       function rename_refusal
+   4 pass-4-nav-pane:     function install_network_computers (its "Expand to open folder" text is no longer in the merged sources)
+   5 pass-5-address-bar:  function remember_typed_address
+   6 pass-6-context-menu: function terminal_opens_at
+   7 pass-7-views:        function show_heading_above
+   8 pass-8-open-with:    "Set default"
+   9 pass-9-scaling:      "OxSettingsWrapLayout"
+  10 user-icon-files:     "Windows symbol font"
+
+LONG CHECKS: done, results below.
+
+SMOKE RUN (installed deb, Xvfb, non-root user with a throwaway HOME under /var/tmp, own D-Bus session and display, driven by the snapshot hook):
+- 300 files (the same generated set as debs 45-48), Details view: Details pane on and Down through all 300, then Preview pane on, Home and Down through all 300 again. Exit 0 after 385 s, ended on the last file (song-100) with the Preview pane's player shown. 0 "Bail out", 0 CRITICAL, 0 panic, 0 SIGSEGV/abort/core lines; no child process left after exit. Main process sampled every second (366 samples): fds max 32, 28 at the end; threads max 33, 24 at the end; at most 4 child processes at once; RSS about 333 MB, steady.
+
+INPUT SWEEP (installed deb, same isolation; keys go through the window's real key handlers via the scene hook's key= step, text through type=, the pointer through hover=; each run on fresh fictional files; results read from disk and from the window picture; every run exit 0 with no error lines):
+- Rename: F2 on Notes.txt, typed "Meeting notes", Enter -> Meeting notes.txt. F2, typed text, Escape -> name unchanged.
+- Rename, Down while editing: F2 on Notes.txt, Down, typed " v2", Enter -> v2.txt. The field stayed open through Down and the rename went through; Down left the name part ("Notes") selected, so the typed text replaced it (leading space trimmed).
+- Rename onto an existing folder: F2 on Archive, typed "Projects", Enter -> nothing renamed or merged on disk, the field still open with "Projects". The merge question is its own window, which the window picture does not show and key= cannot answer, so the merge itself is NOT confirmed by this sweep (the test suite's rename tests cover it; see below).
+- Undo/redo: rename then Ctrl+Z -> Notes.txt again; then Ctrl+Y -> Meeting notes.txt.
+- Copy: Ctrl+C, Ctrl+V -> "Notes - Copy.txt"; then Ctrl+Z -> the copy is gone.
+- Address bar: from Documents/Projects, Ctrl+L, typed "Documents", Enter -> the window shows Documents (breadcrumb "Documents", Back enabled).
+- Right-click menu submenu: Shift+F10 on a file, pointer rested on Compress to (its submenu opened: ZIP File, 7z File, TAR File, Additional options), then moved onto the submenu's 7z File row -> the submenu stayed open after the pointer left the Compress to row. The hook cannot move the pointer outside every menu, so that case is not covered.
+- Small icons: a folder of 37 files in Small icons -> three columns filled row by row, left to right (Plan, Report 01, Report 02 / Report 03, ...).
+- Network page: opened from network:/// -> the Network page with its sidebar row selected and "This folder is empty." (no network devices in this isolated container, so no tiles to check).
+
+TEST RUNS on e0ce5c82 (every test binary isolated with OX_PYTHON_APP set, as check.py runs them; check.py itself stops at clippy on duration_suboptimal_units in ox-core files no branch touches, same on main):
+- rustfmt clean; clippy clean with only the three lints allowed in earlier debs (duration_suboptimal_units, map_unwrap_or, decimal_bitwise_operands, same on main). The pass-6 warnings reported in deb 48 are gone.
+- Run 1, every binary plus doctests: 5109 passed, 24 failed.
+- ox_app binary, three complete full runs (2749 tests each):
+    run 1: 2734 passed, 15 failed
+    run 2: 2733 passed, 16 failed
+    run 3: 2733 passed, 16 failed
+  NO SIGSEGV in any run. window::tests::menu_sweep: all 8 tests ran and passed in each of the three runs, including every_page_menu_runs_actions_the_window_has, which crashed deb 48's runs.
+  One other attempt is not counted among the three: it stopped after about 1100 tests with exit status 133 (SIGTRAP), on "GLib-GObject-CRITICAL: instance with invalid (NULL) class pointer" in window::picker::tests::after_confirm_save_as_the_keyboard_is_back_in_file_name. That test is on main unchanged (no branch touches the picker), passed in all three complete runs, and passed 10 of 10 alone. So it is an intermittent crash seen once; not yet checked whether main shows it too. (An earlier attempt also ran out of disk space before testing; it is void and not counted.)
+- Gallery sharpness: window::tests::gallery_view::small_print_is_drawn_as_sharp_as_the_original_shrunk_to_the_tile passed in all three runs (pass-9's fix works).
+- Failures compared with main 3ef87f79 by name (26 names failed in at least one run; each run on main):
+  * 23 fail on main too: the same environment-only set as debs 43-48 (root permissions, thumbnailer setup, Python fixtures, display scale). These failed in every run here.
+  * 3 failed in some runs only, all intermittent:
+    - window::tests::renaming_by_pointer::a_click_on_another_item_keeps_the_typed_name_and_selects_that_item, from pass-3 (5e654ba1; not on main). Failed in runs 1 and 3 and in 1 of 5 runs alone, each time on "the clicked item stays selected" (renaming_by_pointer.rs:169: the selection is still the renamed item, not the clicked one). Flaky; worth a look on pass-3.
+    - window::tests::empty_folder_look::a_long_note_wraps_inside_the_pane: failed in runs 2 and 3, passed in run 1; passes on main; flaky as in deb 48 (where it passed 3 of 3 alone on the merged tree).
+    - window::tests::home_page::home_has_no_band_under_the_titles_and_its_tiles_do_not_touch: failed in run 2 only; passes on main; passed 5 of 5 alone; flaky as in debs 46-47.
+- RENAME TESTS: all 69 tests in window::tests::new_text_document, new_folder, renaming and renaming_by_pointer ran in each run. The only failures among them: new_folder::a_folder_that_cannot_take_a_new_folder_says_why (every run; one of the 23 that fail on main too, a permission test that cannot fail as root) and the flaky renaming_by_pointer test above.
+
+LONG TESTS: DONE

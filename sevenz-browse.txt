@@ -1,0 +1,27 @@
+STATUS: DONE
+HEAD: sevenz-browse c501dd24c1794008e368b7fedcc44f79c7d9c0a2
+QUESTION: none
+NOTE: Fixed the four Codex findings on PR #360 test-first (each new test failed before its fix). check.py passes up to location_fixture_drift (fails on main too); parity, i18n, spelling and identity checks pass.
+
+PASS finding 1 (decode.rs:253, bytes decoded before a solid member): the bytes decoded before the wanted file now count; past 1 MiB they must be within the per-member size limit and from a block within the 1000:1 ratio limit, else MemberTooLarge before decoding; test a_late_file_behind_a_huge_compressed_stream_is_refused_without_decoding_it (64 MiB of zeros before notes.txt: preview and selected copy refused in under 2 s)
+PASS finding 2 (decode.rs:207, reopened stream): the decoder checks the reopened archive has the same length and first 32 bytes (start header with the last header's checksum) and refuses a changed one (new message "This 7z archive changed while it was read"); the crate now only reads the header the app checked, never the archive's own; test an_archive_replaced_between_reading_and_decoding_is_refused
+PASS finding 3 (header.rs:627, missing SubStreamsInfo): one file per block of the block's size; the checked header handed to the crate gets an empty record, since the crate itself needs it; test a_7z_without_a_substreams_record_lists_and_extracts
+PASS finding 4 (empty_page.rs:68, missing member): NotFound and NotDirectory keep the normal location page; the archive page is only for archives that cannot be read; test a_folder_missing_from_a_healthy_7z_is_not_reported_as_a_broken_archive
+PASS after the fixes: check.py (parity, icons, rustfmt, clippy -D warnings, then 35 test binaries incl. archive_seven_zip 20/20) until location_fixture_drift, which fails on main too; seven_zip_folder 5/6 in a filtered run (a_7z_follows_the_zip_settings times out only in filtered runs, passed in the last full run)
+PASS after the 2.0.19 merge: check.py (parity, icons, rustfmt, clippy -D warnings, then 35 test binaries incl. archive_seven_zip 17/17) until location_fixture_drift, which fails on main too; parity/check.py, i18n check, sync-docs --check pass; seven_zip_folder 4/5 in a filtered run (a_7z_follows_the_zip_settings times out only in filtered runs, passed in the full run); spelling and identity greps clean
+PASS core tests: 17 in native/crates/ox-core/tests/archive_seven_zip.rs; 14 failed before the reader, the BZip2 test failed before the feature (SevenZipMethod); all pass now
+PASS writer fix: a_7z_keeps_its_empty_folders_for_every_reader failed before (folders written as anti-items), passes after
+PASS app tests: 5 in native/crates/ox-app/src/window/tests/seven_zip_folder.rs, all failed before the reader; the archive-page checks failed before that fix ("This location is unavailable"); all pass in the full run
+PASS full run after the merge, every test binary with --no-fail-fast in check.py isolation: branch 4,731 passed / 46 failed (38 names) vs unchanged main bc3d0d34 4,688 / 63 (56 names); no test fails only on the branch; no archive test fails
+PASS checks: parity/check.py, i18n check, sync-docs --check, rustfmt, clippy -D warnings (Rust 1.92, as tester); flatpak cargo-sources unchanged; check.py itself stops at location_fixture_drift, which fails on main too
+PASS 7-Zip 23 archives: solid, non-solid, LZMA, Ultra (BCJ2), BZip2 (solid and not) list and extract; Deflate, PPMd, AES listed and refused plainly; encrypted names refused before listing; -snl link hidden and refused
+PASS real input (xdotool, Xvfb) 1x light, 1x dark, 2x light, 2x dark, after the merge: double-click opens the 7z like a folder; Enter opens a folder inside; Alt+Up back and out; Name column sort; a file inside opens as a private read-only copy; a cut 7z shows the archive page; Extract all from the bar writes the files (empty folder kept) and shows them
+PASS real input 1x light: 10,000-entry solid 7z opens in 1.6 s, a folder inside in 0.6 s
+PASS real input: extraction progress; Cancel (panel close) stops it and leaves nothing
+PASS real input: conflict question, Skip keeps the old file and writes the rest; Replace overwrites it
+PASS real input: disk full (2 MiB tmpfs) "No space left on device", nothing left; read-only destination "Permission denied", nothing written
+PASS no crash, no GTK criticals in any real-input session
+PASS weston (headless, Wayland, native GTK): seven_zip_folder tests run natively; results match Xvfb
+FAIL weston real input: Xwayland exits at start under headless weston in this container, so xdotool cannot drive it; real input ran on Xvfb only
+NOT OFFERED Properties inside an archive: none inside ZIP or TAR either (menu: Open, Copy, Copy as path, Extract all); Details columns and the status bar show sizes
+PASS captures with tools/native_capture.py (fictional demo home, generated 7z), recaptured after the fix: folder, extract-dialog, encrypted (archive page) at 1x/2x light/dark

@@ -1,0 +1,246 @@
+STATUS: DONE
+HEAD: pass-4-sigtrap-2 4b039104 (from test-combined-62 f6f2c0d4; git rev-parse origin/pass-4-sigtrap-2 for the full hash)
+QUESTION: none.
+NOTE: deb 62's SIGTRAP reproduced here and fixed. Owner: GTK 4.14's tooltip timer, left pointing at the Places menu, which GTK kept alive after its window because the window's keyboard focus stayed on the closed menu's row. Not the expand-arrow motion controller, and not a fade or tick callback. With the fix, deb 62's whole list runs to the end in one process with G_DEBUG=fatal-criticals: no crash, no CRITICAL.
+
+SIGTRAP 2 (pass-4-sigtrap-2)
+Reproduced: deb 62's long list (the deb 61 filters plus command_bar_switch, title_bar, landing, location_view and "title": 756 tests, landing_pages::a_drive_tile_has_the_drive_menu_and_its_properties skipped as it crashes alone, see below), one process, under gdb with G_DEBUG=fatal-criticals, on test-combined-62 f6f2c0d4. It died twice in a row with the same critical, in the test right after the_navigation_pane_hides_and_a_places_button_lists_its_places: once in the_navigation_pane_keeps_more_rows_by_default_and_a_setting_gives_windows_pane, as that test's window opened. No bisect was needed: gdb read GTK's own tooltip object at the trap.
+Backtrace (the main test thread, "pool"):
+  #0 g_logv  #1 g_log  #2 gdk_surface_get_device_position
+  #3-#6 libgtk-4/libglib, a GLib timeout source (GTK's "[gtk] tooltip_popup_timeout": gtk_tooltip_show_tooltip calls gdk_surface_get_device_position on gtk_native_get_surface(tooltip->native), gtktooltip.c in 4.14.5)
+  #7 g_main_context_iteration  #8 MainContext::iteration  #9 harness::settle  #10 harness::wait_until (TestWindow::show)  #11 TestWindow::show  #12 TestWindow::open_with_skin  #13 TestWindow::open  #14 sidebar::with_fixture_pinned  #15 the_navigation_pane_keeps_more_rows_by_default_and_a_setting_gives_windows_pane
+What GTK's tooltip pointed at, read in gdb at the trap (the display's "gdk-display-current-tooltip" data, GtkTooltip.native):
+  native = OxMenuPopover (the Places button's menu), refs 2, realized 0, visible 0, parent (nil), root (nil): alive, unrealized and without a parent after its window was destroyed. gtk_native_get_surface of it is NULL, hence the assertion.
+Cause:
+- GTK 4.14 keeps one tooltip per display. Each pointer motion or crossing points it at that event's surface, a popover's included, and restarts its 500 ms timer. It lets go of a surface only when its widget is freed (a weak reference), or, for a window, in gtk_window_destroy.
+- Closing a menu leaves the window's keyboard focus on the menu's row (checked: after popdown the window's focus is a GtkListBoxRow inside the closed menu, and the button's focus child is still the menu). When the menu's button is then hidden, GTK keeps the menu alive after its window. That is the crashing test: Places menu opened (its first row takes the keyboard), closed, then win.sidebar turns the pane back on, which hides the Places button, then the window is destroyed. A plain GtkPopover with a focused GtkButton leaks the same way, so it is GTK's. Freed menus are safe; this one was not.
+- The pointer, left by an earlier test where the Places menu opens, made the menu the tooltip's surface. That needs an earlier test that leaves the pointer there, so the crash needs the long run and the test passes alone.
+- Why 3cede575 did not fix it: it pointed the tooltip back at the window as the menu closed. But the menu opens and closes in one step there, and GTK sees the pointer cross into the menu only afterwards, so the tooltip ended on the menu anyway.
+Fix (tooltip_guard.rs, all the app's popovers as before): when a popover closes in a window that stays shown, and after its own close handlers, a keyboard focus still inside it goes to the nearest widget around it that takes it (the menu button's button for the Places menu), or nowhere. A submenu, a popover inside another, leaves the keyboard to its menu. The menu is then freed with its window, and GTK's weak reference clears its tooltip. The pointer re-query from 3cede575 stays. Checked in a probe: with the keyboard moved out, the Places menu is freed with its window; without, it outlives it.
+Visible change: after a menu closes by itself (not by a choice that moves the keyboard elsewhere), the keyboard is on the control that opened it, instead of on a row of the hidden menu. No new texts.
+PASS tooltips::a_window_destroyed_right_after_a_menu_closed_under_the_pointer_logs_no_critical (rewritten: the Places menu opened and closed under the resting pointer, the pane turned back on, the window destroyed at once, twice; asserts no critical and that the menu is freed with its window). It fails on 3cede575's code: "the menu goes with its window", [false, true]. Passes with the fix, 3 runs in a row with the other 5 tooltips tests
+PASS deb 62's long list in one process under gdb, G_DEBUG=fatal-criticals: ran to the end, 732 passed, 23 failed, no signal, no CRITICAL. Before the fix the same run died at the sidebar test both times
+PASS the 16 tests that failed in that run beyond deb 62's list, with and without the fix: the same 8 fail either way (settings_page every_preference_switch..., command_bar the_more_menu_of_this_pc..., this_pc_properties_opens..., empty_folder_look, home_recent a_tile_dragged..., landing_pages a_drive_tile_menu_is..., nav_tree a_real_click_on_a_drive_s_chevron..., sidebar this_pc_and_network_menus...), so none is from this change. A first version that also moved the keyboard out of submenus broke 5 submenu tests (command_bar escape_or_left..., nested_submenus..., command_bar_switch escape_closes_a_submenu..., submenu_hover x2); submenus are now left alone and those pass
+FLAKY landing_pages::drive_tiles_are_laid_out_as_the_tiles_view (one tile 1 px wider) and look::classic_and_compact_menus_have_the_current_apps_widths_and_rows ("the strip", 52 vs 50) fail only late in the long run and pass run alone, with or without the fix; order-dependent, not from this change
+PASS rustfmt, Clippy (changed files) and native/parity/check.py
+
+OTHER FINDING (not fixed; not pass 4's code): landing_pages::a_drive_tile_has_the_drive_menu_and_its_properties dies alone with "Gtk-CRITICAL gtk_native_get_surface: assertion 'GTK_IS_NATIVE (self)' failed". Backtrace: gtk_native_get_surface < (libgtk, GtkPopover realize) < MenuPopover::parent_realize < gtk_widget_realize < MenuPopover::parent_show < gtk_widget_show < MenuPopover::popup < place_menus::popup_place_menu_in < place_menus::popup_place_menu<FlowBoxChild> < landing::Tile::popup_menu < landing::connect_keys closure (the Menu key's shortcut) < test press_shortcut. The place menu (kept, "place-menu") is popped up from a drive tile that is no longer in a window, so GTK realizes the popover with no surface to attach to. A guard in popup_place_menu_in (no menu for an owner with no native) would stop the crash; left to the landing pages' owner.
+
+EARLIER STATUS (pass-4-tooltip-crash)
+  STATUS: DONE
+  HEAD: pass-4-tooltip-crash 3cede575 (from test-combined-61 067b01c5; git rev-parse origin/pass-4-tooltip-crash for the full hash)
+  QUESTION: Does the deb 62 builder's full ox_app run still die with "Gdk-CRITICAL gdk_surface_get_device_position"? If it does, please note the test it died in and the one before it.
+  NOTE: The SIGTRAP in window::tests::sidebar::the_navigation_pane_hides_and_a_places_button_lists_its_places is GTK 4.14's tooltip timer asking about a popover that has lost its surface. It is not the tree-expand pointer tracking or tooltips: those leave no timer (a new test below proves it), and the crash needs a popover. Fixed in the app: every popover the app builds points GTK's tooltip back at its window as it closes.
+
+
+TOOLTIP CRASH (pass-4-tooltip-crash)
+Cause, read from GTK 4.14.5's gtktooltip.c, gtkwindow.c and gtkpopover.c and reproduced:
+- GTK keeps one tooltip per display. Every pointer motion or enter points it at that event's surface, a popover's included, and restarts its 500 ms timer, whether or not the widget there has a tooltip.
+- gtk_window_destroy lets go of the tooltip only if it points at that window (gtk_tooltip_unset_surface). Nothing lets go of it for a popover.
+- If the popover is freed, a weak reference clears the tooltip, so that is safe. But GTK 4.14 keeps a popover alive after its window when the popover's button is hidden after something in the popover had the keyboard. That also happens with a plain GtkPopover holding a focused GtkButton, so it is GTK's own, not our MenuPopover's. The crashing test does exactly this: Places menu open, rows get the keyboard, popdown, then win.sidebar shows the pane again, which hides the Places button, then the window is destroyed.
+- When the pointer was last over that menu and the window is destroyed before GTK hears of the pointer over the window again, the timer fires on the popover, which has no surface: gdk_surface_get_device_position(NULL), the critical, SIGTRAP in tests. Under the test harness the pointer is left wherever an earlier test put it, so the crash depends on the order and the window placement. It passes alone, and it did not show in my full local run (2903 tests): there the pointer rested at (720, 500), outside the Places menu (x 159-469, y 64-602).
+Fix: new module tooltip_guard.rs. When a popover closes (GtkPopover::closed) in a window that is still shown, the app calls gtk_widget_trigger_tooltip_query on the window. GTK queries the pointer (on X11 a round trip, after the popover's unmap), finds the window under it, and points the tooltip there; the window's destruction then lets go of it. A popover closed because its window is being hidden or destroyed is left alone (asking then would point the tooltip back at a window GTK has just let go of). Attached to MenuPopover (every app menu), ChoiceList, the info bubbles, address bar suggestions, the protocol chooser, root places, the rename balloon and the archive dialog's info popover. Not to settings_page/file_icons.rs (the icon-files feature, left untouched as asked).
+No visible change. No new texts.
+Not covered: on Wayland GDK answers the pointer query from the last events it has, so the call may do nothing there if the window goes before the popover's leave event arrives. Popovers GTK builds itself (drop-down lists, entry completion, emoji chooser) are not covered; the app has no GtkDropDown or PopoverMenu. A popover still open when its window is destroyed is not covered either: GTK lets go of the window's tooltip before it closes the popover, and no public call can clear it then.
+PASS tooltips::a_window_destroyed_right_after_a_menu_closed_under_the_pointer_logs_no_critical (new; XTEST pointer over the Places menu, popdown, pane shown again, window destroyed at once). Without the MenuPopover hook it died with the exact deb 61 critical; with it, 3 passes in 3 runs
+PASS tooltips::closing_a_window_with_the_pointer_over_the_pane_logs_no_critical (new; XTEST glide from the file list onto a pinned row with a cut-short name, "Hide expand arrows" on, so the row's tooltip and the chevron fade are pending; the window is closed, then in a second round hidden, 100 ms later; no critical). It passed before the fix too: the pane's pointer tracking and row tooltips leave nothing behind
+PASS window::tests::tooltips (all 6), 3 runs in a row
+PASS menu_popover, window::tests::sidebar, settings_page, address, root_places, renam, extract, tooltip, context_menus, shift_f10 groups in one process: 463 passed, 6 failed, no CRITICAL, no signal. Of the failures, settings_page every_preference_switch..., address_input left_and_right..., sidebar this_pc_and_network_menus... and shift_f10_keys (the row is laid out) also fail on unchanged test-combined-61 in this container
+FAIL archives::a_compressed_tar_is_browsed_and_extracted_unless_archives_open_elsewhere ("timed out waiting for the default application"), also with the fix removed, run alone: this container, not the change
+FLAKY item_dialogs::hidden_lists_the_name_without_renaming: failed in the group run, passed alone
+FLAKY nav_tree::a_real_click_on_a_drive_s_chevron_lists_its_folder_tree: failed in the full run on unchanged test-combined-61 (while builds ran beside it) and in 1 of 2 runs alone, passed the other; no crash. Not caused by this branch
+Full ox_app run on unchanged test-combined-61 here: 2872 passed, 30 failed, 1 ignored, no crash, no CRITICAL. The failures are timing and environment ones (menus, focus, thumbnailer sandbox, decoder)
+PASS native/parity/check.py; rustfmt and Clippy clean for the changed files
+
+EARLIER STATUS (pass-4-tree-expand)
+  STATUS: DONE
+  HEAD: pass-4-tree-expand dca0c14d (from test-combined-60 14a8bf9f; git rev-parse origin/pass-4-tree-expand for the full hash)
+  QUESTION: On deb 61 (Plasma 6.6.6, KWin 6.6, GTK 4.22.4), with "Hide expand arrows" on: do the chevrons now fade in while the pointer is over the navigation pane, and out when it leaves? Answers to the earlier (1) and (2) are no longer needed for the fix, but still welcome.
+  NOTE: Tree expansion and the tooltip audit, from the user's deb 60 comparison with Windows 11. Expand arrows: on this build "Hide expand arrows" works as Windows' option does (shots: with the pointer outside the pane the chevrons draw nothing, with the pointer over it they fade in, 150 ms); I could not reproduce "no chevrons even hovered" under Xvfb/X11. If deb 60 still shows none while hovering, please note the session type (Wayland or X11) and whether keyboard focus in the pane shows them. Before this branch, the only chevrons were This PC's, Network's and the discovered computers'; drives, Local Disk, shares and folders had none, so nothing below This PC could be expanded. That is what this branch adds. Indent measurements below; "NEED VM REF" for an expanded drive.
+
+
+HOVER FIX (after the answer: Plasma 6.6.6, KWin 6.6, libgtk-4-1 4.22.4, scale 1)
+Neither KWin 6 nor GTK 4.22 can run here (Ubuntu 24.04 ships KWin 5.27 and GTK 4.14, and its GLib 2.80 is too old to build GTK 4.22), so the user's stack could not be reproduced. The skin used to show the chevrons from GTK's :hover state on the pane, which depends on a hovered row's hover state reaching its ancestors; that is the part of GTK most likely to differ in 4.22. It no longer does: the pane has a GtkEventControllerMotion, and while that controller contains the pointer (its contains-pointer property, set however the pointer arrives, from the list or from outside the window), the pane carries the CSS class .pointer-over; the skin shows the chevrons from .sidebar.pointer-over and from :focus-within. No visible change where it already worked. No new texts.
+| compositor (app as a native Wayland client), at dca0c14d | over the list | list -> pane | pane -> list | outside the window -> pane |
+| Weston 13 (nested) | hidden | shown | hidden | shown |
+| KWin 5.27.11 (nested) | hidden | shown | hidden | shown |
+| X11 (Xvfb), automated real-input test | hidden | shown | hidden | shown |
+PASS theme::stylesheets::tests::the_skin_hides_the_navigation_panes_expand_arrows: now requires no .sidebar:hover and the .pointer-over selectors; failed before the change, passes after
+PASS nav_tree::hidden_chevrons_show_while_the_real_pointer_is_over_the_pane (XTEST: list -> pane, pane -> list, outside the window -> pane, click): passes with :hover gone from the skin, so it exercises the motion controller
+PASS expand_arrows (4)
+NOT TESTED: KWin 6 and GTK 4.22 themselves (deb 61 on the user's PC)
+
+WAYLAND HOVER CHECK (after the user's report: KDE Plasma, kwin_wayland, GTK 4 Wayland backend)
+The navigation pane uses no motion controller for this. GTK puts the pane in its :hover state while the pointer is over it or any row inside it, and resources/skin/sidebar.css fades the chevrons in from that (window.hide-expand-arrows .sidebar:hover .side-expander), or while keyboard focus is in the pane (:focus-within).
+Built app at 8271867c (the same code as 99bc5a4c), "Hide expand arrows" on, dark theme, real pointer motion from xdotool on a private Xvfb, passed into the compositor's window:
+| compositor (app as a native Wayland client, GDK_BACKEND=wayland) | pointer over the file list | moved from the list into the pane | back out to the list | from outside the window straight into the pane |
+| Weston 13 (x11 backend, nested) | hidden | shown | hidden | shown |
+| KWin 5.27.11 (kwin_wayland --x11-display, nested, software compositing) | hidden | shown | hidden | shown |
+| X11 (Xvfb, GDK_BACKEND=x11) | hidden | shown | hidden | shown |
+Not reproduced, so nothing was changed in the app. The X11 case is now an automated real-input test (nav_tree::hidden_chevrons_show_while_the_real_pointer_is_over_the_pane: list -> pane, pane -> list, outside the window -> pane, then a click on the faded-in chevron expands the drive); Wayland compositors give no XTEST, so the Weston and KWin rows were checked by hand with screenshots. Not covered here: Plasma 6, a real (not nested) KWin session, fractional scaling, a touchpad or tablet as the pointer.
+PASS nav_tree::hidden_chevrons_show_while_the_real_pointer_is_over_the_pane, 3 runs in a row
+
+VISIBLE CHANGES (pass-4-tree-expand)
+- Every mounted drive under This PC (Local Disk included) and every network share under Network (a saved location, or a share inside an expanded computer) has a chevron before its icon. Clicking it lists the drive's or share's folders under it; clicking again hides them. Right on the row lists them (the keyboard stays on the row), Right again moves to the first folder, Left moves back to the parent, Left on an expanded row collapses it. A double-click on the row opens it and lists its folders.
+- Folders are listed by name (ignoring case), without files, and without hidden folders unless hidden items are shown. Each folder that holds folders has its own chevron. On a local disk, that is checked on a worker thread right after listing, stopping at the first folder found. On a network share the chevron shows until the folder is expanded, as in Windows. Each level is 16 px further in than its parent; a row with a chevron keeps its icon in its level's column.
+- Listing is off the main loop (GIO's asynchronous listing). A share that needs mounting is mounted first, asking for a password only if it wants one. A folder that cannot be read collapses again. At most 1,000 folders are listed under one folder; then a row "More folders in {name}…" opens the folder.
+- With "Expand to current folder" on (the pane's empty-space menu, off by default), the trees open down to the folder the tab shows, one level as each listing arrives, and highlight it. Expanding or collapsing anything by hand stops that until the next navigation.
+- The row with the keyboard keeps it when the pane's rows are redrawn.
+- Tooltips: see the table below. Navigation pane rows show a tooltip only while the name is cut with "…", and then the full name; the chevrons, the network glyph, the capacity bars and the resize handle have none; the Details button shows "Show or hide the details pane.".
+
+NEW OR CHANGED TEXTS
+- New: "More folders in {name}…" (the row after the first 1,000 folders).
+- New: "Show or hide the details pane." (Details button tooltip; Windows' text, confirmed in the VM).
+- Changed: "Paste files (Ctrl+V)" -> "Paste (Ctrl+V)" (NEED VM REF for the exact text); "Restore" -> "Restore Down" and "Close window" -> "Close" (caption buttons).
+- No longer shown as tooltips: "Expand {section}" / "Collapse {section}" (now accessible names only), "Network share" (now an accessible description), a drive's "{free} free of {size}" in the pane (accessible description), "Drag to resize sidebar · double-click to reset" (removed), the search box's "Search names in this folder and its subfolders. Folders cached in Settings → Search are searched faster." (removed), Settings' Back button "Close Settings and return to your folders" (removed), folder tree rows' full paths (now accessible descriptions).
+
+MEASUREMENTS (script, 1x, dark; px from the window's left edge; Windows from reference/ref-25-this-pc.png)
+| row | Windows chevron | ours chevron | Windows icon | ours icon | Windows text | ours text |
+| This PC (top level) | 10-15 | 13-19 | 26-41 | 30-41 | 47 | 58 |
+| Local Disk (level 1) | NEED VM REF | 29-35 | NEED VM REF | 45-58 | NEED VM REF | 75 |
+| folder (level 2) | NEED VM REF | 45-51 | NEED VM REF | 61-74 | NEED VM REF | 90 |
+| folder (level 3) | NEED VM REF | 63-65 | NEED VM REF | 77-90 | NEED VM REF | 106 |
+Row pitch: Windows 24 px, ours 32 px. The top-level offsets and the 32 px pitch are existing layout decisions that other tests pin (pinned_rows_line_up_with_home_on_the_32_pixel_pitch), so they are reported, not changed here. NEED VM REF: a shot of This PC > Local Disk (C:) expanded with one folder expanded, same setup as reference/, to measure the level step.
+
+TOOLTIPS (widget | Windows | ours before | ours after)
+| navigation pane row (Home, Gallery, pins, drives, folders) | only when the name is cut with "…", the full name (user, deb 60 vs Windows 11) | always: the name or the path | only when cut short: the full name |
+| navigation pane chevrons | none (user) | "Expand X" / "Collapse X" | none |
+| network glyph on a share row | none | "Network share" | none |
+| drive capacity bar in the pane | none (no bars in Windows' pane) | "{free} free of {size}" | none |
+| eject button on a removable drive's row | no such button in Windows | "Eject" / "Disconnect" | unchanged (icon-only control with no Windows twin) |
+| pane resize handle | none | "Drag to resize sidebar · double-click to reset" | none |
+| Places button (pane hidden) | no such button | "Places (F9 shows the navigation pane)" | unchanged, NEED VM REF |
+| folder tree row | only when cut short (as the pane) | the full path | only when cut short: the full name |
+| tab | NEED VM REF | the full address | unchanged |
+| tab close button | NEED VM REF ("Close tab (Ctrl+W)"?) | "Close tab" | unchanged |
+| new tab button | NEED VM REF ("New tab (Ctrl+T)"?) | "New tab (Ctrl+T)" | unchanged |
+| tab list scroll buttons | NEED VM REF | "Scroll tab list backward/forward" | unchanged |
+| Cut | "Cut (Ctrl+X)" (user) | "Cut (Ctrl+X)" | unchanged |
+| Copy | "Copy (Ctrl+C)" | "Copy (Ctrl+C)" | unchanged |
+| Paste | "Paste (Ctrl+V)", NEED VM REF | "Paste files (Ctrl+V)" | "Paste (Ctrl+V)" |
+| Rename | "Rename (F2)", NEED VM REF | "Rename (F2)" | unchanged |
+| Share | "Share", NEED VM REF | "Share" | unchanged |
+| Delete | "Delete (Delete)", NEED VM REF | "Delete (Delete)" / "Delete permanently (Delete)" | unchanged |
+| "…" See more | "See more", NEED VM REF | "See more" | unchanged |
+| New, Sort, View (labeled) | NEED VM REF | none | unchanged |
+| Extract all (labeled) | NEED VM REF | "Extract all files from this archive" | unchanged |
+| Details button | "Show or hide the details pane." (confirmed) | none | "Show or hide the details pane." |
+| Preview label of that button | "Show or hide the preview pane." NEED VM REF | no Preview label on the button | n/a |
+| Settings gear | no such button | "Settings (Ctrl+,)" | unchanged (icon-only, no Windows twin) |
+| Update button | no such button | update notice | unchanged |
+| Back / Forward / Up / Refresh | NEED VM REF ("Back to X (Alt + Left Arrow)", "Forward to X (Alt + Right Arrow)", "Up to "X" (Alt + Up Arrow)", "Refresh "X" (F5)"?) | "Back to X" / "Forward to X" / "Up to "X"" / "Refresh "X"" | unchanged until confirmed |
+| Stop (Refresh while loading) | NEED VM REF | "Stop" (not translated) | unchanged |
+| address bar (whole bar, crumbs, chevrons, edit button) | left to pass 5 (pass-5-root-icon) | several | unchanged here |
+| search box | NEED VM REF (likely none) | long explanation of the search cache | none |
+| search results strip buttons (Cache, Save, Keep, Clear, filters) | no such strip (Windows' Search options menu differs) | their names / explanations | unchanged, NEED VM REF |
+| status bar Details / Large icons buttons | NEED VM REF | "Details view" / "Large icons" | unchanged |
+| status bar watch note, update button | no such items | explanations | unchanged |
+| file list rows (infotip) | Type, Size, Date modified (infotip; option "Show pop-up description") | infotip | unchanged |
+| Details view cells | full text only when cut | full text only when cut | unchanged |
+| folder arrows in Details, item check boxes, Select all | NEED VM REF | "Expand"/"Collapse", "Select", "Select all" | unchanged |
+| Gallery photo tiles | NEED VM REF | path, type, date, size | unchanged |
+| Home page rows | NEED VM REF (comment says Windows shows the whole name) | the whole name, always | unchanged |
+| Home switcher chevron | NEED VM REF | "Recent and Favorites" | unchanged |
+| This PC drive tile capacity bar (icon layouts) | NEED VM REF | "{free} free of {size}" | unchanged |
+| This PC saved share tile | NEED VM REF | its address | unchanged |
+| Details pane values | NEED VM REF (comment cites Windows 11's cut values) | the whole value, always | unchanged |
+| Settings page Back to files | no Settings page in Explorer | "Close Settings and return to your folders" | none |
+| Settings page icon-only actions (back arrow, row chevrons, index actions, icon choices) | no Settings page | their names | unchanged (icon-only) |
+| Properties windows (close, values, Security, Previous versions) | NEED VM REF | names, full values, explanations | unchanged |
+| dialogs (close buttons, sign-in, Open with, extract info, Folder Options grayed-out reasons, picker) | NEED VM REF | names and reasons | unchanged |
+| caption buttons | "Minimize", "Maximize", "Restore Down", "Close" | "Minimize", "Maximize", "Restore", "Close window" | "Minimize", "Maximize", "Restore Down", "Close" |
+| transfer panel Pause/Resume/Cancel | NEED VM REF | names | unchanged |
+| notice and info bar close buttons | NEED VM REF | "Dismiss" / "Close" | unchanged |
+| context menu icon strip (Cut, Copy, Rename, Share, Delete) | NEED VM REF (Windows shows e.g. "Cut (Ctrl+X)"?) | the label; with the reason when disabled | unchanged |
+| split-view pane captions | no split view in Windows | the address | unchanged |
+Placement: GTK places tooltips below the pointer; Windows put the Details tooltip above and to the left of the button. Not changed (GTK decides).
+
+PASS tests written first and failing before the change, then passing (real input with XTEST where marked):
+PASS nav_tree::a_real_click_on_a_drive_s_chevron_lists_its_folder_tree (XTEST clicks; Alpha with a chevron, Beta without, no files or hidden folders, Inner one level further in, 16 px steps, collapse)
+PASS nav_tree::right_and_left_open_and_close_a_drive (XTEST keys)
+PASS nav_tree::a_real_double_click_on_a_drive_opens_it_and_lists_its_folders (XTEST)
+PASS nav_tree::a_drive_with_thousands_of_folders_lists_the_first_thousand (1,500 folders)
+PASS nav_tree::the_tree_opens_to_the_current_folder_only_with_the_option_on
+PASS nav_tree::hidden_chevrons_show_while_the_real_pointer_is_over_the_pane (XTEST hover, then a click on the faded-in chevron expands the drive)
+PASS tooltips::navigation_pane_rows_show_a_tooltip_only_when_their_name_is_cut_short, tooltips::the_details_button_says_it_shows_or_hides_the_details_pane, tooltips::folder_tree_rows_carry_no_fixed_tooltip, tooltips::the_search_box_and_settings_back_button_have_no_tooltip; caption_buttons::the_caption_buttons_take_windows_names
+PASS touched groups re-run: nav_pane, tests::sidebar (incl. sidebar_sections, sidebar_layout), expand_arrows, folder_tree, network (114), explorer_keys, more_explorer_keys, tests::command_bar, chrome, closing, tests::search, settings_page (132), template messages, searching_from_a_big_home
+PASS updated tests: expand_arrows counts 3 chevrons (This PC, Local Disk, Network); sidebar_sections' Right on Local Disk keeps the keyboard on its (redrawn) row; sidebar and sidebar_sections no longer expect the removed tooltips; command_bar expects "Paste (Ctrl+V)"; closing expects "Close"; home_page expects no search box tooltip
+PASS live, private Xvfb, unprivileged user, throwaway HOME, xdotool: Local Disk expanded to /, dev expanded to its folders, folders without subfolders without a chevron, hide-arrows on and off, Details tooltip; no CRITICAL, panic or signal in the app's stderr
+PASS i18n check (pot regenerated, no .po touched); parity check; rustfmt; Clippy clean for the changed files
+NOT RUN: the full test suite (asked to run only the touched tests); check.py end to end (Clippy -D warnings fails on unchanged main with this toolchain); Wayland session for the hover fade
+NOT TESTED: a real SMB share's folders (no network here; the share path uses the same listing, mount and sign-in as opening it); a drive with hundreds of thousands of folders beyond the 1,000-row cap
+
+VM CHECK (tree)
+1. Expand This PC > Local Disk (C:) > Users in the navigation pane. Look for: the indent of each level (capture at 1x dark like reference/ for script measurement), whether every folder shows a chevron before it is expanded or only folders with subfolders, and whether expanding a drive with the keyboard (Right) keeps focus on the drive.
+2. Hover a pinned folder whose name fits, then one whose name is cut with "…". Look for: no tooltip, then the full name.
+3. Hover each command bar button (Cut, Copy, Paste, Rename, Share, Delete, New, Sort, View, "…", Details or Preview), Back, Forward, Up, Refresh, the tab, its close button, the new-tab button, the search box and the status bar's two view buttons. Look for: the exact tooltip text of each, or none.
+
+----- Earlier status (pass-4-nav-pane, before the deb 60 comparison) -----
+STATUS: DONE
+HEAD: pass-4-nav-pane d17c3b4c (git rev-parse origin/pass-4-nav-pane for the full hash)
+QUESTION: none
+NOTE: Fixed in the navigation pane: a pin from a menu, the command bar or Home goes last (it went above Desktop); a file dragged onto a pin's edge goes into that folder (it showed the pin line and failed with "Could not pin"); dragging the pane's edge saves its width (GtkPaned's claim canceled the saving gesture); a failed Eject, Safely remove or Disconnect puts the tabs back on the drive (they stayed at Home), and a busy drive is refused in Windows' words; a double-click on This PC, Network, a discovered computer or a folder-tree folder expands or collapses it, after the button is released, without opening the place a second time; Home and Gallery offer Open in new tab and Open in new window. After the VM check (Windows 11 26200): the pane's empty-space menu starts with Show This PC and Show Network (both checked, hiding and showing those sections), Show all folders and Expand to current folder (Windows' name, off by default; Show libraries left out, as there are no libraries), then the app's own items. With the option off, the folder tree no longer opens down to the folder shown. Behavior change: the tree used to always follow; tests that rely on that turn the option on. Network in the pane lists the computers discovery found (going to Network or expanding Network in the pane discovers; nothing at startup), each with its own chevron that lists its shared folders under it, mounting and asking for a password through the app's sign-in, as opening the computer does. Double-click This PC and focus after Click Home then Down already matched. Crash found (pre-existing on unchanged main, test harness only so far): a window destroyed within the double-click time of a click on it leaves GTK state that corrupts memory in a later window (free(): invalid pointer / g_object_unref on a finalized object / SIGSEGV). A probe on main crashed 10 of 25 runs (open This PC from the pane, click its chevron, end the test, then a real drag in a new window); waiting 700 ms before the window is destroyed made it 0 of 25. Memcheck saw nothing, and the root cause in GTK is not found. The real-input tests now move the pointer away and wait past the double-click time before ending, as drag_escape already did. In the built app, 10 rounds of the same steps with Ctrl+W right after the click did not crash. Merged pass-1-copy-move, pass-2-undo-redo and pass-3-rename (clean merges). Left as owner decisions: the "Unpinned. The folder was not deleted." toast (SIDE-009 note) and focus moving to the file list after a place is clicked (SEL-020; the VM check confirms Windows does the same). Found, not changed, outside this pass: the folder pane's "This location is unavailable" text shows fully selected after a click on a pin to a deleted folder or when the drive shown is unplugged.
+
+PASS a_folder_pinned_from_a_menu_goes_at_the_end_of_the_pins: fails on main (Projects went first), passes
+PASS a_real_drag_of_a_file_onto_the_edge_of_a_pin_goes_into_the_pinned_folder (XTEST pointer): fails without the fix, passes
+PASS a_real_drag_of_the_pane_edge_saves_its_width (XTEST pointer): fails without the fix, passes
+PASS a_drive_that_cannot_be_ejected_leaves_the_tab_where_it_was, network::the_tabs_on_a_drive_move_home_before_it_is_ejected (tabs behind come back too); devices::tests::a_busy_drive_is_refused_in_windows_words (simulated G_IO_ERROR_BUSY)
+PASS a_real_double_click_on_this_pc_collapses_and_expands_it, folder_tree::a_real_double_click_on_a_folder_of_the_tree_opens_and_closes_it (XTEST pointer): fail on main, pass
+PASS VM item 1: the_pane_menu_starts_with_windows_items_in_windows_order (Show This PC, Show Network, Show all folders, Expand to current folder off; Show Network hides and shows Network); the_tree_expands_to_the_current_folder_only_with_the_option_on; both written first, failing (the items and option did not exist)
+PASS VM item 4: network_lists_the_discovered_computers_each_with_a_chevron, expanding_network_in_the_pane_discovers_the_computers, a_computer_s_chevron_lists_its_shares_under_it (XTEST click on the chevron), right_and_left_open_and_close_a_computer (XTEST keys), a_real_double_click_on_a_computer_lists_its_shares (XTEST); written first, failing; discovery is the in-tree fixed Discoverer and the "computer" a local fixture folder, so no test reaches a network
+PASS home_and_gallery_menus_open_them_in_a_new_tab_or_window: fails on main, passes
+PASS crash check: navigation-pane group 16 runs in a row clean after the test change (2 of 3 crashed before it); the crash's probe on main 10 of 25 without the wait, 0 of 25 with it (twice: pointer moved and wait, wait alone); built app 10 rounds of double-click This PC, chevron, Ctrl+W, drag in the other window: no crash, no CRITICAL
+PASS real input on the built app, private Xvfb, unprivileged user, throwaway HOME (xdotool), fixtures with mp3, mp4, pdf, jpg, odt, zip, 7z, a 2 GB sparse .iso, odd and Unicode names: pin and unpin, drag to pin and reorder, 200 pins with long Unicode names, a pin to a deleted folder, resize and double-click reset, keyboard, menus of every item type, the new pane menu (light and dark)
+PASS live drive: a loop-mounted ext4 USB_STICK appeared under This PC with its eject button; a failed Disconnect brought the tab back to it; unmounting it while shown removed the row live; no CRITICAL, panic or signal
+PASS headless Weston (native Wayland): the 6 non-pointer navigation-pane tests and the device tests pass; tests::sidebar has 3 timeouts there, identical on unchanged main
+PASS full run, every test executable isolated with check.py's run_isolated as an unprivileged user, the Python app from v2.0.0 provided, at d17c3b4c: 4,912 passed / 31 failed vs main 4,874 / 30; the same 27 root-only admin and 2 Python-fixture failures on both; only on the branch: settings_page::tests::folder_views_rows_follow_hidden_files_and_extensions_and_open_folder_options and empty_folder_look::a_long_note_wraps_inside_the_pane, both timeouts under load that pass alone; only on main: search_history::a_tab_on_results_keeps_its_selection_and_scroll_position (timeout); no CRITICAL or Bail out
+PASS native/parity/check.py; i18n check (pot regenerated, no .po touched); rustfmt --check; Clippy clean for every changed file
+FAIL check.py end to end: it stops at Clippy -D warnings on unchanged main too with this toolchain (Rust 1.97, duration_suboptimal_units in untouched files), so tests ran per executable; doctests not run
+NOT TESTED: a real busy USB drive and udisks Eject (no udisks here); real SMB discovery and a real computer's shares (no network here; discovery and listing go through the app's existing discovery, mount and sign-in); files dragged in from another app over a pin (still shows the pin line and refuses); Narrator or Orca names
+
+VM CHECK
+Windows 11 behaviors still not confirmed. Try each in the Windows 11 VM's File Explorer.
+
+1. Pin from a menu goes last
+   Steps: Right-click any folder in the file list > Pin to Quick access.
+   Look for: it appears at the bottom of the pinned folders. OpenXplorer now does that.
+
+2. A file dragged near a pin's edge
+   Steps: Drag a .pdf from Documents onto the very top edge of the pinned "Downloads" row, where a folder would show the insertion line.
+   Look for: an insertion line, or "Move to Downloads" with the whole row highlighted, and where the file ends up. OpenXplorer moves it into Downloads.
+
+3. Dragging the pane's edge
+   Steps: Drag the border between the navigation pane and the files wider, close Explorer and open it again; then drag the border fully left.
+   Look for: the width is kept, and whether the pane collapses to nothing or stops at a minimum width (OpenXplorer stops at about 120 px).
+
+4. Ejecting a drive that's in use
+   Steps: Plug in a USB stick, open a file from it in Notepad and keep it open; show the stick's root in Explorer, then right-click the stick in the navigation pane > Eject.
+   Look for: the exact title and text of the message (OpenXplorer: "This device is currently in use. Close any programs or windows that might be using the device, and then try again."), and whether the window stays on the stick.
+
+5. Ejecting a drive that's free
+   Steps: Close Notepad, show the stick's root, then Eject from the navigation pane.
+   Look for: where the window goes (This PC, closes, or stays with an error). OpenXplorer goes to This PC.
+
+6. A computer under Network
+   Steps: Expand Network in the navigation pane, then expand a DESKTOP-... computer with its chevron, and press Right and Left on it.
+   Look for: whether its shared folders appear under it, whether it asks for a password first for a computer that needs one, whether Network starts expanded or collapsed when Explorer opens, and whether expanding Network shows the computers at once or after a moment.
+
+7. Keypad and main keyboard plus and minus
+   Steps: Select "This PC" in the navigation pane; press the main keyboard's "-" and "+", then the keypad's "-", "+" and "*".
+   Look for: which keys collapse and expand. OpenXplorer uses only the keypad keys.
+
+8. Home and Gallery menus
+   Steps: Right-click Home, then Gallery, in the navigation pane.
+   Look for: the exact items and order. OpenXplorer now offers Open in new tab and Open in new window there.
+
+9. Unpin message
+   Steps: Right-click a pinned folder > Unpin from Quick access.
+   Look for: whether any message appears. OpenXplorer shows "Unpinned. The folder was not deleted." (kept by the owner for now).
+
+10. A pinned folder that was deleted
+   Steps: Pin a new folder, delete it, then click its pin.
+   Look for: whether Windows removes the pin, shows a dialog (and its wording), or shows an in-window message. OpenXplorer keeps the pin and shows "This location is unavailable" in the window.
+
+11. Screen reader names
+   Steps: Turn on Narrator (Ctrl+Win+Enter), Tab into the navigation pane and arrow over a pinned folder, This PC, a drive and a computer under Network.
+   Look for: what Narrator says for each, for example "pinned", collapsed or expanded, and the tree level.

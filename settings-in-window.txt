@@ -1,0 +1,270 @@
+DONE
+
+Branch: settings-in-window (fork), head 5cf500446f069f13a22de3ef9d6967a35083982f
+Five commits on upstream main e01fe604: bfb0b8d6, a79b8cff, 36004dc9 (third round), 622c7ef4 (click-away fix for the Settings page), 5446e66b (the hint as a teaching tip). No pull request opened.
+The two side requests are done and reported in their own files: search-box-click-away.txt and open-save-dialog-wording.txt.
+Latest commit 5cf50044 (after 5446e66b): the teaching tip's pointer.
+
+==== 5cf50044: THE TIP'S POINTER ====
+- The pointer is a triangle 14 px wide and 7 px tall at 1x (28 by 14 at 2x), with the bubble's fill and the bubble's border on its two slanted edges, joined to the bubble's top edge under the magnifier.
+- Its tip ends about 2 px under the search box's accent line and no longer overlaps it. Before, it began over the search box, whose fill is close to the bubble's, so only a nub showed.
+- The bubble's top edge is 7 px below the pointer's tip. Note: the box's accent line is 7 px above the navigation row's lower edge, so the upper 5 px of the triangle lie over the navigation row's bottom padding and the lower 2 px over the page; it cannot be entirely over the page without leaving a larger gap to the box.
+- Nothing else changed (one CSS margin and its comment).
+PASS by real input, 1x and 2x, light and dark, 1320 px and 700 px: the tip shows with the triangle visible in both themes; Esc closes it and the flag is stored.
+PASS cargo fmt --check. Not rerun: clippy and unit tests (no Rust code changed since 5446e66b, where they passed).
+CAPTURES replaced: the four -hint.png and four -hint-narrow.png; added settings-in-window-1x-dark-hint-zoom.png (search box and tip, enlarged three times).
+
+==== 5446e66b: THE HINT AS A TEACHING TIP ====
+- The hint is a small bubble directly under the search box, its right edge flush with the box's right edge, with a pointer on its top edge. My call on the pointer: it sits under the magnifier at the box's right end, not the left third, because the bubble is right-aligned and narrower than the box at 1320 px, so a pointer at the left third would not be over the bubble. The pointer's tip touches the box's bottom line; there is no gap.
+- While it shows, the search box has the accent line it has with the keyboard in it. The keyboard is not moved: after Ctrl+, it is on the overview's first category.
+- Same text ("Search has moved here."), same close button, same rules (first Settings open in a profile that existed; gone for good on close, Esc, use of the search box, leaving Settings; settingsSearchHintSeen). No new string.
+- No animation in any mode: it is shown and hidden without a transition.
+- It is an ordinary widget, right-anchored like the search box, so it stays inside the window at 700 px and at 2x.
+TESTS BY REAL INPUT, 1x and 2x, light and dark
+PASS  Ctrl+, in an existing profile: the tip shows under the search box with its pointer at the magnifier; the box shows the accent line; captures at 1320 px and 700 px.
+PASS  Not stored while it shows; Esc closes it, the accent line goes, and settingsSearchHintSeen is stored.
+Not rerun for the new shape: the close button, a click in the search box, leaving Settings, and the new-profile case. Their code is unchanged since they passed in the third round at 1x dark.
+PASS  fmt, clippy, parity check, i18n check; window::tests::settings, star_prompt and tooltips tests: 34 passed (the hint test now also checks the lit search box and that the keyboard is in neither the tip nor the box).
+Not tested: RTL (the pointer and the alignment assume the search box at the right end), a screen reader, a real desktop.
+CAPTURES: settings-in-window-<1x|2x>-<light|dark>-hint.png (1320 px, replaced) and settings-in-window-<1x|2x>-<light|dark>-hint-narrow.png (700 px, new). The other captures are from 36004dc9 and unchanged by the two later commits, except that they do not show the tip.
+
+==== 622c7ef4: THE SEARCH BOX KEPT THE KEYBOARD AFTER A CLICK ELSEWHERE ====
+Where it came from. I ran the same clicks on unmodified upstream main 79125977 and on this branch (36004dc9), 1x dark, by real input: click the search box, with nothing typed and with text typed, then click the place named. "kept" = caret and focus line stay in the search box.
+  place clicked                         upstream 79125977      settings-in-window 36004dc9
+  Home page, empty space, box empty     kept (the bug)         kept (same)
+  Home page, with text typed            left (results list)    left
+  This PC                               search box disabled    search box disabled
+  folder, empty space, box empty        left                   left
+  folder, empty space, text typed       left, text stays       left, text stays
+  folder, on a file (empty / text)      left                   left
+  navigation pane, on a place           left (opens the place) left
+  Settings page, empty space, empty     not comparable *       kept (ours)
+  Settings page, text typed             not comparable *       kept (ours)
+  * upstream's Settings hides the navigation row; its search field is in the page.
+So the Home page case is upstream's and goes to the branch search-box-click-away. The Settings page case was ours and is fixed here: a click anywhere on the Settings page now puts the keyboard on Settings (before the control clicked takes it itself); the text typed and its results stay.
+PASS after the fix, real input, 1x and 2x dark: Settings page, empty space, box empty and with text: the caret leaves the search box; the text and the result stay.
+Unchanged on this branch, by design of the split: the Home page case still keeps the caret until search-box-click-away is merged.
+PASS  fmt, clippy; window::tests::settings and the search tests of settings_page: 28 passed (one new test for the click).
+Not tested: the details pane and the address bar's edit mode on this branch (they are part of the other branch's table); light theme.
+
+
+==== THIRD ROUND 36004dc9: fixes from the test on the PC, and the Control Panel layout ====
+
+WHAT CHANGED
+1. Crumbs. The chevron after the last crumb was drawn 2 px further left (4 px at 2x) than the same chevron once another crumb followed it. Cause: the last chevron is 16 px wide instead of 20 px, so that a click just past it edits the address, and its glyph was centred in that narrower box. The glyph now stays 4 px in, where a 20 px chevron centres it; the click area is unchanged. Folders had the same shift (the widget is the same) and are fixed with it.
+   What I could not reproduce: in my captures the gear, the first chevron and the "Settings" text were at the same x on the overview and in a category already before the fix; only the chevron after "Settings" moved. Your numbers (first chevron 45 vs 47, "Settings" 67 vs 70) say those moved on your PC. If they still do with this build, I need the two screenshots uncropped: something outside the crumb row would be moving the whole address bar there, which does not happen in my runs.
+2. Hint. "Search has moved here." with a close button shows under the search box the first time Settings is opened in a profile whose settings.json existed before this start. It goes for good when closed (button or Esc), when the search box gets the keyboard (click, Ctrl+F, typing on the page) and when Settings is left; settingsSearchHintSeen: true is then stored in settings.json. A profile created by this start is marked as seen before its first settings.json is written and never shows it. It is a plain widget over the page, not a pop-up: the keyboard stays where it was, and nothing animates in any mode. The close button is in the Tab order.
+3. Placeholder. The search box reads "Search Settings" on every Settings page, built from the existing "Search {title}" with the title "Settings"; the accessible name is the same text.
+4. Control Panel layout (your later decision).
+   - Command bar: hidden on Settings, as before.
+   - Navigation pane: hidden while the tab is at Settings. It is not rebuilt or changed meanwhile; it shows again as it was when the tab shows a folder or another tab is selected.
+   - Overview: no left column; the list of the nine categories.
+   - Category or sub-page: a column in the navigation pane's own slot (same width, same resizer). Top entry "Settings" goes to the overview; below it the nine categories, the current one marked. Click or Enter opens, arrow keys only move, one visit is one Back step.
+   - Narrow windows and a hidden navigation pane (F9, or the setting): the column is hidden wherever the pane would be; the overview and the crumb chevron still reach every category.
+   - Kept: crumb chevron menu, Back/Forward/Up, shared search box, search kept per tab, 820 px content cap.
+
+CRUMB MEASUREMENTS (x of the first and last ink column of each item in the address bar, window pixels)
+Items: gear | first chevron | "Settings" | chevron | next label | chevron | ...
+1x before (a79b8cff): overview  196-209 | 229-232 | 254-303 | 322-325
+                      category  196-209 | 229-232 | 254-303 | 324-327 | 348-423 | 443-446
+1x after  (36004dc9): overview  196-209 | 229-232 | 254-303 | 324-327
+                      category  196-209 | 229-232 | 254-303 | 324-327 | 348-423 | 445-448
+                      sub-page  196-209 | 229-232 | 254-303 | 324-327 | 349-391 | 413-416 | 438-534 | 555-558
+2x before:            overview  393-418 | 458-465 | 507-605 | 644-651
+                      category  393-418 | 458-465 | 507-605 | 648-655 | 696-845 | 884-891
+2x after:             overview  393-418 | 458-465 | 507-605 | 648-655
+                      category  393-418 | 458-465 | 507-605 | 648-655 | 696-845 | 888-895
+                      sub-page  393-418 | 458-465 | 507-605 | 648-655 | 697-782 | 826-833 | 876-1064 | 1106-1113
+Folders after, 1x:    Home      197-208 | 229-232 | 254-289 | 311-314
+                      Documents 196-209 | 229-232 | 254-324 | 345-348      (the icon differs, the first chevron and the label start do not)
+Light and dark give the same numbers. No "before" sub-page capture existed; a label's first ink column differs by 1 px between words ("Appearance" 348, "Search" 349) because the letters differ.
+
+VISIBLE STRINGS (this round)
+- New: "Search has moved here." (the hint). Its close button is named "Close" for screen readers, an existing string. No .po file edited, so the hint is English in every language until translated.
+- Changed: the search box placeholder and accessible name on Settings, "Search settings" -> "Search Settings" (the existing "Search {title}" pattern). "Search settings" leaves the message template.
+- Existing strings in a new place: "Settings" and the nine category names in the column; "Settings categories" names the column's list for screen readers.
+- Website guide sentence, now ending: "... the arrow after Settings in the address bar lists its categories, a list of the categories takes the navigation pane's place inside a category, and the search box searches the settings."
+
+TESTS BY REAL INPUT (xdotool on Xvfb, throwaway home; 1x light, 1x dark, 2x light, 2x dark unless said)
+PASS  Content left edge: the boundary between the left column and the content is at x=219 in a folder tab and in a Settings category tab (438 at 2x).
+PASS  Type "Settings" in the address bar of a folder tab, then Back: the folders pane is back, same width, same rows (This PC had been collapsed first; the pane's pixels are identical before and after at 1x; at 2x compared by eye, identical).
+PASS  Category by click from the left column (Files & folders, then Search).
+PASS  Category by keyboard from the left column: F6 to the column, Down, Down (the page does not change), Enter opens that category.
+PASS  Back count after three categories: Back three times is the overview, a fourth is the folder; Forward four times is the third category.
+PASS  Crumbs: numbers above, identical for the shared crumbs on overview, category and sub-page; Home vs Home > Documents likewise.
+PASS  Hint shows on first open in an existing profile, under the search box; the overview's first row keeps the keyboard.
+PASS  Hint: Esc closes it and settingsSearchHintSeen is stored; not stored before.
+PASS  Hint: its close button closes it; clicking the search box closes it; leaving Settings for a folder tab closes it and it does not come back; each stores the flag. (1x dark)
+PASS  Hint: a new profile (no settings.json) never shows it. (1x)
+PASS  Placeholder reads "Search Settings" on the overview, a category and a sub-page; "Search Documents" in the folder tab.
+PASS  Crumb chevron menu, search and the 700 / 1320 / 1920 px captures still as before; at 700 px the column is still shown (the navigation pane is too at that width).
+NOT CHECKED BY INPUT  Reduced motion for the hint: it is shown and hidden without any transition in the code; I did not grab frames for it.
+
+OTHER CHECKS
+PASS  cargo fmt --all --check; cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py (exit 0), parity unit tests, python3 native/tools/i18n.py check (exit 0)
+NOT RUN AS A WHOLE  python3 native/tools/check.py (full suite).
+PASS  ox-core: settings:: 169 passed, location:: 79 passed.
+PASS  ox-app touched modules (earlier filters plus sidebar, star_prompt, crumb), single-threaded in check.py's isolation: 500 passed, 2 failed, 2 crashed.
+  - seven_zip_folder::a_7z_follows_the_zip_settings and the two info-bubble tests: fail and crash on unmodified upstream in this container too.
+  - window::tests::focus::tab_visits_the_front_tab_then_its_close_button_both_ways failed once while I ran input sessions beside the tests; the whole focus group then passed alone (22 passed), and the test passes alone on unmodified upstream as well.
+  New tests: the column (entries, mark, activation, pane back at the same width), the hint (shows once, stored, not in a new profile).
+
+NOT TESTED
+- Dragging the resizer while the column shows; RTL; a translated run; a screen reader; KDE or any real desktop; no test deb built.
+- The hint next to an update notice or the star prompt, which use the same corner.
+- Reduced motion, Ctrl+W, persistence, Delete/F2/Ctrl+V and session restore were not rerun this round.
+
+OPEN POINTS
+- Pure Windows mode: the hint is one-time and has no setting. Say if it should stay away while Pure Windows mode is on.
+- The overview is 820 px wide at the left of a window that has no left column there, so on a wide window most of the right side is empty. Centering it is a one-line change if tomorrow's comparison with Control Panel calls for it.
+- First report's line "the navigation pane stays visible and usable" (your point 5 of the first task) is superseded by this round.
+
+CAPTURES (all from 36004dc9)
+settings-in-window-<1x|2x>-<light|dark>-<overview|category|search|narrow|chevron|wide|hint>.png, and settings-in-window-1x-dark-addressbar.png: the address bar on the overview above the same bar in a category, enlarged three times.
+
+==== EARLIER REPORTS (a79b8cff and bfb0b8d6; valid except where a later round says otherwise) ====
+
+Branch: settings-in-window (fork), head a79b8cff08ecdd740b11d0c6e37826d4720a5a15
+Two commits on upstream main e01fe604: bfb0b8d6 (Settings as a location) and a79b8cff (this follow-up). No pull request opened.
+
+==== FOLLOW-UP a79b8cff: three fixes from the capture review ====
+
+WHAT CHANGED
+1. The second list is gone at every width. Inside a category there is only the navigation pane and the page. The category row widget, its template and its styles are removed from the code.
+   - Switching category: the overview stays, and the chevron after the "Settings" crumb opens a menu of the nine categories, the one shown in bold, through the existing crumb chevron menu. A category's own chevron lists the pages its rows open (for example Search lists Indexed folders); a category without such pages opens no menu, as a folder without subfolders.
+   - Width: a category page is at most 820 px wide and left-aligned, the same cap and alignment as the overview (the existing WIDEST_PAGE of the settings sections; at 1320 px and at 1920 px the rows are 820 px wide). Below that it takes the width there is.
+2. Arrow keys on the overview only move the focus; Enter or a click opens the category. One visit is one Back step. Back on the overview, the keyboard is on the category just left.
+3. A Settings tab keeps its search across a tab switch: leaving it stores the text for that tab, the folder tab shows an empty box with its own placeholder and is not searched, and coming back shows the text and the results again. A Settings tab that was closed and opened again starts empty, as before.
+Also fixed while testing: when a page opened, GTK moved the keyboard onto the first control of the next page; a search typed then moved that control into the results and GTK logged a critical (it ended the unit test process). The keyboard is now held on Settings as a whole when a page opens: Tab goes to the page's first control, typing starts a search. That state shows as a focus ring around the whole page when the keyboard is in use.
+
+VISIBLE STRINGS (follow-up)
+- New strings in the app: none. No .po file edited. Nothing else leaves the message template.
+- The heading "Settings" and the line "Your explorer, your way." now show on the overview only (they were also at the top of the removed column).
+- Website guide sentence, now reading:
+  "Settings opens in a tab of its own and is shown like a folder, as Windows shows Control Panel: the address bar reads Settings › Appearance, Back, Forward and Up move through its pages and Back then returns to the folder you came from, typing Settings in the address bar opens it in the current tab, the arrow after Settings in the address bar lists its categories, and the search box searches the settings."
+
+TESTS BY REAL INPUT (follow-up; xdotool on Xvfb, throwaway home; each line run at 1x light, 1x dark, 2x light, 2x dark on the final build)
+PASS  Open a category from the overview by click (Appearance).
+PASS  Open a category from the overview by keyboard: Down, Down leaves the overview shown; Enter opens the category the focus is on.
+PASS  Switch category through the crumb chevron by mouse: click the chevron after Settings, click Files & folders, again and click Search.
+PASS  Switch category through the crumb chevron by keyboard: F6 to the address bar, Right to the Settings crumb, Down opens the menu, Down and Enter open a category.
+PASS  Back/Forward count after visiting three categories (Appearance, Files & folders, Search): Back three times is the overview, a fourth is the folder; Forward four times is Search again.
+PASS  Search "zoom", switch to the folder tab (box empty, "Search Documents"), come back: the box shows "zoom" and the result is shown.
+PASS  Captures of a category at 700 px, 1320 px and 1920 px: no second list; rows 820 px wide and left-aligned at 1320 and 1920. At 700 px one long row title ends in an ellipsis, as the one-line rows did before.
+
+OTHER CHECKS (follow-up)
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py (exit 0), parity unit tests, python3 native/tools/i18n.py check (exit 0)
+NOT RUN AS A WHOLE  python3 native/tools/check.py (its last stage is the full suite). Its tools unit tests were not rerun; nothing under native/tools changed.
+PASS  ox-core location tests: 79 passed.
+PASS  ox-app tests of the touched modules (same filters as before plus "crumb"), single-threaded in check.py's isolation: 425 passed, 1 failed, 2 crashed. The failure (seven_zip_folder::a_7z_follows_the_zip_settings) and the two crashes (the two info-bubble tests in settings_page::tests::redesign) are the ones that also happen on unmodified upstream in this container.
+  Tests of the removed column were removed or rewritten for the overview; new ones cover the chevron menu's entries, the arrow keys, Enter by a real key, and the search kept across tabs.
+
+NOT TESTED (follow-up)
+- The chevron menu's unit test checks its entries; the menu itself opening was checked by real input only (popovers end the unit test process in this container, on upstream too).
+- Persistence, reduced motion, Ctrl+W, Delete/F2/Ctrl+V, session restore and F6/Tab order were not rerun after the follow-up. F6 still reaches Settings as a region; the Tab stop inside it is now the page as a whole, then its controls.
+- No screen reader, real desktop, Wayland, translated run or test deb, as before.
+
+OPEN POINTS (follow-up)
+- While a search is typed from a category, there is no list to leave the search for another category; Esc ends the search, then the chevron or the overview switches.
+- Points 3, 4 and the 960 px rule of the first report are superseded: the search is kept across tabs, arrow keys make no Back steps, and the column is gone at every width.
+- The manual sentence and the website tour pictures are still as described in points 1 and 2 below.
+
+CAPTURES
+settings-in-window-<1x|2x>-<light|dark>-<overview|category|search|narrow|chevron|wide>.png (24 files, all from the final build). category = 1320 px, narrow = 700 px, wide = 1920 px, chevron = the menu after the Settings crumb. The requested settings-in-window-1x-dark-chevron.png and settings-in-window-1x-dark-wide.png are among them.
+
+==== FIRST REPORT (for bfb0b8d6; still valid except where the follow-up says otherwise) ====
+
+Branch: settings-in-window (fork), head bfb0b8d6f88f039413053bed46c7fab5bf153a8b
+Base: upstream main e01fe604. No pull request opened.
+
+WHAT CHANGED, IN PLAIN WORDS
+- Settings is now a location shown inside the normal window, like Control Panel in File Explorer. The navigation row (Back, Forward, Up, Refresh, address bar, search box) and the navigation pane stay. The Settings page sits where the files and the details pane normally are.
+- Settings has an overview: a list of the nine categories with what each holds. A category is one step below it. The address bar shows "Settings", "Settings > Appearance", and for a page a row opens "Settings > Search > Indexed folders". The address bar icon is the existing Settings gear.
+- Back and Forward step through the Settings views visited and then to the folder shown before. Ctrl+, still opens a tab of its own; Back in that tab, past the Settings views, goes to the folder that was shown when Settings was opened (the job "Back to files" did).
+- Clicking the "Settings" crumb goes to the overview. Clicking a place in the navigation pane leaves Settings for that place in the same tab.
+- The address can be edited on Settings. Typing "Settings" (English or the shown language), "settings:" or what the address bar shows for a category ("Settings / Appearance") opens it in the current tab. A folder called Settings in the current folder still wins, as before. Typing a folder path on Settings goes to that folder.
+- The search box of the navigation row searches the settings while Settings is shown (same search code as before). The page's own search field is gone, so there is one search box. In a window of 680 px or less, where the search box normally hides, it stays visible on Settings.
+- "Back to files" is gone.
+- The command bar is hidden on Settings.
+- In a window of 960 px or less, Settings hides its own category column beside a category, because the navigation pane already takes a column; the overview (Up, or the Settings crumb) leads to the other categories. Wider windows show the category column as before.
+- Enter on a category row now opens it with a real key press (the search box's key capture used to take the key).
+- Code: the window's Surface stack (browsing / settings) is removed. The Settings page is one more child of the workspace; one function shows or hides the files area and the page by the tab's location. Categories are real locations (ox:settings/appearance), known to ox-core for titles, crumbs and Up. settings_page/ got an overview page, a "view changed" notice to the window and the shared search box; rows and categories are untouched.
+- Unchanged exclusions: session restore skips a tab at Settings, split view gives Settings no pane, Settings is not indexed, file shortcuts and the file context menu do nothing while Settings is shown, a file dialog shows no Settings.
+
+CHOICES
+- Point 3, Up on the overview: Up is disabled there and does nothing. This PC and the Home page have no parent either, so Up is disabled on them the same way.
+- Point 6, status bar: hidden. It shows the item count and the view-mode buttons of files, so on Settings it would not be empty. It was already hidden on Settings before this change.
+- Opening Settings (Ctrl+, without a category) now lands on the overview, not on General.
+- Sub-pages (Indexed folders, Folder sizes, Keyboard shortcuts, the troubleshooting guide) are locations too, one step below their category.
+
+VISIBLE STRINGS
+- New strings in the app: none. No .po file was edited.
+- Removed from the app: "Back to files" (button label and its accessible name). It also leaves native/po/openxplorer.pot.
+- Existing strings shown in new places, unchanged text:
+  "Search settings" - placeholder and accessible name of the navigation row's search box while Settings is shown.
+  "Settings" and "Your explorer, your way." - heading and line of the overview; "Settings" is also the page's accessible name.
+  "Settings categories" - accessible name of the overview's list.
+  Category names and their one-line descriptions - rows of the overview; the category name is also the tab title and the crumb.
+  "Indexed folders", "Folder sizes", "Keyboard shortcuts", "Zorin + Brave setup and troubleshooting" - crumbs and tab titles of those pages.
+- Composed text: the editable address of a category reads "Settings / Appearance" (existing words joined with " / ", as "Recycle Bin / folder" is).
+- Website guide (apps/web/lib/docs.json and the generated Markdown), one sentence added:
+  "Settings opens in a tab of its own and is shown like a folder, as Windows shows Control Panel: the address bar reads Settings › Appearance, Back, Forward and Up move through its pages and Back then returns to the folder you came from, typing Settings in the address bar opens it in the current tab, and the search box searches the settings."
+- tools/capture-native-tour.py, caption of the Settings scene (shows on the website only after a recapture), changed to:
+  "Settings open in a tab, shown like a folder: appearance, search and indexing, default apps, windows and tabs."
+
+TESTS BY REAL INPUT
+xdotool keys and clicks on Xvfb, private D-Bus, throwaway home with fictional folders, no window manager. "all four" = 1x light, 1x dark, 2x light, 2x dark. "1x light" = run at that one setting only.
+PASS  Ctrl+, opens Settings; navigation row and navigation pane visible; command bar hidden. (all four)
+PASS  Open Appearance: breadcrumb reads Settings > Appearance; Back returns to the overview; Back again returns to the folder; Forward goes forward twice. (all four)
+PASS  Up from a category goes to the overview; Up from the overview does nothing (button disabled). (all four)
+PASS  Click the Settings crumb: overview. Click a navigation pane folder while in Settings: that folder, same tab. (all four)
+PASS  Type "Settings" in the address bar in a folder tab + Enter: Settings in that tab. Type a folder path while in Settings + Enter: that folder. "settings:" also opens it. (all four; English only, see NOT TESTED)
+PASS  Type in the search box while in Settings: results are settings ("N matching settings", rows of every category); Esc clears and returns to the page shown before. Enter jumps to the first match. A query without matches says "No settings match your search." (search and results: all four; Esc, Enter, no-match: 1x light)
+PASS  Toggle one switch (Neutral selection colors), close the app, reopen: the value is kept. (1x light)
+PASS  Narrow window, 700 px wide, category "Menus & shortcuts": nothing clips or overlaps; the address bar folds the first crumb into its "«" as it does for folders. (all four) Also 670 px, the minimum width: rows and the search box fit; the tab title "Menus & shortcuts" is cut short by the 150 px tab of that width, which I did not compare with a long folder name. (1x light)
+PASS  Keyboard only: F6 cycles tabs, address bar, search box, navigation pane, Settings; Tab reaches the address bar, the navigation pane, the category list and the rows; Down and Enter open a category from the overview; Alt+Left, Alt+Right and Alt+Up work. (1x light)
+PARTLY  A screen reader name exists for the page: the page has the role "group" and the name "Settings" in its template, and the overview list is named "Settings categories". Not checked with a screen reader or AT-SPI: the container has no accessibility bus.
+PASS  Reduced motion on (gtk-enable-animations=0): frames grabbed while entering and leaving Settings show only the state before and the state after. Entering and leaving is a plain show/hide with no transition in either mode. (1x light)
+PASS  Settings in a window with one tab, Ctrl+W: the window closes. Closing the only tab closes the window for every location (folders, This PC), so Settings matches. The app process stays loaded, as upstream does since "Keep the app loaded after its last window closes". (1x light)
+PASS  Delete, F2, Ctrl+V, Ctrl+A, Shift+Delete and a right-click on the Settings page, with a file copied to the clipboard first: no dialog, no menu, and the file tree is byte-for-byte the same list before and after. (1x light)
+PASS  Start with Settings as the last tab of the previous session (Reopen my tabs on): the other tabs come back, Settings does not. (1x light)
+
+OTHER CHECKS
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings (the clippy step of check.py)
+PASS  python3 native/parity/check.py (exit 0)
+PASS  python3 native/tools/i18n.py check (exit 0), parity unit tests (31), tools unit tests (125), drawn-icon guard: the non-test stages of native/tools/check.py, run one by one.
+NOT RUN AS A WHOLE  python3 native/tools/check.py: its last stage is the full test suite, and the task says no full suite. Its other stages are the lines above.
+PASS  ox-core location tests: 79 passed.
+PASS  ox-app tests of the touched modules (filters: settings, navigation, location_view, focus_regions, search_box, folder_search, breakpoints, tab_moves, locations, address_input, tooltips, window::tests::focus, tab_order, session_restore, split_view, search_steps, actions::), run single-threaded in check.py's isolation: 404 passed, 1 failed, 2 crashed; then 23 passed for the tests added or changed last.
+  The 1 failure and the 2 crashes are not from this change. They happen the same way on unmodified upstream e01fe604 in this container:
+  - window::tests::seven_zip_folder::a_7z_follows_the_zip_settings fails ("timed out waiting for the default application").
+  - settings_page::tests::redesign::a_bubble_closes_when_its_page_is_left and ...::the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface end the test process with a GDK critical (gdk_monitor_get_geometry) when a popover opens.
+  - window::tests::slow_locations::rows_hidden_while_a_slow_folder_opens_are_drawn_again timed out once while a build ran beside it and passed on the next run.
+
+NOT TESTED
+- No real desktop, window manager, Wayland or weston run; no test deb was built or installed.
+- No translated run: "the localized Settings name" was typed in English only. The lookup compares with the translated title in code.
+- No screen reader or AT-SPI check (see above).
+- Persistence, keyboard-only, reduced motion, Ctrl+W, Delete/F2/Ctrl+V and session restore were run at 1x light only.
+- Drag and drop onto the Settings page was not driven; the page has no drop target and the files area is hidden.
+- Moving a Settings tab to another window, the file-dialog (picker) refusal and the snapshot hooks were covered by unit tests only or not run.
+- The website was not built; website tests were not run.
+
+OPEN POINTS AND QUESTIONS
+1. The built-in manual still says "Ctrl+, or the gear in the command bar opens Settings, which has its own search box." That is no longer exact. I left it: the whole "Settings and privacy" topic is one translated message, so changing the sentence would show that topic in English in all 14 languages until the .po files are updated. Say if you want it changed.
+2. The website tour pictures and apps/web/public/tour/scenes.json still show the old full-page Settings with "Back to files". I did not recapture public pictures. The capture script now points the Settings scene at the navigation pane's Home row instead of the removed button.
+3. Switching to another tab now ends a settings search (the search box belongs to the window and each tab starts with it empty). Before, the Settings tab kept its search across a tab switch.
+4. Arrow keys in the category list open each category passed, as before; each is now a Back step.
+5. On Settings, Tab walks the navigation pane row by row (GTK's own order, which Settings already used); in a folder the pane is one Tab stop.
+6. After Back from the Ctrl+, tab, that tab shows the folder it was opened from, so two tabs can show the same folder.
+7. Environment: upstream now needs Rust 1.95, so I installed that toolchain for the tester user (1.92 could not build it), and xdotool for the key and click tests.
+
+IF UPSTREAM ASKS FOR THE OLD FULL-PAGE LAYOUT AS AN OPTION
+Keeping it would mean keeping both designs alive: the Surface swap that hides the navigation row, command bar, navigation pane and status bar, the page's own search field with its key handling, the "Back to files" button and its string, the rule that the address cannot be edited there, and the Settings tab as a place without history, next to the new locations, crumbs, Back/Forward/Up and shared search box. Every later change to Settings, to the search box or to navigation would have to be made and tested twice, and the two would differ in behavior (search kept across tab switches or not, Enter and Tab order, where Back leads). It would also need a new setting, its row, its translations in 14 languages and a line in WINDOWS_SETTINGS, for a layout that is the app's own and not a Windows behavior in either form. I would not keep it.
+
+CAPTURES
+settings-in-window-<1x|2x>-<light|dark>-<overview|category|search|narrow>.png (16 files). Taken from the app running on Xvfb with a fictional home; "narrow" is the 700 px window on Menus & shortcuts.

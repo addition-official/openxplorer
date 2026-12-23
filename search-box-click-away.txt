@@ -1,0 +1,44 @@
+DONE
+
+Branch: search-box-click-away (fork), head 14d5d5940fa704f9f4cd7712a49e0bb498a5b7f4
+Base: upstream main 79125977. One commit. No pull request opened.
+
+IS IT OURS?
+No for the Home page: unmodified upstream main 79125977 keeps the caret in the search box after a click on Home's empty space. (The Settings page part was ours and is fixed on settings-in-window, 622c7ef4; see settings-in-window.txt.)
+
+TABLE, real input (xdotool on Xvfb, throwaway home, dark). "kept" = caret and focus line stay in the search box, or the address bar stays in edit mode.
+Before = upstream 79125977 at 1x. After = this branch at 1x and at 2x (same result at both).
+  place clicked            started from                 before                 after
+  Home, empty space        search box, empty            kept (the bug)         gone
+  Home, empty space        search box, text typed       gone (results list)    gone, text stays
+  Home, empty space        address being typed (Ctrl+L) kept                   back to crumbs
+  Home, on a tile          search box, empty            gone                   gone
+  Home, on a tile          address being typed          back to crumbs         back to crumbs
+  This PC, empty space     address being typed          kept                   back to crumbs
+  This PC                  search box                   (disabled there)       (disabled there)
+  folder, empty space      search box, empty            gone                   gone
+  folder, empty space      search box, text typed       gone, text stays       gone, text stays
+  folder, empty space      address being typed          back to crumbs         back to crumbs
+  folder, on a file        search box, empty            gone                   gone
+  folder, on a file        address being typed          back to crumbs         back to crumbs
+  details pane             search box, empty            kept                   gone
+  details pane             search box, text typed       kept                   gone, text stays
+  details pane             address being typed          kept                   back to crumbs
+  navigation pane, a place search box, empty            gone (opens the place) gone
+The Settings page is not in this table: on upstream its own page has the search field and the navigation row is hidden.
+
+WHAT CHANGED
+A click on the blank space of Home or This PC, or anywhere in the details pane, takes the keyboard out of a text field that is outside the place clicked (the search box, or the address being typed). Those places have no file list to hand the keyboard to, so nothing holds it afterwards, the same state as on a page just opened. A text field inside the details pane keeps the keyboard when it is the one clicked.
+Windows-like behavior kept for text already typed: the text in the search box and its results stay; only the keyboard moves. An address being typed is dropped and the crumbs show again, as clicking away does in a folder.
+
+CHECKS
+PASS  cargo fmt --all --check; cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  ox-app tests of the touched modules (home_page, details_pane, search_box, address_input, window::tests::focus), single-threaded in check.py's isolation: 165 passed.
+NOT RUN  python3 native/tools/check.py as a whole (full suite); parity check and i18n check (no note, string or template changed).
+No new or changed visible string. No .po file edited.
+
+NOT TESTED
+- Light theme; a real desktop (KDE); a test deb.
+- "text stays" was read from the search box by the measurement (the caret line gone) and from the test of the earlier run on settings-in-window; I did not keep a capture of the text here.
+- No unit test was added for the click: the fix is two small handlers checked by the real-input table above.
+- Where the keyboard is after the click: nowhere (no focus ring), so the next Tab starts from the window's first control. Say if it should go to the first tile of Home instead.

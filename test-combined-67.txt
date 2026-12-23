@@ -1,0 +1,45 @@
+STATUS: DONE (deb ready; built by GitHub Actions)
+HEAD: test-combined-67 8982e99dfb7c3d90cc52a958b6368925318fa7da
+DEB: claude/test-combined-67-deb 825ed498224c2a97a81bbae72ccd1a236dfd2318
+  openxplorer_2.1.7+test67_all.deb (io.winspace.Development)
+SHA256: a5830d2c5166117f27c87b6e3285568ec0522f250062462c30926cd3d02527e7
+RUN: https://github.com/addition-official/openxplorer/actions/runs/51171169501
+
+BRANCH: test-combined-67, started from UPSTREAM main 31b5f60b20f67dd5d6d627573b5632524e1bb07a (AKolenda/openxplorer, after release 2.1.7; fetched from upstream). Version 2.1.7, so the deb is 2.1.7+test67, newer than the official 2.1.4.
+
+MERGES:
+- pure-windows-late-settings ed16b7dd (one commit on that main) -> 1df625e1: no conflicts.
+- 8982e99d ci: the fork's workflow file (fork-test-deb.yml from origin/main).
+- Nothing else: no gdrive-write, no earlier test-combined work.
+
+SKIPPED: none.
+
+TESTS (isolated, G_DEBUG=fatal-criticals, which check.py's isolated environment sets):
+- ox-core lib settings:: : PASS, 174 of 174.
+- ox-app lib windows_mode (settings_page::windows_mode and settings_page::tests::windows_mode): PASS, 6 of 6.
+- tests/startup.rs: PASS, 1 of 1. tests/portal_first_open.rs: PASS, 2 of 2. Both run as a regular user (the app refuses to start as root, as this container runs tests), in a throwaway session: private TMPDIR, HOME and XDG folders, OX_ISOLATED_SESSION=1, own X display and D-Bus session. No skip, no critical.
+- No full suite.
+
+REAL START WITH AN OLD settings.json: PASS for the fix, with one exception on the second start (below).
+Setup: the built dev binary (target/debug/openxplorer-native) started as a regular user in the same kind of throwaway session, twice, about 12 s each (stopped with SIGTERM; both ran the whole time). The settings.json written before the first start: Pure Windows mode on, its behaveLikeWindows object {"pastePicturesAsFiles": true, "homeQuickAccess": false} without ownMenuCommands; preferences showHidden true, theme dark, textSize 125, showExtensions true, pastePicturesAsFiles false, homeQuickAccess true; two pins (fictional /var/tmp/demo/Plans and Photos) and one share (smb://nas.example/projects).
+- After the first start: ownMenuCommands false, with its earlier value (true) remembered in behaveLikeWindows: PASS.
+- Every preference of the old file has its value still, both remembered values are kept, and the pins and the share are unchanged: PASS.
+- As the fix intends, the other settings the old object had no value for also took their Windows values and were remembered (behaveLikeWindows now holds 89 keys).
+- After the second start the file differs from after the first in one value only: starPromptLaunches went from 1 to 2. That is the launch counter of the GitHub star prompt, which counts every start, not the fix; nothing else changed, so the late settings were applied once and not again. Strictly, "a second start doesn't change the file" is a FAIL for that counter alone.
+
+CHECKS HERE: cargo check of the workspace (and of all targets): no errors or warnings; rustfmt clean; parity check, i18n check and sync-docs --check pass. No .po file changed; no image added. The 3 commits on top of upstream main (the fix, the merge, the workflow file) are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer; no trailers.
+
+CHANGES since the official 2.1.4 (the main ones, in plain words):
+- Much faster: large local folders list, sort, group and refresh in half the time; local copies, moves, deletes, the Recycle Bin and packing in half the time; search walks and indexes folders in a fraction of the time; windows, Settings and menus open with less work up front (2.1.7).
+- SMB shares: folders and links open by listing them at once, file copies and browsing use fewer round trips, small-file copies adapt, and image previews on shares are back (2.1.6, 2.1.7).
+- New ZIP and 7z archives can be protected with a password (#624, another contributor).
+- Hovered folders are preloaded; the progress window keeps moving through large copies and conflicts.
+- Open with on a folder offers the Linux file managers' commands; Open in Terminal works with MATE Terminal; a menu that opens again right after a smaller one stays open on X11; name conflicts keep exact addresses.
+- The 101 missing Spanish messages are translated (another contributor).
+- This fix: Pure Windows mode now also applies to settings added by a later version. With the mode on, a setting that has no remembered value takes its Windows value when the settings load or are imported, and its earlier value is remembered for when the mode is turned off; a setting the user changed stays as it is; the result is saved once at startup.
+
+NEW TEXT from the fix:
+- No new or changed UI text (the message template is unchanged).
+- Docs (Settings > Pure Windows mode, docs/interface.md and the website's docs), one sentence added: "A setting that a later version of OpenXplorer adds takes its Windows behavior too, unless you already changed it."
+
+QUESTION: starPromptLaunches still counts every start while Pure Windows mode has turned the star prompt off; is that wanted?

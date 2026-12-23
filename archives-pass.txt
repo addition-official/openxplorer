@@ -1,0 +1,38 @@
+STATUS: DONE
+HEAD: archives-pass c0bf75234caf2cec9c2132359dc62f4f6cd01850
+QUESTION: none
+NOTE: Password ZIPs (traditional encryption) ask "Password needed" with retry/Cancel; backslash ZIP names read as folders; Compress to ZIP writes ZIP64; AES ZIPs listed with a plain "encryption method that isn't supported" message (no new crates, as answered); 7z left to its default app and listed as a follow-up. Merged network-deep, open-save-dialogs and gallery-match; the stylesheet test failure comes from gallery-match and is left to that job.
+
+PASS password ZIP, real input 1x light (Xvfb, xdotool): double-click file inside -> "Password needed"; wrong password -> asked again with "The password is incorrect. Try again."; right password -> read-only copy opened in its app; second file opened without asking
+PASS password ZIP, real input 2x dark (Xvfb, xdotool): Extract all -> Extract -> prompt; Escape cancels, nothing written
+PASS Extract here on the password ZIP (real input): extracted beside it (password remembered in that window)
+PASS AES ZIP (real input, earlier wording): refused in the Extract dialog with Open in archive manager; new wording "This ZIP uses an encryption method that isn't supported. To open it, use a different archive app." checked by tests and the new captures
+PASS backslash ZIP (real input): Docs > Notes > a shown in the tab
+PASS 10,000-entry ZIP (real input): browses, Extract all extracts 10,000 files and shows the folder
+PASS damaged (truncated) ZIP (real input): tab says "File is not a zip file", no hang
+PASS Compress to > ZIP File (real input): empty folder kept, link to a file outside left out; second run makes "Harbor survey (2).zip"
+PASS ZIP64 write, real 4.3 GiB file (release build): unzip -t OK, Python reads 4,617,089,843 bytes, app extraction byte-identical
+PASS 65,536-file folder -> ZIP with ZIP64 end records, read back by Python and by the app
+PASS disk full (2 MiB tmpfs): clear error, nothing left
+PASS read-only destination: "Permission denied", nothing left
+PASS zip bomb (200 MiB of zeros): refused before writing
+PASS truncated, corrupt and bad-CRC ZIPs: clear error, nothing left; Unicode and 245-character names; forced ZIP64 records read
+PASS window tests archive_passwords (5) on Xvfb and natively on headless weston (Wayland); backslash in-tab test fails without the fix, passes with it
+PASS checks: parity/check.py, i18n check, sync-docs --check, audit-public-data, rustfmt, clippy -D warnings (after the merges)
+PASS full run, every test binary with --no-fail-fast, merged branch vs unchanged main: 4,610 passed / 45 failed vs 4,541 / 43; no archive test fails; new only vs main: the gallery-match stylesheet test above, and a_pinned_folder_menu_copies_compresses_and_creates_in_that_folder (timed out in the long run, passes alone); check.py itself stops at location_fixture_drift, which fails on main too (Python 3.13 parses smb://[V1.x])
+FAIL weston real input: Xwayland under headless weston segfaults on xdotool's XTEST input (no seat), so xdotool cannot drive the app there; GTK tests ran natively on weston instead
+NOT TESTED: drag out of a password ZIP to another app (same code path as copy; an external drop may time out while the prompt is open); extraction progress and Cancel by hand (covered by existing tests)
+
+NOT CONFIRMED (check in the VM):
+- https://support.microsoft.com/en-us/windows/zip-and-unzip-files-8d28fa72-f2f9-712f-67df-f80cf89fd4e5 says Windows 11 "does not support operations on encrypted archive files"; this conflicts with the brief. Check whether 24H2 asks for a ZipCrypto password, its prompt's words, and whether it remembers the password across files
+- How Explorer shows ZIP names with backslashes (https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file: backslash is reserved and separates path components)
+- Whether Windows writes ZIP64 over 4 GiB / 65,535 items
+- Details columns inside a ZIP (compressed size, ratio, password protected)
+- Whether Windows opens any file type from inside a ZIP (app opens only documents, images, media)
+- The damaged-ZIP wording ("File is not a zip file" in a "This location is unavailable" page with the network icon)
+
+CHANGED OWNER DECISIONS:
+- ARC-006/ARC-016: traditional-encryption ZIP members are opened and extracted after a password prompt instead of refused; AES and strong encryption still refused with a clearer message
+- ARC-004/ARC-014: a backslash in a ZIP name separates folders instead of making the member unsafe (unsafe forms it gives stay refused); a Linux file named with a backslash, compressed to ZIP, now extracts as folder + file
+- ARC-023: no 65,535-item / 4 GiB limit for Compress to ZIP; one compression plans at most 1,000,000 items (ZIP and TAR)
+- ARC-009: check box text "Show extracted files when complete"

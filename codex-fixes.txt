@@ -1,0 +1,87 @@
+codex-fixes (Codex findings on AKolenda/openxplorer #335-#338, fixed on fork branches)
+STATUS: DONE (round 4 cancelled: PRs merged upstream)
+NOTE: upstream main dd39e3ba merged into all 4 branches. Every new test failed before its fix and
+passes after. All 4 branches pushed (merges, no rebase, no force-push). No finding was judged wrong; all 8 changed.
+User-visible behavior changed on all 4 branches, so each <branch>-pr.md got an "After review" note.
+Finding 3: the test counts allocations (at most 16 per name; the old matcher took 1,258) and
+times 100,000 names of 255 characters against NamePattern, which runs the same matcher as the
+cache's ox_name_matches SQL function. It does not index 100,000 names into a real cache.
+Finding 5: GVfs's SMB backend's fast type equals the name guess the old code already fell back to,
+so the gain is for backends whose fast type differs. The test queries a real local file with
+entry::ATTRIBUTES; no network backend was exercised.
+Findings 6-8 (one commit, one function): when both the give-back and the rollback onto the
+removed package fail, records are kept for that run only; a later start can still drop them. Full checks run one branch at a time
+(disk is tight), compared with unchanged upstream main by test name.
+
+more-bugs: merge 271ccf50 (no conflicts; .pot and docs regenerated)
+  1 network.rs saved/mapped label respelled: fixed in 7183ff48 (test a_saved_or_mapped_label_keeps_its_spelling_when_the_share_is_browsed)
+  2 browse.rs TAR link "link/": fixed in 9fc13864 (test a_link_named_like_a_folder_is_hidden_as_extracting_refuses_it)
+windows-differences-2: merge c99a9cd9 (docs.json/interface.md conflict: kept both edits; md + markdown.json regenerated)
+  3 pattern.rs quadratic wildcard scan: fixed in ceec2d92 (test a_wildcard_word_that_finds_nothing_is_cheap_for_every_cached_name)
+  4 location_view.rs home vs standard folder: fixed in aac7d977 (test the_home_folders_tab_shows_home_when_a_standard_folder_is_home)
+network-thumbnails: merge 47bc4284 (markdown.json conflict: regenerated)
+  5 entry.rs fast content type: fixed in 5eef2b3c (test the_listing_query_asks_for_the_fast_content_type)
+supere-uninstall: merge 6bd93315 (markdown.json conflict: regenerated)
+  6 launch_shortcut.rs give-back failure deletes records: fixed in 511015df (test a_failed_give_back_at_start_keeps_the_way_back)
+  7 launch_shortcut.rs owner lookup failure deletes records: fixed in 511015df (test records_stay_while_the_service_cannot_say_who_has_super_e)
+  8 launch_shortcut.rs failed rewrite loses way_back: fixed in 511015df (test a_failed_rewrite_keeps_the_records_it_leads_through)
+
+Checks (Xvfb + private D-Bus, as tester; every test executable run even past failures):
+  unchanged upstream main: 4441 passed, 29 failed (9 admin_copy + 18 admin_delete need root
+    mounts; 2 compare against the retired Python app). check.py itself stops at the first of them.
+  supere-uninstall: 4456 passed, same 29 failed, nothing new; parity, i18n, icons, rustfmt,
+    clippy -D warnings, sync-docs --check pass.
+  more-bugs: 4457 passed, same 29 failed, nothing new; same steps pass.
+  windows-differences-2: 4451 passed, same 29 failed, nothing new; same steps pass.
+  network-thumbnails: 4447 passed, same 29 failed, nothing new; same steps pass.
+
+Round 2 (findings A-D; upstream main still dd39e3ba, so no new merge; fast-forward pushes, no force-push):
+windows-differences-2:
+  A action.rs Wayland Alt-drop offering only ASK refused: fixed in a7e92601 (test an_alt_drop_offered_only_ask_is_answered_with_ask_and_makes_shortcuts)
+  B home_page.rs Ctrl+C on a Quick access tile ignored: fixed in c44eb603 (test ctrl_c_on_a_quick_access_tile_copies_its_folder)
+network-thumbnails:
+  C thumbnails.rs CIFS mount file: entries probe statfs: fixed in 61728ed6 (test a_file_of_a_mounted_share_asks_for_the_networks_slots)
+supere-uninstall:
+  D launch_shortcut.rs enable continues after incomplete removed-package cleanup: fixed in 068fc3aa (test turning_it_on_stops_while_a_removed_package_cannot_give_super_e_back)
+No finding was judged wrong; all 4 changed. Each new test failed before its fix and passes after.
+Checks, same setup as round 1 (totals from cargo's own "test result" lines; the round-1 figures above
+counted "... ok" lines, which undercount when GVFS warnings print mid-line):
+  unchanged upstream main: 4555 passed, 29 failed.
+  windows-differences-2: 4574 passed, same 29 failed, nothing new; parity, i18n, icons, rustfmt,
+    clippy -D warnings, sync-docs --check pass.
+  network-thumbnails: 4561 passed, same 29 failed, nothing new; same steps pass.
+  supere-uninstall: 4573 passed, same 29 failed, nothing new; same steps pass.
+  more-bugs: unchanged this round (4569 passed, same 29 failed in its round-1 run).
+User-visible behavior changed on the 3 round-2 branches, so windows-differences-2-pr.md,
+network-thumbnails-pr.md and supere-uninstall-pr.md got round-2 "After review" lines.
+
+Round 3 (upstream main moved to 7f70b0ac: #339, the 2.0.18 release #340, #341; a merge each, no rebase or force-push;
+checks: touched suites only (ox-app rename tests, tools/test_package_data.py) plus fmt, clippy -D warnings,
+inventories, parity, i18n and sync-docs --check, compared with upstream main 7f70b0ac by test name):
+  upstream main 7f70b0ac: rename tests 76 passed; package-data 27 OK; all steps pass.
+windows-differences-2: merge 6d9ddf8e (features.toml OPS-010 conflict: kept the branch's Windows 11 Rename File
+    wording plus upstream's Ctrl+A sentence; markdown.json, docs and .pot regenerated). Rename tests 76 passed
+    (one first-run timeout in archives::a_new_archive_is_renamed_in_place_and_undo_takes_it_away did not recur:
+    3/3 alone and the whole set again); package-data 27 OK; all steps pass. Pushed.
+network-thumbnails: merge 0024e03e (markdown.json conflict: regenerated with the docs and .pot). Rename tests
+    76 passed; package-data OK; all steps pass. Pushed.
+supere-uninstall: merge d272ea32 (markdown.json conflict: regenerated with the docs and .pot). Rename tests
+    76 passed; package-data OK; all steps pass. Pushed.
+more-bugs: left as is (still merges cleanly into upstream main).
+No user-visible change on the branches themselves in round 3, so the pr.md files are unchanged.
+
+Round 4 cancelled: PRs merged upstream (#352 at 03:33 UTC, #353 at 03:35 UTC; recycle-pass #350 also merged).
+  Nothing was merged into or pushed to recycle-pass, settings-pass or keyboard-pass. Details as found:
+  (asked: merge the newest upstream main into recycle-pass #350, settings-pass #352, keyboard-pass #353):
+  upstream main fetched fresh at defb8d06 (#355); it already contains #350, #352 (0176e963) and #353 (48167e5b),
+  and upstream merged main into both branches on 2026-11-17.
+recycle-pass: not changed: #350 merged upstream (skipped as asked).
+settings-pass (origin f36a6b53): not changed: #352 is already merged upstream; a merge of defb8d06 would add nothing
+    but a markdown.json conflict that regenerates to main's copy, so the branch would just become main.
+keyboard-pass (origin 4f89a6a1): not changed: #353 is already merged upstream; merging defb8d06 gives exactly
+    upstream main's tree.
+No push to any of the three branches; search-pass and properties-pass not touched.
+
+STATUS: DONE
+Heads: more-bugs 9fc13864, windows-differences-2 6d9ddf8e, network-thumbnails 0024e03e,
+supere-uninstall d272ea32; settings-pass f36a6b53 and keyboard-pass 4f89a6a1 (unchanged, already merged upstream)

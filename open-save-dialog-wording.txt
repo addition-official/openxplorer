@@ -1,0 +1,32 @@
+DONE
+
+Branch: open-save-dialog-wording (fork), head 3551a7b2e7da9fc5235f1b2b7c8fc964fc3614c5
+Base: upstream main 79125977. One commit. No pull request opened.
+
+CHANGED STRINGS (verbatim)
+Title, was:  "Keep Open/Save dialogs modal on GNOME (like Windows)"
+Title, now:  "Block the app while its Open/Save dialog is open, on GNOME (like Windows)"
+Description, was: "On GNOME, another app's Open or Save dialog stays modal, so that app waits until the dialog closes, as in Windows. GNOME then moves the dialog with that app's window. Off, the dialog moves on its own and the app stays usable."
+Description, now: "On GNOME, an app that shows an Open or Save dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable."
+Keywords: unchanged, "modal" is still one of them, so a settings search for "modal" finds the setting.
+The key (modalDialogsOnGnome), the default (off) and the behavior are unchanged.
+
+WHERE
+- native/crates/ox-app/src/settings_page/default_apps.rs: title and description.
+- native/crates/ox-core/src/settings/windows_mode.rs: the same title in the Pure Windows mode list.
+- settings_page/tests.rs and settings_page/tests/redesign.rs: the quoted title.
+- window/caller_window.rs: the title quoted in comments.
+- native/parity/features.toml: the title quoted in one note.
+- native/po/openxplorer.pot: regenerated (two messages replaced). No .po file edited, so the new title and description are English in every language until translated.
+- Docs JSON, Markdown and the built-in manual do not quote the title; nothing to change there.
+
+OTHER VISIBLE USES OF "modal"
+One, and it is not shown on screen: the keywords of this same setting, "open save dialog file picker modal attached gnome mutter zorin wayland move window windows", which only the settings search reads. No other message in the template, the manual or the website guide contains "modal". (Comments and identifiers in the code do; they are not visible.)
+
+CHECKS
+PASS  cargo fmt --all --check
+PASS  python3 native/tools/i18n.py check (exit 0)
+PASS  python3 native/parity/check.py (exit 0)
+PASS  settings_page tests, single-threaded in check.py's isolation: 138 passed, 0 failed.
+PASS  ox-core settings::windows_mode tests: 8 passed.
+Not run: clippy, the full suite, any real-input test (text only).

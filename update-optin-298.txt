@@ -1,0 +1,15 @@
+STATUS: DONE
+HEAD: update-optin-298 3a7410e
+QUESTION: none
+NOTE: Second review round for PR #303 pushed: after any error in turning the setting on or off, the helper checks whether the rule is there and makes the record match it (a rename that went through keeps its record); every change holds the installation lock (/var/cache/openxplorer-update, no waiting) and is refused with a clear message while another helper runs. New tests (a committed rename keeps its record: failed on 6e8866b; lock refusal; failed disable keeps the record). ox-core passwordless 18/18, helper 10/10, integration 16+3, ox-app GTK 8/8, rustfmt, clippy, parity, packaging and i18n checks pass.
+
+CHECKLIST
+1. Fresh install, no rule active, setting OFF: PASS
+2. Update with setting OFF asks for the administrator (auth_admin_keep): PASS (pkaction, pkcheck)
+3. Turn ON: one prompt, fixed rule in /etc/polkit-1/rules.d, switch ON, no auth for an active local sudo member: PASS (last part by evaluating the installed rule, see NOTE in the PR text)
+4. Cancel the prompt when turning ON: switch back to OFF, no file: PASS
+5. Turn OFF: file removed, auth asked again: PASS
+6. Restart: switch matches the file in both states: PASS
+7. Remove and purge with the setting ON: /etc rule gone: PASS
+8. Keyboard: Tab focus ring, Space toggles, reduced motion: PASS
+9. Hidden in a non-stable / no-helper build: PASS

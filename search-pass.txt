@@ -1,0 +1,49 @@
+STATUS: DONE
+HEAD: search-pass a4c3625b
+QUESTION: none
+NOTE: Added the tab progress ring (spinning accent ring while a search runs or a folder lists, magnifier/icon after; still with animations off) on top of the Advanced Query Syntax work. Merged upstream main 7f70b0ac and the newest windows-differences-2, network-deep, big-folders, open-save-dialogs, gallery-match, top-bugs (never archives-pass/dnd-pass). Merge fallout fixed: Search from Home is now HOME-035 (gallery-match took HOME-017 and HOME-033); name:~ needs wildcard_matches, which windows-differences-2 made test-only; top-bugs' tooltip test keeps its new helper but finds column titles by type (no tooltip since windows-differences-2); took upstream's Ctrl+A-in-rename over top-bugs' copy; restored open-save-dialogs' Name minimum after an over-broad conflict resolution.
+
+TIMINGS (release, xdotool under Xvfb, 1x; main -> branch)
+100k-file tree, "report" (first 500): 360 ms -> 330 ms
+100k-file tree, word found nowhere (full walk): 1361 ms -> 1376/1439 ms
+100k-file tree, ext:pdf: 0 results after 1435-1491 ms -> 500 results in 452-494 ms
+10k-file folder, "report" complete after last key: 598/600/646 ms -> 667/675/821 ms (big-folders alone: 696/681/720 ms)
+10k-file folder, first keystroke, box redraw: 260 ms -> 246-272 ms (unchanged; GTK row rebuild + Folder path column; not fixed)
+Navigate away mid-walk (100k): address bar answers in 36 ms, no stray results
+
+PASS/FAIL
+FAIL main / PASS branch: tab shows a progress ring while a search runs, magnifier when done (test + xdotool Xvfb 1x/2x light/dark + weston)
+FAIL main / PASS branch: canceled search (box emptied) takes the ring away
+FAIL main / PASS branch: a tab listing a folder shows the ring until listed
+PASS: ring turns with animations on (tab pixels differ 120 ms apart; 53 redraws in 2.5 s), stands still with them off
+FAIL main / PASS branch: "annual report" quoted phrase
+FAIL main / PASS branch: report NOT draft
+FAIL main / PASS branch: budget OR invoice; report AND annual
+FAIL main / PASS branch: ext:pdf, ext:(pdf OR docx), name:draft, filename:~<report
+FAIL main / PASS branch: date:today, date:>=/</<= ISO and m/d/y, date:a..b
+FAIL main / PASS branch: size:>1MB, size:5kb..10kb, size:1.5mb
+FAIL main / PASS branch: marks leave out NOT words and operators
+PASS: indexed folder (cache) and unindexed folder (live walk) give the same results
+PASS: xdotool under Xvfb at 1x light, 1x dark, 2x light, 2x dark, Compact light, Compact dark
+PASS: weston 13 headless via Xwayland (xdotool): report NOT draft
+PASS: open folder result, Back to results, Close search, Escape, navigate away mid-walk
+PASS: no GTK criticals (only a11y-bus/UDisks environment warnings)
+PASS: parity/check.py, rustfmt, clippy -D warnings (pedantic), i18n check, sync-docs check
+TESTS (as check.py runs them, all executables + doctests): 4690 passed, 11 failed
+  same on main (environment): 9 ox-core admin_copy::tests::*, 2 thumbnails::thumbnailers::tests::a_sandboxed_thumbnailer_*
+  window::tests::tooltips::no_tooltip_stays_over_a_menu_the_rename_box_or_the_next_folder passed in the last run (failed 1 in 8 earlier)
+  location_fixture_drift passes with Python 3.12; fails with Python 3.13.18 (urlsplit change), environment
+check.py itself stops at the first failing executable, so the run above used its own isolation code per executable.
+
+NOT CONFIRMED (check in the VM)
+- the progress ring's exact size, stroke, arc length and speed (matched to the description, not measured); whether Windows shows the ring on background tabs that load
+- "-word" as NOT (docs only show "-" as a property's not-equal)
+- MB/GB units and 1 KB = 1024 or 1000 bytes (docs only show kb)
+- day-first dates / locale date formats; day and month names; future dates
+- Search options > Other properties, Advanced options (System files, Zipped folders) and a recent-searches dropdown: no Microsoft page found documents them; not built
+- Alt+Up from the search box; Windows' time to first result in big folders
+- kind: values beyond those already read (text, spreadsheets, presentations, programs, email)
+
+CHANGED OWNER DECISIONS
+- SRCH-044: name:/filename:/file:/ext:/fileext:/date: are now properties, not words to search for (other name:value pairs still are)
+- kind:/date:/size: after NOT, next to OR or in quotes stay words (options narrow every result)

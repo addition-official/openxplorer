@@ -1,0 +1,296 @@
+STATUS: DONE
+HEAD: long-a-fuzz 2e5b7e12 (20 commits on upstream main 5d21fd3e, pushed)
+QUESTION: none
+NOTE: Fuzzed from 22:45 to 06:27 America/Chicago with cargo-fuzz 0.13.2 (libFuzzer, AddressSanitizer, nightly 1.102). 238 million executions over 12 targets in native/fuzz (one run twice, once with value profiling) plus 2 local ones on the fork branch user-icon-files. 10 crashes, hangs or memory blowups found (one BMP header reached by two targets); 9 fixed with regression tests, in 9 commits; 1 open, inside GStreamer, not the app's code. PR text: long-a-fuzz-pr.md.
+
+== 2026-11-21 22:53 CST ==
+Set up native/fuzz (cargo-fuzz), seeds.py (32 generated archive seeds: ZIP stored/deflate/bzip2/LZMA/ZIP64/encrypted, TAR ustar/gnu/pax plain/gz/bz2/xz/zst, 7z LZMA2 solid/plain, LZMA, BZip2, copy).
+Running: archive_list (list, inspect, preview), archive_extract (Extract All with an outside-write and link oracle). Limits: 2 s timeout, 1 GiB RSS/malloc.
+Crashes so far: 0.
+
+== 2026-11-21 23:36 CST ==
+Targets running or run (executions so far):
+archive_extract         1,984,660
+archive_list            4,978,715
+core_text               4,631,578
+media_details           6,556,875
+picture_decode              4,475
+picture_headers           350,294
+text_preview            3,799,560
+New targets: core_text (locations, clipboard lists, file dialog D-Bus options, mount tables, user-dirs, .mo catalogs, SMB snapshot lists, bookmarks, KDE service menus, names); picture_headers (PNG/JPEG/GIF/BMP/WebP header readers fed in pieces, decoder and drawer answers, requests); picture_decode (the decoder child's serve loop with gdk-pixbuf in-process); media_details (picture headers/EXIF/XMP as the media reader takes them, its JSON as the app reads it, gallery EXIF dates, Rotate left/right, thumbnailer entries and output PNG); text_preview (text encoding detection, RTF, desktop links).
+Found and fixed (tests first): 3
+- Don't crash on malformed .mo catalogs (message count sized a map: OOM abort) - fixed 286d56c1
+- Don't crash on malformed BMP headers (BMP info-header length of GBs passed the header check, loader reserved it: >1 GiB) - fixed 5e16cc5e
+- Read only PNG from the vector drawing process (same OOM reached through the drawer's answer) - fixed 43be97f5
+Not bugs (harness only): turn_jpeg on input shorter than 2 bytes (the app checks the JPEG signature first); 7z decoder thread reported as a leak at exit (detached thread still running); vector drawing limits applied to the fuzz process.
+Open: none.
+
+== 2026-11-22 00:10 CST ==
+Executions so far (all runs):
+app_protocols              73,697
+archive_extract         1,984,660
+archive_list            6,047,173
+core_formats            1,795,986
+core_text               8,529,230
+media_details          16,458,992
+media_streams                  42
+picture_decode             32,066
+picture_headers         4,516,008
+text_preview            8,338,769
+New targets: core_formats (root helpers' command lines, mount plans checked against SAFE-021, update releases and trusted URLs, account and usershare lists, search words, saved sessions); app_protocols (media player lines and frame sizes, portal parent window, typed names, command line, Settings search); media_streams (GStreamer discoverer/parsebin on video and audio files, as the media reader does; ~1 exec/s).
+Found and fixed since last update: 1
+- Don't crash on malformed BMP file headers (pixel offset of ~4 GB made the loader reserve it: >1 GiB) - fixed, regression test extended
+Not bugs: media_streams input taking 4 s: GStreamer waits for preroll until READ_LIMIT (4 s), idle CPU, inside the reader child that the app stops at 10 s (bounded by design). The harness now reads each file once.
+Open: none.
+
+== 2026-11-22 00:44 CST ==
+Executions so far (all runs):
+app_protocols             229,130
+archive_extract         1,984,660
+archive_fixup              84,371
+archive_list            6,962,441
+core_formats            1,824,758
+core_text              11,868,370
+media_details          22,233,325
+media_streams               1,909
+picture_decode            709,456
+picture_headers         8,013,773
+text_preview            8,338,769
+New target: archive_fixup (TAR header checksums and 7z CRCs fixed before reading; TARs compressed in the harness with gzip, bzip2, XZ, zstd, so mutations reach the parsers behind them).
+Also fuzzing, locally and read-only, the fork branch user-icon-files (PE icon resources, ICO bitmaps, TrueType glyphs); nothing committed there.
+Found and fixed since last update: 1
+- Read search words with many negated groups without stalling (each NOT copied up to 262,144 terms; a 370-byte query took >2 s under the fuzzer, 220 ms in a debug build) - fixed 156e3cb3, tests: timing and equivalence with the old definition
+Open: none.
+
+== 2026-11-22 01:19 CST ==
+Executions so far (all runs):
+app_protocols             375,464
+archive_extract         1,984,660
+archive_fixup             207,990
+archive_list            7,390,921
+core_formats            4,461,970
+core_text              13,615,244
+media_details          28,475,888
+media_streams               5,120
+picture_decode          1,297,682
+picture_headers        11,006,863
+text_preview            8,338,769
+Fork branch user-icon-files (local, read-only): pe_icons ~3.5M, truetype 19.3M executions, nothing found.
+New: archive_zipgen (ZIPs written from the input with consistent offsets and CRCs: odd names, links, special files, Unicode path fields with matching name CRCs, ZIP64 fields, data descriptors, encryption flags, wrong methods, differing local names); preview copies now checked to be plain files in their own folder, as long as listed; seeds for TGA, PNM, XBM, XPM, ICNS, CUR, ANI, JPEG 2000.
+Found and fixed since last update: 2
+- Don't crash on malformed icon directories (ICO/CUR entry offset of 1.2 GB made the loader reserve it) - fixed 0616796c
+- Don't open archive members whose data ends early (a ZIP or 7z member shorter than its recorded size, with a matching checksum, previewed as a silently shorter copy; Extract All already refused it) - fixed cee1d612
+Open (not in the app's code): Don't crash on malformed Matroska files in the media reader (inside GStreamer, which runs only in the reader child; not reproducible on every run).
+Notes: the fuzz harness now gives each archive input its own location (the 7z header cache is keyed by location, length and start header, so one input's headers could be reused for the next).
+
+== 2026-11-22 01:45 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,161,273
+archive_fixup             319,309
+archive_list            7,930,932
+archive_zipgen            175,306
+core_formats            6,005,516
+core_text              13,615,244
+media_details          37,486,232
+media_streams               8,627
+picture_decode          2,008,613
+picture_headers        11,058,616
+text_preview            8,338,769
+Found and fixed since last update: 1
+- Don't crash on malformed icon images (an icon entry inside the directory, or a bitmap header millions of pixels wide: the loader reserved 1.6 GB) - fixed 5ca3cfa6
+Also: clippy with Rust 1.92.0 (the CI version) is clean for ox-core and ox-app, all targets, with and without the fuzzing feature; rustfmt applied. (Stable 1.97's clippy flags duration_suboptimal_units in 5 untouched upstream files; CI uses 1.92.0.)
+Rotation: app_protocols, text_preview, picture_headers, core_text and pe_icons/truetype paused after their coverage stopped growing; archive_extract restarted with archive_list's corpus; archive_zipgen running without length control.
+Open: as before (Matroska in the media reader, inside GStreamer).
+
+== 2026-11-22 02:07 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,248,232
+archive_fixup             405,201
+archive_list            8,514,112
+archive_zipgen            343,740
+core_formats            6,989,336
+core_text              13,615,244
+media_details          43,811,610
+media_streams               8,968
+picture_decode          2,838,371
+picture_headers        11,281,265
+text_preview            8,338,769
+Found and fixed since last update: 0
+Not bugs: a media_streams input that stalled 10 s while the machine was overloaded runs in 0.4 s on its own (GStreamer bus wait); two archive "crashes" were the harness failing to create a temporary folder when the disk allowance filled up (stale debug builds of two toolchains; removed).
+Now: check.py running with Rust 1.92.0 (the CI version); six fuzzers at nice 19 beside it, keeping their files in a folder outside the checkout (the parity tests copy native/).
+Open: as before (Matroska in the media reader, inside GStreamer).
+
+== 2026-11-22 02:31 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,248,232
+archive_fixup             532,871
+archive_list            9,116,572
+archive_zipgen            562,193
+core_formats            7,781,990
+core_text              13,615,244
+media_details          50,686,112
+media_streams               8,968
+picture_decode          3,990,414
+picture_headers        11,281,265
+text_preview            8,338,769
+Found and fixed since last update: 0 (six fuzzers at nice 19 beside the checks).
+check.py with Rust 1.92.0 as root: parity tests and parity/check.py, i18n check, driver tests, drawn-icon guard, rustfmt and clippy -D warnings passed; the app refuses to run as root ("Run OpenXplorer as your regular desktop user"), so display_scale failed there. The 87 test executables now run through check.py's run_isolated as the unprivileged user tester (debug info off to fit the disk allowance). So far 55 passed; failed: location_fixture_drift (known to fail on main: Python 3.13 parses smb://[V1.x]), network_python (the retired Python app imports gi, built for the system Python 3.12, not /usr/local's 3.13), integration_file_chooser (a GLib critical made fatal in another_program_cannot_close_the_dialog; code not touched here, to be rerun and compared with main).
+
+== 2026-11-22 02:56 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,248,232
+archive_fixup             654,580
+archive_list            9,771,698
+archive_zipgen            780,266
+core_formats            8,543,318
+core_text              13,615,244
+media_details          57,679,847
+media_streams               8,968
+picture_decode          4,967,618
+picture_headers        11,281,265
+text_preview            8,338,769
+Found and fixed since last update: 0.
+Tests as tester: ox-app's 2,643 library tests ran; 1 failed, settings_page::tests::every_preference_switch_saves_persists_and_turns_back_exactly ("timed out waiting for Pictures to be turned back"), which fails the same way, run alone, on upstream main 5d21fd3e built the same way. integration_file_chooser also fails the same way on main (GLib critical made fatal, exit 133). Remaining executables still running.
+
+== 2026-11-22 03:05 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,252,328
+archive_fixup             696,786
+archive_list           10,035,932
+archive_zipgen            860,629
+core_formats            8,701,840
+core_text              13,628,757
+media_details          60,579,591
+media_streams               8,968
+picture_decode          5,391,094
+picture_headers        11,281,265
+text_preview            8,338,769
+Found and fixed since last update: 0. Not a bug: a 4 KB search query of ~40 nested NOT groups takes 0.3 s under ASan alone (it hit the 2 s limit only while the fuzzers ran at nice 19 beside the tests).
+Checks finished. All 87 test executables and the doctests ran through check.py's run_isolated with Rust 1.92.0: 82 passed as tester; ox_core's library tests passed as tester once its folder was no longer world-writable (my own setup had made it so; the 24 parent-path tests then pass) and its one root-only failure (an unreadable fstab is readable to root) passes as tester; doctests passed. Failing, and failing the same way on upstream main 5d21fd3e built the same way: integration_file_chooser (GLib critical made fatal), location_fixture_drift and network_python (Python 3.13 here vs the system's 3.12 gi), and ox_app's settings_page::tests::every_preference_switch_saves_persists_and_turns_back_exactly (2,642 of 2,643 pass).
+Fuzzers back at normal priority; the extraction targets now also check Extract here's lift of a lone folder.
+
+== 2026-11-22 03:30 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,573,845
+archive_fixup             819,013
+archive_list           10,651,340
+archive_zipgen          1,119,022
+core_formats            8,850,616
+core_text              13,954,436
+media_details          66,761,116
+media_streams               8,968
+picture_decode          6,526,446
+picture_headers        13,773,668
+text_preview           12,225,257
+Found since last update: 0. Running: archive_list, archive_extract, archive_fixup, archive_zipgen (all with the lift check), picture_decode (now also as thumbnail cache files), picture_headers, media_details, text_preview.
+
+== 2026-11-22 04:00 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         2,927,473
+archive_fixup             962,610
+archive_list-vp           331,496
+archive_list           11,225,726
+archive_zipgen          1,401,144
+core_formats            8,850,616
+core_text              13,954,436
+media_details          73,164,652
+media_streams               8,968
+picture_decode          7,778,844
+picture_headers        16,016,708
+text_preview           15,869,547
+Found since last update: 0. text_preview paused again (no new coverage); a second archive_list instance runs with value profiling (archive_list-vp), sharing the corpus.
+
+== 2026-11-22 04:26 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         3,209,144
+archive_fixup           1,079,294
+archive_list-vp         1,230,097
+archive_list           11,624,061
+archive_zipgen          1,629,217
+core_formats            9,098,304
+core_text              14,481,549
+media_details          77,132,543
+media_streams               9,965
+picture_decode          8,863,221
+picture_headers        17,656,226
+text_preview           15,869,547
+Found since last update: a second input for the open Matroska item (same place inside GStreamer, media reader child only); nothing in the app's code. Every earlier failing input was rerun against the current fuzz binaries: all run clean.
+Rotation: media_details and picture_headers paused (no new coverage); core_text, core_formats and media_streams back.
+
+== 2026-11-22 04:54 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         3,441,734
+archive_fixup           1,164,053
+archive_list-vp         2,092,161
+archive_list           11,927,352
+archive_zipgen          1,818,443
+core_formats            9,766,901
+core_text              16,433,787
+media_details          83,567,796
+media_streams              11,193
+picture_decode         10,371,115
+picture_headers        17,656,226
+text_preview           15,869,547
+Found since last update: 0. The open Matroska item did not repeat in 300 fresh processes running GStreamer's discoverer and parsebin as the reader does (Python 3.12 GStreamer bindings, no app code); it appears only in a long-lived fuzzing process after hundreds of media files, while the app reads each file in a new child. media_streams paused: in one long-lived process GStreamer also stalls on inputs that take 44 ms alone.
+
+== 2026-11-22 05:32 CST ==
+Executions so far (all runs):
+app_protocols             421,336
+archive_extract         3,717,908
+archive_fixup           1,263,463
+archive_list-vp         3,162,931
+archive_list           12,237,199
+archive_zipgen          2,045,203
+core_formats           10,009,316
+core_text              19,299,469
+media_details          95,014,584
+media_streams              11,193
+picture_decode         12,493,651
+picture_headers        17,656,226
+text_preview           15,869,547
+Found and fixed since last update: 1
+- Don't crash on deeply nested search words (core_formats kept converging on longer nested NOT groups; inputs past its 4 KB length then showed 60,000 opening parentheses running out of stack, and 3,000 nested NOT groups taking 15 s; the folder filter reads the search box's whole text on every change) - fixed 1c0a6266: groups nested past 32 are read flat; now 0.15 s and 0.18 s
+Not bugs: RTF with 500,000 nested groups (0.4 s), JSON and GVariant nested 50,000 to 500,000 deep (under 0.6 s), a 600 KB smb:// location (3.7 s under ASan, linear).
+
+== 2026-11-22 06:03 CST == FINAL
+Summary (executions over every run; a crash here is any crash, hang over 2 s or allocation over 1 GiB that was a real defect; harness artifacts and inputs that do not repeat alone are not counted):
+Target                             Executions  Crashes  Fixed  Still open
+app_protocols                         421,336        0      0           0
+archive_extract                     4,401,998        0      0           0
+archive_fixup                       1,505,649        0      0           0
+archive_list-vp                     3,896,436        0      0           0
+archive_list                       13,016,364        1      1           0
+archive_zipgen                      2,632,926        0      0           0
+core_formats                       11,795,811        2      2           0
+core_text                          23,124,656        1      1           0
+media_details                     103,013,196        0      0           0
+media_streams                          11,193        1      0           1
+picture_decode                     14,984,992        4      4           0
+picture_headers                    20,745,849        1      1           0
+text_preview                       15,869,547        0      0           0
+pe_icons (fork branch, local)       3,581,300        0      0           0
+truetype (fork branch, local)      19,293,686        0      0           0
+Total                             238,294,939       10      9           1
+
+Fixed (each with a regression test written first, in the test's code; every saved failing input reruns clean):
+- core_text: Don't crash on malformed .mo catalogs (286d56c1)
+- picture_headers: Don't crash on malformed BMP headers (5e16cc5e), and Read only PNG from the vector drawing process (43be97f5)
+- picture_decode: the same BMP header (above); Don't crash on malformed BMP file headers (522ac47a); Don't crash on malformed icon directories (0616796c); Don't crash on malformed icon images (5ca3cfa6)
+- core_formats: Read search words with many negated groups without stalling (156e3cb3); Don't crash on deeply nested search words (1c0a6266)
+- archive_list: Don't open archive members whose data ends early (cee1d612)
+Still open (not the app's code): media_streams, Don't crash on malformed Matroska files in the media reader: inside GStreamer 1.24.2, only after hundreds of files in one long-lived fuzzing process; not repeated in 300 fresh processes, and the app reads each file in a new child process.
+Not bugs (harness or design): turn_jpeg on under 2 bytes (the app checks the signature first); 7z decoder thread seen as a leak at exit; vector drawing limits applied to the fuzz process; GStreamer's 4 s READ_LIMIT wait; media and search inputs that only passed 2 s under load; disk-full harness failures.
+
+Checks before the final push (Rust 1.92.0, the CI version): parity/check.py passed; check.py's parity, i18n, driver, drawn-icon, rustfmt and clippy -D warnings steps passed; clippy also clean with the fuzzing feature on. The 87 test executables and the doctests ran through check.py's run_isolated, as the user tester because the app refuses to run as root: all pass except integration_file_chooser, location_fixture_drift, network_python and ox_app's settings_page::tests::every_preference_switch_saves_persists_and_turns_back_exactly, which fail the same way on upstream main 5d21fd3e built the same way (a GLib critical made fatal; Python 3.13 here against the system's 3.12 gi; a settings wait). After the last fix, ox-core's 1,309 library tests, its 5 search test executables and ox-app's 195 search and filter tests were rerun: all pass. Debug info was off for the test build to fit the disk allowance.
+Not run: a full check.py run in one go as a regular user, and the website or Flatpak builds (nothing there changed).
+
+Fuzzing went on to 06:27 (eight targets after the first final count at 06:03); nothing new was found. The table above holds the final totals.

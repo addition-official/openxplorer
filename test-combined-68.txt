@@ -1,0 +1,38 @@
+STATUS: DONE (deb ready; built by GitHub Actions)
+HEAD: test-combined-68 1946e2e8540fde45827fa1ed0622e45249cf4587
+DEB: claude/test-combined-68-deb 1c54e56b337040ca35d2f7d6f1a11e5a023246e7
+  openxplorer_2.1.7+test68_all.deb (io.winspace.Development)
+SHA256: cfe85afa5472be67478bb091f5b3516e87adfa8eaf615036049f3c4824af9368
+RUN: https://github.com/addition-official/openxplorer/actions/runs/51219277154
+
+BRANCH: test-combined-68 1946e2e8, started from test-combined-67 (incremental). Upstream main had moved past e01fe604c by 2 commits; it is merged at 79125977 (#637 faster opening of folders of up to a few thousand files, #638 the settings info bubble far down a page for the keyboard). Version 2.1.7, so the deb is 2.1.7+test68.
+
+MERGES:
+- upstream main 79125977 -> 6207f29a. One conflict, native/crates/ox-app/src/application.rs, the startup code: deb 67's fix saves the late Pure Windows settings at startup (state.save_late_windows_settings()), upstream's #635 keeps the app loaded after its last window closes (stay_ready::follow). Both kept, as pure-windows-late-settings' own merge of main (a119de52c) resolved it: the late settings are saved first, then the app follows stay_ready. Upstream's two newer commits do not touch that file.
+- pure-windows-late-settings a119de52c -> 552a1727: no conflicts.
+- settings-in-window a79b8cff0 -> 79cc61e8: only the generated markdown.json, regenerated; no code conflict with #638, which touches the same Settings files.
+- 1946e2e8 ci: the test-build workflow installs Rust 1.95.0 instead of 1.92.0. Upstream now requires it (rust-version = "1.95" in native/Cargo.toml, 1.95.0 in its install-rust.sh); the first build of this branch (run 51218933536, 79cc61e8) failed for that reason alone and is not deb 68. Nothing else changed.
+
+TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite):
+- cargo check of the workspace (and of all targets): no errors or warnings; rustfmt clean; parity, i18n and sync-docs --check pass.
+- ox-core lib settings:: : 174 of 174 passed.
+- ox-app lib windows_mode, settings_page::, window::navigation, window::settings_tab, window::tests::settings::, window::tests::address_input:: : 180 of 180 passed, in one process, no crash. settings_page::tests::redesign::a_bubble_closes_when_its_page_is_left, which crashed with a GDK_IS_MONITOR critical on settings-in-window's earlier head bfb0b8d6f, passes now.
+- Real start under Xvfb, as a regular user in a throwaway session (private HOME and XDG folders, own X display and D-Bus session), the built dev binary, with an old settings.json: Pure Windows mode on with behaveLikeWindows {pastePicturesAsFiles, homeQuickAccess} only (no ownMenuCommands), showHidden, theme dark, textSize 125, showExtensions, two pins and one share (fictional), window 1200x800.
+  - Ctrl+, (pressed with xdotool) opens Settings in a tab of the browsing window with the navigation row shown: Back ("Back to Home"), Forward, Up, Refresh, the address bar with the Settings crumb, and the settings search; the navigation pane and the nine categories beside it: PASS.
+  - A real pointer click on the chevron after the Settings crumb lists the nine categories (General, Appearance, Menus & shortcuts, Files & folders, ZIP & archives, Confirmations, Search, Default apps, About): PASS. The menu shows inside a black rectangle in the picture, most likely its transparent shadow margin, which a plain Xvfb display without a compositor draws black; not checked on a real desktop.
+  - No critical in the app's output and the app still running after the click: PASS.
+  - Afterwards settings.json holds ownMenuCommands false (true remembered), and every old preference, the pins and the share unchanged.
+
+IDENTITY AND SAFETY: the 10 commits on top of upstream main 79125977 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers, no personal names; no image or other binary added; no .po file changed. The Actions run checked the package for Windows icon, font and program files (none) and that the polkit rule is written only after the "off" test.
+
+OPEN QUESTIONS:
+- PASSWORD-FREE UPDATES ARE NOT OFF BY DEFAULT in this deb. Upstream's postinst (native/packaging/debian/install-update-rule, since #303) turns "Install updates without asking for a password" on for a fresh installation and for an upgrade from a version without the record; only a record that says "off" keeps it off. Installing this deb over the user's 2.1.4 keeps whatever that installation recorded (official 2.1.4 and deb 67 have the same script; deb 67's report missed this). The standing rule says not to change postinst behavior, so it is unchanged. Should test debs change it, or should the user turn the setting off (or write "off" to /var/lib/openxplorer/install-updates-without-password) before installing?
+- The fork's main still has the workflow with Rust 1.92.0; later test branches copy it from there. Reading the version from native/Cargo.toml's rust-version at build time would avoid this next time; that is a change to main, not made here.
+- The fork cleanup (deleting 101 branches and recreating status without history) has NOT been done: both are destructive and cannot be undone, so this session waits for the user's own go-ahead.
+
+FORK CLEANUP: BLOCKED. Run after the user's own go-ahead in this session. This session's GitHub access cannot delete branches on the fork: every delete is refused with HTTP 403, while pushes work. No other route was tried, and nothing was forced.
+- A. Branches: 0 of the 101 deleted. All 101 listed names exist on the fork, none is a protected name. The first 39 deletes in list order (address-clear-x-gray, claude/test-combined-43-deb to claude/test-combined-66-deb, claude/test-combined-ci-check-deb, crash-proofing, icons-explorer-map-complete, media-preview-crash, menus-no-slide, pr/01-pass-1-copy-move to pr/07-network-like-windows and so on) each failed with "RPC failed; HTTP 403", three tries apiece; the run was then stopped, as every one failed the same way.
+- B. Status branch: not recreated. The new orphan commit was built locally only (d6950714, "status: fresh start", author and committer addition-official, no parent, no trailers): 1801 files, the current 1839 minus the 34 under reference/ and the 4 named pictures, every other file byte for byte. "git push origin --delete status" was refused with HTTP 403, so it stopped there: status is unchanged at 1f81ad9a with its history, and nothing was pushed.
+- To finish: someone with delete rights on the fork (the owner in GitHub's web page or their own git) deletes the branches, and deletes status and pushes the orphan commit; or this session's GitHub permissions are changed to allow deletes.
+
+status-fresh: waiting for the go

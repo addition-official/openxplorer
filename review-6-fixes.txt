@@ -1,0 +1,121 @@
+STATUS: DONE
+HEAD: claude/review-6-fixes 0e2794c1 (round 5 on origin/test-combined-55 26de5e7b)
+QUESTION: none (U2's one-line change in folder_view/details/column_text.rs was approved and made; only the closure's type changed)
+NOTE: Round 5 (Details pane on a .jpg vs ref-18) is done: see ROUND 5. Round 4 (Open/Save dialog title) is done: see ROUND 4. Round 3 (picture command glyphs from the symbol font) is done: see ROUND 3. Round 2 (five comparisons with reference/) is done: see ROUND 2. Round 1: every report item is fixed, waiting on a VM check, or skipped with the reason below. U1 now matches Windows (Hidden writes the folder's .hidden list; no rename); I found no recorded owner decision for the old dot-rename, so no setting was added (a possible "like Windows" switch is listed under SETTINGS). Testing followed the updated rule from the coordinating session: build, run the tests of the touched modules, check each fix in the real app with real input, one regression test for D1. No claude/windows-mode-switch branch exists.
+
+ITEMS
+| Item | Result | Commit(s) | How it was checked |
+|---|---|---|---|
+| D1 compress drops links, FIFOs, sockets silently | fixed | b85d44d8 | Regression test archive_compress_links fails on the old code (archive lacked "link to notes.txt", "link to Projects/" and its file) and passes now. Real app: Special > Compress to > ZIP File; unzip -l shows the link targets; message "Some items were not compressed" names dangling.txt, pipe.txt, self, socket with reasons |
+| B1 empty .txt cannot be opened | fixed | f42e4f4f | Real app: double-click "Empty file.txt" (0 bytes); the registered text editor received the path |
+| B2 Share silent when no email app | fixed | d5c83e64, 28baea11 | Real app with xdg-desktop-portal + GTK backend, no email app: Share shows "Opening your email app…", then a "Share" message "No email app is set up…" within about 3 s (before: nothing) |
+| B3 indexing on but nothing indexed | fixed | 44b7630b, fb0d350b | Fresh HOME, real app: Settings > Search reads "Instant search is on for 6 folders, 16 names indexed" on first run |
+| B (Counts) "Could not update the search cache" for trash: | fixed | 3b4a2d42 | Built and search tests pass; emptying the Recycle Bin in the app to watch for the warning was NOT done |
+| U1 Hidden renames the file | fixed (matches Windows) | 87f0f7cf, 1bef0b79 | Real app: Properties > Hidden > Apply keeps "Meeting notes.txt", writes it to .hidden, the list hides it; clearing Hidden removes the line (the app removes the list file it emptied). GLib keeps a folder's .hidden for about 7 to 8 s (measured with a small C program), so the folder is listed again at 6 s and 11 s |
+| U2 dates at or before 1970 show a dash | fixed | ec04d87f | Item times are signed (modified, created, accessed, deleted). Real app: Epoch.txt (1970-01-01 00:00 UTC) shows 01/01/1970 00:00 and "Thursday, January 1, 1970, 00:00:00" in Properties; a 1960 file shows 03/01/1960 12:00; sorting by Date modified puts 1960, 1970, today in order. Search cache, settings and thumbnail cache keep unsigned times (0 = unknown, shared with the Python app). In column_text.rs only the date closure's type changed (1 line) |
+| U3 copying a file link copies the link | VM | none | VM CHECK 5 |
+| U4 tab of a deleted folder stays on an error page | VM (wording improved by L1) | none | VM CHECK 6 |
+| U5 time-zone change not followed | VM | none | VM CHECK 7 |
+| U6 no Print | VM | none | VM CHECK 8 |
+| U7 File contents option not shared or kept | VM | none | VM CHECK 9 |
+| U8 Japanese dates | VM | none | VM CHECK 10 |
+| U9 folder link typed "Shortcut" | VM | none | VM CHECK 11 |
+| U10 GitHub star popup | VM (listed in the report's needs-a-VM-check group) | none | Windows never asks; no exact VM step was given; see VM CHECK 13 |
+| L1 local error page: network icon, raw text, selected | fixed | 3cfbce98, b2ee9eed | Real app: a 4,198-byte path shows a folder icon, "The file name or path is too long.", the raw text under Details, nothing selected; a missing folder shows "This folder can't be found. It may have been moved or deleted."; a share mounted at a local path still says it was disconnected |
+| L2 Interrupted Action window all path | skipped | none | The report assigns this window to copy/move (failure_dialog.rs); not changed here |
+| L3 Hebrew/Arabic names right-aligned | skipped | none | Needs the name labels in folder_view/cells.rs to keep a left-to-right base direction (prefix the shown text with U+200E or turn off auto-direction). That file is being edited by the Details-columns work, so it was left alone; VM CHECK 12 still applies |
+| L4 "Incomplete / offline" for a local folder | fixed | 693f4377 | Settings row chip reads "Indexed, some folders could not be read"; tooltip keeps the folder's error. Stored status word unchanged (shared with the Python app). Settings and search tests |
+| L5 Previous Versions mentions "your server" | fixed | add83fcb, cf524f91 | A local file shows only "There are no previous versions available."; shares keep the note. Item-dialog tests |
+| L6 tar + None level slider; no Zstandard | level: already fixed on this base; Zstandard: skipped | none | additional_options_lay_out_the_create_archive_dialog asserts the slider is grayed for a plain TAR (passes). Zstandard is not offered because the linked library has no streaming encoder (ARC-023 note); VM CHECK 4 |
+| L7 Alt+D reaches the address bar behind a dialog | fixed | 8e717234 | Real app: Create archive dialog open, Alt+D leaves the address bar as breadcrumbs (before: selected edit field) |
+| L8 Gallery year scale skips years | fixed | 452274c9 | Real app: photos 2019 to 2025 plus 40 from today; scale shows 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019 (before the fix: 2026, 2025, 2023, 2020) |
+
+ROUND 5 (Details pane on a .jpg, ref-18; measured by script at 1920x1080 1x dark)
+| Item | Result | Commit | Windows | Ours before | Ours after |
+|---|---|---|---|---|---|
+| 1 Share under the name | fixed | 4261aae9 | shown | hidden where the desktop has no Email portal (version 2+) | Share shows in the command bar, the file menu and the Details pane as in Windows; with no Email portal a click shows "This desktop has no way to send files by email: no email app is set up, or its desktop portal has no email service. Set up an email app, then share again." and asks no portal (checked in the app with a portals.conf naming no backend). Still hidden only inside an Open/Save dialog |
+| 2 Set as background dimmed | fixed | 4261aae9 | enabled | grayed where the desktop has no Wallpaper backend (GTK's backend has none, so on most test machines) | enabled for one picture; a click without a Wallpaper portal shows "This desktop has no way for apps to set its background: its desktop portal has no wallpaper service. Set the background in the desktop's own settings." (checked in the app with the GTK backend) |
+| 3 values wrap | fixed | 924396e2 | every value one line, cut with "..." | File location on two lines | one line each, cut with "…" at the end ("/home/user/oxref/D…"), the whole value in the tooltip; rows 22 px apart (Windows 22) |
+| 4 band under the picture | fixed | 0e2794c1 | box 128-347 (220 px) at the pane's top, full width, RGB 34 on pane 25; picture 145-331 (187 px): 17 px above, 16 px below; first text 32 px under the box | no box; preview started 22 px down; name 14 px under the picture | box from the pane's top, full width, 8 levels lighter (40 on 32); picture 159-321 (163 px): 17 above, 16 below; first text 32 px under the box. For an icon (no picture) the box is 220 px, as Windows' .txt (ref-19). The picture box is 196 px here because our pane is 261 px wide (Windows 299) |
+- Changed owner decisions (recorded in the parity notes): CMD-037 Share was hidden without an Email portal; HOME-030 Set as background was grayed (then grayed without a Wallpaper portal); the Details pane's preview room had no background (#233 in details-pane.css).
+- Tests (touched modules): share, details_pane, gallery, command_bar, context_menu, send_to, panes_layout 319 passed, then the one failure (panes_layout the_details_values_line_up, expecting the old layout) updated, and panes_layout + details_pane 70/70. Updated tests: command bar and classic menu now list Share; set_as_background_is_enabled_and_says_why_it_cannot_work replaces set_as_background_shows_grayed; share_shows_without_an_email_portal_and_says_why replaces the two hidden-Share tests; the pane layout tests follow the box. rustfmt, i18n check, parity/check.py pass. Clippy -D warnings stops at ox-core windows_icons/roles.rs:171 (from test-combined-55, not touched).
+
+ROUND 4 (deb 55: Chrome's Save page as titled "All Files")
+| Item | Result | Commit | Notes |
+|---|---|---|---|
+| Dialog title | fixed | f78ed96c | Cause: Chromium sends "All Files" (its IDS_SAVEAS_ALL_FILES) as the title of every dialog it has no title for; the existing guard only dropped a Save title that named an All Files filter of the request, and Save page as lists only web-page filters. Now the caller's title is used unless it is empty, is the name of one of the request's filters, or is Chromium's English "All Files"; then Windows' own: "Save As" (SaveFile), "Open" (OpenFile, also with multiple), "Select Folder" (directory, and SaveFiles). Changed decision recorded in INT-032's parity note; the old test a_save_dialog_titled_with_its_all_files_filter_is_titled_save_as is replaced by a_dialog_is_never_titled_with_a_filter_name |
+- Checked with a portal test client (a small C program calling org.freedesktop.portal.FileChooser and staying connected until the Response), through the real xdg-desktop-portal routed to the app's backend, real window titles read with xdotool:
+  Save, "All Files" with Chrome's two web-page filters -> "Save As"; Save, "" -> "Save As"; Save, "Save Page" -> "Save Page"; Save, "Webpage, Complete" (a filter's name) -> "Save As"; Open, "" -> "Open"; Open, "All Files" -> "Open"; Open, "Upload a page" -> "Upload a page"; Open multiple, "" -> "Open"; folder, "" -> "Select Folder"; folder, "All Files" -> "Select Folder"; folder, "Choose a folder" -> "Choose a folder". Each Cancel answered the client with response 1.
+- Note for testers: a client that disconnects right after the call (plain `gdbus call`) makes the portal close the request, which closes the dialog, sometimes before it is drawn; that looked like every second dialog failing to open. It is the test client, not the app; real callers stay connected.
+- Tests: ox-core integration_file_chooser 42/42 (as an unprivileged user; as root two tests about unwritable files cannot fail to write); ox-app picker and file_dialog 111/111. rustfmt, i18n check, parity/check.py pass. Clippy -D warnings stops at ox-core windows_icons/roles.rs:171, from user-icon-files in test-combined-55, not touched here.
+- QUESTION (non-blocking): "All Files" in other languages is only caught when it is also a filter's name. Should the dialog also ignore Chromium's translated "All Files" strings when no filter has that name? That would need a list of Chromium's translations.
+
+ROUND 3 (picture commands' glyphs with Windows icon files and a symbol font on)
+| Item | Result | Commit | Notes |
+|---|---|---|---|
+| Set as background / Rotate left / Rotate right glyphs | fixed | 4e7f1e65, a22e8d48 | New roles Icon::SetAsBackground, RotateLeft, RotateRight draw the same bundled files as before when no font is used, and take their own glyphs from the font through the same mechanism as Cut and Copy (user_glyphs.rs), at the command bar's em: Picture E8B9 (shared with Image), RotateMapLeft E80D, RotateMapRight E80C. Before, the rotate buttons borrowed Refresh's (E72C) and Restore's (E777) glyphs. The roles are kept out of ALL_ICONS so the one-file-per-icon contract holds, and their glyphs are cached under their own names (ox-win-rotate-left/right, ox-win-set-as-background) |
+| Codepoints | NOT CONFIRMED | none | Windows 11 draws these three as two-tone pictures (blue and white in ref-18), not single font glyphs, and Microsoft's Segoe Fluent table has no glyph named for these commands. E80D/E80C/E8B9 are the nearest named glyphs from the verified part of that table (E7AD "Rotate" is the other candidate). See VM CHECK 14 |
+| Clippy in my code | fixed | a22e8d48, b35a23c7 | the duplicate Picture arm; Properties' apply_now (my U1 code) grew to 103 lines when pass-7 was merged into test-combined-53, so the after-rename bookkeeping moved into show_renamed; the Hidden test now waits for the view instead of checking once (it failed once in a loaded batch, then passed 160/160) |
+- Checked in the real app with a synthetic symbol font built by the repo's own generator: with a font holding only E80D and E80C, exactly ox-win-rotate-left and ox-win-rotate-right were made and drawn in the command bar, while Refresh and Restore kept their bundled icons, and Set as background kept its bundled icon (the font lacked E8B9, so it falls back as designed). No real Segoe font is available in this container, so the real glyph shapes were not seen.
+- Tests: icons, user_glyphs, windows_icon_files, command_bar, gallery_commands 122/122; icons, glyphs, properties and the Hidden/Alt tests 160/160. parity/check.py, i18n check, rustfmt pass. Clippy -D warnings on ox-app: one finding left, window/tests/shortcuts.rs:300 (empty line after an attribute), from test-combined-54, not touched here.
+
+ROUND 2 (measured by script at 1920x1080, 1x, dark, the RefTest items; Windows = reference/, ours = my captures after the change)
+| Item | Result | Commit | Windows | Ours before | Ours after |
+|---|---|---|---|---|---|
+| 1 Details pane on a .jpg: preview | fixed | f473cf22 | full pane width, square, 0 px side margins, 187 px tall in a 299 px pane | 22 px margins each side | 0 px margins (pane 1655-1915 inside the window frame), square, 163 px tall in a 261 px pane (3840x2400 picture) |
+| 1 name and icon | fixed | f473cf22 | name about 20.4 px line pitch, starts 62 px in; icon 21x28 px drawn (32 px slot), centered on the name | 16 px pitch, 13 px text, 14x14 icon at the top | about 21 px pitch (15 px semibold), 32 px icon centered |
+| 1 Details rows | fixed | f473cf22 | 22 px apart, values right-aligned at the pane's edge | 24 px apart, values in a left column | 22 px apart, values right-aligned. Note: Windows' rows are tighter than ours were, not wider |
+| 1 Share under the name | not a code issue | none | shown | missing in ours-53 | shown in my captures whenever the desktop has an Email portal; ours-53 was captured without one (its command bar has no Share either) |
+| 2 Set as background, Rotate left/right for a picture | fixed | 0fdc8b18 | shown after View for a selected .jpg | shown only in Gallery; Set as background a grayed placeholder | shown for any selection of pictures, in Windows' order. Set as background calls org.freedesktop.portal.Wallpaper.SetWallpaperFile with a read-only fd (set-on background, show-preview); grayed where the desktop has no Wallpaper backend (GTK's backend has none; checked enabled with the xapp backend, whose request reached it: in this container it then failed to run xfce4-set-wallpaper, which is not installed, and answered without an error). Rotate right on the .jpg wrote EXIF orientation 6, pixels untouched |
+| 3 Share and "Share with >" in the file menu | not a code issue | none | Share in the top row; Share with between Open with and Add to Favorites | missing in ours-53 | both present in exactly those places in my captures with an Email portal; ours-53 lacks the portal |
+| 3 menu row height | fixed | 9a0d3eea | rows 31-32 px apart, 41 px across a separator | 33 and 36 | 32 and 41 (sequence 32,32,32,32,34,30,41,41 vs Windows 31,31,32,34,32,31,41,41) |
+| 4 New menu position | fixed | 5878ea12 | panel starts 1 px LEFT of the button (button 8, panel 7) | 1 px right (button 19, panel 20) | 1 px left (button 19, panel 18). Note: Windows is not indented right; ours was |
+| 5 View menu dot | fixed | 86a562eb | dot 19 px from the panel edge, icon 21 px after the dot | 21 and 18 | 19 and 21. Note: ours was farther from the border, not closer |
+- Tests (touched modules only): details_pane, gallery, command_bar, share, photo 259/259; menu, context_menu, command_bar, fonts 285 passed, 2 failed: settings the_menu_watch_and_interval_rows_save_the_python_keys (needs the Python app sources) and menu_sweep every_page_menu_runs_actions_the_window_has (Network page right-click; fails the same way without these changes). ox-core integration::wallpaper_portal and email_portal pass. i18n check, parity/check.py, rustfmt pass. Clippy -D warnings: one finding, settings/preferences.rs:938 function length, which comes with test-combined-53 (not touched here).
+- New tools: measure_pane / measure_rows / measure_dropdown / measure_dot (scripts kept outside the repo).
+
+SETTINGS for the "Behave like Windows Explorer" switch
+- None added. If the old Hidden behavior (rename to a dot-name) was wanted on purpose, a setting "Hide items by renaming them with a leading dot" (off = like Windows) would bring it back.
+
+MERGE NOTE
+- With origin/pass-7-views (fetched after ec04d87f): column_text.rs merges cleanly; window/empty_page.rs conflicts because pass-7 removes the two tests at the end of the file (a_drive_that_stopped_answering_is_not_ready, an_unreachable_share_shows_the_windows_error_code_under_details) that this branch edited. Resolve by keeping the removal; wherever those tests now live, EmptyState::Unavailable gains a `local: bool` field, so a constructed value needs `local: false` and a pattern needs `..`.
+
+LONG NAMES (1920x1080, 1x, dark, same RefTest items; 108-character .jpg name; measured with measure_label.py on the reference and on ours)
+| Place | Windows 11 | Ours | Overlap |
+|---|---|---|---|
+| Tiles | 2 name lines, 184 px and 183 px (x 1502-1685), then "…" | 1 line, 189 px (x 1694-1882), "…" | none |
+| Large icons | 4 lines, 88 px each, cell about 106 px | 2 lines, 117 px and 153 px, "…" | none |
+| Content | name cut at a fixed column, 218 px (x 401-619), "…" | whole name on one line, 619 px wide | none |
+| Details pane name | 5 lines: 160, 187, 176, 169, 164 px | 5 lines: 150, 176, 164, 158, 137 px | none |
+| Details pane File location | 1 line, 163 px, "…" | 2 lines, 94 px and 105 px, wrapped | none |
+| Tab title | cut without "…" | cut without "…" | none |
+| Address bar | breadcrumbs with overflow | breadcrumbs with « overflow | none |
+| Properties | reference is for a short name; no comparison | name field scrolls; title cut by the window manager | none |
+| D1 message | n/a | names wrap inside the dialog | none |
+- Nothing overlapped its neighbor anywhere. Differences left for others: Tiles 1 line vs 2 and Large icons 2 lines vs 4 (folder_view/cells.rs), the Details column name (Details-column files), the Details pane's File location wrapping (Details pane).
+
+TESTS RUN (Rust 1.92.0; app tests as user tester, throwaway HOME, private Xvfb and D-Bus)
+- PASS archive_compress_links (D1 regression; FAILED on the old code first), archive_compress_sources (4), archive_progress (7), archive_tar_links (11), archive::create unit tests
+- PASS ox-core entry (incl. times_at_and_before_1970_are_dates, which replaces modification_time_of_zero_is_shown_as_unknown), format, grouping, search, versions, email_portal, places unit tests; whole ox-core unit binary: 1,385 passed, 28 failed, all in admin_copy, admin_delete (trusted-path checks reject the /tmp run folder) and one clipboard test that needs the Python app; none in changed modules
+- PASS ox-app filtered runs: properties + item_dialogs 153/153; search + indexing 71/71 (after updating 2 tests); share, item_dialogs, disconnected, empty_page, empty_folder, address, input, search_box 340/340; gallery + scrubber 32/32; empty_page + unavailable + denied 49/49
+- U2 run: groups, sort, model, gallery, details_pane, recycle_bin, thumbnails, details, column, date: 428 passed, 2 failed (thumbnails::thumbnailers a_sandboxed_thumbnailer_runs_within_its_limits and _sees_only_its_item; bubblewrap sandbox tests whose code and job time are unchanged; not re-run on the base, so the cause is not proven)
+- ENVIRONMENT failures, not from these changes: 3 archive tests need an installed archive manager (no app for application/zip here); 4 settings tests need OX_PYTHON_APP; 1 picker capture test starts the real portal installed here for B2, which cannot mount its FUSE store
+- PASS check.py steps: parity inventories and driver tests (124), drawn-icon guard, rustfmt; i18n check; parity/check.py; tools/sync-docs.py --check; tools/audit-public-data.py (no issues)
+- FAIL clippy -D warnings: 3 warnings that exist on the untouched base too (entry/enumerate.rs:386, properties/general_tab.rs main function length, properties/item_window.rs function length); none from these changes
+- NOT RUN: the full ox_app binary in one process and check.py's test-executable step (dropped by the updated rule); Wayland; HiDPI
+
+VM CHECK (copied from the report; on Windows 11 24H2 with File Explorer, in a test user's Documents)
+1. Empty text file (B1): right-click > New > Text document, Enter, Enter. Expected: Notepad opens.
+2. Share with no mail app (B2): select a .txt, Share. Note what the share window offers and what happens with Outlook/Mail not set up.
+3. Indexing (B3): a fresh user: Settings > Privacy & security > Searching Windows > note the default indexed locations; search Documents for a word inside a .txt.
+4. Create archive (D1, L6): make C:\T\Links with a file, mklink link.txt file.txt and mklink /D linkdir C:\T\Other (admin or Developer Mode). Right-click Links > Compress to > Additional options. Note the Method list for tar, whether Level is active for None, and, with "Retain symbolic links" unticked, whether the archive holds the targets' contents, links, or nothing; and whether Explorer says anything.
+5. Copy a file symlink (U3): with mklink notes-link.txt ..\notes.txt in a subfolder, copy notes-link.txt to the Desktop. Is the Desktop item a file with the text, or a link? Same for a directory link (mklink /D).
+6. Folder deleted while open (U4): open Documents\Temp in a tab, delete it from cmd (rmdir Temp), switch to the tab. Where does it go?
+7. Time-zone change (U5): Explorer open in Details view, change the time zone in Settings, look at Date modified without refreshing, then after F5.
+8. Print (U6): right-click a .txt, a .pdf and a .jpg > Show more options: is Print there, and in the modern menu?
+9. File contents (U7): Search options > Advanced options > File contents; then Folder Options > Search: is "Always search file names and contents" ticked? Close and reopen Explorer: is File contents still on?
+10. Japanese dates (U8): Region format Japanese; Date modified in Details view.
+11. Symlink types (U9): the Type column of a mklink /D folder link, a file link and a .lnk.
+12. RTL names (L3): files named עברית.txt and مستند عربي.txt in Details view: left next to the icon, or right?
+14. Picture command glyphs (round 3): with Explorer's command bar showing Set as background, Rotate left and Rotate right for a selected .jpg, note whether these icons come from Segoe Fluent Icons and, if so, which codepoints (e.g. compare with the glyphs at E7AD, E80C, E80D, E8B9 in Character Map); if they are pictures rather than glyphs, say so.
+13. Star prompt (U10, no step in the report): after several launches, confirm Explorer never shows a request to rate or star it.
