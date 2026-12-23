@@ -278,9 +278,11 @@ window.ox .notice-card button.notice-card-close {
 /* The one-time teaching tip that the settings search moved to the search
    box: a small flyout right under the box, flush with its right end, and
    on its top edge a pointer at the box's magnifier (a square turned 45
-   degrees, its lower half over the bubble's edge). The tip starts in the
-   navigation row's bottom padding, so the pointer touches the box. */
-.search-tip { margin: -7px 11px 0 0; }
+   degrees, its lower half over the bubble's edge, so a triangle 14px wide
+   and 7px tall with the bubble's fill and border shows above the bubble).
+   The tip starts in the navigation row's bottom padding: the pointer's
+   tip ends 2px under the box's accent line. */
+.search-tip { margin: -6px 11px 0 0; }
 .search-hint {
   background-color: @ox_flyout;
   color: @ox_text;
