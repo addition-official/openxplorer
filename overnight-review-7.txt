@@ -16,9 +16,9 @@ CONFIRMED FINDINGS (8), most severe first
    Severity: crash
    Steps: Open a folder with files in Details view. With the pointer outside the list, let it jump onto a file name and press at once (xdotool mousemove X Y mousedown 1), move to a folder in the list within about half a second, release. The app dies with a segmentation fault or "corrupted double-linked list"; Ctrl or Shift makes no difference. With a mouse that visibly moves over the window first, or rests on the file for 4 ms or more before the press, it did not happen.
    How often: About 7 of 10: 12 of 18 without a rest, 0 of 45 with a rest or a moving pointer. 14 of 14 on upstream. The files were never harmed: the drop had not started.
-   Where: In GTK 4.14.5: gtkwidget.c:13253 gtk_widget_set_active_state, called from gtkmain.c:1497 handle_pointing_event, on a widget that was freed while the button was still down. The drag starts in native/crates/ox-app/src/window/file_drag.rs (begin_file_drag); which of our widgets goes away there was not found. Tested on X11 only.
+   Where: In GTK 4.14.5, on the first pointer movement after the press: gtkmain.c:1425 handle_pointing_event looks up the widget under the pointer in our browsing window and gets one in the file list that is already freed (crash in gtkpointerfocus.c:87, or later in gtkwidget.c:13253). So a row or cell is destroyed, but still reachable, while the button is down. Our code around it: native/crates/ox-app/src/window/file_drag.rs (begin_file_drag, show_file_drag_feedback) and folder_view/cells. Which widget it is was not found.
    Upstream or ours: Upstream has it too. Already in 2.1.4 (8 of 8), so not from the speed changes. Not on Wayland (Weston): 0 of 9.
-   Suggested fix: Keep the pressed row and its cells alive until the button is released or the drag ends, for example by delaying any rebuild of rows or drag icon to an idle callback after drag-end. A run under AddressSanitizer or valgrind would name the widget.
+   Suggested fix: Run this drag under AddressSanitizer (valgrind is too slow to hit the moment) to name the widget, then keep the pressed row and its cells alive until the button is released or the drag ends.
 
 3. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
    Severity: wrong result
@@ -68,6 +68,15 @@ CONFIRMED FINDINGS (8), most severe first
    Upstream or ours: Upstream code, not touched by our branches; run on our build only.
    Suggested fix: When looking for leftovers, remove the engine's own staging folders that are empty (a plain rmdir can delete nothing), and show the message only for what is left.
 
+SUSPICIONS, NOT REPRODUCED
+
+- Typing in the address bar right after Paste: when the progress window opens, about half a second later, it takes the keyboard. The rest of the typed text is lost and the address bar goes back to breadcrumbs (10 of 26 tries while 1,000 to 2,500 files were copied). Stray Enter or Space in the progress window does nothing. Depends on the window manager (seen with Openbox). Windows behavior not checked.
+- Once each, not reproduced on purpose: after New folder failed in a tab whose parent folder had just been renamed in another tab, the next Ctrl+L did not take the keyboard, so the typed text went to the file list and Enter opened the selected folders (3 of 3 in that exact sequence, 0 of 6 in simpler ones).
+- Two deletes of the same path within one second: Undo brought back the older file first (1 of 2). The second Undo brought back the other; nothing was lost. The Recycle Bin stores whole seconds.
+- Restoring a folder whose name exists again with "Replace" swaps the whole folder instead of merging: the current folder goes to the Recycle Bin. Undo restores it. Deliberate according to the code comments (ops/restore_conflicts.rs). Windows behavior not checked.
+- Ctrl+C within about 50 ms of a folder opening copies nothing. No person is that fast.
+- GTK criticals (gtk_widget_get_native, gtk_widget_compute_point, gtk_native_get_surface_transform) when a click arrives in a context menu that is already closing, during random input. No visible effect, no crash.
+
 WHAT WAS COVERED
 
 - Copy, move, undo, redo: 3,119 items (nested, empty, 1960 and 2100 dates, read-only, links, sparse, 255-byte and non-UTF-8 names) compared by checksum, time, mode, link target and extended attribute; also to another file system and back. Identical, except that copied folders get today's date.
@@ -79,10 +88,31 @@ WHAT WAS COVERED
 - Closing the last window and reopening (6 times), five launches at once, video and audio playing while the file is renamed or deleted, a 5,000-file folder changing while it is used.
 - Settings page: Back, Forward, Up, address bar, search, tabs, the search tip, narrow window; file shortcuts pressed there do not touch the folder behind it. Pure Windows mode on and off with an old file and with an older mode record: every known setting came back.
 - Open, multiple Open, Save, overwrite question, Cancel and folder dialogs called over D-Bus.
+- Random chains of copy, move, rename, delete, replace, undo and redo (about 450 operations, five seeds) with a check after every step that every unique file still exists somewhere: nothing lost.
+- 11 kills at random moments during a paste of 2,500 files with replacements, then Resume: nothing lost.
+- The share's server killed in the middle of a move, then Try Again: complete. The server frozen while browsing: the window kept answering.
+- Moving within the share, renaming, replacing and deleting 400 files there, with Undo.
+- Name search compared with the disk, also after renames and deletes; sorting by name, size and date with 700 files; a 481-row folder of odd file types compared row by row with version 2.1.4: identical.
+- Which file a key press acts on right after changing folders (about 230 checks, because rows are now reused): never a file of another folder, and the rows shown as selected were always the files used.
+- Drag and drop with a normal mouse movement: move, copy with Ctrl, Escape, several files, onto the navigation pane and the address bar, Undo.
+- All 88 switches in Settings turned on and off again: the settings file came back the same each time (the window decorations switch was left out).
+- Verify copied files, and duplicating names of up to 255 bytes.
+- Every finding of upstream origin that was tried on 2.1.4 is in it too. No bug caused by the speed changes was found.
 
 WHAT WAS NOT COVERED
 
-- Copying to a FAT or exFAT USB stick was not possible to test (this container's kernel has no vfat).
+- FAT, exFAT and NTFS drives, phones, real USB sticks being pulled: this container cannot mount them.
+- SMB was tested against Samba on the same machine, not a Windows server or a NAS, and with one user.
+- Real touch, pen and remote desktop input (see the drag crash). The crash itself was provoked with scripted input only.
+- Wayland: only drag and drop was tried there (Weston). Everything else ran on X11 at 100% scale.
+- Open and Save dialogs were called the way the desktop portal calls them, not from a real browser; xdg-desktop-portal is not installed here.
+- Document, PDF and thumbnailer previews (bubblewrap is not installed), Open as administrator, the update check, Flatpak, the packaged .deb, translations.
+- Split view, Gallery and editing files inside archives were not tested, or only touched by random input.
+- FAT-like behavior of names that differ only in capitals was tested on the SMB share only.
+
+QUESTIONS
+
+- Should a tab at Settings come back after a restart as the folder it had before, or as Settings?
 
 KNOWN FAILURES THAT ONLY HAPPEN IN THIS CONTAINER
 
