@@ -324,6 +324,7 @@ impl BrowserWindow {
             let id = session.add_at(origin, TabPlacement::Foreground, TabPosition::End);
             if let Some(tab) = session.tab_mut(id) {
                 tab.history.push(uri);
+                tab.opened_for_settings = Page::from_uri(uri) == Some(Page::Settings);
             }
             id
         };
@@ -408,6 +409,10 @@ impl BrowserWindow {
             }
         }
         tab.forget_location_state();
+        // Taken to a folder, a tab opened for Settings is a folder's tab.
+        if Page::from_uri(uri) != Some(Page::Settings) {
+            tab.opened_for_settings = false;
+        }
         Some(tab.id)
     }
 
