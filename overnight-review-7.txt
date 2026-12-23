@@ -2,7 +2,7 @@ WORKING
 Overnight bug hunt on test-combined-69 at aee62074, compared with unmodified upstream db8b53f9. Report only: no product code changed.
 Started 2026-12-23 05:15 UTC. Release build, real app as an unprivileged user under Xvfb with Openbox, throwaway homes, fictional files.
 
-CONFIRMED FINDINGS (7), most severe first
+CONFIRMED FINDINGS (8), most severe first
 
 1. A copy or move can leave a file out without a word: when the name is taken by the time its turn comes, the file is skipped and nothing says so, so the copy looks complete.
    Severity: data loss
@@ -12,7 +12,15 @@ CONFIRMED FINDINGS (7), most severe first
    Upstream or ours: Upstream has it too.
    Suggested fix: Items skipped by the engine that the user did not answer Skip for should be asked about as a late name conflict, or at least listed at the end ("1 item was not copied: a file with that name already exists").
 
-2. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
+2. Dragging a file crashes the app when the pointer arrives on the file and presses in the same instant, as touch, a pen, remote desktop or scripted input does.
+   Severity: crash
+   Steps: Open a folder with files in Details view. With the pointer outside the list, let it jump onto a file name and press at once (xdotool mousemove X Y mousedown 1), move to a folder in the list within about half a second, release. The app dies with a segmentation fault or "corrupted double-linked list"; Ctrl or Shift makes no difference. With a mouse that visibly moves over the window first, or rests on the file for 4 ms or more before the press, it did not happen.
+   How often: About 7 of 10: 12 of 18 without a rest, 0 of 45 with a rest or a moving pointer. 8 of 8 on upstream with Ctrl held. The files were never harmed: the drop had not started.
+   Where: In GTK 4.14.5: gtkwidget.c:13253 gtk_widget_set_active_state, called from gtkmain.c:1497 handle_pointing_event, on a widget that was freed while the button was still down. The drag starts in native/crates/ox-app/src/window/file_drag.rs (begin_file_drag); which of our widgets goes away there was not found. Tested on X11 only.
+   Upstream or ours: Upstream has it too.
+   Suggested fix: Keep the pressed row and its cells alive until the button is released or the drag ends, for example by delaying any rebuild of rows or drag icon to an idle callback after drag-end. A run under AddressSanitizer or valgrind would name the widget.
+
+3. Moving a folder that contains a read-only subfolder to another drive leaves two copies, and the message says only "Access is denied", not that a complete copy already exists; Undo then skips it and undoes the action before it.
    Severity: wrong result
    Steps: Make Trip with one.txt, two.txt and a subfolder readonly (mode 0555) holding ticket.txt. Cut Trip, paste it into a folder on another file system, click "Copy, then remove originals". The window says "An unexpected error is keeping you from moving the folder ... Error 0x80070005: Access is denied." The destination now holds a full copy and the original is still there. In a larger folder (35 entries) 29 originals were already removed, so neither the message nor the source shows where the files are. Then press Ctrl+Z: this move is not undone; the previous action is (an older copy offered "Undo copy?").
    How often: 5 of 5 (2 of 2 on upstream).
@@ -20,7 +28,7 @@ CONFIRMED FINDINGS (7), most severe first
    Upstream or ours: Upstream has it too.
    Suggested fix: For FailureCause::NeedsAttention show the engine's whole message instead of the shortened code line. Record the published copy so Undo knows about it.
 
-3. Copying a folder to an SMB share fails as a whole when it contains two names that differ only in capitals; none of its files arrive and the message names the folder, not the two files.
+4. Copying a folder to an SMB share fails as a whole when it contains two names that differ only in capitals; none of its files arrive and the message names the folder, not the two files.
    Severity: wrong result
    Steps: Folder Box with Report.txt, report.txt and zz.txt; copy Box, paste it into a folder on a share. "An unexpected error is keeping you from copying the folder ... Error 0x800700B7: Cannot create a file when that file already exists.", item: Box, only an OK button. Nothing of Box is on the share afterwards, however large it is. (With the same files selected directly, finding "left out without a word" happens instead.)
    How often: 5 of 5.
@@ -28,7 +36,7 @@ CONFIRMED FINDINGS (7), most severe first
    Upstream or ours: Upstream code, not changed by our branches; run on our build only.
    Suggested fix: Ask about the one entry (Skip / Keep both) as for any other entry that fails, and name it.
 
-4. One file with an unusual name hides every other file in its folder from search, and the window still shows a normal, complete-looking result.
+5. One file with an unusual name hides every other file in its folder from search, and the window still shows a normal, complete-looking result.
    Severity: wrong result
    Steps: In Documents/Work/Letters put "letter one.txt", "letter two.txt" and a file whose name is not valid UTF-8 (such as bad-\xe9.txt from an old Windows ZIP) or contains a line break. Start the app, open Work, search "letter": only the folder Letters is found, neither letter. The status bar says "1 item - Cached" and an empty search says "No cached matches"; nothing says that a folder was left out (only Settings > Search shows it). Second form, while the app runs: copy a folder holding such a file plus "bill new.txt" into Documents; "bill new.txt" and other files that arrived in the same moment are not found, and live updating of all of Documents changes to "Offline / incomplete checks".
    How often: First form 3 of 3, 0 of 1 without the odd file. Second form 3 of 3.
@@ -36,7 +44,7 @@ CONFIRMED FINDINGS (7), most severe first
    Upstream or ours: Upstream has it too (1 of 1). It affects the local folders indexed by default: Desktop, Documents, Downloads, Pictures, Music, Videos.
    Suggested fix: Leave out only the item whose address cannot be normalized and keep the rest of the batch. When a root is incomplete, say so in the results or search the disk directly as well.
 
-5. With "Reopen my tabs" on, a folder tab in which you went to Settings is gone after a restart, together with its folder and its Back history.
+6. With "Reopen my tabs" on, a folder tab in which you went to Settings is gone after a restart, together with its folder and its Back history.
    Severity: wrong result
    Steps: Settings > General > "Reopen my tabs when OpenXplorer starts" on. Open two folder tabs. In the second one click the address bar, type Settings, Enter. Close the window and start the app again: only the first tab comes back. The same after a crash.
    How often: 4 of 4 (3 after closing the window, 1 after killing the app).
@@ -44,7 +52,7 @@ CONFIRMED FINDINGS (7), most severe first
    Upstream or ours: Ours: settings-in-window. On upstream typing Settings does not leave the folder, and both tabs come back (2 of 2).
    Suggested fix: Save such a tab at the last folder in its history, or save the Settings location itself. Leave out only a tab that never showed a folder.
 
-6. Files and folders whose names are not valid UTF-8 (typical for old ZIPs and disks) are listed but cannot be opened, and the message is for programmers.
+7. Files and folders whose names are not valid UTF-8 (typical for old ZIPs and disks) are listed but cannot be opened, and the message is for programmers.
    Severity: wrong result
    Steps: Have a file l\xe9.txt and a folder fold\xe9r (Latin-1 bytes). Double-click the file: "Could not open the item. Percent-encoded text in the address must be valid UTF-8." Double-click the folder: a short black note with the same sentence, the folder does not open. A file with a line break in its name gives "Encoded control characters are not allowed." Copy, move, delete, undo and rename do work, so renaming first is a way out.
    How often: File 2 of 2, folder 5 of 5 (4 of 4 on upstream), line break 1 of 1.
@@ -52,7 +60,7 @@ CONFIRMED FINDINGS (7), most severe first
    Upstream or ours: Upstream has it too.
    Suggested fix: Open local items by path or with normalise_item. At the least say "This name contains characters that can't be read. Rename it, then open it."
 
-7. After a crash or kill during a paste of many files, Resume finishes the job correctly, but a hidden, empty staging folder stays in the destination for good, and a second message says the only copy of an item may be in it.
+8. After a crash or kill during a paste of many files, Resume finishes the job correctly, but a hidden, empty staging folder stays in the destination for good, and a second message says the only copy of an item may be in it.
    Severity: looks
    Steps: Paste 2,500 small files onto a slow disk, kill the app halfway, start it again, choose Resume. All files arrive. ".winspace-transfer-....part" stays in the destination and "File operations did not finish ... an interrupted move may have left the only copy of an item there" is shown.
    How often: 6 of 11 kills (3 of 5 moves, 3 of 6 copies). Not with a single file or a single folder.
