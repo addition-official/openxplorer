@@ -1,9 +1,124 @@
-RUNNING
-
-Round after deb 69 in progress: the category column always on the left, no front page, Settings opens at General, nothing but the content moves. Branch head is still 86d34538 until this is pushed. Everything below describes 86d34538.
-
----- report for 86d34538 ----
 DONE
+
+Branch: settings-in-window (fork), head fc8140c7275901628f742b15e9a08e00ccc00058
+One new commit on top of 86d34538, pushed with an ordinary push. Author and committer addition-official, no trailers. No pull request. No .po file edited.
+
+==== fc8140c7: THE CATEGORIES STAY AT THE LEFT, NO FRONT PAGE (feedback on deb 69) ====
+
+WHAT CHANGED
+1. The left column with the nine categories is shown from the moment Settings opens and on every Settings page, always at the same place and width: it sits in the navigation pane's own slot and uses the same divider position. It is shown also when the navigation pane itself is hidden (F9 or the setting), so Settings looks the same in every window.
+2. The front page with the big list is removed. Settings opens at General, with General marked on the left. The "Settings" part of the address bar leads to General, and so do settings: and ox:settings typed in the address bar. The first entry "Settings" that the column had (it led to the front page) is gone; the column lists only the nine categories.
+3. Switching category changes only the content on the right. Measured below: the column's edge, the title, the left and right edge of the content, the first three items of the address bar and the search box are at the same pixels on all nine categories, on short pages and on pages long enough to scroll. The scrollbar is an overlay and takes no room. There is no slide or fade between pages: the page is swapped in one step.
+4. Search results keep the left column in place (its edge is at the same x; see below). No category is marked differently during a search: the one last shown stays marked.
+5. Narrow windows: the column stays at every width the window can have. The window cannot be made narrower than 670 px. At 960 px and less the rows put their controls under their text and the page's side padding shrinks from 64 px to 22 px (an existing width rule; it applies to all categories alike, so switching category still moves nothing). Captures at 700 px and 670 px are attached.
+Still working:
+- Back and Forward step through the categories visited and then to the folder shown before. One visit is one step.
+- Up is disabled on a category (there is nothing above it any more), as on This PC. From a page that a row opens (for example Indexed folders) Up goes to its category.
+- Links that open one category directly: "Default file explorer" opens Default apps; the crumb chevron after "Settings" lists the nine categories; "Settings / About" or ox:settings/about typed in the address bar open that category.
+- Keyboard: when Settings opens, the keyboard is on the marked category in the column. Up and Down only move. Enter opens. Tab leaves the column for the first control of the page (before, Tab walked row by row); Shift+Tab goes to the search box. F6 reaches the column as the navigation pane's region.
+- Session restore: unchanged rules (a folder tab that is at Settings returns at its folder; a Ctrl+, tab is left out).
+- No old entry leads to the removed front page: a location stored as ox:settings (in a tab's Back history or in a saved session) is rewritten to General when it is shown, in the history and in the address bar. A unit test covers a history holding ox:settings and ox:settings/overview.
+
+NEW OR CHANGED TEXT, WORD FOR WORD
+- New text in the app: none.
+- Removed from the app, because they were only on the front page: the large heading "Settings" and the line "Your explorer, your way." The second one also leaves the message template (native/po/openxplorer.pot).
+- Removed: the column's first entry "Settings".
+- Changed by consequence, existing words only: the tab opened by Ctrl+, is titled "General" (it was "Settings"), and the address bar there reads "Settings > General"; in edit mode "Settings / General".
+- Website guide (apps/web/lib/docs.json and the generated Markdown), the sentence now reads:
+  "Settings opens in a tab of its own, at General, and is shown like a folder, as Windows shows Control Panel: its categories are listed at the left, where the navigation pane is for a folder, and choosing one changes only the page beside the list; the address bar reads Settings › Appearance, Back and Forward move through the pages you visited and Back then returns to the folder you came from, typing Settings in the address bar opens it in the current tab, the arrow after Settings in the address bar lists its categories too, and the search box searches the settings."
+
+MEASUREMENTS (script, 1x, real clicks on each category in the column, pointer parked away before each capture)
+Columns: column-edge = x of the column's right edge. title-left / title-top / title-bottom = first and last ink of the title band. card-left / card-right = x of the first settings card's border. crumbs-start, search-box, column-lower-part = a checksum of those pixels (gear + first chevron + start of "Settings"; the whole search box; the column below the list): the same value means not one pixel differs.
+"window 1920 x 1080" is the window resized to fill a 1920 x 1080 screen; the test display has no window manager, so it is not the desktop's maximize button.
+== dark, window 1320 x 810
+page               column-edge  title-left  title-top  title-bottom  card-left  card-right  crumbs-start  search-box  column-lower-part
+general                    219         285        134           169        290        1097        e3c8af      1ba62e             1b3e50
+appearance                 219         284        135           169        290        1097        e3c8af      1ba62e             1b3e50
+menus-shortcuts            219         285        134           169        290        1097        e3c8af      1ba62e             1b3e50
+files                      219         284        134           169        290        1097        e3c8af      1ba62e             1b3e50
+archives                   219         284        134           169        290        1097        e3c8af      1ba62e             1b3e50
+confirmations              219         284        134           169        290        1097        e3c8af      1ba62e             1b3e50
+search                     219         285        134           169        290        1097        e3c8af      1ba62e             1b3e50
+default-apps               219         285        134           169        290        1097        e3c8af      1ba62e             1b3e50
+about                      219         284        134           169        290        1097        e3c8af      1ba62e             1b3e50
+identical on every page: column edge True | title left and top False | card left and right True | gear, first chevron, Settings True | search box True | column below the list True
+search results: column edge x=219
+== light, window 1320 x 810
+page               column-edge  title-left  title-top  title-bottom  card-left  card-right  crumbs-start  search-box  column-lower-part
+general                    219         285        134           169        290        1097        ee75bb      b81317             99636c
+appearance                 219         284        135           169        290        1097        ee75bb      b81317             99636c
+menus-shortcuts            219         285        134           169        290        1097        ee75bb      b81317             99636c
+files                      219         284        134           169        290        1097        ee75bb      b81317             99636c
+archives                   219         284        134           169        290        1097        ee75bb      b81317             99636c
+confirmations              219         284        134           169        290        1097        ee75bb      b81317             99636c
+search                     219         285        134           169        290        1097        ee75bb      b81317             99636c
+default-apps               219         285        134           169        290        1097        ee75bb      b81317             99636c
+about                      219         284        134           169        290        1097        ee75bb      b81317             99636c
+identical on every page: column edge True | title left and top False | card left and right True | gear, first chevron, Settings True | search box True | column below the list True
+search results: column edge x=219
+== dark, window 1920 x 1080
+page               column-edge  title-left  title-top  title-bottom  card-left  card-right  crumbs-start  search-box  column-lower-part
+general                    219         285        134           169        290        1097        e3c8af      e083d2             d45fde
+appearance                 219         284        135           169        290        1097        e3c8af      e083d2             d45fde
+menus-shortcuts            219         285        134           169        290        1097        e3c8af      e083d2             d45fde
+files                      219         284        134           169        290        1097        e3c8af      e083d2             d45fde
+archives                   219         284        134           169        290        1097        e3c8af      e083d2             d45fde
+confirmations              219         284        134           169        290        1097        e3c8af      e083d2             d45fde
+search                     219         285        134           169        290        1097        e3c8af      e083d2             d45fde
+default-apps               219         285        134           169        290        1097        e3c8af      e083d2             d45fde
+about                      219         284        134           169        290        1097        e3c8af      e083d2             d45fde
+identical on every page: column edge True | title left and top False | card left and right True | gear, first chevron, Settings True | search box True | column below the list True
+search results: column edge x=219
+== light, window 1920 x 1080
+page               column-edge  title-left  title-top  title-bottom  card-left  card-right  crumbs-start  search-box  column-lower-part
+general                    219         285        134           169        290        1097        ee75bb      281dc7             c0d1d1
+appearance                 219         284        135           169        290        1097        ee75bb      281dc7             c0d1d1
+menus-shortcuts            219         285        134           169        290        1097        ee75bb      281dc7             c0d1d1
+files                      219         284        134           169        290        1097        ee75bb      281dc7             c0d1d1
+archives                   219         284        134           169        290        1097        ee75bb      281dc7             c0d1d1
+confirmations              219         284        134           169        290        1097        ee75bb      281dc7             c0d1d1
+search                     219         285        134           169        290        1097        ee75bb      281dc7             c0d1d1
+default-apps               219         285        134           169        290        1097        ee75bb      281dc7             c0d1d1
+about                      219         284        134           169        290        1097        ee75bb      281dc7             c0d1d1
+identical on every page: column edge True | title left and top False | card left and right True | gear, first chevron, Settings True | search box True | column below the list True
+search results: column edge x=219
+
+Reading the numbers:
+- column edge 219, card 290 to 1097 (an 808 px card inside the 820 px page), search box and address bar start: identical on all nine categories, in both sizes and both themes. In the 1920 px window the content keeps the same left edge and width; the extra room is at the right.
+- title-left is 284 or 285 and title-top 134 or 135: that is the shape of the first letter, not a move. "A", "F", "Z", "C" begin one pixel further left than "G", "M", "S", "D", and the apex of "A" is one pixel lower than the round top of "G". The title's text box is at the same place, as the identical card edges under it show.
+- Search results: the column's edge is at 219 as well in all four runs.
+
+TESTS BY REAL INPUT (xdotool on Xvfb, throwaway home with fictional folders; 1x dark unless said)
+PASS  Ctrl+, opens Settings at General with the column and General marked; the keyboard is on General.
+PASS  Click Appearance, then Files & folders in the column: only the page changes (measurements above, light and dark, 1320 and 1920).
+PASS  Alt+Up on a category: nothing happens (Up is disabled).
+PASS  Back, Back, Back: Appearance, General, the folder. Forward three times: General, Appearance, Files & folders.
+PASS  Click the "Settings" crumb: General.
+PASS  Keyboard: Down, Down moves the focus ring and the page stays; Enter opens that category and the focus stays on it; Tab goes to the page's first control; F6 comes back to the column.
+PASS  ox:settings/search/indexed-folders typed: "Settings > Search > Indexed folders"; Alt+Up: Search.
+PASS  "settings / about" typed: About. "ox:settings" typed: General.
+PASS  Search "show" and "zoom": results shown, column in place.
+PASS  700 px and 670 px wide: column stays, nothing overlaps.
+PASS  Session restore: a folder tab typed to Settings, window closed with its Close button, and in another run the app killed: the folder tab is saved at its folder; the Ctrl+, tab is left out.
+Not rerun this round: the one-time search tip, the click-away fix, reduced motion (the page swap has no transition in any mode), 2x (asked for 1x), a real desktop, a screen reader.
+
+UNIT TESTS, ONLY THE TOUCHED MODULES
+PASS  cargo fmt --all --check; cargo clippy --workspace --all-targets --locked -- -D warnings; parity check; i18n check.
+PASS  ox-app (settings, navigation, location view, focus regions, search box, breakpoints, tab moves, locations, address input, session restore, split view, crumbs, sidebar, application state), single-threaded in check.py's isolation: 517 passed, 1 failed, 2 crashed. The failure (seven_zip_folder::a_7z_follows_the_zip_settings) and the two crashes (two info-bubble tests) happen the same way on unmodified upstream e01fe604 in this container.
+PASS  ox-core location tests: 79 passed.
+New or rewritten tests: the column is there at once and on every page and search, and with the navigation pane hidden; Settings opens at General; a stored ox:settings shows General; Back and Forward; arrow keys and real Enter in the column.
+
+THINGS TO KNOW
+- With the front page gone, nothing on screen says "Your explorer, your way." any more.
+- Ctrl+, while a folder tab is already at Settings shows that tab, as before.
+- The search tip, the crumb chevron menu, "Search Settings", the search kept per tab and the 820 px cap are unchanged.
+- My test sessions now set OX_NO_UPDATE_CHECK=1, as the project's own check driver does: one earlier run had fetched the update notice from GitHub, which covered part of a capture.
+
+CAPTURES (all from fc8140c7, our own app only; the earlier captures are removed because they showed the front page)
+settings-in-window-1x-<dark|light>-<default|wide1920>-<general|about|search-results>.png (12 files)
+settings-in-window-1x-dark-narrow700-general.png, settings-in-window-1x-dark-narrow670-general.png
+
+==== EARLIER REPORTS (86d34538 and before; valid except where this round says otherwise: there is no front page, no "Settings" entry in the column, and the navigation-pane-hidden rule for the column is replaced by "always shown") ====
 
 Branch: settings-in-window (fork), head 86d3453845764601db580978b9d3570cee5c1bfe
 Five commits on upstream main e01fe604: bfb0b8d6, a79b8cff, 36004dc9 (third round), 622c7ef4 (click-away fix for the Settings page), 5446e66b (the hint as a teaching tip). No pull request opened.
