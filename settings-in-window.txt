@@ -1,3 +1,8 @@
+RUNNING
+
+Round after deb 69 in progress: the category column always on the left, no front page, Settings opens at General, nothing but the content moves. Branch head is still 86d34538 until this is pushed. Everything below describes 86d34538.
+
+---- report for 86d34538 ----
 DONE
 
 Branch: settings-in-window (fork), head 86d3453845764601db580978b9d3570cee5c1bfe
