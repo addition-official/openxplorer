@@ -12640,6 +12640,10 @@ msgid "Open the network share first, then select files or folders inside it. The
 msgstr ""
 
 #: crates/ox-core/src/location/normalise.rs
+msgid "This name contains characters that can't be read. Rename it, then try again."
+msgstr ""
+
+#: crates/ox-core/src/location/normalise.rs
 msgid "Use a server name without credentials, for example \\\\nas\\share."
 msgstr ""
 
