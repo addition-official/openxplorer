@@ -4,3 +4,38 @@ DEB: claude/test-combined-72-deb b7b2f80408c930be67d789a4d6e3e75cd0f1f1f5
   openxplorer_2.1.10+test72_all.deb (io.winspace.Development)
 SHA256: a2d41643c27d71d05340b7affe27f54b0a500b484ba99e9215aab27b84f4252a
 RUN: https://github.com/addition-official/openxplorer/actions/runs/51520796015
+
+MERGED HEADS: test-combined-72 d5dbffcd, started from test-combined-71 eac1064c (the workflow's Rust 1.95.0 kept).
+- upstream main: still 1637b3b3 (release 2.1.10), not moved since deb 70; nothing to merge. Version 2.1.10, so the deb is 2.1.10+test72.
+- settings-in-window 5fee5e87 -> cdcfe8fe: only the generated markdown.json conflicted, regenerated.
+- open-save-dialog-wording f21c0722 -> 2be35d8d: no conflicts.
+- odd-names 4eb77043 -> d5dbffcd: no conflicts.
+- Install script unchanged: native/packaging is identical to upstream 2.1.10.
+
+TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings: clean. parity, i18n and sync-docs --check pass. No file had a code conflict (only the generated markdown.json).
+- ox-core lib (location, settings::, network::mount_helper, integration::file_manager_request): 314 of 314 passed. ox-core integration (integration_file_manager, location_javascript, location_python, location_external): 46 of 46 passed.
+- ox-app lib, one process, no crash: 263 of 263 passed. Run: windows_mode (the guard that every "(like Windows)" title is registered passes with the renamed Open/Save setting), settings_page::, window::settings_tab, settings_column, arguments::, integration::changes, window::address_bar, address_completion, location_view, crumb_menus; window tests settings, address_bar, address_input, typed_addresses, opening.
+- Real start under Xvfb, as a regular user in a throwaway session, the built dev binary, old settings.json:
+  - Started with a PLAIN path argument whose name holds a byte that is not UTF-8 (fictional "Odd name \377 here", not a URI): the window opens at that folder and lists its file. PASS. (In debs 70 and 71 this panicked before any window.)
+  - Started again with the same plain path while it ran: that launch ended with status 0 and the running app opened the folder in a second tab. PASS.
+  - Ctrl+, then Ctrl+L: the address reads "Settings/General". PASS.
+  - No critical; the app alive at the end. PASS.
+
+IDENTITY AND SAFETY: the 41 commits on top of upstream main 1637b3b3 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers; no image or other binary added; no .po file changed by this branch. The Actions run checked the package for Windows icon, font and program files (none) and that the polkit rule is written only after the "off" test; a record of "off" stays off.
+
+VISIBLE CHANGES SINCE DEB 71 (plain words):
+- Starting with an odd name (odd-names 4eb77043): starting OpenXplorer with a file or folder whose name is not UTF-8, from a terminal or from a launcher's file list, now opens it instead of ending the app at once, on a first start and when the app is already running. --select and "Show in folder" find such items too. The share mount helper refuses such an argument instead of crashing.
+- Settings' address (settings-in-window 5fee5e87): in the address bar, Settings is written like a folder path, "Settings/General" or "Settings/Search/Indexed folders", instead of "Settings / General"; Copy Address as Text and the tooltips of the tab and crumbs give the same text. Typed back, it is understood in any letter case, with or without spaces around a slash and with a slash at the end; a name that is no page there gets the same message a wrong folder name gets. While typing, "Settings/" suggests the categories and "Settings/Search/" the pages under it, and a page with pages under it ends in a slash, as a folder does.
+- Open/Save dialog setting (open-save-dialog-wording f21c0722): its title no longer reads as if GNOME were like Windows; it names only what the setting does, and the note ends by saying it works only on GNOME.
+- Upstream: nothing new since deb 70 (still 2.1.10).
+
+NEW TEXT SINCE DEB 71, word for word (from the message template):
+- New title: "Block the app while its Open/Save dialog is open (like Windows)"
+  (was: "Block the app while its Open/Save dialog is open, on GNOME (like Windows)")
+- New note: "The app that opened the dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable. This works only on GNOME."
+  (was: "On GNOME, an app that shows an Open or Save dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable.")
+- Settings' address text "Settings/General" and the suggestions are built from the existing category and page names; no new message.
+
+OPEN QUESTIONS:
+- The fork's main still installs Rust 1.92.0 in its workflow; test branches carry the 1.95.0 fix.
