@@ -4,3 +4,56 @@ DEB: claude/test-combined-70-deb 5f97ec72dcd83aac92977c67872e2175ccca68f0
   openxplorer_2.1.10+test70_all.deb (io.winspace.Development)
 SHA256: 88534aefddeb487b5125a5a19324c018217a42e4a737c37c06f7e1722e2cf45b
 RUN: https://github.com/addition-official/openxplorer/actions/runs/51499469939
+
+MERGED HEADS: test-combined-70 4a7e9530, started from test-combined-69 aee62074 (the workflow's Rust 1.95.0 kept; upstream still needs 1.95).
+- upstream main 1637b3b3 (release 2.1.10; the newest, nothing after it) -> d8cfd679. Only the generated markdown.json conflicted, regenerated. Upstream now carries our Pure Windows mode late-settings fix as #631; it merged over the branch version already in the tree without doubling any line.
+- settings-in-window 86d34538 -> 6acc3861: no conflicts.
+- search-box-click-away 14d5d594 and open-save-dialog-wording 3551a7b2: already in (deb 69), nothing new.
+- drag-crash 57b2ddbe -> 79edb928, transfer-honest 7a81f1b5 -> 26a5ad6d: no conflicts.
+- odd-names 4135b3e6 -> 2700bbfe. One conflict, ox-core location/display.rs, import lines only: settings-in-window's Settings page helpers (settings_page_keys, settings_page_uri) and odd-names' text helpers (has_only_complete_escapes, unquote_lossy); both kept.
+- zip-comment 9c5f37e5 -> 4a7e9530: no conflicts.
+- Session tabs and navigation.rs: settings-in-window changes window/session.rs, session_restore.rs and navigation.rs; odd-names changes navigation.rs and ox-core session/tab.rs. They merged without conflict and both behaviors are kept (checked in the real start below): a folder's tab that was at Settings comes back after a restart, at its folder, and a folder whose name is not UTF-8 opens and comes back. As settings-in-window has it, the Settings page itself is not reopened, and a tab opened only for Settings (Ctrl+, or the gear) is left out.
+- Version 2.1.10, so the deb is 2.1.10+test70.
+
+CHECKS AND TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings (as check.py runs it): clean. parity, i18n and sync-docs --check pass.
+- ox-core lib (location, which holds the conflicted display.rs; session::, transfer::, ops::, archive::, settings::, entry::): 709 passed, 1 failed.
+- ox-core integration (transfer, ops_transfer, ops_tab_transfer, session_window_state, session_python, archive_zip_format, archive_extract, archive_browse, archive_seven_zip, archive_compress_password, archive_tar, location_javascript): 325 of 325 passed.
+- ox-app lib, one process, no crash (window::session, settings_tab, navigation, file_drag, file_drop, file_ops, tooltip_guard, application::; window tests drag_and_drop, drag_escape, drop_frames, drop_on_zip, right_drag, tab_dragging, archives, archive_passwords, zip_folder, seven_zip_folder, opening, name_conflicts, settings): 369 passed, 9 failed.
+- The 10 failures also fail, run the same way, on upstream 2.1.10 itself (1637b3b3) and on deb 69 (aee62074), so none comes from these merges: archive::edit::tests::encrypted_rar_iso_and_remote_archives_are_refused; window::file_drop::action::tests::the_drop_menu_reads_what_the_items_and_the_folder_allow; window::file_drop::targets::tests::the_folder_tree_drop_outline_and_the_open_zip_note_are_captured; window::tests::archives (3: a_compressed_tar_is_browsed_and_extracted_unless_archives_open_elsewhere, a_password_zip_says_so_and_offers_the_archive_manager, open_in_archive_manager_hands_the_zip_to_the_desktop); window::tests::drop_on_zip::a_drag_onto_an_open_zip_says_it_is_read_only; window::tests::seven_zip_folder::a_7z_follows_the_zip_settings; window::tests::zip_folder (2: a_zip_opens_in_the_tab_like_a_folder, the_menus_inside_a_zip_are_short).
+- Real start under Xvfb, as a regular user in a throwaway session, the built dev binary, old settings.json (Pure Windows mode on with an old object, other preferences, fictional pins and a share) plus "Reopen my tabs" on:
+  - First start with a folder whose name holds a byte that is not UTF-8 (a fictional "Odd name \377 here" with Notes.txt in it), passed as a file URI with %FF: it opens and lists Notes.txt; the tab, crumbs and search box show "Odd name ? here" with the replacement character. PASS.
+  - A second tab (Ctrl+T), then "settings:" typed into its address bar: Settings shows, with the "Search has moved here." tip. Saved session: tab 1 the odd-named folder (its address kept escaped), tab 2 saved at Home, the folder it showed before Settings, with its history; the second tab in front.
+  - Second start, no argument: both tabs come back, "Odd name ? here" and Home (the tab that was at Settings). PASS.
+  - No critical in either start, and the app alive at the end of each. PASS.
+  - FINDING, not from these merges: started with such a folder as a plain path argument (openxplorer "/path/Odd name \377 here") the app panics before any window: application.rs collects its arguments with std::env::args(), which panics on an argument that is not UTF-8. The line dates from 2.0.0 and is the same in upstream 2.1.10, deb 69 and odd-names' own tip. Launchers that pass file URIs (%U) are not affected. Not changed here; it needs std::env::args_os in application.rs.
+
+PASSWORD-FREE UPDATES: native/packaging is identical to upstream 2.1.10; install-update-rule is unchanged, as asked. A record that reads "off" stays off on install and upgrade; the Actions run checked that the polkit rule is written only after the "off" test.
+
+IDENTITY AND SAFETY: the 31 commits on top of upstream main 1637b3b3 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers; no image or other binary added; no .po file changed by this branch (upstream's own Polish catalog changes come with upstream). The Actions run checked the package for Windows icon, font and program files: none.
+
+VISIBLE CHANGES SINCE DEB 69 (plain words):
+From upstream (2.1.8, 2.1.9, 2.1.10):
+- A folder keeps a view you just changed when you open it again or duplicate its tab right away; before, it could go back to the old view or columns, mostly on a slow disk (#646).
+- On an arm64 or other non-x86-64 computer, a Debian package built there no longer offers to install updates made for x86-64; it still says a newer version is out and how to build it (#642).
+- The Polish translation is complete (#643, #645).
+- Release notes for 2.1.8, 2.1.9 and 2.1.10 in the app.
+- Pure Windows mode also applies to settings added in later versions (#631, our fix, now upstream; it was already in deb 69).
+From the fork branches:
+- Tabs after a restart (settings-in-window): with "Reopen my tabs when OpenXplorer starts" on, a tab in which you had gone to Settings now comes back after a restart, at the folder it showed before Settings, with its Back history; before, that tab was lost. A tab opened only for Settings is still left out, so its folder does not come back twice.
+- No crash on a press over a tooltip (drag-crash): tooltips let the pointer through, so a press on a spot where a tooltip shows reaches the file under it, instead of being lost or crashing the app when it turned into a drag.
+- Copies and moves that meet trouble (transfer-honest): an item whose name is taken by the time its turn comes is now asked about with the other name conflicts (before, it was skipped without a word), in the same job that one Undo reverses; when a moved item's original cannot be removed, the whole message is shown, with where the complete copy is, and Undo moves the item back or says why it left it, deleting nothing; two entries of a folder whose names differ only in case no longer make the whole folder fail on a share, the second is asked about by name; an empty staging folder from a killed run is removed quietly.
+- Odd names (odd-names): files and folders whose names are not UTF-8 or contain a line break now open, and new items, paste, search, archives, properties, sizes and the terminal work on them and in them; tabs and crumbs show such a name as the list does; one such item no longer makes the search index refuse its neighbours or turn its folder "Offline"; a pin, a saved search or an indexed folder still needs a readable name and says so.
+- ZIP comments (zip-comment): adding, renaming or deleting an item in a ZIP, or making a folder in it, keeps the ZIP's own comment instead of clearing it.
+
+NEW TEXT, word for word (from the message template; nothing removed):
+- odd-names: "This name contains characters that can't be read. Rename it, then try again."
+- upstream #642: "OpenXplorer's releases are built for x86-64 computers, so this computer can't install them. Build the new version on this computer instead, as native/packaging/README.md in its source explains."
+- upstream release notes:
+  - "On an arm64 or other non-x86-64 computer, a Debian package you built yourself no longer offers to install updates made for x86-64. It still tells you when a newer version is out and explains how to build it. The Polish translation now covers the new archive password and startup options."
+  - "Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; Keep OpenXplorer ready in Settings turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing."
+  - "A folder now keeps its new view when you open or duplicate it right after changing the view. Before, it could go back to the old view or columns, most likely on a slow disk. The Polish translation is complete."
+
+OPEN QUESTIONS:
+- Should application.rs take its arguments with std::env::args_os, so a plain path with an unreadable name no longer crashes the app at start? (Upstream code since 2.0.0; not changed here.)
+- The fork's main still installs Rust 1.92.0 in its workflow; test branches carry the 1.95.0 fix.
