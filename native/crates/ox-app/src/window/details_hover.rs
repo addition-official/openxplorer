@@ -11,6 +11,7 @@ use ox_core::settings::DetailsPaneOptions;
 
 use super::actions::text_action;
 use super::preferences::Preference;
+use super::resting_pointer::is_real_movement;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -23,7 +24,11 @@ impl BrowserWindow {
             self,
             #[weak]
             view,
-            move |_, x, y| window.pointer_over_items(&view, Some((x, y)))
+            move |motion, x, y| {
+                if is_real_movement(motion) {
+                    window.pointer_over_items(&view, Some((x, y)));
+                }
+            }
         ));
         motion.connect_leave(glib::clone!(
             #[weak(rename_to = window)]

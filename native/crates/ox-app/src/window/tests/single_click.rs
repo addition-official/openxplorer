@@ -29,7 +29,7 @@ fn save(test: &TestWindow, update: &PreferencesUpdate) {
 
 /// Turns Folder Options' single-click mode on, as OK there would, and
 /// waits until the window follows it.
-fn single_click(test: &TestWindow, extra: PreferencesUpdate) {
+pub(super) fn single_click(test: &TestWindow, extra: PreferencesUpdate) {
     save(
         test,
         &PreferencesUpdate {
@@ -52,7 +52,7 @@ fn cell_of(test: &TestWindow, name: &str) -> FileCell {
 
 /// How long to wait so that a click is not the second of a double-click,
 /// and pointing has had its time to select.
-fn pause() {
+pub(super) fn pause() {
     wait_for(HOVER_SELECT_DELAY * 2);
 }
 
