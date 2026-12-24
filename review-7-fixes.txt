@@ -56,7 +56,8 @@ The four branches merge into each other without conflicts. The combined build wa
    Not tested: a real Windows server or NAS, a FAT USB stick in the app (unit rules only), phones.
    Seen, not changed: with "Copy, then remove originals", the consent question comes a second time after a name conflict was answered. It already did.
 
-3. odd-names (findings 5, 7): done, 4135b3e621815e7d539088b6d7e98599d2a1a7f5
+3. odd-names (findings 5, 7, and a crash at start): done, new head 4eb7704360a3d34ba83fc5fd1e2eede67b7e41fd, pushed
+   Two commits: 4135b3e6 (findings 5 and 7, described first) and 4eb77043 (crash at start, described at the end of this section).
    Finding 5, one odd name hides a folder from search.
    - Cause: the index refused the whole batch of listed items when one address could not be brought into its normal form. A live update then marked the whole root "Offline / incomplete checks".
    - Change: only that item is left out. Nothing else in the folder is affected.
@@ -73,6 +74,30 @@ The four branches merge into each other without conflicts. The combined build wa
    Unit tests: 4 new, 1 extended. an_item_with_an_unreadable_name_leaves_out_only_itself; a_folder_with_an_odd_name_is_opened_and_filled; a_folder_with_an_unreadable_name_is_shown_by_its_name; a_folder_and_files_with_unreadable_names_open (in the window); the app.js comparison now names this one intended difference.
    Tests run: ox-core touched modules and their integration tests 1,168 pass, 1 fails: python_fixture_matches_desktop_core_py, because this machine's Python accepts one bracketed server name (V1.x) that the recorded answers refuse; not related. ox-app opening, addresses, tabs, history, search, drag, quick access, open with, properties 271, all pass (15 first failed because my test screen was too small, and passed at the project's own size). fmt and clippy clean.
    Not tested: such names on a share or a phone; other desktops' handling of the opened file.
+
+   Crash at start with a path that is not UTF-8 (commit 4eb77043, on top of 4135b3e6).
+   Cause: std::env::args() ends the program at the first argument that is not UTF-8. application.rs read all arguments that way before anything else.
+   - It hits a first start and a second start alike (the running app was not harmed), and also --select, --split, --new-window and a path after "--".
+   - Desktop files are affected too, with %U as well as %F: for a local file GLib puts the plain path into %U, not a file:// address. So opening such a folder from another app crashed. Only an argument typed as a file:// address was fine.
+   Change:
+   - Such an argument becomes its file address (every byte spelled out) in the starting process, before anything reads the command line. A relative path is resolved against the folder the command was started in. The running app gets that address, so a second start works the same way. A mistyped option only loses the unreadable bytes and is refused as an unknown option.
+   - --select and "Show in folder" requests from other apps still refused such names in a second check. They now take the names of existing items as the file list does.
+   - openxplorer-mount-share had the same crash. It now refuses the argument with exit code 2, because a share must not be set up under a name that only looks similar.
+   Every other reader of arguments and environment was checked in the code: openxplorer-admin-delete, openxplorer-install-update and ox-bench already read raw bytes; the media, picture and player helpers get addresses and numbers only; environment variables that are not UTF-8 count as not set and crash nothing. OPENXPLORER_SNAPSHOT (developer tool) also counts as not set then; not changed.
+   Files: ox-app/src/arguments.rs, application.rs, integration/changes.rs; ox-core/src/integration/file_manager_request.rs, network/mount_helper.rs, network/mount_helper/arguments.rs, bin/openxplorer-mount-share.rs.
+   Visible texts: none new or changed. The mount helper uses its existing "unrecognized arguments: ...".
+   Proof, one real start each on X11, before (4135b3e6) and after:
+   - Before: crash, exit 101, in all 13 plain starts with such a name and all 6 desktop-file starts. After: all of them right.
+   - First start: folder; file (opens in its app); folder, file, line-break folder and Music together (three tabs, file opened); relative name; relative with ./ and ../; after "--"; --select (file selected in its folder); --split (both folders side by side).
+   - Second start: folder, relative name, file, --new-window, --select with a non-UTF-8 and a line-break name (both selected).
+   - Line-break folder and file, and a file:// address: worked before, still work.
+   - Desktop file with %U and with %F: folder; a second launch with folder and file; several with a line break.
+   - Home folder, XDG folders and a locale variable that are not UTF-8: starts and opens folders, 3 of 3.
+   - Option --b(\xe9)d: exit 1, no crash. openxplorer-mount-share: exit 2, no crash.
+   Unit tests: 3 new. a_location_that_is_not_utf8_becomes_its_uri; an_argument_that_is_not_utf8_is_refused; an_item_with_an_unreadable_name_can_be_shown.
+   Tests run: ox-app arguments, application, launch guard, integration changes, external requests 49; ox-core mount helper and integration 120; integration_file_manager 22. All pass. fmt and clippy (ox-core, ox-app, all targets) clean, translation template unchanged. The last lint fix (how one string is built) came after the real starts and is covered by the unit test.
+   Not tested: Wayland, the Flatpak and AppImage packages, --restart with such a path, a real "Show in folder" click in a browser (unit test only), such a name on a share.
+   Seen, not changed: a name with a line break is shown on two lines in the breadcrumb and the search box.
 
 4. zip-comment (finding 8): done, 9c5f37e54f9cf6276d68f71a6fd060fd6ed2798b
    Cause: every edit writes the ZIP anew, and the writer always ended it with an empty comment. The reader threw the old one away.
