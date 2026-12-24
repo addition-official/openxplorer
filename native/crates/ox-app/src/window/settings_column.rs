@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The column beside a Settings category, where the navigation pane is
+//! The column of categories beside Settings, where the navigation pane is
 //! for a folder, and the one-time hint that the settings search moved.
 //!
-//! Windows 11 shows Control Panel in File Explorer without the folders
-//! pane: its overview fills the window, and inside a category a column at
-//! the left starts with "Control Panel Home" and lists the categories.
-//! Settings does the same. While a tab is at Settings the navigation pane
-//! hides; on the overview nothing takes its place, and inside a category
-//! or a page one of its rows opens, a column does: "Settings" leads to the
-//! overview, then the nine categories, the one shown marked. The column is
-//! in the navigation pane's own slot (`window.ui`), so it has that pane's
-//! width and resizer, hides where that pane is hidden, and the content
-//! beside it starts where a folder's files start. A click or Enter opens
-//! an entry; the arrow keys only move, so one visit is one step of Back.
-//! The navigation pane itself is untouched meanwhile, and shows as it was
-//! the moment the tab shows a folder again.
+//! While a tab is at Settings, the navigation pane's slot (`window.ui`)
+//! holds a column of the nine categories instead, the one shown marked.
+//! It is there from the moment Settings opens and on every page of it,
+//! search results included, always at the navigation pane's place and
+//! width and with its resizer: choosing a category changes only the page
+//! beside it, and the page starts where a folder's files start. It shows
+//! also while the navigation pane itself is hidden, so Settings looks the
+//! same in every window. A click or Enter opens a category; the arrow
+//! keys only move, so one visit is one step of Back. The navigation pane
+//! is untouched meanwhile, and shows as it was the moment the tab shows a
+//! folder again.
 //!
 //! The hint, "Search has moved here.", is a teaching tip as Windows 11
 //! shows them: a bubble right under the search box, flush with its right
@@ -44,11 +42,10 @@ const HINTED_CLASS: &str = "hinted";
 /// The close button's glyph.
 const CLOSE_GLYPH: i32 = 12;
 
-/// The views the column lists, top to bottom: the overview, then the
-/// categories.
+/// The views the column lists, top to bottom: the categories.
 fn listed_views() -> Vec<SettingsView> {
     SettingsView::all()
-        .filter(|view| !matches!(view, SettingsView::Subpage(_)))
+        .filter(|view| matches!(view, SettingsView::Category(_)))
         .collect()
 }
 
@@ -58,6 +55,7 @@ fn entry_row(view: SettingsView) -> gtk::ListBoxRow {
     let title = ox_core::i18n::gettext(view.title());
     let glyph = icons::image(view.icon(), ENTRY_GLYPH);
     glyph.add_css_class("side-glyph");
+    glyph.add_css_class(view.category().css_class());
     let name = gtk::Label::builder()
         .label(&title)
         .xalign(0.0)
@@ -94,7 +92,9 @@ impl BrowserWindow {
                 }
             }
         ));
-        // The navigation pane shown or hidden shows or hides the column.
+        self.leave_the_column_with_tab();
+        // The navigation pane shown or hidden is a folder's matter; the
+        // slot is fitted again for the tab in front.
         self.sidebar().connect_visible_notify(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -103,27 +103,59 @@ impl BrowserWindow {
         self.build_search_hint();
     }
 
+    /// Makes the column one Tab stop: GTK's list box takes Tab as Down, so
+    /// every category would be a stop of its own. Tab goes on to the
+    /// first control of the page shown and Shift+Tab back to the search
+    /// box; the arrow keys move through the categories.
+    fn leave_the_column_with_tab(&self) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, modifiers| {
+                // Caps Lock and Num Lock make no other key: only the
+                // shortcut modifiers but Shift do.
+                let shift = gdk::ModifierType::SHIFT_MASK;
+                let others = (modifiers & gtk::accelerator_get_default_mod_mask()) - shift;
+                if !others.is_empty() {
+                    return glib::Propagation::Proceed;
+                }
+                let backward = match key {
+                    gdk::Key::ISO_Left_Tab => true,
+                    gdk::Key::Tab | gdk::Key::KP_Tab => modifiers.contains(shift),
+                    _ => return glib::Propagation::Proceed,
+                };
+                if backward {
+                    window.search_box().focus();
+                } else {
+                    window.settings_page().child_focus(gtk::DirectionType::TabForward);
+                }
+                glib::Propagation::Stop
+            }
+        ));
+        self.imp().settings_list.add_controller(keys);
+    }
+
     /// Shows, in the navigation pane's slot, what the tab in front calls
-    /// for: the navigation pane for a folder, the Settings column inside
-    /// a category, nothing on the Settings overview. Whatever shows does
-    /// so only while the navigation pane itself is not hidden.
+    /// for: the column of categories at Settings, always, and for a
+    /// folder the navigation pane unless it is hidden.
     pub(super) fn fit_side_slot(&self) {
         let imp = self.imp();
         let view = self.current_uri().and_then(|uri| SettingsView::from_uri(&uri));
-        let in_category = view.is_some_and(|view| view != SettingsView::Overview);
-        let pane_shown = self.sidebar().get_visible();
-        let shown = pane_shown && (view.is_none() || in_category);
-        if in_category {
+        let shown = view.is_some() || self.sidebar().get_visible();
+        if view.is_some() {
             imp.side_slot.set_visible_child(&*imp.settings_column);
         } else {
             imp.side_slot.set_visible_child(self.sidebar());
         }
         imp.side_slot.set_visible(shown);
         self.sidebar_resizer().set_visible(shown);
-        let current = view.and_then(SettingsView::category);
+        let current = view.map(SettingsView::category);
         for (row, listed) in crate::window::children(&*imp.settings_list).zip(listed_views()) {
-            let is_current = current.is_some() && listed.category() == current;
-            if is_current {
+            if current == Some(listed.category()) {
                 row.add_css_class(CURRENT_CLASS);
             } else {
                 row.remove_css_class(CURRENT_CLASS);

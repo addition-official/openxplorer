@@ -139,12 +139,15 @@ pub(super) fn subfolder_menu(folders: &[Subfolder], parent: &str, shown: &str) -
     entries
 }
 
-/// The menu of the Settings pages one step below `view`, the one at
-/// `shown` in bold: the categories below the overview, each with its
-/// glyph, and below a category the pages its rows open. A page that
-/// leads nowhere has none, and so no menu.
-pub(super) fn settings_menu(view: SettingsView, shown: &str) -> Vec<MenuEntry> {
-    let below = SettingsView::all().filter(|page| page.parent() == Some(view));
+/// The menu of the Settings pages one step below the Settings location
+/// `folder`, the one at `shown` in bold: below Settings itself the
+/// categories, each with its glyph, and below a category the pages its
+/// rows open. A page that leads nowhere has none, and so no menu.
+pub(super) fn settings_menu(folder: &str, shown: &str) -> Vec<MenuEntry> {
+    let is_settings_itself =
+        ox_core::location::settings_page_keys(folder).is_some_and(|keys| keys.is_empty());
+    let above = SettingsView::from_uri(folder).filter(|_| !is_settings_itself);
+    let below = SettingsView::all().filter(|page| page.parent() == above);
     below
         .map(|page| {
             let uri = page.uri();
@@ -256,8 +259,8 @@ impl BrowserWindow {
     fn show_subfolder_menu(&self, folder: String, shown: String) {
         // Settings lists its categories, and a category the pages its
         // rows open, as a folder lists its subfolders.
-        if let Some(view) = SettingsView::from_uri(&folder) {
-            self.popup_crumb_menu(&folder, settings_menu(view, &shown), true);
+        if SettingsView::from_uri(&folder).is_some() {
+            self.popup_crumb_menu(&folder, settings_menu(&folder, &shown), true);
             return;
         }
         let show_hidden = self.shows_hidden_files();

@@ -56,9 +56,6 @@ impl SettingsTest {
         let test = TestWindow::open(&fixture.uri());
         test.activate("settings", None);
         let page = settings_page_of(&test);
-        // Settings opens on its overview; the tests start on its first
-        // category, as a click on it there does.
-        page.show_view(SettingsView::Category(Category::General));
         page.build_every_page();
         Self { test, page, fixture }
     }
@@ -94,7 +91,7 @@ impl SettingsTest {
     /// search results, else the chosen one.
     fn shown_sections(&self) -> Vec<SettingsSection> {
         if self.page.imp().search_entry().text().is_empty() {
-            let category = self.page.view().category().expect("a category is shown");
+            let category = self.page.view().category();
             return vec![self.page.category_section(category)];
         }
         let results = self.result_categories().into_iter();
@@ -181,10 +178,9 @@ fn a_window_builds_its_settings_rows_when_settings_is_first_shown() {
 
     assert_eq!(
         page.view(),
-        SettingsView::Overview,
-        "Settings opens on its overview"
+        SettingsView::Category(Category::General),
+        "Settings opens at General"
     );
-    page.show_view(SettingsView::Category(Category::General));
     assert!(!descendants::<SettingRow>(&page).is_empty());
 }
 
@@ -201,30 +197,20 @@ fn a_window_started_at_settings_shows_its_rows() {
     assert!(page.is_mapped());
 }
 
-/// The overview of `settingsDialog`'s navigation column: the heading, its
-/// subtitle and every category by name with what it holds; the settings
-/// search is the window's search box. Settings has no column of its own
-/// beside a page.
+/// Settings opens at General, with the settings search in the window's
+/// search box. The nine categories of `settingsDialog`'s navigation
+/// column are listed beside the page by the window
+/// (`window::tests::settings`); the page itself has no list of them.
 ///
 /// parity: SET-003
 #[gtk::test]
-fn the_overview_names_the_page_and_its_categories() {
+fn settings_opens_at_general_and_names_its_nine_categories() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.activate("settings", None);
     let page = settings_page_of(&test);
-    assert_eq!(page.view(), SettingsView::Overview);
-    let texts: Vec<String> = descendants::<gtk::Label>(&page)
-        .into_iter()
-        .filter(WidgetExt::is_mapped)
-        .map(|label| label.text().to_string())
-        .collect();
-    assert_eq!(texts[..2], ["Settings", "Your explorer, your way."]);
-    for category in Category::ALL {
-        assert!(texts.iter().any(|text| text == category.title()), "{texts:?}");
-        assert!(texts.iter().any(|text| text == category.lead()), "{texts:?}");
-    }
-    assert_eq!(page.overview_rows().len(), Category::ALL.len());
+    assert_eq!(page.view(), SettingsView::Category(Category::General));
+    assert_eq!(page.imp().pages.visible_child_name().as_deref(), Some("general"));
     assert_eq!(
         page.imp().search_entry().placeholder_text().as_deref(),
         Some("Search Settings")
@@ -244,6 +230,14 @@ fn the_overview_names_the_page_and_its_categories() {
             "About"
         ]
     );
+    let column: Vec<String> = test
+        .window
+        .settings_column_rows()
+        .iter()
+        .flat_map(descendants::<gtk::Label>)
+        .map(|label| label.text().to_string())
+        .collect();
+    assert_eq!(column, titles, "the window lists them beside the page");
 }
 
 /// parity: SET-019
@@ -270,18 +264,17 @@ fn choosing_a_category_shows_only_that_category() {
     );
 }
 
-/// The arrow keys on the overview only move through the categories: a
-/// category opens with Enter or a click, so each visit is one step of
-/// Back.
+/// The arrow keys in the column of categories only move: a category
+/// opens with Enter or a click, so each visit is one step of Back.
 ///
 /// parity: SET-019
 #[gtk::test]
-fn arrow_keys_on_the_overview_move_without_opening_a_category() {
+fn arrow_keys_in_the_column_move_without_opening_a_category() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.activate("settings", None);
     let page = settings_page_of(&test);
-    let rows = page.overview_rows();
+    let rows = test.window.settings_column_rows();
     let list = rows[0].parent().and_downcast::<gtk::ListBox>().expect("a list");
     assert!(rows[0].grab_focus());
 
@@ -289,8 +282,12 @@ fn arrow_keys_on_the_overview_move_without_opening_a_category() {
     list.emit_move_cursor(gtk::MovementStep::DisplayLines, 1, false, false);
 
     assert!(rows[2].has_focus(), "Down moves to the next category");
-    assert_eq!(page.view(), SettingsView::Overview, "and opens none");
-    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings"));
+    assert_eq!(
+        page.view(),
+        SettingsView::Category(Category::General),
+        "and opens none"
+    );
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
 
     rows[2].emit_by_name::<()>("activate", &[]);
     assert_eq!(page.view(), SettingsView::Category(Category::MenusAndShortcuts));
@@ -1298,7 +1295,7 @@ fn escape_on_a_subpage_returns_to_its_category() {
         .show_view(SettingsView::Subpage(Subpage::Troubleshooting));
     assert_eq!(
         settings.page.view().category(),
-        Some(Category::DefaultApps),
+        Category::DefaultApps,
         "the page belongs to Default apps"
     );
 
@@ -1644,22 +1641,20 @@ fn the_dragging_help_says_alt_creates_shortcuts() {
     assert!(!text.contains("Alt to choose"), "{text}");
 }
 
-/// Real Enter on a category of the overview opens it. The search box
-/// hears every key pressed on the page before the page's own widgets do,
-/// Enter too, so the page opens the category the keyboard is on itself.
+/// Real Enter on a category of the column opens it, and the keyboard
+/// stays on that category.
 ///
 /// parity: SET-019, ACC-016
 #[gtk::test]
-fn enter_on_a_category_of_the_overview_opens_it() {
+fn enter_on_a_category_of_the_column_opens_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let mut pointer = crate::test_support::pointer::Pointer::connect();
     test.activate("settings", None);
     let page = settings_page_of(&test);
-    assert_eq!(page.view(), SettingsView::Overview);
-    let rows = page.overview_rows();
+    let rows = test.window.settings_column_rows();
     let appearance = rows[1].clone();
-    wait_until("the overview shows", || appearance.is_mapped());
+    wait_until("the column shows", || appearance.is_mapped());
     appearance.grab_focus();
     let (x, y) = crate::test_support::pointer::screen_point(&mut pointer, &test.window, (4.0, 4.0), (8, 8));
     pointer.move_to(x, y);
@@ -1675,6 +1670,7 @@ fn enter_on_a_category_of_the_overview_opens_it() {
         Some("ox:settings/appearance"),
         "the category is the tab's location"
     );
+    assert!(appearance.has_focus(), "the keyboard stays in the column");
 }
 
 /// Real Tab leaves the theme cards from the chosen one, as a radio group

@@ -682,7 +682,8 @@ mod tests {
     use std::path::Path;
 
     use ox_core::integration::{FileManagerMethod, FileManagerRequest};
-    use ox_core::location::SETTINGS_URI;
+    /// Where Settings opens: General, its first category.
+    const SETTINGS_URI: &str = "ox:settings/general";
     use ox_core::settings::{Appearance, PreferencesUpdate, Theme};
     use tempfile::TempDir;
 

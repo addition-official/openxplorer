@@ -1736,10 +1736,6 @@ msgstr ""
 msgid "That application is not installed."
 msgstr ""
 
-#: crates/ox-app/src/locations.rs
-msgid "Your explorer, your way."
-msgstr ""
-
 #: crates/ox-app/src/network/discovery.rs
 msgid "Avahi (DNS-SD) is not running and wsdd (WS-Discovery) is not installed."
 msgstr ""
@@ -2969,7 +2965,7 @@ msgstr ""
 msgid "Set custom permissions, create multiple shares, and set other advanced sharing options."
 msgstr ""
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
+#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
 msgid "Settings"
 msgstr ""
 
@@ -6077,10 +6073,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/navigation.rs
 msgid "No settings match your search."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/overview.rs crates/ox-app/src/window/settings_column.rs
-msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
@@ -9884,6 +9876,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/settings_column.rs
 msgid "Search has moved here."
+msgstr ""
+
+#: crates/ox-app/src/window/settings_column.rs
+msgid "Settings categories"
 msgstr ""
 
 #: crates/ox-app/src/window/share.rs

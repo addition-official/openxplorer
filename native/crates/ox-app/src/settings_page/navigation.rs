@@ -8,9 +8,10 @@
 //! to look for matches category by category; "N matching settings" heads
 //! the results. The search is typed in the window's search box, which
 //! searches the settings while Settings is in front. Enter jumps to the
-//! first match and Escape leaves the search. Settings has no list of
-//! categories beside a page: the overview lists them, and so does the
-//! chevron after the Settings crumb in the address bar. Escape on a
+//! first match and Escape leaves the search. The list of categories is not
+//! part of the page: the window shows it beside the page, where the
+//! navigation pane is for a folder (`window/settings_column.rs`), and the
+//! chevron after the Settings crumb lists them too. Escape on a
 //! sub-page goes back to its category. Every view shown tells the window, which makes it the tab's
 //! location ([`SettingsPage::connect_view_changed`]).
 
@@ -101,8 +102,6 @@ impl SettingsPage {
                 }
                 if page.is_searching() {
                     page.jump_to_first_match();
-                } else {
-                    page.activate_focused_category();
                 }
             }
         ));
@@ -116,18 +115,6 @@ impl SettingsPage {
                 }
             }
         ));
-    }
-
-    /// Enter on a category of the overview, with no search typed: the search box hears every key pressed on the page before
-    /// the page's own widgets do, Enter too, so the category the keyboard
-    /// is on is opened from here.
-    fn activate_focused_category(&self) {
-        let window = self.root().and_downcast::<gtk::Window>();
-        let focus = window.and_then(|window| gtk::prelude::GtkWindowExt::focus(&window));
-        let row = focus.and_then(|focus| focus.downcast::<gtk::ListBoxRow>().ok());
-        if let Some(row) = row.filter(|row| row.is_ancestor(self)) {
-            row.activate();
-        }
     }
 
     /// Ends a search as Settings leaves the front: the search box is the
@@ -211,14 +198,6 @@ impl SettingsPage {
     pub(super) fn show_view(&self, view: SettingsView) {
         let imp = self.imp();
         self.hold_keyboard();
-        // Back on the overview, the keyboard goes to the category left.
-        let left = self.view().category().and_then(|left| {
-            let listed = Category::ALL.iter().position(|category| *category == left)?;
-            i32::try_from(listed).ok()
-        });
-        if let Some(left) = left {
-            imp.overview_row.set(left);
-        }
         self.set_view(view);
         match view {
             SettingsView::Category(category) if self.is_searching() => {
@@ -476,20 +455,9 @@ impl SettingsPage {
         }
     }
 
-    /// Gives Settings keyboard focus: on the overview the category last
-    /// left, or its first, else Settings as a whole. The keyboard stays where it is when it
-    /// is on a control of the page shown already.
+    /// Gives Settings keyboard focus, as a whole. The keyboard stays
+    /// where it is when it is on a control of the page shown already.
     pub(super) fn focus_chosen_category(&self) {
-        let imp = self.imp();
-        let on_overview = self.view() == SettingsView::Overview && !self.is_searching();
-        let overview = imp.overview_list.get().filter(|list| list.is_mapped());
-        if let Some(list) = overview.filter(|_| on_overview) {
-            let in_list = list.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
-            let row = list.row_at_index(imp.overview_row.get());
-            if in_list || row.is_some_and(|row| row.grab_focus()) {
-                return;
-            }
-        }
         if !self.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
             self.focus_itself();
         }

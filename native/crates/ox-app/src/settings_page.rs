@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The Settings page: an overview of the categories, and the page of the
-//! one chosen.
+//! The Settings page: the page of the category chosen.
 //!
 //! Settings is a location of the browsing window, shown where a folder's
 //! files are, as Windows 11 shows Control Panel in File Explorer: the
@@ -47,7 +46,6 @@ mod info_bubble;
 mod keyboard_shortcuts;
 mod menus_shortcuts;
 mod navigation;
-mod overview;
 mod pages;
 mod parts;
 mod radio_cards;
@@ -162,11 +160,6 @@ mod imp {
         /// Set while a tab's search is put back, which leaves the keyboard
         /// where it is.
         pub(super) restores_search: Cell<bool>,
-        /// The row of the overview that takes the keyboard: the category
-        /// last left, the first at the start.
-        pub(super) overview_row: Cell<i32>,
-        /// The overview's list of categories, once it is built.
-        pub(super) overview_list: OnceCell<gtk::ListBox>,
         /// One page per category and sub-page, and the no-match page.
         #[template_child]
         pub(super) pages: TemplateChild<gtk::Stack>,
@@ -372,7 +365,7 @@ impl SettingsPage {
     }
 
     /// Calls `on_changed` when the page itself shows another view: a
-    /// category chosen in the list or on the overview, a sub-page a row
+    /// page one of a category's rows opened
     /// opened, or the way back from one. Not for a view the window asked
     /// for ([`Self::show_location`]).
     pub(crate) fn connect_view_changed(&self, on_changed: impl Fn(SettingsView) + 'static) {
@@ -418,8 +411,7 @@ impl SettingsPage {
         imp.follows_location.set(false);
     }
 
-    /// Gives the page the keyboard: on the overview its first category,
-    /// else the page shown, so arrow keys, Escape and typing reach
+    /// Gives the page shown the keyboard, so Escape and typing reach
     /// Settings at once.
     pub(crate) fn take_focus(&self) {
         self.build_pages_once();
