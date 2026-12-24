@@ -154,14 +154,21 @@ impl LocationContext {
     }
 
     /// Text for the editable address bar and tooltips: a plain path for
-    /// local folders, `\\server\share\...` for SMB, `Device / path` for
+    /// local folders, `Settings/Appearance` for a page of Settings, read
+    /// as a folder's path, `\\server\share\...` for SMB, `Device / path` for
     /// devices, `Recycle Bin / path` inside virtual folders, the URL with
     /// its path readable for SFTP, FTP, WebDAV, NFS, Google Drive and
     /// `OneDrive`, else the URI. A path that is not UTF-8 stays the URI too,
     /// which opens the location again when it is typed or pasted.
     pub fn display_location(&self, uri: &str) -> String {
         if let Some(titles) = self.settings_page_titles(uri) {
-            return with_subpath(VirtualPlace::Settings.title(), &titles.join(" / "));
+            // As a folder's path reads: "Settings/Search/Indexed folders".
+            let mut address = VirtualPlace::Settings.title().to_owned();
+            for title in titles {
+                address.push('/');
+                address.push_str(&title);
+            }
+            return address;
         }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
@@ -621,10 +628,7 @@ mod tests {
         let page = "ox:settings/search/indexed-folders";
         assert_eq!(context.title_for(page), "Indexed folders");
         assert_eq!(context.title_for("ox:settings/search"), "Search");
-        assert_eq!(
-            context.display_location(page),
-            "Settings / Search / Indexed folders"
-        );
+        assert_eq!(context.display_location(page), "Settings/Search/Indexed folders");
         assert_eq!(context.display_location(SETTINGS_URI), "Settings");
         let crumbs: Vec<(String, String)> = context
             .breadcrumbs(page)

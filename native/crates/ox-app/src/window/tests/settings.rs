@@ -227,6 +227,78 @@ fn settings_typed_in_the_address_bar_opens_in_the_tab_in_front() {
     assert_eq!(test.window.tab_count(), 1);
 }
 
+/// The address of a page of Settings reads like a folder's path,
+/// "Settings/Search/Indexed folders", and is read back in every spelling:
+/// any letter case, spaces around a slash as the address read for a
+/// while, a slash at the end, the pages' keys, and `ox:settings/...`. A
+/// name that is no page there is not a Settings address.
+///
+/// parity: SET-001, NAV-026
+#[gtk::test]
+fn a_settings_address_reads_like_a_folders_path() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let shown = |uri: &str| test.window.imp().locations.borrow().display_location(uri);
+    assert_eq!(shown("ox:settings/general"), "Settings/General");
+    assert_eq!(
+        shown("ox:settings/search/indexed-folders"),
+        "Settings/Search/Indexed folders"
+    );
+
+    let titled = crate::window::BrowserWindow::settings_location_titled;
+    let general = Some("ox:settings/general".to_owned());
+    let indexed = Some("ox:settings/search/indexed-folders".to_owned());
+    for typed in [
+        "Settings",
+        "settings",
+        " SETTINGS/ ",
+        "Settings/General",
+        "settings / general/",
+    ] {
+        assert_eq!(titled(typed), general, "{typed}");
+    }
+    for typed in [
+        "Settings/Search/Indexed folders",
+        "settings/SEARCH/indexed FOLDERS/",
+        "Settings / Search / Indexed folders",
+        "settings/search/indexed-folders",
+    ] {
+        assert_eq!(titled(typed), indexed, "{typed}");
+    }
+    assert_eq!(
+        titled("Settings/Files & folders"),
+        Some("ox:settings/files".to_owned())
+    );
+    for typed in [
+        "Settings/Nope",
+        "Settings//General",
+        "Settings/General/Indexed folders",
+        "Documents/General",
+        "",
+    ] {
+        assert_eq!(titled(typed), None, "{typed}");
+    }
+    for typed in ["ox:settings/search/", "OX:Settings/Search", "ox:settings/search"] {
+        assert_eq!(
+            test.window.resolve_address(typed).ok().as_deref(),
+            Some("ox:settings/search"),
+            "{typed}"
+        );
+    }
+
+    // What the completions offer below Settings and below a category.
+    let below = |folder: &str| crate::window::BrowserWindow::settings_pages_below(folder);
+    let categories = below("ox:settings");
+    assert_eq!(categories.len(), Category::ALL.len());
+    assert_eq!(categories[0], ("General".to_owned(), false));
+    assert!(categories.contains(&("Search".to_owned(), true)));
+    assert_eq!(
+        below("ox:settings/search"),
+        [("Indexed folders".to_owned(), false)]
+    );
+    assert!(below("ox:settings/general").is_empty());
+}
+
 /// A split tab taken to Settings shows the one Settings page in place of
 /// both panes, and Back shows both panes again: Settings is never a pane
 /// of its own.
