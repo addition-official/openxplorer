@@ -4,3 +4,53 @@ DEB: claude/test-combined-71-deb 40203934f2daba7a4649b5254b86bb999036f68e
   openxplorer_2.1.10+test71_all.deb (io.winspace.Development)
 SHA256: 8bf06e50114f344252a25bbb6c4e4dfb6c351999544f981aa83f66e920dfb713
 RUN: https://github.com/addition-official/openxplorer/actions/runs/51502741156
+
+MERGED HEADS: test-combined-71 eac1064c, started from test-combined-70 4a7e9530 (the workflow's Rust 1.95.0 kept).
+- upstream main: still 1637b3b3 (release 2.1.10), not moved since deb 70; nothing to merge. Version 2.1.10, so the deb is 2.1.10+test71.
+- settings-in-window fc8140c7 -> 847589d9: only the generated markdown.json conflicted, regenerated.
+- keyboard-open-click f20cc163 -> eac1064c: no conflicts.
+- Navigation and session tabs: neither new commit changes window/session.rs, session_restore.rs, window/navigation.rs or ox-core session/tab.rs (fc8140c7 changes settings_page/navigation.rs). odd-names' and settings-in-window's behaviors from deb 70 stay; the real start below shows both again.
+- Install script unchanged: native/packaging is identical to upstream 2.1.10.
+
+TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings: clean. parity, i18n and sync-docs --check pass. No file had a code conflict (only the generated markdown.json).
+- ox-core lib (settings::, session::, location): 304 of 304 passed. ox-core integration session_window_state, session_python, location_javascript: 31 of 31 passed.
+- ox-app lib, one process, no crash: 382 passed, 2 failed. Run: windows_mode, settings_page::, window::settings_tab, settings_column, session, navigation, single_click, resting_pointer, details_hover, file_drag, file_drop, tooltip_guard; window tests settings, address_input, single_click, resting_pointer, drag_and_drop, drag_escape, drop_frames, right_drag, tab_dragging, opening. The 2 failures, window::file_drop::action::tests::the_drop_menu_reads_what_the_items_and_the_folder_allow and window::file_drop::targets::tests::the_folder_tree_drop_outline_and_the_open_zip_note_are_captured, also fail on upstream 2.1.10 itself and on deb 69 (checked for deb 70).
+- Real start under Xvfb, as a regular user in a throwaway session, the built dev binary, old settings.json with "Reopen my tabs" on, two starts:
+  - A folder whose name holds a byte that is not UTF-8 (fictional "Odd name \377 here"), passed as a file URI: opens and lists its file. PASS.
+  - A second tab, then "settings:" typed into its address bar: Settings opens at General, General marked in the column of the nine categories at the left, crumbs Settings > General; no front page. PASS.
+  - Second start: both tabs come back, the odd-named folder and the tab that was at Settings, at Home (its folder before Settings). PASS.
+  - No critical in either start; the app alive at the end of each. PASS.
+  - Seen: Pure Windows mode reads "Custom: 1 setting was changed since this was turned on", because the test's old settings file holds a value that differs from the mode's.
+
+IDENTITY AND SAFETY: the 35 commits on top of upstream main 1637b3b3 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers; no image or other binary added; no .po file changed by this branch. The Actions run checked the package for Windows icon, font and program files (none) and that the polkit rule is written only after the "off" test; a record of "off" stays off.
+
+VISIBLE CHANGES SINCE DEB 69 (plain words; deb 70 and deb 71 together):
+From upstream (2.1.8, 2.1.9, 2.1.10; in deb 70):
+- A folder keeps a view you just changed when you open it again or duplicate its tab right away; before, it could go back to the old view or columns, mostly on a slow disk (#646).
+- On an arm64 or other non-x86-64 computer, a Debian package built there no longer offers to install updates made for x86-64; it still says a newer version is out and how to build it (#642).
+- The Polish translation is complete (#643, #645).
+- Release notes for 2.1.8, 2.1.9 and 2.1.10 in the app.
+- Pure Windows mode also applies to settings added in later versions (#631, our fix, now upstream; already in deb 69).
+From the fork branches, new in deb 71:
+- Settings (settings-in-window fc8140c7): the column of the nine categories stays at the left from the moment Settings opens, on every page and in search results, in the navigation pane's place and width, also while the navigation pane is hidden; choosing a category changes only the page beside it. The front page is gone: Settings opens at General, with General marked in the column, and the Settings crumb and old Settings locations lead to General. Up is off on a category. The keyboard starts on the category shown; the arrow keys only move, Enter or a click opens, and Tab goes on to the page.
+- Clicks under a resting pointer (keyboard-open-click): after Enter on a folder, an address, Back or Page Down, a click without moving the mouse now reaches the item that came under the pointer; before, it did nothing. In single-click mode, only the pointer's own movement still selects by pointing or follows into the details pane.
+From the fork branches, new in deb 70:
+- Tabs after a restart (settings-in-window 86d34538): with "Reopen my tabs when OpenXplorer starts" on, a tab in which you had gone to Settings now comes back after a restart, at the folder it showed before Settings, with its Back history; before, that tab was lost. A tab opened only for Settings is still left out.
+- No crash on a press over a tooltip (drag-crash): tooltips let the pointer through, so a press where a tooltip shows reaches the file under it instead of being lost or crashing the app when it became a drag.
+- Copies and moves that meet trouble (transfer-honest): an item whose name is taken by the time its turn comes is asked about with the other name conflicts instead of being skipped silently, in the same job one Undo reverses; when a moved item's original cannot be removed, the whole message shows where the complete copy is, and Undo moves it back or says why, deleting nothing; two entries whose names differ only in case no longer fail a whole folder on a share; an empty staging folder from a killed run is removed quietly.
+- Odd names (odd-names): files and folders whose names are not UTF-8 or contain a line break open, and new items, paste, search, archives, properties, sizes and the terminal work on and in them; tabs and crumbs show such names as the list does; one such item no longer makes the search index refuse its neighbours or turn its folder "Offline"; a pin, saved search or indexed folder still needs a readable name and says so.
+- ZIP comments (zip-comment): adding, renaming or deleting an item in a ZIP, or making a folder in it, keeps the ZIP's own comment.
+
+NEW TEXT SINCE DEB 69, word for word (from the message template):
+- odd-names: "This name contains characters that can't be read. Rename it, then try again."
+- upstream #642: "OpenXplorer's releases are built for x86-64 computers, so this computer can't install them. Build the new version on this computer instead, as native/packaging/README.md in its source explains."
+- upstream release notes:
+  - "On an arm64 or other non-x86-64 computer, a Debian package you built yourself no longer offers to install updates made for x86-64. It still tells you when a newer version is out and explains how to build it. The Polish translation now covers the new archive password and startup options."
+  - "Local folders, file operations, searches and SMB shares are much faster. Closing the last window now keeps OpenXplorer in memory for 30 minutes, so the next window opens at once; Keep OpenXplorer ready in Settings turns that off. New ZIP and 7z archives can be protected with a password, and opening OpenXplorer while it is already running no longer sometimes does nothing."
+  - "A folder now keeps its new view when you open or duplicate it right after changing the view. Before, it could go back to the old view or columns, most likely on a slow disk. The Polish translation is complete."
+- Removed (settings-in-window fc8140c7, with the front page): "Your explorer, your way."
+
+OPEN QUESTIONS:
+- As in deb 70: a plain path argument with a name that is not UTF-8 crashes the app at start (std::env::args() in application.rs, upstream code since 2.0.0); file URIs are fine. Not changed here.
+- The fork's main still installs Rust 1.92.0 in its workflow; test branches carry the 1.95.0 fix.
