@@ -1,3 +1,8 @@
+RUNNING
+
+Working on the deb 71 feedback. The report below is the previous one (DONE).
+
+---- previous report ----
 DONE
 
 Branch: settings-in-window (fork), head fc8140c7275901628f742b15e9a08e00ccc00058
