@@ -83,10 +83,10 @@ const CONNECT_EXTERNAL_SHARES: RowText = RowText {
 };
 
 const MODAL_DIALOGS_ON_GNOME: RowText = RowText {
-    title: "Block the app while its Open/Save dialog is open, on GNOME (like Windows)",
-    description: "On GNOME, an app that shows an Open or Save dialog waits until you close it, as \
-                  in Windows, and the dialog moves with that app's window. Off, the dialog is a \
-                  separate window and the app stays usable.",
+    title: "Block the app while its Open/Save dialog is open (like Windows)",
+    description: "The app that opened the dialog waits until you close it, as in Windows, and \
+                  the dialog moves with that app's window. Off, the dialog is a separate window \
+                  and the app stays usable. This works only on GNOME.",
     keywords: "open save dialog file picker modal attached gnome mutter zorin wayland move window \
                windows",
 };
