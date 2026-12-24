@@ -1,9 +1,121 @@
-RUNNING
-
-Working on the deb 71 feedback. The report below is the previous one (DONE).
-
----- previous report ----
 DONE
+
+Branch: settings-in-window (fork), head 5fee5e8766ddb44c34ca337096e65c8592bb8226
+One new commit on top of fc8140c7, ordinary push. Author and committer addition-official, no trailers. No pull request. No .po file edited.
+
+==== 5fee5e87: THE ADDRESS BAR TREATS SETTINGS LIKE A FOLDER (deb 71 feedback, part A) ====
+
+WHAT CHANGED
+1. In edit mode the address reads like a folder's path: "Settings/General", "Settings/Search/Indexed folders". No spaces around the slash.
+2. Every spelling is read back: with or without spaces around a slash, any letter case, a slash at the end, the pages' internal keys, and ox:settings/... (table below).
+3. Typing "Settings/" offers the nine categories, "Settings/Search/" offers "Settings/Search/Indexed folders", and so on. Tab, Down/Up and Enter work on these suggestions exactly as on a folder's. Before, nothing was offered and Tab left the address bar.
+Three things were wrong before and are fixed: "Settings/General" typed without spaces gave "can't find"; a slash at the end gave "can't find"; no suggestions.
+The folder's own behavior is unchanged: the same audit on a folder gives the same results with the build before and after.
+
+NEW OR CHANGED TEXT, WORD FOR WORD
+- No new message in the app, nothing new in the message template.
+- Changed form of an existing text: the address of a Settings page, shown in edit mode, in Copy Address as Text, in the command "Copy address", and in the tooltips of the tab and of the crumbs: "Settings/General" (was "Settings / General"), "Settings/Search/Indexed folders" (was "Settings / Search / Indexed folders"). The breadcrumbs still show Settings > General.
+- Suggestions, new on screen but made only of existing names: "Settings/General", "Settings/Appearance", "Settings/Menus & shortcuts/", "Settings/Files & folders/", "Settings/ZIP & archives", "Settings/Confirmations", "Settings/Search/", "Settings/Default apps/", "Settings/About"; and one step below: "Settings/Menus & shortcuts/Keyboard shortcuts", "Settings/Files & folders/Folder sizes", "Settings/Search/Indexed folders", "Settings/Default apps/Zorin + Brave setup and troubleshooting". A name ends in a slash when it has pages below it.
+- Website guide (apps/web/lib/docs.json and the generated Markdown), the changed part of the sentence now reads: "typing Settings in the address bar opens it in the current tab and Settings/Appearance one of its pages, as a folder's path does,"
+
+TABLE: FOLDER / SETTINGS BEFORE (fc8140c7) / SETTINGS AFTER (5fee5e87)
+All by real input (xdotool on Xvfb, 1x, dark, throwaway home). Folder = ~/Documents/Plans, Settings = Settings > Search. "same" = same as the folder column.
+
+Click on the blank part of the bar
+  folder: edit mode, whole address selected: /home/<user>/Documents/Plans
+  before: edit mode, all selected: "Settings / Search"
+  after:  edit mode, all selected: "Settings/Search"
+Ctrl+L, Alt+D
+  folder: edit mode, all selected | before: same, spaced text | after: same, "Settings/Search"
+F4
+  folder: edit mode plus the list of typed addresses | before: same | after: same
+Esc
+  folder: back to the crumbs, location unchanged | before: same | after: same
+Ctrl+C while editing
+  folder: copies the path | before: "Settings / Search" | after: "Settings/Search"
+Typing "~/Documents/" or "Settings/"
+  folder: lists Letters/, Plans/, notes.txt | before: NOTHING | after: lists the nine categories
+Typing "Settings/Search/"
+  folder (~/Documents/Plans/): lists Harbor/, Pier/ | before: nothing | after: "Settings/Search/Indexed folders"
+Typing part of a name, then Tab
+  folder ("~/Documents/pl"): text becomes the first suggestion | before: Tab left the address bar | after ("Settings/se"): text becomes "Settings/Search/"
+Down, Down, Enter in the list
+  folder: opens the chosen folder | before: no list | after: opens the chosen page
+Ctrl+V of an address ending in a slash
+  folder: list appears | before: nothing | after: list appears
+Enter on other spellings (Settings only)
+  "Settings/Search"                       before: message "can't find" | after: opens Search
+  "Settings/Search/"                      before: message | after: opens Search
+  "settings/SEARCH"                       before: message | after: opens Search
+  "Settings / Search" (old form)          before: opens Search | after: opens Search
+  "settings / search /"                   before: message | after: opens Search
+  "Settings/Search/Indexed folders"       before: message | after: opens Indexed folders
+  "Settings / Search / Indexed folders"   before: opens it | after: opens it
+  "settings/files & folders/folder sizes/" after: opens Files & folders > Folder sizes
+  "ox:settings/search/", "OX:SETTINGS/About", "settings:", "Settings"   before: open | after: open
+  Folder for comparison: "~/Documents/Plans/" opens; "~/documents/plans" gives the message (Linux file names are case-sensitive). Settings accepts any case on purpose, as asked.
+A wrong name
+  folder: "~/Documents/Nope" -> message box: "OpenXplorer can't find '~/Documents/Nope'. Check the spelling and try again." After OK the bar stays in edit mode with the typed text.
+  before: "Settings/Nope" -> the same message with 'Settings/Nope'; same after OK
+  after:  the same
+  One exception, unchanged: "ox:settings/nope" (the internal form with an unknown key) opens General without a message. Reason: old stored links and entries from before the front page was removed must keep leading somewhere.
+History drop-down (the arrow at the right end)
+  folder: the typed addresses, as they were typed | before: same | after: same
+Chevron menus
+  first chevron (after the icon): Home, Gallery, Desktop, Documents, ... This PC | before: same list | after: same list
+  chevron after the first crumb: the subfolders, current one bold | before: the nine categories with their glyphs, current bold | after: same
+  chevron after the last crumb: its subfolders (Harbor, Pier) | before: the pages below (Indexed folders) | after: same
+  nothing below (empty folder / About): chevron shown, no menu | before: same | after: same
+Click on a crumb
+  folder: opens it | before: "Settings" opens General | after: same
+Middle-click, Ctrl+click on a crumb
+  folder: opens it in a background tab | before: background tab "General" | after: same
+Shift+click on a crumb
+  folder: opens it in a new window | before: new window "General" | after: same
+Right-click on a crumb or on the blank part
+  folder: Copy Address, Copy Address as Text, Edit Address, Delete History | before: the same four | after: the same four
+  Copy Address as Text: the path | before: "Settings / Search" | after: "Settings/Search" (on the Settings crumb: "Settings")
+  Copy Address: puts the folder itself on the clipboard (a paste copies the folder) | before: text only | after: text only, "Settings/Search". Reason: a Settings page is not a file that could be pasted.
+  Edit Address: edit mode | before: same | after: same
+  "Address copied." appears at the bottom in all three.
+Command palette > "Copy address"
+  folder: the path | before: "Settings / Search" | after: "Settings/Search"
+Paste the copied address into the bar, Enter
+  folder: goes there | before: goes there | after: goes there
+Dragging a crumb
+  folder: a crumb can be dragged like the folder | Settings before and after: no drag starts, by the code (window/file_drag.rs refuses a location that is not a folder). Reason: there is nothing to drop. NOT tested by real input: the test display could not perform a drag.
+Tab title, tab tooltip, crumb tooltip
+  folder: "Plans", tooltip the full path | before: "Search", tooltip "Settings / Search" | after: "Search", tooltip "Settings/Search"
+Window title
+  folder: "Plans - OpenXplorer" | before: "Search - OpenXplorer" | after: same
+Narrow window (670 px)
+  folder: crumbs stay, the search box hides | before and after: crumbs stay, the search box stays (smaller). Reason: on Settings the search box is the only way to search the settings (decided in an earlier round).
+
+DIFFERENCES THAT REMAIN, WITH THE REASON
+- A folder's address starts with "/" (an absolute path); Settings starts with "Settings". Settings is not in the file system, like "This PC".
+- Suggestions come in Settings' own order (General first), not alphabetically, so the list matches the left column. A name ends in "/" only when pages are below it; a folder's name always ends in "/".
+- A real folder named "Settings" in the current folder (on a page: in the home folder) comes first, for suggestions as for Enter. This rule existed before; capture attached. If the path typed does not exist in that folder, the Settings page opens.
+- Letter case does not matter for Settings; for folders it does.
+- Copy Address, dragging, the narrow search box and "ox:settings/nope": see the table.
+- "Recycle Bin / path" and device addresses still use " / ". Not touched: only Settings was asked for.
+- The command palette's own path completion does not offer Settings pages. Not changed, not tested.
+
+CHECKS RUN
+PASS  cargo fmt --all --check; cargo clippy --workspace --all-targets --locked -- -D warnings; python3 native/parity/check.py; python3 native/tools/i18n.py check.
+PASS  ox-app tests of the touched modules (settings, address bar and completion, navigation, activation, typed addresses, command palette, location view, crumbs, locations), single-threaded in check.py's isolation: 407 passed, 1 failed, 2 crashed. The failure (seven_zip_folder::a_7z_follows_the_zip_settings) and the two crashes (two info-bubble tests) happen the same way on unmodified upstream in this container.
+PASS  ox-core location tests: 79 passed.
+New tests: a_settings_address_reads_like_a_folders_path (every spelling, wrong names, what is offered below Settings and below a category), the_pages_of_settings_complete_a_settings_address.
+One bug of my own found by the real-input run and fixed before the commit: with a real folder named Settings, its subfolders were not offered.
+
+NOT TESTED
+Dragging a crumb by real input. Middle-click on the blank part (paste of a selected address). 2x. Light theme beyond the captures. Languages other than English (a translated name and the English name are both accepted, by the unit test's logic only). A real desktop with a window manager. A screen reader. The full test suite was not run.
+
+CAPTURES (5fee5e87, our own app only)
+settings-in-window-1x-<dark|light>-address-edit.png, -address-suggest.png ("Settings/"; the first row is a typed-history entry), -address-suggest-below.png ("Settings/Search/")
+settings-in-window-1x-dark-address-tab-completes.png, -address-wrong-name.png, -address-real-folder-first.png, -address-narrow670-folder-above-settings.png
+The layout captures of fc8140c7 are kept; they are still valid.
+
+==== EARLIER REPORTS (fc8140c7 and before; valid except that the address in edit mode now has no spaces around the slash) ====
 
 Branch: settings-in-window (fork), head fc8140c7275901628f742b15e9a08e00ccc00058
 One new commit on top of 86d34538, pushed with an ordinary push. Author and committer addition-official, no trailers. No pull request. No .po file edited.
