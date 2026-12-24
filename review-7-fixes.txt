@@ -24,7 +24,7 @@ The four branches merge into each other without conflicts. The combined build wa
    Not tested: a real touch screen or pen; GNOME or KDE sessions.
    Ignored first clicks: explained in part.
    - A click on a row covered by a tooltip was lost 5 of 12 times on upstream 2.1.8 and 0 of 24 times now. Fixed by this branch.
-   - A second, separate cause remains, in upstream too (6 of 6 there, 30 of 30 here): go into a folder with the keyboard (Enter on a folder, or an address) while the pointer rests on the list, then click without moving the mouse. The click does nothing; after the smallest real mouse movement clicks work. A press that comes with a single jump right after such a step can be lost the same way (3 of 12). GTK still points at the row that was replaced. Not changed here, since it was not asked for; tell me if you want it fixed.
+   - A second, separate cause remains, in upstream too (6 of 6 there, 30 of 30 here): go into a folder with the keyboard (Enter on a folder, or an address) while the pointer rests on the list, then click without moving the mouse. The click does nothing; after the smallest real mouse movement clicks work. A press that comes with a single jump right after such a step can be lost the same way (3 of 12). GTK still points at the row that was replaced. Fixed since in its own branch, see section 5, which also corrects this explanation.
 
 2. transfer-honest (findings 1, 3, 4, 9): done, 7a81f1b54cc74cd8cbcbb22e53cda827a9c56946
    Finding 1, item skipped without a word.
@@ -82,3 +82,26 @@ The four branches merge into each other without conflicts. The combined build wa
    Unit test: a_zips_own_comment_is_kept_by_every_edit (four comments, four kinds of edit each).
    Tests run: archive unit tests 107, archive_zip_format 10, archive_zip64_write 1: all pass. fmt and clippy (ox-core) clean.
    Not changed: comments on single files inside a ZIP are a different field and are still dropped by an edit, as before. Not asked for; tell me if you want them kept too.
+
+5. keyboard-open-click (the second cause of ignored clicks): done, pushed, f20cc1630620470f02946561f72d361e51a27aa2
+   One commit on upstream main 1637b3b3 (2.1.10).
+   Cause: a gap in GTK. GTK sends a click to whatever the pointer was last found over. After a new layout it does look again under a resting pointer, but only in the frame after that layout, and it starts that frame itself only where a compositor paces the frames. In an X11 session without a compositor nothing starts it. After Enter on a folder, an address, Alt+Left or Page Down the click then went to the page or row that was there before, so nothing happened until the mouse moved.
+   - Page Down, Alt+Left and other keyboard scrolling were hit too, not only opening a folder. That was not known before.
+   - Wayland was not affected: with the pointer on a row, clicks and double-clicks worked before the change as well.
+   - Right-click and drag were not affected on X11 either: the menu and the drag find the item by position (measured before the change: right-click in List and icon view, drag in Details).
+   - The X11 sessions of GNOME and KDE normally run a compositor, so they are probably not affected. Not checked.
+   Change: after each layout the window asks GTK for that one frame, once the current frame has ended. It draws nothing. No click is delayed, repeated or guessed. Files: ox-app/src/window/resting_pointer.rs (new), window.rs, window/input.rs, window/single_click.rs, window/details_hover.rs, and tests.
+   - One guard comes with it: in "Single-click to open an item" mode, and where the details pane follows the pointer, only a real mouse movement counts. Otherwise opening a folder with the keyboard would select whatever lies under the resting pointer. On Wayland, where GTK already made such movements, this means that an item is no longer selected there until the mouse really moves.
+   - Visible side effect: the item that comes under a resting pointer is now highlighted as hovered on X11 too, as it already was on Wayland.
+   Visible texts: none changed.
+   Proof in the running app, pointer resting and not moved after the keyboard step; right / tries. "Before" is the same upstream main without the change unless noted:
+   - X11, Details: click after Enter 4/4 (2.1.8 before: 0/4), after an address 4/4 (before 0/3), after Alt+Left 4/4, after a menu closed with Escape 3/3; double-click 4/4 (before 0/4); right-click 3/3; drag into a folder 3/3.
+   - X11, List: click 3/3 (before 0/3), double-click 3/3 (before 0/3), right-click 3/3, drag 3/3.
+   - X11, icons: click 3/3 (before 0/3), double-click 3/3 (before 0/3), after Alt+Left 3/3, right-click 3/3, drag 3/3.
+   - X11, click after two Page Down in Details: 10/10 selected the item under the pointer (2.1.8 before: 0/5).
+   - Wayland (Weston), Details: click 7/7, double-click 4/4, right-click 6/6, drag 4/4. List: click 6/6, double-click 3/3, right-click 3/3, drag 3/3. Icons: click 3/3, double-click 3/3, right-click 3/3, drag 3/3.
+   - Cost, two runs each: 12 seconds idle 0.07 to 0.08 s of processor time (before 0.06 to 0.07); 6 seconds of scrolling 1.35 to 1.37 s (before 1.28 to 1.31).
+   Unit tests: 2 new, with real pointer events. a_click_reaches_the_item_that_came_under_a_resting_pointer (Details, List and large icons; click, double-click, right-click, and scrolling in Details and icons) fails without the change. a_folder_opened_under_a_resting_pointer_selects_nothing_by_pointing fails without the guard.
+   Tests run: the 2 new ones; single click, rubber band, details pane, input, pointer feedback, context menus, right drag, group by 117; drag and drop, tooltips, selection, history 68. All pass. fmt and clippy (ox-app, all targets) clean, translation template check clean. Not the full suite.
+   Not tested: GNOME, KDE or any X11 session with a compositor; touch and pen; Gallery, Tiles and Content views; the right pane of a split window; Ctrl+Tab.
+   Seen, not changed: a click exactly on the line between two rows does nothing, before and after this change.
