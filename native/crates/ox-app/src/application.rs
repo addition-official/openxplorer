@@ -541,7 +541,7 @@ fn software_rendering_notice(asks: bool, is_remote: bool, renderer: Option<&str>
 /// (see `picture_guard/vector.rs`).
 pub fn run() -> glib::ExitCode {
     raise_open_file_limit();
-    let arguments: Vec<String> = std::env::args().collect();
+    let arguments = crate::arguments::of_this_process();
     if let Some(status) = crate::media_details::run_as_reader(&arguments) {
         return status;
     }
