@@ -34,6 +34,7 @@ use ox_core::settings::Preferences;
 
 use super::folder_pane::FolderPane;
 use super::gestures::held_modifiers;
+use super::resting_pointer::is_real_movement;
 use super::BrowserWindow;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::gallery_view::GalleryCanvas;
@@ -234,7 +235,11 @@ impl BrowserWindow {
             self,
             #[weak]
             view,
-            move |_, x, y| window.pointer_over_click_items(&view, Some((x, y)))
+            move |motion, x, y| {
+                if is_real_movement(motion) {
+                    window.pointer_over_click_items(&view, Some((x, y)));
+                }
+            }
         ));
         motion.connect_leave(glib::clone!(
             #[weak(rename_to = window)]
