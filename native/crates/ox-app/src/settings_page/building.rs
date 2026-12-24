@@ -79,7 +79,6 @@ impl SettingsPage {
     fn has_page(&self, view: SettingsView) -> bool {
         let imp = self.imp();
         match view {
-            SettingsView::Overview => imp.overview_list.get().is_some(),
             SettingsView::Category(category) => imp.category_sections.borrow().contains_key(&category),
             SettingsView::Subpage(subpage) => imp.subpages.borrow().contains_key(&subpage),
         }
@@ -110,7 +109,6 @@ impl SettingsPage {
         let imp = self.imp();
         let hooks_run = imp.opened_hooks.borrow().len();
         match view {
-            SettingsView::Overview => self.add_overview(),
             SettingsView::Category(category) => self.add_category(category),
             SettingsView::Subpage(subpage) => self.add_subpage(subpage),
         }
@@ -189,7 +187,7 @@ impl SettingsPage {
     /// laid out for the width the page last took, and returns the box that
     /// holds it. GTK works out the style of every visible widget, in sight
     /// or not, so the page stays hidden until it is shown.
-    pub(super) fn add_named_page(&self, name: &str, section: &SettingsSection) -> gtk::Box {
+    fn add_named_page(&self, name: &str, section: &SettingsSection) -> gtk::Box {
         section.fit_to_width(self.imp().page_width.get());
         let content = gtk::Box::builder().css_classes(["settings-content"]).build();
         content.append(section);

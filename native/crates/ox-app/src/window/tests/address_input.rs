@@ -266,14 +266,14 @@ fn the_settings_tab_edits_its_address_like_a_folder() {
     let test = TestWindow::open(&fixture.uri());
     test.activate("settings", None);
     wait_until("the Settings tab", || {
-        test.window.current_uri().as_deref() == Some(Page::Settings.uri())
+        test.window.current_uri().as_deref() == Some("ox:settings/general")
     });
 
     test.activate("location", None);
 
     let address = test.window.address_bar();
     assert_eq!(address.mode(), AddressMode::Entry);
-    assert_eq!(address.entry().text().as_str(), "Settings");
+    assert_eq!(address.entry().text().as_str(), "Settings / General");
 }
 
 /// Alt+D and Ctrl+L always select the address bar, as Explorer's

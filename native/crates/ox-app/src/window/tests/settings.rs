@@ -47,15 +47,15 @@ fn ctrl_comma_opens_settings_as_a_tab_of_its_own() {
     let keys = application().accels_for_action(&WindowAction::Settings.detailed_name());
     assert_eq!(keys, ["<Control>comma"]);
     assert_eq!(test.window.tab_count(), 2);
-    assert_eq!(active_tab_title(&test), "Settings");
+    assert_eq!(active_tab_title(&test), "General", "Settings opens at General");
     assert!(test.window.shows_settings());
-    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
     let imp = test.window.imp();
     assert!(imp.navigation_row.is_visible(), "the navigation row stays");
     assert!(imp.search_box.is_visible() && imp.search_box.is_sensitive());
     assert!(
-        !imp.side_slot.is_visible(),
-        "the navigation pane hides, and the overview has no column"
+        imp.settings_column.is_mapped() && !imp.sidebar.is_mapped(),
+        "the column of categories is in the navigation pane's place at once"
     );
     assert!(!imp.folder_area.is_visible(), "Settings is where the files were");
     assert!(!imp.command_bar.is_visible(), "no command bar");
@@ -75,6 +75,15 @@ fn crumb_labels(test: &TestWindow) -> Vec<String> {
     crumbs.into_iter().map(|crumb| crumb.label).collect()
 }
 
+/// The name of the page the Settings page shows.
+fn shown_page(page: &crate::settings_page::SettingsPage) -> Option<String> {
+    let pages = descendants::<gtk::Stack>(page);
+    let shown = pages.iter().find(|stack| stack.has_css_class("settings-pages"));
+    shown
+        .and_then(gtk::Stack::visible_child_name)
+        .map(|name| name.to_string())
+}
+
 /// Whether the window's action `name` is enabled.
 fn is_enabled(test: &TestWindow, name: &str) -> bool {
     let action = test.window.lookup_action(name);
@@ -82,23 +91,25 @@ fn is_enabled(test: &TestWindow, name: &str) -> bool {
 }
 
 /// Settings is a location like a folder, as Control Panel is in Windows
-/// 11's File Explorer: a category is one crumb below it, Back and Forward
-/// step through the views visited and then back to the folder shown
-/// before, and Up goes from a category to the overview, where it stops,
-/// as on This PC.
+/// 11's File Explorer: a category is one crumb below Settings, Back and
+/// Forward step through the categories visited and then back to the
+/// folder shown before. Settings has no page above the categories, so Up
+/// is off on a category, as on This PC, and the Settings crumb leads to
+/// General.
 ///
 /// parity: SET-001, SET-019
 #[gtk::test]
-fn back_forward_and_up_move_through_settings_like_folders() {
+fn back_and_forward_move_through_settings_like_folders() {
     let (fixture, test) = window_with_settings_open();
     let page = test.window.imp().settings_page.get();
-    assert_eq!(crumb_labels(&test), ["Settings"]);
-    assert!(!is_enabled(&test, "up"), "Up stops at the overview");
+    let general = SettingsView::Category(Category::General);
+    assert_eq!(page.view(), general);
+    assert_eq!(crumb_labels(&test), ["Settings", "General"]);
+    assert!(!is_enabled(&test, "up"), "nothing above a category");
 
-    // A click on Appearance on the overview.
+    // A click on Appearance in the column.
     let appearance = SettingsView::Category(Category::Appearance);
-    let row = &page.overview_rows()[1];
-    row.emit_by_name::<()>("activate", &[]);
+    test.window.settings_column_rows()[1].emit_by_name::<()>("activate", &[]);
     assert_eq!(page.view(), appearance);
     assert_eq!(
         test.window.current_uri().as_deref(),
@@ -106,10 +117,11 @@ fn back_forward_and_up_move_through_settings_like_folders() {
     );
     assert_eq!(crumb_labels(&test), ["Settings", "Appearance"]);
     assert_eq!(active_tab_title(&test), "Appearance");
+    assert!(!is_enabled(&test, "up"));
 
     test.activate("back", None);
-    assert_eq!(page.view(), SettingsView::Overview);
-    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
+    assert_eq!(page.view(), general);
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
 
     test.activate("back", None);
     test.wait_for_listing("the folder shown before Settings");
@@ -120,14 +132,42 @@ fn back_forward_and_up_move_through_settings_like_folders() {
 
     test.activate("forward", None);
     assert!(test.window.shows_settings());
-    assert_eq!(page.view(), SettingsView::Overview);
+    assert_eq!(page.view(), general);
     test.activate("forward", None);
     assert_eq!(page.view(), appearance);
 
-    test.activate("up", None);
-    assert_eq!(page.view(), SettingsView::Overview);
-    assert_eq!(crumb_labels(&test), ["Settings"]);
-    assert!(!is_enabled(&test, "up"));
+    // The Settings crumb.
+    test.window.navigate("ox:settings").expect("Settings");
+    assert_eq!(page.view(), general);
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
+}
+
+/// No location stored while Settings had a front page leads to it: in a
+/// tab's history, as a saved session keeps it, `ox:settings` is General
+/// once it is shown, in the address bar as on the page.
+///
+/// parity: SET-001, TAB-053
+#[gtk::test]
+fn a_stored_settings_location_shows_general() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.navigate("ox:settings/about").expect("About");
+    {
+        let mut session = test.window.imp().session.borrow_mut();
+        let tab = session.active_mut().expect("a tab");
+        tab.history.replace_current("ox:settings");
+        tab.history.push("ox:settings/overview");
+    }
+    test.window.render_navigation();
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
+    assert_eq!(crumb_labels(&test), ["Settings", "General"]);
+
+    test.activate("back", None);
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
+    assert_eq!(
+        test.window.imp().settings_page.view(),
+        SettingsView::Category(Category::General)
+    );
 }
 
 /// A page one of a category's rows opens is a location below the
@@ -164,7 +204,7 @@ fn settings_typed_in_the_address_bar_opens_in_the_tab_in_front() {
     test.window.submit_address("Settings");
     wait_until("Settings", || test.window.shows_settings());
     assert_eq!(test.window.tab_count(), 1);
-    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
+    assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/general"));
 
     test.window.submit_address("settings / appearance");
     wait_until("Appearance", || {
@@ -214,47 +254,64 @@ fn settings_in_a_split_tab_takes_the_place_of_both_panes() {
     assert!(imp.end_pane_column.is_visible(), "both panes are back");
 }
 
-/// As Control Panel in Windows 11's File Explorer: the navigation pane
-/// hides while the tab is at Settings; beside a category a column takes
-/// its slot, "Settings" first, which leads to the overview, then the
-/// categories with the one shown marked. A click or Enter opens an entry,
-/// and the navigation pane is back, as it was, with the folder.
+/// The column of categories is in the navigation pane's slot whenever
+/// the tab is at Settings, from the moment it opens, at the pane's width:
+/// the nine categories, the one shown marked. A click or Enter opens an
+/// entry and changes nothing but the page; the navigation pane is back,
+/// as it was, with the folder. The column shows also while the
+/// navigation pane itself is hidden.
 ///
-/// parity: SET-001, SET-003
+/// parity: SET-001, SET-003, SET-019
 #[gtk::test]
-fn a_column_of_categories_takes_the_navigation_panes_place() {
+fn a_column_of_categories_is_always_beside_settings() {
     let (fixture, test) = window_with_settings_open();
     let imp = test.window.imp();
     let width = imp.workspace.position();
-
-    test.window
-        .navigate("ox:settings/appearance")
-        .expect("Appearance");
     assert!(imp.side_slot.is_visible());
     assert!(imp.settings_column.is_mapped() && !imp.sidebar.is_mapped());
-    assert_eq!(imp.workspace.position(), width, "at the pane's width");
     let rows = test.window.settings_column_rows();
     let names: Vec<String> = rows
         .iter()
         .flat_map(descendants::<gtk::Label>)
         .map(|label| label.text().to_string())
         .collect();
-    assert_eq!(names[..3], ["Settings", "General", "Appearance"]);
-    assert_eq!(names.len(), 10);
-    let marked: Vec<usize> = (0..rows.len())
-        .filter(|at| rows[*at].has_css_class("current"))
-        .collect();
-    assert_eq!(marked, [2], "Appearance is marked");
+    let titles: Vec<&str> = Category::ALL.iter().map(|category| category.title()).collect();
+    assert_eq!(names, titles);
+    let marked = || -> Vec<usize> {
+        (0..rows.len())
+            .filter(|at| rows[*at].has_css_class("current"))
+            .collect()
+    };
+    assert_eq!(marked(), [0], "General is marked as Settings opens");
 
-    rows[4].emit_by_name::<()>("activate", &[]);
+    rows[3].emit_by_name::<()>("activate", &[]);
     assert_eq!(test.window.current_uri().as_deref(), Some("ox:settings/files"));
-    rows[0].emit_by_name::<()>("activate", &[]);
-    assert_eq!(test.window.current_uri().as_deref(), Some(Page::Settings.uri()));
-    assert!(!imp.side_slot.is_visible(), "no column on the overview");
+    assert_eq!(marked(), [3]);
+    assert!(imp.settings_column.is_mapped());
+    assert_eq!(imp.workspace.position(), width, "at the pane's width");
+
+    // A page a row opens keeps its category marked; a search keeps the
+    // column.
+    test.window
+        .navigate("ox:settings/search/indexed-folders")
+        .expect("Indexed folders");
+    assert_eq!(marked(), [6]);
+    test.window.search_settings("zoom");
+    assert!(imp.settings_column.is_mapped());
+    test.window.search_settings("");
 
     test.window.navigate(&fixture.uri()).expect("the folder");
     assert!(imp.sidebar.is_mapped(), "the navigation pane is back");
     assert_eq!(imp.workspace.position(), width);
+
+    // With the navigation pane hidden, Settings still has its column.
+    test.window.show_sidebar(false);
+    assert!(!imp.side_slot.is_visible());
+    test.activate("back", None);
+    assert!(test.window.shows_settings());
+    assert!(imp.settings_column.is_mapped());
+    test.activate("forward", None);
+    assert!(!imp.side_slot.is_visible(), "the pane stays hidden for folders");
 }
 
 /// The hint that the settings search moved to the search box shows the
@@ -331,8 +388,8 @@ fn the_settings_crumbs_chevron_lists_the_categories() {
     use crate::window::crumb_menus::settings_menu;
     use crate::window::menu_popover::MenuEntry;
 
-    let listed = |view: SettingsView, shown: &str| -> Vec<(String, String, bool)> {
-        let entries = settings_menu(view, shown).into_iter();
+    let listed = |folder: &str, shown: &str| -> Vec<(String, String, bool)> {
+        let entries = settings_menu(folder, shown).into_iter();
         entries
             .filter_map(|entry| match entry {
                 MenuEntry::Item(item) => {
@@ -343,7 +400,7 @@ fn the_settings_crumbs_chevron_lists_the_categories() {
             })
             .collect()
     };
-    let categories = listed(SettingsView::Overview, "ox:settings/appearance");
+    let categories = listed("ox:settings", "ox:settings/appearance");
     let labels: Vec<&str> = categories.iter().map(|(label, ..)| label.as_str()).collect();
     assert_eq!(
         labels,
@@ -366,7 +423,7 @@ fn the_settings_crumbs_chevron_lists_the_categories() {
         .map(|(label, ..)| label.as_str())
         .collect();
     assert_eq!(bold, ["Appearance"], "the category shown is bold");
-    let pages = listed(SettingsView::Category(Category::Search), "");
+    let pages = listed("ox:settings/search", "");
     assert_eq!(
         pages,
         [(
@@ -375,7 +432,7 @@ fn the_settings_crumbs_chevron_lists_the_categories() {
             false
         )]
     );
-    assert!(listed(SettingsView::Category(Category::Appearance), "").is_empty());
+    assert!(listed("ox:settings/appearance", "").is_empty());
 }
 
 /// The search box of the navigation row searches the settings while
@@ -398,7 +455,11 @@ fn the_search_box_searches_the_settings_while_settings_is_shown() {
     assert_eq!(shown.as_deref(), Some("search-results"));
 
     entry.set_text("");
-    assert_eq!(page.view(), SettingsView::Overview, "the overview is back");
+    assert_eq!(
+        shown_page(&page).as_deref(),
+        Some("general"),
+        "the page shown before is back"
+    );
 
     test.activate("previous-tab", None);
     assert!(
@@ -409,21 +470,22 @@ fn the_search_box_searches_the_settings_while_settings_is_shown() {
     );
 }
 
-/// Arrow keys, Escape and typing reach Settings at once, not the file
-/// list the Settings tab hides.
+/// The arrow keys reach Settings at once, not the file list the Settings
+/// tab hides: the keyboard is on the category shown, in the column.
 ///
 /// parity: SET-019
 #[gtk::test]
-fn opening_settings_moves_keyboard_focus_into_the_page() {
+fn opening_settings_moves_keyboard_focus_into_the_column() {
     let (_fixture, test) = window_with_settings_open();
 
     wait_for(FOCUS_SETTLE_TIME);
 
     let focus = GtkWindowExt::focus(&test.window).expect("a widget has keyboard focus");
-    let page = test.window.imp().settings_page.get();
-    assert!(
-        focus.is_ancestor(&page),
-        "the focus is on a {}, outside Settings",
+    let general = test.window.settings_column_rows()[0].clone();
+    assert_eq!(
+        focus,
+        general.upcast::<gtk::Widget>(),
+        "the focus is on a {}, not on General in the column",
         focus.type_()
     );
 }
@@ -542,9 +604,9 @@ fn switching_from_the_list_to_the_settings_tab_keeps_its_keyboard() {
     test.activate("next-tab", None);
 
     assert!(test.window.shows_settings());
-    let page = test.window.imp().settings_page.get();
+    let column = test.window.imp().settings_column.get();
     let focus = GtkWindowExt::focus(&test.window).expect("something has focus");
-    assert!(focus.is_ancestor(&page), "the focus is in Settings");
+    assert!(focus.is_ancestor(&column), "the focus is in Settings' column");
 }
 
 #[gtk::test]
@@ -574,8 +636,8 @@ fn settings_typed_in_the_address_bar_opens_a_folder_called_settings() {
     let typed_uri = test.window.resolve_address(Page::Settings.uri()).ok();
     assert_eq!(
         typed_uri.as_deref(),
-        Some(Page::Settings.uri()),
-        "ox:settings still opens it"
+        Some("ox:settings/general"),
+        "ox:settings still opens it, at General"
     );
 }
 

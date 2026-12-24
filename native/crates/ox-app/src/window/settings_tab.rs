@@ -5,29 +5,31 @@
 //! Ports `settingsDialog` in `v2.0.0:desktop/ui/app.js` (SET-001), laid out as
 //! Windows 11 shows Control Panel in File Explorer rather than as the
 //! Python app's `.settings-open` page, which took the whole window.
-//! Settings is a location like a folder: `ox:settings` is its overview,
-//! each category one step below it (`ox:settings/appearance`), and a page
-//! one of a category's rows opens one step below that. The window keeps
-//! its navigation row; the navigation pane hides, and beside a category a
-//! column of the categories takes its place, as in Control Panel
-//! (`settings_column.rs`); the address bar shows
-//! "Settings › Appearance" and can be edited; Back, Forward and Up move
-//! through the views visited and back to the folder shown before; and the
-//! search box searches the settings; a Settings tab left for another
-//! tab keeps its search. Settings has no list of categories beside a
-//! page: the overview lists them, and so does the chevron after the
-//! Settings crumb, as a folder crumb's chevron lists its subfolders
-//! (`crumb_menus.rs`). The page takes the place of the
-//! folder's files and the details pane. The command bar and the status
-//! bar hide: they are about files, and Control Panel has none.
+//! Settings is a location like a folder: each category is a location
+//! below Settings (`ox:settings/appearance`), and a page one of a
+//! category's rows opens one step below that. Settings has no page of
+//! its own above the categories: it opens at General, and `ox:settings`,
+//! the Settings crumb and every location stored while it had a front
+//! page lead to General. The window keeps its navigation row. The
+//! navigation pane's slot holds the column of categories instead
+//! (`settings_column.rs`), from the moment Settings opens and on every
+//! page of it, so choosing a category changes only the page beside the
+//! column. The address bar shows "Settings › Appearance" and can be
+//! edited; Back, Forward and Up move through the views visited and back
+//! to the folder shown before; the search box searches the settings, and
+//! a Settings tab left for another tab keeps its search. The chevron
+//! after the Settings crumb lists the categories, as a folder crumb's
+//! chevron lists its subfolders (`crumb_menus.rs`). The page takes the
+//! place of the folder's files and the details pane. The command bar and
+//! the status bar hide: they are about files, and Control Panel has none.
 //!
 //! Ctrl+,, the gear and `win.default-file-explorer` open Settings as a tab
 //! of its own; an open Settings tab is shown again rather than a second
 //! one opened. Back in that tab, past the Settings views visited, goes to
-//! the folder shown before, which "Back to files" used to open. Typing its name or `settings:` in the address bar opens it
-//! in the tab in front, as any other location. The folder shown before is
-//! remembered (`state.settingsOrigin`), so the search index offers it
-//! first.
+//! the folder shown before, which "Back to files" used to open. Typing
+//! its name or `settings:` in the address bar opens it in the tab in
+//! front, as any other location. The folder shown before is remembered
+//! (`state.settingsOrigin`), so the search index offers it first.
 
 use std::collections::HashMap;
 
@@ -103,7 +105,8 @@ impl BrowserWindow {
     /// Opens Settings in a tab of its own, or shows the Settings tab that
     /// is open: at `view` when one is given, with the whole of it shown
     /// rather than what an earlier search left, else where that tab was
-    /// left, or at the overview in a new one. The page takes the keyboard.
+    /// left, or at General in a new one. The column of categories takes
+    /// the keyboard, on the category shown.
     pub(crate) fn open_settings(&self, view: Option<SettingsView>) {
         let target = view.map(SettingsView::uri);
         if let Some(id) = self.settings_tab() {
@@ -115,7 +118,7 @@ impl BrowserWindow {
                 }
             }
         } else {
-            let uri = target.unwrap_or_else(|| Page::Settings.uri().to_owned());
+            let uri = target.unwrap_or_else(|| SettingsView::default().uri());
             // Back in the new tab leaves Settings for the folder shown
             // before, as "Back to files" did.
             match self.settings_origin() {
@@ -128,7 +131,22 @@ impl BrowserWindow {
             }
         }
         if self.shows_settings() {
-            self.settings_page().take_focus();
+            self.focus_settings_column();
+        }
+    }
+
+    /// Makes a Settings location stored in another spelling the one its
+    /// page has now, before it is drawn: Settings itself (`ox:settings`),
+    /// which had a front page for a while, and a page that is gone are
+    /// General, in a tab's history as in the address bar.
+    pub(super) fn settle_settings_location(&self) {
+        let mut session = self.imp().session.borrow_mut();
+        let Some(tab) = session.active_mut() else {
+            return;
+        };
+        let now = SettingsView::from_uri(tab.uri()).map(SettingsView::uri);
+        if let Some(uri) = now.filter(|uri| uri != tab.uri()) {
+            tab.history.replace_current(&uri);
         }
     }
 
@@ -169,7 +187,7 @@ impl BrowserWindow {
     /// (`open_address`).
     pub(super) fn settings_location_titled(&self, typed: &str) -> Option<String> {
         if VirtualPlace::from_title(typed) == Some(VirtualPlace::Settings) {
-            return Some(Page::Settings.uri().to_owned());
+            return Some(SettingsView::default().uri());
         }
         let wanted = typed.trim().to_lowercase();
         let locations = self.imp().locations.borrow();
@@ -190,7 +208,7 @@ impl BrowserWindow {
     }
 
     /// The page shows `view` now, which the user chose on it: a category
-    /// in its list or on the overview, a page one of its rows opens, or
+    /// a page one of a category's rows opens, or
     /// the way back from one. That view becomes the tab's location, a step
     /// of its history like a folder opened from the file list. A settings
     /// search typed in the search box stays: the page ends it itself when
@@ -234,8 +252,8 @@ impl BrowserWindow {
 
     /// Shows the Settings page while the tab in front is at a Settings
     /// location `uri`, at the view of that location, and the folder's
-    /// files otherwise. The navigation row and the navigation pane stay
-    /// either way.
+    /// files otherwise. The navigation row stays either way; the column
+    /// of categories takes the navigation pane's slot at Settings.
     pub(super) fn show_page_for(&self, uri: &str) {
         let view = SettingsView::from_uri(uri);
         let settings = view.is_some();
@@ -270,9 +288,12 @@ impl BrowserWindow {
             self.show_index_candidates();
             self.offer_search_hint();
         }
-        // The keyboard comes to Settings as it opens, and stays in it when
-        // the view it was in gives way to another.
-        if !was_shown || had_keyboard {
+        // The keyboard comes to Settings as it opens, on the category
+        // shown in the column, and stays in the page when the view it was
+        // in gives way to another.
+        if !was_shown {
+            self.focus_settings_column();
+        } else if had_keyboard {
             page.take_focus();
         }
     }

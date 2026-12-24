@@ -19,6 +19,7 @@ use ox_core::places::{KnownFolder, NetworkLocation, Place};
 
 use crate::icons::{Art, Icon, Storage, Tint};
 use crate::locations::Page;
+use crate::settings_page::SettingsView;
 use crate::volumes::VolumeKind;
 
 use super::address_bar::CrumbButton;
@@ -399,11 +400,19 @@ impl BrowserWindow {
     /// sidebar highlight and landing page for the active tab's location,
     /// and shows the Settings page while that location is in Settings.
     pub(super) fn render_location(&self) {
+        self.settle_settings_location();
         let Some(location) = self.active_location() else {
             return;
         };
         let uri = location.uri.as_str();
         let on_page = Page::from_uri(uri).is_some();
+        // Up from a page one of a category's rows opens goes to the
+        // category; a category has nothing above it but Settings, which
+        // is General.
+        let has_parent = match SettingsView::from_uri(uri) {
+            Some(view) => view.parent().is_some(),
+            None => parent_location(uri).is_some(),
+        };
         let title = self.imp().locations.borrow().title_for(uri);
         // No tooltip of the place left stays over the one shown now
         // (VIEW-073).
@@ -411,7 +420,7 @@ impl BrowserWindow {
         self.render_title();
         self.set_action_enabled(WindowAction::Back, location.can_go_back);
         self.set_action_enabled(WindowAction::Forward, location.can_go_forward);
-        self.set_action_enabled(WindowAction::Up, parent_location(uri).is_some());
+        self.set_action_enabled(WindowAction::Up, has_parent);
         self.show_navigation_tooltips();
         let in_zip = is_archive_location(uri);
         // A ZIP opened like a folder is neither pinned nor searched: its

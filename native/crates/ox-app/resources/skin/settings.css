@@ -9,32 +9,18 @@
 
 /* "N matching settings", at the top of the search results. */
 .settings-match-count { color: @ox_muted; margin-bottom: 20px; }
-/* Each category's glyph in the mockup's colour. */
-.settings-overview image.category-general { color: @ox_category_general; }
-.settings-overview image.category-appearance { color: @ox_category_appearance; }
-.settings-overview image.category-menus-shortcuts { color: @ox_category_menus_shortcuts; }
-.settings-overview image.category-files { color: @ox_category_files; }
-.settings-overview image.category-archives { color: @ox_category_archives; }
-.settings-overview image.category-confirmations { color: @ox_category_confirmations; }
-.settings-overview image.category-search { color: @ox_category_search; }
-.settings-overview image.category-default-apps { color: @ox_category_default_apps; }
-.settings-overview image.category-about { color: @ox_category_about; }
+/* Each category's glyph in the mockup's colour, in the column of
+   categories beside the page (src/window/settings_column.rs). */
+.settings-column image.category-general { color: @ox_category_general; }
+.settings-column image.category-appearance { color: @ox_category_appearance; }
+.settings-column image.category-menus-shortcuts { color: @ox_category_menus_shortcuts; }
+.settings-column image.category-files { color: @ox_category_files; }
+.settings-column image.category-archives { color: @ox_category_archives; }
+.settings-column image.category-confirmations { color: @ox_category_confirmations; }
+.settings-column image.category-search { color: @ox_category_search; }
+.settings-column image.category-default-apps { color: @ox_category_default_apps; }
+.settings-column image.category-about { color: @ox_category_about; }
 
-/* ---- The overview: every category in one list, as Control Panel's ---- */
-list.settings-overview { padding: 0; }
-list.settings-overview > row {
-  padding: 14px 16px;
-  border-top: 1px solid @ox_border;
-  background: none;
-  outline: none;
-  color: @ox_text;
-  transition: background-color 83ms linear;
-}
-list.settings-overview > row:first-child { border-top-width: 0; border-radius: 9px 9px 0 0; }
-list.settings-overview > row:last-child { border-radius: 0 0 9px 9px; }
-list.settings-overview > row:hover { background-color: @ox_hover; }
-list.settings-overview > row:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }
-.settings-overview image.overview-chevron { color: @ox_muted; }
 
 /* ---- A page (.page: 36px from the top, 64px from the navigation pane) ---- */
 .settings-content { padding: 36px 40px 40px 64px; }
