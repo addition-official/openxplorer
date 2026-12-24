@@ -1,7 +1,7 @@
 DONE
 Fixes for overnight-review-7.txt, one branch per section. Each starts from upstream main 52079a7f (2.1.8).
 
-THE FOUR BRANCHES ARE NOT PUSHED YET. The owner's first message in this session says "push no code branch", and only the owner can lift that. They are committed locally in this session and will be pushed as soon as the owner says so there. Until then the SHAs below cannot be fetched.
+All four branches are pushed to the fork, with the owner's approval: drag-crash, transfer-honest, odd-names, zip-comment.
 
 New or changed visible texts are listed per branch, word for word.
 
