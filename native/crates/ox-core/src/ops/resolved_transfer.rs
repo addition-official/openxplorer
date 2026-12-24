@@ -7,8 +7,9 @@
 //! runs on the transfer engine with all of its safety rules:
 //!
 //! - Items without a conflict go in with Skip, so a name taken after the
-//!   check is still never overwritten (OPS-027); a copy into the item's
-//!   own folder becomes `name - Copy` (Keep both).
+//!   check is still never overwritten (OPS-027): it is asked about with
+//!   the other conflicts instead ([`FreeItemsDone::plan`]); a copy into
+//!   the item's own folder becomes `name - Copy` (Keep both).
 //! - Skip ("Skip this file") leaves both files as they are.
 //! - Both versions kept in the File Conflict window: the copied file gets
 //!   Windows' number, `report (2).png`, the first free one.
@@ -69,6 +70,10 @@ use crate::transfer::{
 };
 use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
+/// How often the items whose names were taken since the check are checked
+/// and tried again before the user is asked about each that is left.
+const NAME_ROUNDS: usize = 3;
+
 /// The most numbers tried for a kept-both name.
 pub(super) const MAX_KEPT_NUMBER: u32 = 10_000;
 
@@ -88,8 +93,10 @@ pub enum Resolution {
 /// yet. Windows copies those first and asks about the rest at the end
 /// ("conflicts are all queued to the end of the copy job", Building
 /// Windows 8, 2011).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreeItemsDone {
+    /// The plan as it is now.
+    plan: Arc<ConflictScan>,
     /// Their outcome.
     total: TransferOutcome,
     /// Where they landed.
@@ -106,6 +113,27 @@ pub struct FreeItemsDone {
 }
 
 impl FreeItemsDone {
+    /// Nothing done yet of `plan`.
+    fn nothing(plan: Arc<ConflictScan>) -> Self {
+        Self {
+            plan,
+            total: TransferOutcome::default(),
+            landed: Vec::new(),
+            started: unix_seconds_now(),
+            before: 0,
+            removed_folders: Vec::new(),
+            job: JobProgress::default(),
+        }
+    }
+
+    /// The plan to ask about and to go on with: the one the items were
+    /// taken from, where an item whose name was taken by the time its turn
+    /// came, by another program or by an item of this very transfer on a
+    /// drive that folds case, is a conflict like the others (OPS-027).
+    pub fn plan(&self) -> Arc<ConflictScan> {
+        Arc::clone(&self.plan)
+    }
+
     /// True when the user cancelled while they were copied or moved.
     pub fn cancelled(&self) -> bool {
         self.total.result.cancelled
@@ -114,10 +142,10 @@ impl FreeItemsDone {
     /// The outcome of the transfer stopped before the conflicts were
     /// answered: only these items count, and it reads as cancelled, so
     /// nothing is reported but what needs the user.
-    pub fn into_outcome(mut self, scan: &ConflictScan, context: &OperationContext) -> TransferOutcome {
+    pub fn into_outcome(mut self, context: &OperationContext) -> TransferOutcome {
         self.total.result.cancelled = true;
-        let mut run = Run::new(scan, &[], context, |_| {}, Some(self));
-        if scan.mode == TransferMode::Move {
+        let mut run = Run::new(self, &[], context, |_| {});
+        if run.scan.mode == TransferMode::Move {
             run.remove_emptied_folders();
         }
         run.finish()
@@ -128,7 +156,8 @@ impl FreeItemsDone {
 /// throttled progress to `progress` on the worker thread: the items
 /// without a conflict first ([`run_free_items`]), then the answered ones
 /// ([`run_answered_items`]). The outcome adds up every step, and its Undo
-/// reverses the whole paste as one step.
+/// reverses the whole paste as one step. A name taken since the check has
+/// no answer here: its item is left alone and listed as skipped.
 ///
 /// # Errors
 ///
@@ -144,15 +173,15 @@ pub async fn run_resolved_transfer(
     progress: impl FnMut(Progress) + Send + 'static,
 ) -> Result<TransferOutcome, OpsError> {
     check_answers(scan, answers)?;
-    let scan = scan.clone();
+    let scan = Arc::new(scan.clone());
     let answers = answers.to_vec();
     let context = context.clone();
     on_worker(move || {
         preflight(&scan, &context)?;
-        let mut run = Run::new(&scan, &answers, &context, progress, None);
+        let mut run = Run::new(FreeItemsDone::nothing(scan), &answers, &context, progress);
         run.measure()?;
         let ran = run
-            .free_items()
+            .free_items(None)
             .and_then(|cancelled| if cancelled { Ok(()) } else { run.answered_items() });
         run.finish_after(ran)
     })
@@ -161,7 +190,9 @@ pub async fn run_resolved_transfer(
 
 /// Copies or moves the items of `scan` without a conflict, before the
 /// user answers about the others, sending throttled progress to
-/// `progress` on the worker thread.
+/// `progress` on the worker thread. One whose name was taken since the
+/// check is never skipped unsaid: it joins the conflicts of the plan the
+/// answer holds ([`FreeItemsDone::plan`]).
 ///
 /// # Errors
 ///
@@ -171,13 +202,13 @@ pub async fn run_free_items(
     context: &OperationContext,
     progress: impl FnMut(Progress) + Send + 'static,
 ) -> Result<FreeItemsDone, OpsError> {
-    let scan = scan.clone();
+    let scan = Arc::new(scan.clone());
     let context = context.clone();
     on_worker(move || {
         preflight(&scan, &context)?;
-        let mut run = Run::new(&scan, &[], &context, progress, None);
+        let mut run = Run::new(FreeItemsDone::nothing(scan), &[], &context, progress);
         run.measure()?;
-        let ran = run.free_items().map(|_| ());
+        let ran = run.free_items_until_settled();
         run.record_late_error(ran)?;
         Ok(run.into_free_items_done())
     })
@@ -185,24 +216,23 @@ pub async fn run_free_items(
 }
 
 /// Goes on with the transfer whose items without a conflict are `done`:
-/// the conflicts of `scan` as `answers` says, one per conflict in order.
+/// the conflicts of its plan ([`FreeItemsDone::plan`]) as `answers` says,
+/// one per conflict in order.
 ///
 /// # Errors
 ///
 /// As [`run_resolved_transfer`].
 pub async fn run_answered_items(
-    scan: &ConflictScan,
     answers: &[Resolution],
     done: FreeItemsDone,
     context: &OperationContext,
     progress: impl FnMut(Progress) + Send + 'static,
 ) -> Result<TransferOutcome, OpsError> {
-    check_answers(scan, answers)?;
-    let scan = scan.clone();
+    check_answers(&done.plan, answers)?;
     let answers = answers.to_vec();
     let context = context.clone();
     on_worker(move || {
-        let mut run = Run::new(&scan, &answers, &context, progress, Some(done));
+        let mut run = Run::new(done, &answers, &context, progress);
         let ran = if run.total.result.cancelled {
             Ok(())
         } else {
@@ -270,7 +300,7 @@ pub(super) fn check_answers(scan: &ConflictScan, answers: &[Resolution]) -> Resu
 
 /// One run of a resolved transfer.
 struct Run<'a> {
-    scan: &'a ConflictScan,
+    scan: Arc<ConflictScan>,
     answers: &'a [Resolution],
     context: &'a OperationContext,
     engine: TransferEngine,
@@ -297,30 +327,25 @@ struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    /// A run of `scan` with `answers`, going on from `earlier` when the
-    /// items without a conflict are done.
+    /// A run with `answers` that goes on from `earlier`, for the plan it
+    /// holds.
     fn new(
-        scan: &'a ConflictScan,
+        earlier: FreeItemsDone,
         answers: &'a [Resolution],
         context: &'a OperationContext,
         progress: impl FnMut(Progress) + Send + 'static,
-        earlier: Option<FreeItemsDone>,
     ) -> Self {
-        let all_items = u64::try_from(scan.items.len()).unwrap_or(u64::MAX).max(1);
-        // One step's sizes and item counts are the transfer's; several
-        // steps' are not, and the measure of the whole replaces them.
-        let several_steps = planned_steps(scan) > 1;
-        let earlier = earlier.unwrap_or_else(|| FreeItemsDone {
-            started: unix_seconds_now(),
-            ..FreeItemsDone::default()
-        });
-        let job = Arc::new(Mutex::new(earlier.job));
+        let scan = earlier.plan;
+        let mode = scan.mode;
+        let mut job = earlier.job;
+        job.follow(&scan);
+        let job = Arc::new(Mutex::new(job));
         let step_job = Arc::clone(&job);
         // Every report is counted, a file's first one too, before the
         // throttle leaves some out.
         let mut deliver = throttled(progress);
         let engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
-            lock(&step_job).place(&mut report, several_steps, all_items);
+            lock(&step_job).place(&mut report);
             deliver(report);
         });
         Self {
@@ -336,7 +361,7 @@ impl<'a> Run<'a> {
             job,
             before: earlier.before,
             removed_folders: earlier.removed_folders,
-            questions: ItemQuestions::new(context, scan.mode),
+            questions: ItemQuestions::new(context, mode),
         }
     }
 
@@ -347,8 +372,8 @@ impl<'a> Run<'a> {
     ///
     /// Only [`OpsError::Cancelled`].
     fn measure(&mut self) -> Result<(), OpsError> {
-        if planned_steps(self.scan) > 1 {
-            let measured = JobProgress::measured(self.scan, &self.context.cancel)?;
+        if planned_steps(&self.scan) > 1 {
+            let measured = JobProgress::measured(&self.scan, &self.context.cancel)?;
             *lock(&self.job) = measured;
         }
         Ok(())
@@ -400,6 +425,7 @@ impl<'a> Run<'a> {
     fn into_free_items_done(self) -> FreeItemsDone {
         let job = lock(&self.job).clone();
         FreeItemsDone {
+            plan: self.scan,
             total: self.total,
             landed: self.landed,
             started: self.started,
@@ -409,16 +435,79 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The items without a conflict, and copies into their own folder;
-    /// true when the user cancelled.
-    fn free_items(&mut self) -> Result<bool, OpsError> {
-        let scan = self.scan;
+    /// [`Self::free_items`], then those a name taken since the check
+    /// leaves without a conflict of their own: a folder that is there now
+    /// merges as it would have, and the items inside it follow here. What
+    /// is left to ask about is in the plan.
+    fn free_items_until_settled(&mut self) -> Result<(), OpsError> {
+        let mut cancelled = self.free_items(None)?;
+        for round in 1..=NAME_ROUNDS {
+            let taken: HashSet<String> = std::mem::take(&mut self.total.result.name_taken)
+                .into_iter()
+                .collect();
+            if cancelled || taken.is_empty() {
+                break;
+            }
+            let pending = self.plan_again(&taken, round == NAME_ROUNDS)?;
+            cancelled = self.free_items(Some(&pending))?;
+        }
+        Ok(())
+    }
+
+    /// Plans the items `taken` again, whose names were taken since the
+    /// check; the last time (`ask`), all of them as conflicts. Returns the
+    /// new items that go in without a question.
+    fn plan_again(&mut self, taken: &HashSet<String>, ask: bool) -> Result<HashSet<String>, OpsError> {
+        let taken: HashSet<String> = self
+            .scan
+            .items
+            .iter()
+            .filter(|item| item.kind == PlannedKind::Free && taken.contains(&canonical_item(&item.uri)))
+            .map(|item| item.uri.clone())
+            .collect();
+        let known: HashSet<String> = self.scan.items.iter().map(|item| item.uri.clone()).collect();
+        let cancel = &self.context.cancel;
+        let next = match self.scan.with_names_taken(&taken, ask, cancel) {
+            Ok(next) => next,
+            Err(OpsError::Cancelled) => return Err(OpsError::Cancelled),
+            // A folder that cannot be looked into to merge it: asked about
+            // as a whole.
+            Err(_) => self.scan.with_names_taken(&taken, true, cancel)?,
+        };
+        let is_again = |item: &&PlannedItem| taken.contains(&item.uri) || !known.contains(&item.uri);
+        let again: Vec<&PlannedItem> = next.items.iter().filter(is_again).collect();
+        let measured = JobProgress::measured_items(next.mode, &again, &self.context.cancel)?;
+        let pending = again
+            .iter()
+            .filter(|item| item.kind == PlannedKind::Free)
+            .map(|item| item.uri.clone())
+            .collect();
+        // They have not ended: neither counted as handled nor as skipped.
+        self.before = self
+            .before
+            .saturating_sub(u64::try_from(taken.len()).unwrap_or(u64::MAX));
+        let ended_early: HashSet<String> = taken.iter().map(|uri| canonical_item(uri)).collect();
+        self.total.result.skipped.retain(|uri| !ended_early.contains(uri));
+        let mut job = lock(&self.job);
+        job.take_back(&taken, measured);
+        job.follow(&next);
+        drop(job);
+        self.scan = Arc::new(next);
+        Ok(pending)
+    }
+
+    /// The items without a conflict, and copies into their own folder,
+    /// `only` those when given; true when the user cancelled.
+    fn free_items(&mut self, only: Option<&HashSet<String>>) -> Result<bool, OpsError> {
+        let scan = Arc::clone(&self.scan);
         let groups = [
             (PlannedKind::Free, ConflictPolicy::Skip),
             (PlannedKind::OwnFolderCopy, ConflictPolicy::KeepBoth),
         ];
         for (kind, policy) in groups {
-            for (folder, uris) in grouped(&scan.items, |item| item.kind == kind) {
+            let runs =
+                |item: &PlannedItem| item.kind == kind && only.is_none_or(|only| only.contains(&item.uri));
+            for (folder, uris) in grouped(&scan.items, runs) {
                 for chunk in uris.chunks(MAX_ITEMS) {
                     let request = TransferRequest {
                         mode: scan.mode,
@@ -439,7 +528,7 @@ impl<'a> Run<'a> {
     /// The answered conflicts, the safe answers first, then, for a move,
     /// the merged folders it emptied.
     fn answered_items(&mut self) -> Result<(), OpsError> {
-        let scan = self.scan;
+        let scan = Arc::clone(&self.scan);
         let answered: Vec<(&PlannedItem, &NameConflict, Resolution)> = scan
             .items
             .iter()
@@ -575,7 +664,9 @@ impl<'a> Run<'a> {
             &path,
             context,
             || run_on_engine(engine, &skip, context),
-            |part| part.result.done.contains(&expected),
+            // Also a move whose original could not be removed: its copy has
+            // the name.
+            |part| part.result.landed.iter().any(|item| item.source == expected),
         )?;
         if kept {
             self.kept.push(path);
@@ -586,7 +677,8 @@ impl<'a> Run<'a> {
     /// Removes the merged folders a move emptied, the deepest first; one
     /// that still holds an item stays.
     fn remove_emptied_folders(&mut self) {
-        for uri in &self.scan.merged_folders {
+        let scan = Arc::clone(&self.scan);
+        for uri in &scan.merged_folders {
             let folder = GioNode::new(uri);
             let empty = folder.children(None).is_ok_and(|children| children.is_empty());
             // A folder that cannot go stays; its items moved.
@@ -740,6 +832,12 @@ struct JobProgress {
     step_bytes: u64,
     /// The files the running step has started.
     step_files: u64,
+    /// The planned items of the whole transfer.
+    all_items: u64,
+    /// Whether it takes several steps: one step's sizes and item counts
+    /// are the transfer's; several steps' are not, and the measure of the
+    /// whole replaces them.
+    several_steps: bool,
 }
 
 impl JobProgress {
@@ -750,25 +848,74 @@ impl JobProgress {
     ///
     /// Only [`OpsError::Cancelled`].
     fn measured(scan: &ConflictScan, cancel: &Cancellation) -> Result<Self, OpsError> {
-        let mut job = Self::default();
+        let items: Vec<&PlannedItem> = scan.items.iter().collect();
+        let mut job = Self {
+            planned: Self::measured_items(scan.mode, &items, cancel)?,
+            ..Self::default()
+        };
+        job.totals =
+            Some(job.planned_by(scan.items.iter().map(|item| &item.uri))).filter(|totals| totals.files > 0);
+        job.follow(scan);
+        Ok(job)
+    }
+
+    /// What each of `items` writes, copied or moved (`mode`), by URI.
+    ///
+    /// # Errors
+    ///
+    /// Only [`OpsError::Cancelled`].
+    fn measured_items(
+        mode: TransferMode,
+        items: &[&PlannedItem],
+        cancel: &Cancellation,
+    ) -> Result<HashMap<String, TreeTotals>, OpsError> {
+        let mut planned = HashMap::with_capacity(items.len());
         let mut filesystems: HashMap<&str, FilesystemInfo> = HashMap::new();
-        let mut totals = TreeTotals::default();
-        for item in &scan.items {
+        for item in items {
             // Only a move asks: it writes only between file systems.
             let destination = filesystems
                 .entry(item.destination_folder.as_str())
-                .or_insert_with(|| match scan.mode {
+                .or_insert_with(|| match mode {
                     TransferMode::Move => GioNode::new(&item.destination_folder)
                         .filesystem(Some(cancel))
                         .unwrap_or_default(),
                     _ => FilesystemInfo::default(),
                 });
-            let written = written_totals(scan.mode, &GioNode::new(&item.uri), destination, cancel)?;
-            totals = totals.plus(written);
-            job.planned.insert(item.uri.clone(), written);
+            let written = written_totals(mode, &GioNode::new(&item.uri), destination, cancel)?;
+            planned.insert(item.uri.clone(), written);
         }
-        job.totals = Some(totals).filter(|totals| totals.files > 0);
-        Ok(job)
+        Ok(planned)
+    }
+
+    /// What `uris` were measured to write in all.
+    fn planned_by<'u>(&self, uris: impl IntoIterator<Item = &'u String>) -> TreeTotals {
+        uris.into_iter()
+            .filter_map(|uri| self.planned.get(uri))
+            .fold(TreeTotals::default(), |total, item| total.plus(*item))
+    }
+
+    /// Counts the items and steps of `scan`, the plan from now on.
+    fn follow(&mut self, scan: &ConflictScan) {
+        self.all_items = u64::try_from(scan.items.len()).unwrap_or(u64::MAX).max(1);
+        self.several_steps = planned_steps(scan) > 1;
+    }
+
+    /// The items `taken` come after all, as what `again` measured: their
+    /// step had counted their files as done and their bytes as gone.
+    fn take_back(&mut self, taken: &HashSet<String>, again: HashMap<String, TreeTotals>) {
+        let before = self.planned_by(taken);
+        self.planned.retain(|uri, _| !taken.contains(uri));
+        self.files_before = self.files_before.saturating_sub(before.files);
+        let mut totals = self.totals.unwrap_or(TreeTotals {
+            bytes: self.bytes_before,
+            files: self.files_before,
+        });
+        totals.files = totals.files.saturating_sub(before.files);
+        for written in again.values() {
+            totals = totals.plus(*written);
+        }
+        self.totals = Some(totals).filter(|totals| totals.files > 0);
+        self.planned.extend(again);
     }
 
     /// The next step handles `items` planned items, `uris`, after
@@ -776,10 +923,7 @@ impl JobProgress {
     fn start_step(&mut self, items_before: u64, items: u64, uris: &[String]) {
         self.items_before = items_before;
         self.step_items = items;
-        self.step_planned = uris
-            .iter()
-            .filter_map(|uri| self.planned.get(uri))
-            .fold(TreeTotals::default(), |total, item| total.plus(*item));
+        self.step_planned = self.planned_by(uris);
         self.step_bytes = 0;
         self.step_files = 0;
     }
@@ -825,9 +969,9 @@ impl JobProgress {
         }
     }
 
-    /// Makes `report`, the running step's, the whole transfer's, which
-    /// has `all_items` planned items in `several_steps` or one.
-    fn place(&mut self, report: &mut Progress, several_steps: bool, all_items: u64) {
+    /// Makes `report`, the running step's, the whole transfer's.
+    fn place(&mut self, report: &mut Progress) {
+        let several_steps = self.several_steps;
         if let Some(bytes) = report.bytes.as_mut() {
             self.step_bytes = bytes.batch_written;
             if bytes.file_started {
@@ -853,7 +997,7 @@ impl JobProgress {
             )]
             let fraction = (self.items_before as f64
                 + report.fraction.clamp(0.0, 1.0) * self.step_items as f64)
-                / all_items as f64;
+                / self.all_items.max(1) as f64;
             report.fraction = fraction.min(1.0);
         }
         if several_steps {
@@ -1000,6 +1144,8 @@ mod tests {
             totals = totals.plus(item);
         }
         job.totals = Some(totals);
+        job.all_items = items.len() as u64;
+        job.several_steps = true;
         job
     }
 
@@ -1035,7 +1181,7 @@ mod tests {
         job.start_step(0, 2, &free);
         let mut report = written(10);
 
-        job.place(&mut report, true, 3);
+        job.place(&mut report);
         let bytes = report.bytes.unwrap();
         assert_eq!((bytes.batch_written, bytes.batch_size), (10, Some(60)));
         // "b" failed: its 20 bytes never come.
@@ -1044,7 +1190,7 @@ mod tests {
         job.skip("c");
 
         let mut report = written(0);
-        job.place(&mut report, true, 3);
+        job.place(&mut report);
         let bytes = report.bytes.unwrap();
         assert_eq!((bytes.batch_written, bytes.batch_size), (10, Some(10)));
         assert_eq!(report.items, Some(ItemCount { done: 4, total: 4 }));
@@ -1061,13 +1207,13 @@ mod tests {
         job.start_step(0, 1, &["a".to_owned()]);
         let mut report = written(25);
 
-        job.place(&mut report, true, 2);
+        job.place(&mut report);
         let bytes = report.bytes.unwrap();
         assert_eq!((bytes.batch_written, bytes.batch_size), (25, Some(35)));
         job.end_step();
         job.start_step(1, 1, &["b".to_owned()]);
         let mut report = written(5);
-        job.place(&mut report, true, 2);
+        job.place(&mut report);
 
         let bytes = report.bytes.unwrap();
         assert_eq!((bytes.batch_written, bytes.batch_size), (30, Some(35)));

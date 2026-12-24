@@ -14,7 +14,7 @@ use std::time::Duration;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
 use super::commit::commit_replace;
-use super::conflicts::Placement;
+use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
 use super::error::TransferError;
@@ -209,9 +209,11 @@ struct RunState {
 enum ItemOutcome {
     /// Copied, moved, trashed or deleted.
     Done,
-    /// Left alone: its name is taken and the policy is Skip, or it was
-    /// moved into the folder it is already in.
+    /// Left alone: the user left it out, or it was moved into the folder
+    /// it is already in.
     Skipped,
+    /// Left alone: its name is taken and the policy is Skip.
+    NameTaken,
 }
 
 /// A selected item, resolved and inspected without following links.
@@ -617,7 +619,14 @@ impl TransferEngine {
                 break;
             }
             if let Some(journal) = &journal {
-                journal.item_settled(uri, Accounting::checkpoint(&self.byte_counts).written());
+                let written = Accounting::checkpoint(&self.byte_counts).written();
+                // An item whose name was taken meanwhile has not ended: the
+                // user is asked about it next, also after a crash.
+                if state.result.name_taken.last().is_some_and(|taken| taken == uri) {
+                    journal.item_postponed(uri, written);
+                } else {
+                    journal.item_settled(uri, written);
+                }
             }
             // Skipped because the drive written to went away: Windows'
             // "Location is not available", and the run ends.
@@ -795,6 +804,10 @@ impl TransferEngine {
         }
         match outcome {
             Ok(ItemOutcome::Skipped) => result.skipped.push(uri.to_owned()),
+            Ok(ItemOutcome::NameTaken) => {
+                result.skipped.push(uri.to_owned());
+                result.name_taken.push(uri.to_owned());
+            }
             Ok(ItemOutcome::Done) => {
                 result.done.push(uri.to_owned());
                 // A published copy leaves its private folder empty. When it
@@ -1090,16 +1103,18 @@ impl TransferEngine {
         };
         let free = placement.takes_as_free(&name);
         let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
-        let Some(destination) = placed else {
-            return Ok(ItemOutcome::Skipped);
+        let destination = match placed {
+            Place::At(destination) => destination,
+            Place::Itself => return Ok(ItemOutcome::Skipped),
+            Place::NameTaken => return Ok(ItemOutcome::NameTaken),
         };
         let destination = destination.as_ref();
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
         match outcome {
-            // Taken since the folder was listed: skipped, as when it is
+            // Taken since the folder was listed: left alone, as when it is
             // found taken right before. Nothing was overwritten.
             Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
-                Ok(ItemOutcome::Skipped)
+                Ok(ItemOutcome::NameTaken)
             }
             outcome => outcome,
         }
@@ -1175,8 +1190,14 @@ impl TransferEngine {
                         destination: placement.destination_folder.display_name(),
                     }) =>
                 {
-                    let (kept, over) =
-                        self.move_by_copying(placement, selected, destination, batch.cancel, staging)?;
+                    let (kept, over) = self.move_by_copying(
+                        placement,
+                        selected,
+                        destination,
+                        batch.cancel,
+                        staging,
+                        &mut state.result,
+                    )?;
                     replaced = over;
                     // The entries the user skipped stay where they were:
                     // the user's own answer, said nothing more about.
@@ -1191,13 +1212,7 @@ impl TransferEngine {
         } else {
             replaced = self.copy_item(placement, selected, destination, batch.cancel, staging, None)?;
         }
-        state.result.landed.push(Landed {
-            source: selected.uri.clone(),
-            destination: destination.uri(),
-        });
-        if replaced {
-            state.result.overwritten.push(destination.uri());
-        }
+        record_landed(&mut state.result, selected, destination, replaced);
         Ok(ItemOutcome::Done)
     }
 
@@ -1227,7 +1242,9 @@ impl TransferEngine {
     /// the end, so the item is either moved or kept, never half removed by
     /// a late cancellation. Items that appeared in the source during the
     /// copy, or changed after the copy read them, are kept; the answer then
-    /// says where.
+    /// says where. When an original cannot be removed the copy is complete
+    /// all the same: `result` records where it landed, so Undo is about
+    /// this move.
     fn move_by_copying(
         &mut self,
         placement: &Placement,
@@ -1235,6 +1252,7 @@ impl TransferEngine {
         destination: &dyn Node,
         cancel: &Cancellation,
         staging: &mut ItemStaging,
+        result: &mut TransferResult,
     ) -> Result<(Option<String>, bool), TransferError> {
         let mut copied = Vec::new();
         let replaced = self.copy_item(
@@ -1266,6 +1284,10 @@ impl TransferEngine {
         let source = selected.node.as_ref();
         let left_out = self.failures.left_out_sources();
         let kept = remove_copied_source(source, &selected.info, &copied, left_out, self.guard()).map_err(|error| {
+            // Its original may be gone in part, so nothing may take the copy
+            // for a spare one: it is an item that moved, which Undo puts
+            // back or leaves, and never deletes.
+            record_landed(result, selected, destination, replaced);
             TransferError::RecoveryRequired(crate::i18n::format_message("The item was copied to {uri}, but the original could not be removed. Check the copy, then delete the original. {error}", &[("uri", &destination.uri()), ("error", &(error).to_string())]))
         })?;
         Ok((kept.notice(&source.uri()), replaced))
@@ -1408,6 +1430,23 @@ fn merge_check<'a>(installed: Option<&'a WriteGuard>, placement: &Placement) -> 
         return None;
     }
     Some(installed.unwrap_or(&refuse_elevated_merge))
+}
+
+/// Records in `result` that `selected` is now at `destination`, and whether
+/// it `replaced` an item there.
+fn record_landed(
+    result: &mut TransferResult,
+    selected: &SelectedItem,
+    destination: &dyn Node,
+    replaced: bool,
+) {
+    result.landed.push(Landed {
+        source: selected.uri.clone(),
+        destination: destination.uri(),
+    });
+    if replaced {
+        result.overwritten.push(destination.uri());
+    }
 }
 
 /// Refuses a merge into an existing folder written as administrator when

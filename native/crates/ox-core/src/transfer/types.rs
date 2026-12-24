@@ -229,6 +229,10 @@ pub struct TransferResult {
     pub done: Vec<String>,
     /// Source URIs left alone (name taken with Skip, or a move onto itself).
     pub skipped: Vec<String>,
+    /// The items of `skipped` left alone because Skip found their name
+    /// taken, for a caller that found it free before the run and asks
+    /// about it now (OPS-027).
+    pub name_taken: Vec<String>,
     /// User-facing messages, `name: reason`, plus any staging left behind.
     pub errors: Vec<String>,
     /// The user cancelled; later items were not started.
@@ -245,7 +249,8 @@ pub struct TransferResult {
     /// still reported.
     pub presented: Vec<String>,
     /// Where each copied or moved item of `done` is now, in the same
-    /// order, under the name the engine gave it (a Keep both `- Copy`
+    /// order, and each moved item whose copy arrived whole while its
+    /// original could not be removed, under the name the engine gave it (a Keep both `- Copy`
     /// name or a name with unstorable characters replaced). Undo and the
     /// selection after a paste use it (OPS-029, SEL-016).
     pub landed: Vec<Landed>,

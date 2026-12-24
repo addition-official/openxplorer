@@ -544,7 +544,6 @@ fn the_items_without_a_conflict_go_before_the_answers() {
     assert_eq!(fs::read(dst.join("taken.txt")).unwrap(), b"existing");
     assert!(!first.cancelled());
     let outcome = block_on(run_answered_items(
-        &scan,
         &[Resolution::Replace],
         first,
         &context,
@@ -563,6 +562,93 @@ fn the_items_without_a_conflict_go_before_the_answers() {
     assert!(matches!(steps.as_slice(), [UndoRecord::Copy { copies }] if copies.len() == 2));
 }
 
+/// A name another program takes after the check is never skipped unsaid:
+/// the item joins the conflicts, also when there were none before, and the
+/// answer is carried out in the same job, which one Undo reverses. A file
+/// the user chose to skip stays unsaid.
+///
+/// parity: OPS-027, OPS-029
+#[test]
+fn a_name_taken_after_the_check_is_asked_about_with_the_others() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        let names = ["free.txt", "late.txt", "late2.txt", "late3.txt"];
+        for name in names {
+            write(&src.join(name), format!("incoming {name}").as_bytes());
+        }
+        let context = OperationContext::default();
+        let scan = scan(mode, &src, &names, &dst);
+        assert!(!scan.has_conflicts());
+        for name in &names[1..] {
+            write(&dst.join(name), b"another program's");
+        }
+
+        let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
+        let plan = first.plan();
+        assert_eq!(conflict_names(&plan, &src), &names[1..]);
+        assert_eq!(plan.conflicts[0].existing.size, Some(17));
+        let answers = [Resolution::Replace, Resolution::KeepBoth, Resolution::Skip];
+        let outcome = block_on(run_answered_items(&answers, first, &context, |_| {})).expect("the answers");
+
+        assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+        assert_eq!(outcome.result.done.len(), 3);
+        assert_eq!(outcome.result.skipped, [file_uri(&src.join("late3.txt"))]);
+        assert_eq!(fs::read(dst.join("free.txt")).unwrap(), b"incoming free.txt");
+        assert_eq!(fs::read(dst.join("late.txt")).unwrap(), b"incoming late.txt");
+        assert_eq!(fs::read(dst.join("late2.txt")).unwrap(), b"another program's");
+        assert_eq!(
+            fs::read(dst.join("late2 (2).txt")).unwrap(),
+            b"incoming late2.txt"
+        );
+        assert_eq!(fs::read(dst.join("late3.txt")).unwrap(), b"another program's");
+        assert_eq!(fs::read(src.join("late3.txt")).unwrap(), b"incoming late3.txt");
+
+        let record = outcome.undo.expect("one step to undo");
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+        assert!(undone.result.errors.is_empty(), "{:?}", undone.result.errors);
+        for name in names {
+            assert_eq!(
+                fs::read(src.join(name)).unwrap(),
+                format!("incoming {name}").as_bytes()
+            );
+        }
+        for name in &names[1..] {
+            assert_eq!(fs::read(dst.join(name)).unwrap(), b"another program's");
+        }
+        assert!(!dst.join("free.txt").exists() && !dst.join("late2 (2).txt").exists());
+    }
+}
+
+/// A folder of the item's name made after the check: the two merge as
+/// they would have, and only the file taken inside it is asked about.
+///
+/// parity: OPS-026, OPS-027
+#[test]
+fn a_folder_made_after_the_check_merges_and_asks_only_about_its_files() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&src.join("Music/a.txt"), b"a");
+    write(&src.join("Music/b.txt"), b"incoming b");
+    write(&src.join("other.txt"), b"other");
+    let context = OperationContext::default();
+    let scan = scan(TransferMode::Move, &src, &["Music", "other.txt"], &dst);
+    write(&dst.join("Music/b.txt"), b"existing b");
+
+    let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
+    assert_eq!(conflict_names(&first.plan(), &src), ["Music/b.txt"]);
+    assert_eq!(fs::read(dst.join("Music/a.txt")).unwrap(), b"a");
+    assert!(dst.join("other.txt").is_file());
+    let outcome =
+        block_on(run_answered_items(&[Resolution::Skip], first, &context, |_| {})).expect("the answers");
+
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+    assert_eq!(fs::read(dst.join("Music/b.txt")).unwrap(), b"existing b");
+    assert_eq!(fs::read(src.join("Music/b.txt")).unwrap(), b"incoming b");
+    assert!(!src.join("Music/a.txt").exists());
+}
+
 /// Stopping at the question keeps what was copied before it, undoably,
 /// and changes none of the files it asked about.
 ///
@@ -578,7 +664,7 @@ fn stopping_at_the_question_keeps_the_items_copied_before_it() {
     let scan = scan(TransferMode::Copy, &src, &["free.txt", "taken.txt"], &dst);
 
     let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
-    let outcome = first.into_outcome(&scan, &context);
+    let outcome = first.into_outcome(&context);
 
     assert!(outcome.result.cancelled, "nothing to report");
     assert_eq!(fs::read(dst.join("taken.txt")).unwrap(), b"existing");
@@ -637,7 +723,6 @@ fn a_failed_answer_after_the_free_items_still_finishes_the_outcome() {
 
     let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
     let outcome = block_on(run_answered_items(
-        &scan,
         &[Resolution::KeepBoth],
         first,
         &context,
