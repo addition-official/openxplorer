@@ -273,7 +273,7 @@ fn the_settings_tab_edits_its_address_like_a_folder() {
 
     let address = test.window.address_bar();
     assert_eq!(address.mode(), AddressMode::Entry);
-    assert_eq!(address.entry().text().as_str(), "Settings / General");
+    assert_eq!(address.entry().text().as_str(), "Settings/General");
 }
 
 /// Alt+D and Ctrl+L always select the address bar, as Explorer's

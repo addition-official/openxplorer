@@ -62,6 +62,22 @@ pub(super) struct SettingsTabState {
     searches: HashMap<TabId, String>,
 }
 
+/// The page one step below `above` (below Settings itself for `None`)
+/// that `name` names: by its title in the language shown or in English,
+/// or by its key, in any letter case.
+fn settings_page_named(above: Option<SettingsView>, name: &str) -> Option<SettingsView> {
+    let wanted = name.to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    SettingsView::all()
+        .filter(|page| page.parent() == above)
+        .find(|page| {
+            let shown = ox_core::i18n::gettext(page.title()).to_lowercase();
+            shown == wanted || page.title().to_lowercase() == wanted || page.as_str() == wanted
+        })
+}
+
 impl BrowserWindow {
     /// Binds the Settings page to the window's shared state and wires its
     /// window-wide parts: the search box it searches with, the views it
@@ -181,19 +197,45 @@ impl BrowserWindow {
     }
 
     /// The location of Settings or of the page of it that `typed` names,
-    /// as the address bar shows them: "Settings" in English or the
-    /// language shown, or "Settings / Appearance". A folder of that name
-    /// in the current folder still comes first, as for the other places
-    /// (`open_address`).
-    pub(super) fn settings_location_titled(&self, typed: &str) -> Option<String> {
-        if VirtualPlace::from_title(typed) == Some(VirtualPlace::Settings) {
-            return Some(SettingsView::default().uri());
+    /// as the address bar shows them and reads like a folder's path:
+    /// "Settings", "Settings/Appearance", "Settings/Search/Indexed
+    /// folders". Each name is the page's in English or in the language
+    /// shown, or its key, in any letter case; spaces around a slash
+    /// ("Settings / Appearance", as the address read for a while) and a
+    /// slash at the end do not matter. `None` when a name is no page
+    /// there. A folder of that name in the current folder still comes
+    /// first, as for the other places (`open_address`).
+    pub(super) fn settings_location_titled(typed: &str) -> Option<String> {
+        let mut names: Vec<&str> = typed.split('/').map(str::trim).collect();
+        if names.len() > 1 && names.last().is_some_and(|name| name.is_empty()) {
+            names.pop();
         }
-        let wanted = typed.trim().to_lowercase();
-        let locations = self.imp().locations.borrow();
+        let (settings, pages) = names.split_first()?;
+        if VirtualPlace::from_title(settings) != Some(VirtualPlace::Settings) {
+            return None;
+        }
+        let mut view: Option<SettingsView> = None;
+        for name in pages {
+            view = Some(settings_page_named(view, name)?);
+        }
+        Some(view.unwrap_or_default().uri())
+    }
+
+    /// The names of the pages one step below the Settings location
+    /// `folder`, as the address bar's completions offer them after
+    /// "Settings/": each with whether pages are below it in turn, as a
+    /// folder's names come with whether each is a folder.
+    pub(super) fn settings_pages_below(folder: &str) -> Vec<(String, bool)> {
+        let is_settings_itself =
+            ox_core::location::settings_page_keys(folder).is_some_and(|keys| keys.is_empty());
+        let above = SettingsView::from_uri(folder).filter(|_| !is_settings_itself);
         SettingsView::all()
-            .map(SettingsView::uri)
-            .find(|uri| locations.display_location(uri).to_lowercase() == wanted)
+            .filter(|page| page.parent() == above)
+            .map(|page| {
+                let has_pages = SettingsView::all().any(|below| below.parent() == Some(page));
+                (ox_core::i18n::gettext(page.title()), has_pages)
+            })
+            .collect()
     }
 
     /// A tab at Settings: the one in front when it is, else the first.

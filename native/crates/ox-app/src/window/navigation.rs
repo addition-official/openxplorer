@@ -159,7 +159,7 @@ impl BrowserWindow {
         }
         Page::from_title(typed)
             .map(|page| page.uri().to_owned())
-            .or_else(|| self.settings_location_titled(typed))
+            .or_else(|| Self::settings_location_titled(typed))
             .or_else(|| listed_place(VirtualPlace::from_title(typed)))
     }
 
