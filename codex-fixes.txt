@@ -1,3 +1,64 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Codex findings on transfer-honest, odd-names and keyboard-open-click. Reproducing each with a test first, transfer-honest first.
+Codex findings on three pull request branches. All five were right. One new commit per finding, pushed with the owner's approval, no force push, no rebase, no new PR.
+
+New heads:
+- transfer-honest      c2a5bbc6  (bcfa6228 finding 2, c2a5bbc6 finding 1)
+- odd-names            51467040  (552f9b00 finding 3, 51467040 finding 4)
+- keyboard-open-click  7e783677  (finding 5)
+
+Each finding was shown with a test that fails on the old code and passes with the fix. (The added test for Skip and Cancel passed before too: those were never wrong.)
+
+A. transfer-honest
+
+1. Undo of two moved files with one name (P1). Right, and wider than reported.
+   Wrong: after Replace, both moves were kept for one place. Undo put b's contents at a's place, and then could not bring b back.
+   Also wrong, same cause: two folders of one name (a/Album and b/Album). The second merges into the first, and Undo carried b's files back into a's folder. The same happened when Undo of b was blocked by a new file at its old place.
+   Fix: such a job is undone strictly backwards. Each item of its own that the job replaced is remembered by its address in the Recycle Bin, not by "the newest one from this folder".
+   What Undo does now, for two or three items, with and without a file there before:
+   - Setting on (replaced files go to the Recycle Bin): every file is back at its own place with its own contents, also the one that was there before.
+   - Setting off (overwritten): the files that still exist go back. The overwritten ones are named as gone, by the existing message, and nothing is put at their place.
+   - Copy: the copies go away, the file that was there before comes back (setting on). The originals were never touched.
+   - Skip, Keep both and Cancel: only what was moved goes back.
+   - An item that cannot go back keeps the ones that depend on it from moving, so no file gets another one's contents.
+   Redo works after a job with two items. It is not offered when two or more replaced items came from the same place (three items of one name, or two plus a file that was there before), because the Recycle Bin could not tell them apart the next time.
+   Limit: Redo of a copy that was undone within the same second as the copy can bring the other copy, because the Recycle Bin stores whole seconds. The originals are safe.
+
+   New visible text, only when an item inside a moved folder cannot go back:
+     Undo left "Album" in "dst", because an item in it could not go back first.
+   Existing texts that show in more cases now:
+     "report.txt" was replaced, so Undo can't bring back the old file.
+     2 files were replaced, so Undo can't bring back the old files.
+   The new sentence is in the English template. No .po file was edited.
+
+2. Empty source folder left after a move (P2). Right.
+   Wrong: a folder found late inside one already being merged was listed after its parent, so the parent was looked at while the inner folder was still in it.
+   Fix: folders found late go ahead of those known before. Tested one and two levels deep.
+
+B. odd-names
+
+3. Typed name in a folder whose name is not UTF-8 (P2). Right.
+   Fix: the address is joined in its escaped form, so the bytes of the folder are kept: child in file:///tmp/Fold%E9r is file:///tmp/Fold%E9r/child. Also for "..", for names with spaces, and on SMB shares. Control characters in typed text are still refused.
+
+4. Search in such a folder used the index, which leaves it out (P2). Right.
+   Fix: a search in a folder the index cannot hold (name not UTF-8 or with a line break, or inside such a folder) walks the folder.
+   Not changed: a search from a readable folder above still uses the index, so it does not find files inside such a folder.
+
+C. keyboard-open-click
+
+5. Details pane kept an item scrolled away from the pointer (P2). Right.
+   Fix: when the list moves under a resting pointer, the old item is dropped and the pane goes back to the selection. The item that came under the pointer is not followed until the mouse moves. Tested over blank space and over another item, with a selection from the keyboard after it.
+   Seen, not changed: with single-click on, the underline can stay on an item after scrolling until the mouse moves. It never selects the wrong item, because that is checked again before selecting.
+
+No visible text changed on odd-names and keyboard-open-click.
+
+TESTS, all pass
+- transfer-honest: ops_name_conflicts 36 (5 new), ops_transfer 14, ops_undo 13, ops_partial_failures 12, ops_restore_conflicts 16, ops_recycle_bin 18, ops_tab_transfer 20, ops_organizer 3, unit tests of ops and transfer 217.
+  In the running app (X11, release build): a/report.txt and b/report.txt cut from search results, pasted into an empty folder, Replace, then Undo, Redo, Undo. Right contents at each place every time.
+- odd-names: location unit tests 79, app search 99, address and odd-name tests 52.
+- keyboard-open-click: 92 (resting pointer, single click, details pane, preloading), with a real pointer.
+- fmt clean on all three; clippy clean, all targets (ox-core and ox-app; only ox-app on keyboard-open-click, which changes nothing else). i18n check clean on transfer-honest and odd-names. Full suite not run.
+
+Not tested: network shares and a drive that ignores upper and lower case (code only), Wayland for finding 5.
+
+Seen, not changed: "Moving 2 items from a to dst" names only the first folder when the items come from two.
