@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING - round 8 (two findings and a wording); rounds 1 to 7 below are done and pushed
 
 ROUND 7 (one finding, and its class). It was right. Pushed with the owner's approval for the Codex fixes on this branch. One commit, no force push, no new PR. The other branches were left alone.
 
