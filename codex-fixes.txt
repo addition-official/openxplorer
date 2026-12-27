@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING - round 7 (one finding, and its whole class); rounds 1 to 6 below are done and pushed
 
 ROUND 6 (one finding). It was right. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. The other branches were left alone.
 
