@@ -4,3 +4,60 @@ DEB: claude/test-combined-73-deb d18daa20dd2230dfce2c72b1630b55062c0d93f0
   openxplorer_2.1.10+test73_all.deb (io.winspace.Development)
 SHA256: bee3e870034a8774be76466b05e0229fff39780f62d246c1ecbfe0d5d59534c2
 RUN: https://github.com/addition-official/openxplorer/actions/runs/52170280246
+
+MERGED HEADS: test-combined-73 dbef05c1, started from test-combined-72 d5dbffcd. Version: upstream 2685e692 still states 2.1.10 (native/Cargo.toml), so the deb is 2.1.10+test73. The workflow keeps Rust 1.95.0, which is the code's rust-version (1.95); the app built with it here and in Actions.
+1. upstream main 2685e692 (#650, the only new commit; main has nothing newer) -> 00ff24f8: no conflicts.
+2. settings-in-window a6ae741e -> 1b25420c: no conflicts.
+3. transfer-honest c2a5bbc6 -> bb7e1d2b: no conflicts.
+4. odd-names 51467040 -> 3c0f350b: no conflicts.
+5. keyboard-open-click 7e783677 -> e4ccbe04: no conflicts.
+6. error-code-wording 2a3e852d -> 366de869: no conflicts.
+7. archive-delete-wording 2c86f08b -> dbef05c1: no conflicts.
+- Already in deb 72 and unchanged, by merge-base --is-ancestor: search-box-click-away 14d5d594, drag-crash 57b2ddbe, zip-comment 9c5f37e5, open-save-dialog-wording f21c0722.
+- transfer-honest and error-code-wording both change failure_dialog.rs, ops.rs, ops/recycle_bin.rs, ops/results.rs, ops/undo_apply.rs and transfer/item_failure.rs (and the .pot). Git merged them without conflict. Check: every line either branch adds to those six files is in the merged files (transfer-honest 165 lines, error-code-wording 250, none missing), and no line of the touched files occurs more often than in any branch. Both behaviors were then shown working in the real start (a) and (b) below and by the tests.
+- NOTE: transfer-honest moved on after the order, to 2752fe34 (92695225 "fix(undo): tell places apart by the drive, not by lower case", 2752fe34 "fix(undo): keep a copied folder apart from one of another case"). Deb 73 has c2a5bbc6 as asked; those two are not in it.
+
+CHECKS AND TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings: clean. parity, i18n and sync-docs --check pass.
+- ox-core lib (ops::, transfer::, archive::edit, location): 344 passed, 1 failed.
+- ox-core integration (ops_undo, ops_name_conflicts, ops_restore_conflicts, ops_recycle_bin, ops_transfer, ops_partial_failures, ops_odd_names, transfer): 285 of 285 passed.
+- ox-app lib, one process, no crash: 378 passed, 2 failed. Run: window::file_ops (failure dialog and undo), settings_page::, windows_mode, window::settings_tab, window::address_bar; window tests undo_without_recycle_bin, recycle_bin, restore_conflicts, name_conflicts, archives, zip_folder, seven_zip_folder, settings, address_bar, address_input, typed_addresses. The new test deleting_inside_a_zip_asks_the_permanent_delete_question passes.
+- The 3 failures are the ones that also failed on upstream 2.1.10 itself and on deb 69 (checked for deb 70). They need a file that cannot be written, and this container runs the tests as root: archive::edit::tests::encrypted_rar_iso_and_remote_archives_are_refused ("!can_edit_archive" of a read-only file), window::tests::zip_folder::a_zip_opens_in_the_tab_like_a_folder and the_menus_inside_a_zip_are_short ("a ZIP is read-only").
+- Real start under Xvfb, as a regular user in a throwaway session with fresh settings, the built dev binary, real X key presses and clicks (xdotool), fictional files under ~/Demo:
+  (a) PASS. Deleted Notes.txt ("old notes") with Delete: it went to the Recycle Bin. A new Notes.txt ("newer notes") made in its place, then Ctrl+Z: the window "Replace or Skip Files" appeared, "Moving 1 item to Demo", "The destination already has a file named "Notes.txt"", rows Replace the file in the destination, Skip this file, Compare info for both files. Replace: Notes.txt holds "old notes" again; the newer one is in the Recycle Bin (default "move the old one to the Recycle Bin").
+  (b) PASS. Reports/a/report.txt ("report from a") and Reports/b/report.txt ("report from b") selected together in search results for "report", Ctrl+X, pasted into the empty Reports/c: the first moved, the second was asked about in the same job ("Moving 2 items from a to c", "The destination already has a file named "report.txt""). Replace: c/report.txt held b's text, a's file in the Recycle Bin. Ctrl+Z: a/report.txt holds "report from a" and b/report.txt "report from b" again, c is empty, and a's file is out of the Recycle Bin again. No message, as nothing was overwritten past recovery.
+  (c) PASS. Ctrl+, then typing "zoom" without clicking: the letters went to the search box, which showed "1 matching setting": Appearance, Theme and text, Text size.
+  (d) PASS. comment.zip opened in the tab, inside.txt selected, Delete: dialog "Delete File", "Are you sure you want to permanently delete this file?", Yes and No. Yes: the ZIP holds only other.txt and still has its comment.
+  - No critical; the app was alive at the end and stopped cleanly.
+  - Seen in the log, not from these merges (no stylesheet changed since deb 72): Gtk-WARNING "Theme parser error: <data>:474:85-91: Junk at end of value for background-position", most likely navigation.css's "background-position: right 4px center", a form GTK does not read.
+  - Seen, small: the header of step (b)'s question said "from a" for items from a and b.
+
+IDENTITY AND SAFETY: the 61 commits on top of upstream main 2685e692 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers; no image or other binary added; no .po file changed by this branch. native/packaging is identical to upstream (install script unchanged; a record of "off" stays off; password-free updates never turned on). The Actions run checked the package for Windows icon, font and program files: none.
+
+VISIBLE CHANGES SINCE DEB 72 (plain words):
+From upstream (#650; mostly test and CI work):
+- A tab goes back to where it was scrolled once its list is long enough, and keeps that place while the list settles or only the view changes.
+- Starting OpenXplorer while another copy is just starting is no longer taken for an old copy, and an operation's message is kept.
+- Windows are told about a saved setting only when no newer choice is waiting to be saved.
+From the fork branches:
+- Undo of a move that replaced one of its own items (transfer-honest c2a5bbc6): two selected files of one name moved together with Replace, or folders of one name merged in one job, are undone strictly backwards, so each item goes back to its own place with its own contents; what the move replaced comes back from the Recycle Bin; an item it overwrote is named by Undo as gone; when an item cannot go back, the ones that depend on it stay where they are, and Undo says so. A folder that appeared late inside a folder being merged no longer leaves an empty source folder behind.
+- Error messages (error-code-wording): "An unexpected error is keeping you from ..." and its advice to search for the error code now show only above a line that has an error code; otherwise the dialog says only what could not be done and why ("The file could not be moved." and so on). Undo of a rename that fails says "renamed", not "moved". Undo of a delete whose name is taken again asks "Replace or Skip Files", as Restore in the Recycle Bin does; Cancel there changes nothing and keeps the step to undo. An item gone from the Recycle Bin no longer reads "This is no longer located in ."
+- Delete inside an archive (archive-delete-wording): Delete on an item inside a ZIP, TAR or 7z asks the same question as every permanent delete, "Delete File" / "Are you sure you want to permanently delete this file?" (or "...this folder?", or "...these {count} items?" under "Delete Multiple Items"), instead of "Remove 1 item from comment.zip? This cannot be undone." under "Delete Item".
+- Settings (settings-in-window a6ae741e): typing right after Ctrl+, searches the settings; F6 and Shift+F6 stop on the Settings page; a Settings tab moved to another window keeps its Back and Forward history; while typing "Settings/" in a folder on a share or device, a folder there named Settings comes first, as on Enter, without the address bar waiting.
+- odd-names 51467040 and keyboard-open-click 7e783677: nothing new to see beyond deb 72 (they bring upstream main and its fixes into those branches).
+
+NEW TEXT SINCE DEB 72, word for word (from the message template):
+- "The file could not be copied."
+- "The file could not be deleted."
+- "The file could not be moved."
+- "The file could not be renamed."
+- "The folder could not be copied."
+- "The folder could not be deleted."
+- "The folder could not be moved."
+- "The folder could not be renamed."
+- "Undo left “{name}” in “{folder}”, because an item in it could not go back first."
+Removed: "Delete Item" and "Remove {count} item from {archive}? This cannot be undone." (the archive delete question now uses the existing permanent-delete texts).
+
+OPEN QUESTIONS:
+- transfer-honest has two newer undo fixes (92695225, 2752fe34) not in deb 73. Take them in deb 74?
+- The fork's main still installs Rust 1.92.0 in its workflow; test branches carry the 1.95.0 fix.
