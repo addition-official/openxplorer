@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING - round 2 (six more findings); round 1 below is done and pushed
 
 Codex findings on three pull request branches. All five were right. One new commit per finding, pushed with the owner's approval, no force push, no rebase, no new PR.
 
