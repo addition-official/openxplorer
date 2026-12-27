@@ -1,9 +1,52 @@
-STATUS: RUNNING
-
-Working on the three review findings on c489f46d. The report below is the previous one.
-
----- previous report ----
 STATUS: DONE
+
+Branch: settings-in-window (fork), head bdcfec6543ad2dedebe47566ca1672b21d0bf22a
+Three new commits on top of c489f46d, one per finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream. No picture committed.
+
+==== FOURTH REVIEW ROUND, ON c489f46d ====
+
+FOR THE deb 74 TEST: finding 2 is fixed (e290908e). Finding 1's visible symptom did not occur here even before the fix, see below.
+
+1. (P2) Status bar in a window made for a moved Settings tab  ->  b461cb61
+   What is right in the finding: the cause. Before the new window is on screen, shows_settings() answered "no", because it asked whether the page is drawn. A new test shows it: on c489f46d it failed at "Settings, before the window is on screen".
+   What I could NOT reproduce: the visible result. On c489f46d, by real input (Ctrl+, , Appearance, right-click the tab > Move tab to new window) the new window showed Settings WITHOUT status bar and command bar, and a test of the final state passed as well. Something later in presenting the window fits the bars again. So in my container the user would not have seen file counts there; on another desktop the order of events may differ, which is reason enough to fix the cause.
+   Fix: window/settings_tab.rs, shows_settings() reads the page's own visible flag (set for the tab in front), not whether it is drawn.
+   Other uses of is_visible() that decide whether Settings is shown, as asked: one more, shows_settings_column() in window/settings_column.rs (the column's slot); changed the same way. All other code asks shows_settings() (16 callers: status bar, search box, focus regions, typing, shortcuts, help, tab order), so they are covered by the one change. The two remaining is_visible() calls near Settings are about the one-time tip and the search box being on screen, and are right as they are.
+   Test: window::tab_moves::tests::a_window_made_for_a_moved_settings_tab_has_no_file_bars. It checks Settings, no status bar, no command bar and the column both before the new window is on screen and after it is presented. Failed first, passes now.
+
+2. (P2) "Settings" typed on Settings ignored a real folder  ->  e290908e
+   Wrong: as described. At Settings/General the title "Settings" leads to the place already shown, which counted as "unchanged address" and returned before the folder was looked for.
+   Fix: window/activation.rs. On a page of Settings only its whole shown address ("Settings/General", any case, spaces or a slash at the end allowed) is the unchanged one. "Settings" alone goes on: a folder called Settings in the home folder opens (on a page, typed names start at the home folder, as the completions do); without such a folder it leads to Settings/General as before. Other places (Home, This PC, ...) are untouched.
+   Failing-first test: window::tests::settings::settings_typed_on_settings_opens_a_folder_called_settings_in_the_home_folder (the shown address entered as it is stays put; with the folder, "Settings" opens it). Before: timed out waiting for the folder.
+   Real input after the fix (throwaway home with a folder called Settings):
+     at Settings/General, "Settings/General" + Enter  -> stays at Settings/General
+     at Settings/General, "Settings" + Enter          -> ~/Settings
+     at Settings/About,   "Settings" + Enter          -> ~/Settings (this already worked)
+     folder removed: "Settings" at Settings/About     -> Settings/General
+     folder removed: "Settings" at Settings/General   -> Settings/General
+
+3. (P2) The tour capture's Settings scene  ->  bdcfec65
+   Wrong: as described, and it was my own change from the first round: the scene pointed at the Home row of the navigation pane, which the column of categories has replaced since.
+   Shown failing first by running the tool's Settings scene in my container (output redirected to a scratch folder, nothing written into the repository): "CaptureError settings: the app reported no control “Home”."
+   Fix: tools/capture-native-tour.py, the scene points at the Back button (reported by the app as button "Back to Home", tooltip "Back to Home"), which leads to the folder shown before, with the label "Back to Home". That is the only new text, and it is in the tour's scene data, not in the app.
+   After the fix the same run captures settings-light.png and settings-dark.png and writes the scene with one hotspot: label "Back to Home", goes to "home", at x 13, y 49, 34 x 34. The tool has no unit tests in the repository; python3 -m py_compile passes.
+   NOT done, on purpose: no picture and no scenes.json is committed; the website's tour still shows the old Settings. Only the Settings scene was run, not the whole tour.
+   One thing I saw in the captured picture, for your decision, not changed: the one-time tip "Search has moved here." is in it, because the capture's demo profile already has a settings file and so counts as a profile that used the earlier Settings. A newly captured tour picture would show that tip.
+
+CHANGED VISIBLE TEXT IN THE APP
+None. The message template is unchanged.
+
+CHECKS RUN ON bdcfec65
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py
+PASS  python3 native/tools/i18n.py check
+PASS  python3 tools/sync-docs.py (no change)
+PASS  ox-app tests of the touched modules (settings, accessibility, session, navigation, activation, tab moves, tab commands, address bar, typed addresses, status bar and explorer options, breakpoints, focus regions, screen reader), single-threaded in check.py's isolation, accessibility bus required: 465 passed, 0 failed, 1 ignored (by the project itself).
+PASS  Real input for findings 1 and 2; the tool's own run for finding 3.
+NOT RUN  The full test suite and native/tools/check.py as a whole. The whole tour capture. 2x, light theme, a real desktop. clippy ran on the final tree, not on each commit separately.
+
+==== EARLIER REPORTS (c489f46d and before) ====
 
 Branch: settings-in-window (fork), head c489f46d910cf24b252d67d812aa8832c47df45f
 Three new commits on top of 7d150d68, one per finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream.
