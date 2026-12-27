@@ -1,3 +1,8 @@
+STATUS: RUNNING
+
+Merging upstream main 2685e692 into the branch (deb 72). The report below is the previous one.
+
+---- previous report ----
 DONE
 
 Branch: settings-in-window (fork), head 5fee5e8766ddb44c34ca337096e65c8592bb8226

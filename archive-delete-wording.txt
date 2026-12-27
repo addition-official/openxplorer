@@ -1,0 +1,3 @@
+STATUS: RUNNING
+
+New branch archive-delete-wording from upstream main 2685e692; not started yet (the merge of settings-in-window comes first).
