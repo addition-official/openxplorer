@@ -1,0 +1,15 @@
+STATUS: RUNNING - waiting for new heads
+Held at the PC manager's request: transfer-honest and settings-in-window get one more round of fixes; their new heads will be sent.
+
+So far, local only (not pushed, so no Actions run and no deb yet):
+- test-combined-74 2aaa8c4c, started from test-combined-73 dbef05c1. Upstream main still 2685e692 (2.1.10), nothing to merge.
+- settings-in-window c489f46d -> cab423b4: no conflicts.
+- transfer-honest fedcabfb -> 001d3d9d: no conflicts.
+- odd-names cef8ece3 -> 75bd31f2: one conflict, ox-core location/display.rs, import lines only (settings-in-window's settings_page_keys, settings_page_uri and odd-names' has_control_character, quote_component); both kept.
+- keyboard-open-click e6f8b679 -> 2aaa8c4c: no conflicts.
+- In dbef05c1 already and unchanged (merge-base): error-code-wording 2a3e852d, archive-delete-wording 2c86f08b, search-box-click-away 14d5d594, drag-crash 57b2ddbe, zip-comment 9c5f37e5, open-save-dialog-wording f21c0722.
+- transfer-honest and error-code-wording share 6 files: every line either adds is in the result (181 and 250 lines, none missing); no line doubled by the merge (zip_folder.rs has one new test from odd-names and one from archive-delete-wording, 32 distinct tests).
+- fmt, clippy -D warnings, parity, i18n and sync-docs: clean. Tests and the real start will be run on the final heads.
+- No text changed since deb 73.
+
+When the new heads arrive they are merged on top of these, then tests, real start (a) to (f), push and deb, and this file gets the full report.
