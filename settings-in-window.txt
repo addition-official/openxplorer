@@ -1,9 +1,54 @@
-STATUS: RUNNING
-
-Working on the four review findings on 28b836ed (upstream PR 665). The report below is the previous one.
-
----- previous report ----
 STATUS: DONE
+
+Branch: settings-in-window (fork), head a6ae741ee391a7e197cce071a3f614df80561c44
+Four new commits on top of 28b836ed, one per review finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream, no pull request action by me.
+
+==== REVIEW FINDINGS ON 28b836ed (upstream PR 665) ====
+
+All four findings are correct. Findings 1, 2 and 4 were first shown with a new test that failed on 28b836ed (run before any fix: 0 passed, 3 failed), and by real input on the unfixed app for 1 and 2. Finding 3 could not be shown failing first, see there.
+
+1. (P1) F6 skipped the Settings page  ->  ce006634
+   Wrong: from the column of categories, F6 went straight to the tab strip, and Shift+F6 from the tab strip went straight to the column. The page takes the keyboard itself when no control in it has it; the check asked only for "something inside the page", and a widget is not inside itself.
+   Fix: window/focus_regions.rs accepts the page itself as well.
+   Failing-first test: window::tests::settings::f6_stops_on_the_settings_page. Before: F6 five times gave Tabs, Address, Search, Sidebar, Tabs. After: Files (the page), Tabs, Address, Search, Sidebar; Shift+F6 five times: Search, Address, Tabs, Files, Sidebar.
+   Real input after the fix: Ctrl+, then F6 then Tab lands on the first control of the page; Shift+F6 returns to the marked category; F6 twice from the column reaches the tab strip.
+
+2. (P1) Ctrl+, then typing did not search  ->  b9159eb0
+   Wrong: exactly as described. The keyboard is in the column, outside the page, so the search box's key capture did not see the keys, and the window's typing rule leaves Settings out. Real input on the unfixed app: Ctrl+, then "zoom" changed nothing.
+   Fix: window/settings_column.rs. A character typed in the column (a letter, digit or sign) is handed to the search box, which searches and takes the keyboard for the rest. Space, Enter, the arrow keys, Escape and Tab are not touched; keys with Ctrl, Alt or Super are not touched.
+   Failing-first test, by real key events: settings_page::tests::typing_in_the_column_of_categories_searches_the_settings (Down still only moves; then z, o, o, m gives the search "zoom" with the keyboard in the search box).
+   Real input after the fix: Ctrl+, then "zoom" shows "1 matching setting"; Escape ends the search; Down, Down, Enter opens Menus & shortcuts with the keyboard staying on it; Tab goes into the page.
+
+3. (P2) A folder named Settings on a share  ->  c78a3b4f
+   Wrong: as described. The check used the local path, which a share or device does not have, so there "Settings/" offered the categories although Enter opens the folder.
+   Fix: window/address_completion.rs. A folder on this PC is still checked directly. Any other location is asked of GIO asynchronously (the same query Enter uses); the window is never blocked. Until the answer comes only the typed-history entries are offered. When it comes, the address is completed again for whatever text is in the bar at that moment, and an answer is used only for the folder it was asked about, so an answer never completes a text that has changed meanwhile. The answer is kept while the address is being edited (no new query per key) and dropped when editing ends; a query still running is cancelled then or when another folder is asked about. A location that cannot be read counts as "no folder".
+   Test: window::tests::address_input::a_folder_that_is_not_on_this_pc_is_asked_about_without_waiting. It uses the app's built-in icon resources as a location without a local path: the first call answers "not known yet", a second call does not ask again, then the answer arrives: a folder yes, a file no, a missing "Settings" no.
+   NOT tested: a real SMB share or device (none in this container), and the whole path from typing "Settings/" on such a location to the list on screen. For the same reason this one has no failing-first test: the test exercises the new question itself. On this PC the behavior is unchanged (the earlier real-input capture "real folder first" still applies; the local branch of the code is the same check as before).
+
+4. (P2) A moved Settings tab lost its history  ->  a6ae741e
+   Wrong: as described. A tab at Settings was not moved; the destination window opened Settings anew at that page.
+   Fix: window/tab_moves.rs. A tab at Settings now moves like any other tab, with its history. It also carries the mark "opened only for Settings", so session restore leaves it out in the new window as it did in the old one. The special function receive_settings_tab is removed.
+   Consequence to know: moving a Settings tab into a window that already has a Settings tab gives that window two tabs at Settings (before, the existing one was shown at the moved page and the moved tab disappeared). Two tabs at Settings were already possible by typing "Settings" in a second tab. A settings search typed in the moved tab is not carried over.
+   Failing-first test: window::tab_moves::tests::a_settings_tab_moved_to_a_new_window_keeps_its_history. Before: the new window's history held only Appearance. After: folder, General, Appearance; Back enabled.
+   Real input after the fix: Ctrl+, from Documents, click Appearance, right-click the tab > "Move tab to new window": the new window shows Appearance; Back gives General, Back again gives Documents, Forward gives General.
+
+CHANGED VISIBLE TEXT
+None. No message added, changed or removed; the message template is unchanged (tools/i18n.py extract leaves it as it was).
+
+CHECKS RUN ON a6ae741e
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py
+PASS  python3 native/tools/i18n.py check
+PASS  The four new tests: 4 passed.
+PASS  ox-app tests of the touched modules (settings, address bar and completion, accessibility with the F6 tests, tab moves, tab sessions, session restore, typed addresses, split view, focus, navigation, window-wide typing, dialog focus), single-threaded in check.py's isolation: 465 passed, 0 failed, 1 ignored (ignored by the project itself).
+PASS  Real input (xdotool on Xvfb, 1x, dark, throwaway home) for findings 1, 2 and 4, as listed above.
+NOT RUN  The full test suite and native/tools/check.py as a whole. Finding 3 on a real share. 2x, light theme, a real desktop, a screen reader. clippy was run on the final tree, not on each of the four commits separately.
+
+FOR THE PR TEXT
+The validation section of the draft below can add: "four review findings fixed with one test each (F6 on the Settings page, typing from the categories column, a folder named Settings on a location without a local path, the history of a moved Settings tab); touched-module tests 465 passed". The behavior section needs one changed sentence: a Settings tab moved to another window keeps its history like any tab.
+
+==== EARLIER REPORTS (28b836ed and before) ====
 
 Branch: settings-in-window (fork), head 28b836edeac7ac5405f9ef107bb728fc713c2ec4
 This is an ordinary merge commit (parents 5fee5e87 and upstream main 2685e692). No rebase, no force push. Author and committer addition-official, no trailers. No pull request opened by me. No .po file edited.
