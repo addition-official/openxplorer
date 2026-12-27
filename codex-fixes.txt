@@ -1,5 +1,43 @@
-STATUS: RUNNING - round 3 (five more findings); rounds 1 and 2 below are done and pushed
+STATUS: DONE
 
+ROUND 3 (five findings). All five were right. Pushed with the owner's approval for the Codex fixes on these branches. No force push, no new PR. keyboard-open-click was left alone (e6f8b679).
+
+New heads:
+- transfer-honest  f7e0b5b3  (finding 1)
+- odd-names        cef8ece3  (cef8ece3 finding 2, a846f635 finding 3, 63957539 finding 4, 281cf8a4 finding 5)
+
+A. transfer-honest
+
+1. Redo after such an Undo could take a new file (P1). Right.
+   Change: no Redo any more for jobs whose items replaced each other or merged into each other. Undo works as before. About 40 lines that only served this Redo are gone. The limit of round 1 ("undone within the same second") is gone with them.
+   All other jobs keep their Redo.
+
+B. odd-names
+
+2. Shown text can be the real name of another folder (P2). Right.
+   Change: the simplest of the two suggestions. Where a path cannot be typed, fields show its escaped address, which names nothing else. The lookup of round 2, which tried to find out what a shown text meant, is removed.
+3. Address bar, Extract all and Create archive in a folder with a line break (P2). Right. Same rule, so the unchanged text works, and a changed file name too. Also inside a ZIP there. Typed paths keep their strict rules.
+4. Restore a copy into such a folder (P2). Right. Still refused inside a snapshot or backup folder.
+5. Going to such a folder on a share that is not mounted (P2). Right.
+   The check against a real Samba share showed that accepting the address is not enough: GVfs refuses to mount a share by way of such a path. The nearest folder with a readable address is mounted now.
+   Limit outside the app: GVfs itself cannot list a folder with a line break in its name on that share ("Invalid argument", also with gio list). The share is mounted and the app says the location is unavailable.
+
+VISIBLE TEXTS
+No sentence is new or changed. In a folder whose name is not UTF-8 or holds a line break, fields and the address bar while editing show for example:
+  file:///tmp/Fold%E9r/Plan.zip     (Create archive; before: /tmp/Fold?r/Plan.zip with the replacement character)
+  smb://nas/work/two%0Alines        (address bar; before: the path with a real line break)
+Not shown any more in dialogs and the address bar (it was added there in round 2):
+  This name contains characters that can't be read. Rename it, then try again.
+
+TESTS
+Findings 1 and 3 to 5: a test that fails on the old code and passes now. Finding 2: a test of the new text for both folders side by side. Its old behavior was read from the code, because the same test stopped earlier on the old code.
+- transfer-honest: ops_name_conflicts 38, ops_transfer 14, ops_undo 13, ops_partial_failures 12, ops_restore_conflicts 16, ops_recycle_bin 18, unit tests of ops and transfer 219. All pass. 604 more random jobs on a normal drive, none wrong.
+- odd-names: core unit tests 400 (location, network, versions, session, entry), versions_protection 12, ops_odd_names 5, location_javascript 12: all pass. App 272 (ZIP, archives, compress, address, opening, organizer): 268 pass; the same 4 as in round 2 need an installed app that opens ZIPs.
+- In the running app with a Samba share: the unmounted share asks for the sign-in and is mounted when smb://127.0.0.1/Media/two%0Alines is entered (before the last change it stayed unmounted). An ordinary folder on it opens as before. While editing, the address bar shows the escaped address.
+- fmt, clippy, i18n and parity clean on both.
+Not tested: a real Windows server or NAS, Wayland.
+
+----------------------------------------------------------------
 ROUND 2 (six findings). All six were right. Pushed with the owner's approval for the Codex fixes on these branches. No force push, no new PR.
 
 New heads:
@@ -30,7 +68,7 @@ B. odd-names
 
 Search through all strict normalise calls (about 60 outside tests):
    Fixed, and worse than reported:
-   - Dialogs that show the folder as text (Extract all, Create archive, Restore a copy) and an edited address took "Fold?r" with the replacement character for a real name. Extract all then made a second folder of that name beside the real one. The shown text now stands for the one item that shows so. Two that show the same are refused.
+   - Dialogs that show the folder as text took "Fold?r" with the replacement character for a real name. (CORRECTED in round 3: this was Create archive and the folder pickers. Extract all only refused such a folder; it did not make a second one.) The shown text now stands for the one item that shows so. Two that show the same are refused.
    Fixed:
    - Show in folder from another app; a recent item on a share; drives whose own folder has such a name; Eject; the tabs of a drive that was renamed.
    Left strict on purpose:
