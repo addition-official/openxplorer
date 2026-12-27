@@ -1,4 +1,10 @@
-STATUS: RUNNING - waiting for new heads
+STATUS: DONE (deb ready; built by GitHub Actions)
+HEAD: test-combined-74 985b8da32549eda896c488d99f02012f8ac401a3
+DEB: claude/test-combined-74-deb 3513d1861acc77937a01ac48e0ae9496043b49e1
+  openxplorer_2.1.10+test74_all.deb (io.winspace.Development)
+SHA256: 3ff291b093d47a694691720ad66bccaf49d0e9ffa3bf9de6e048fa9babb16b44
+RUN: https://github.com/addition-official/openxplorer/actions/runs/52184647970
+
 Held at the PC manager's request: transfer-honest and settings-in-window get one more round of fixes; their new heads will be sent.
 
 So far, local only (not pushed, so no Actions run and no deb yet):
