@@ -1401,6 +1401,9 @@ fn undo_separates_folders_of_one_job_that_merged() {
                 assert_eq!(record.overwritten().len(), 1, "{case}");
             }
             assert_eq!(contents(&src), expected, "{case}");
+            if mode == TransferMode::Move {
+                assert!(undone.inverse.is_none(), "{case}: no Redo");
+            }
             assert!(contents(&dst).is_empty(), "{case}: {:?}", contents(&dst));
         }
     }
@@ -1686,6 +1689,48 @@ fn a_file_chosen_with_its_folder_is_never_left_out_when_the_folder_merges_late()
                     undone.result.errors
                 );
                 assert_eq!((contents(&src), contents(&dst)), (before, dst_before), "{case}");
+            }
+        }
+    }
+}
+
+/// With replaced files going to the Recycle Bin, Replace overwrites nothing
+/// for good when what it finds is no longer what the user was asked about:
+/// two folders by then keep their files, and it is said; an item that is
+/// gone makes room.
+///
+/// parity: OPS-028
+#[test]
+fn replace_overwrites_nothing_when_the_items_changed_since_the_question() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        for became_folders in [true, false] {
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            write(&src.join("Plan"), b"new");
+            write(&dst.join("Plan"), b"old");
+            let context = OperationContext::default();
+            let scan = scan(mode, &src, &["Plan"], &dst);
+            let first = block_on(run_free_items(&scan, &context, |_| {})).expect("the free items");
+            assert_eq!(first.plan().conflicts.len(), 1);
+            fs::remove_file(dst.join("Plan")).unwrap();
+            if became_folders {
+                fs::remove_file(src.join("Plan")).unwrap();
+                write(&src.join("Plan/inside.txt"), b"new inside");
+                write(&dst.join("Plan/inside.txt"), b"old inside");
+            }
+
+            let answered = run_answered_items(&[Resolution::Replace], first, &context, |_| {});
+            let outcome = block_on(answered).expect("the answer");
+
+            if became_folders {
+                assert_eq!(fs::read(dst.join("Plan/inside.txt")).unwrap(), b"old inside");
+                assert_eq!(fs::read(src.join("Plan/inside.txt")).unwrap(), b"new inside");
+                let said = "Plan: An item named “Plan” already exists. Nothing was overwritten.";
+                assert_eq!(outcome.result.errors, [said], "{mode:?}");
+            } else {
+                assert_eq!(fs::read(dst.join("Plan")).unwrap(), b"new", "{mode:?}");
+                assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
             }
         }
     }
