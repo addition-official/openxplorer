@@ -1,3 +1,8 @@
+STATUS: RUNNING
+
+Working on the four review findings on 28b836ed (upstream PR 665). The report below is the previous one.
+
+---- previous report ----
 STATUS: DONE
 
 Branch: settings-in-window (fork), head 28b836edeac7ac5405f9ef107bb728fc713c2ec4
