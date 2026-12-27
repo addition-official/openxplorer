@@ -1,9 +1,80 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Merging upstream main 2685e692 into the branch (deb 72). The report below is the previous one.
+Branch: settings-in-window (fork), head 28b836edeac7ac5405f9ef107bb728fc713c2ec4
+This is an ordinary merge commit (parents 5fee5e87 and upstream main 2685e692). No rebase, no force push. Author and committer addition-official, no trailers. No pull request opened by me. No .po file edited.
 
----- previous report ----
-DONE
+==== 28b836ed: UPSTREAM MAIN MERGED (deb 72, task 1) ====
+
+THE MERGE
+- One conflict, as in your trial: the generated apps/web/public/assets/markdown.json. Resolved by taking upstream's file and running python3 tools/sync-docs.py, which wrote it again from apps/web/lib/docs.json.
+- Nothing else changed: the branch differs from upstream main in exactly the same 56 files as it differed from its old base before the merge (compared by script). After the merge, tools/sync-docs.py and native/tools/i18n.py extract leave the tree unchanged.
+
+CHECKS RUN ON THE MERGED TREE
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py
+PASS  python3 native/tools/i18n.py check
+PASS  python3 tools/sync-docs.py (no change)
+PASS  ox-app tests of settings, the settings tab, the address bar and completion, navigation, activation, typed addresses, location view, crumbs, locations, session restore, focus regions and the search box, single-threaded in check.py's isolation: 407 passed, 0 failed, 0 crashed. (The one failure and two crashes reported in earlier rounds are gone with upstream's newer main.)
+PASS  ox-core: location tests 79 passed, settings tests 174 passed.
+PASS  Real input on Xvfb, 1x, dark, merged build: the nine categories keep the column edge (x=219), the content edges (290 to 1097), the address bar start and the search box at the same pixels; the 13 address spellings of the last report give the same results (12 open the page, "Settings/Nope" gives the message).
+NOT RUN  The full test suite and python3 native/tools/check.py as a whole. 2x, light theme, a real desktop, a screen reader were not repeated after the merge.
+
+DRAFT PULL REQUEST TEXT (whole branch as it is now)
+
+Title:
+feat(settings): Show Settings as a page of the browsing window with its categories at the left
+
+Body:
+Model: <to be filled in by whoever opens the pull request>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Settings replaced the whole window: the navigation row, the address bar and the search box went away, the page had a search field and a "Back to files" link of its own, and Back, Forward and the address bar did not apply to it.
+
+Settings is now a location of the browsing window, shown the way Windows 11 File Explorer shows Control Panel:
+
+- The navigation row stays. The page takes the place of the file list and the details pane; the command bar and the status bar hide, because their commands are about files.
+- Each category is a location below Settings (`ox:settings/appearance`), and a page that a row opens is one step below that (`ox:settings/search/indexed-folders`). The breadcrumbs read Settings > Appearance. Settings has no page of its own above the categories: it opens at General, and `ox:settings`, `settings:` and the Settings crumb lead to General.
+- The nine categories are listed in a column in the navigation pane's slot, at that pane's width, from the moment Settings opens and on every page, search results included, also while the navigation pane is hidden for folders. Choosing a category changes only the page beside the column. A click or Enter opens a category, the arrow keys only move, and Tab leaves the column for the page. The navigation pane returns as it was when the tab shows a folder again.
+- Back and Forward step through the pages visited and then to the folder shown before, which replaces "Back to files". Up goes from a page that a row opens to its category and is disabled on a category.
+- The address reads like a folder's path in edit mode, `Settings/Search/Indexed folders`, and is read back in any letter case, with or without spaces around a slash, with a slash at the end, and as `ox:settings/...`. Typing `Settings` opens it in the current tab; a folder of that name in the current folder still comes first. While typing, `Settings/` offers the categories and `Settings/Search/` the pages below Search. A wrong page name gets the same message as a wrong folder name. The chevron after the Settings crumb lists the categories.
+- The search box of the navigation row searches the settings while Settings is shown; its placeholder is "Search Settings". The page's own search field is removed. A Settings tab left for another tab shows its search again when it comes back.
+- Ctrl+,, the gear and `win.default-file-explorer` still open Settings in a tab of its own and show an open Settings tab again instead of opening a second one.
+- The first time Settings opens in a profile that used the earlier Settings, a one-time tip at the search box says "Search has moved here." It closes with its button, Escape, a use of the search box, or on leaving Settings, and a new profile never sees it.
+- Session restore: a folder's tab that is at Settings comes back at its folder, and a tab opened only for Settings is not restored, as before. Split view, indexing and file shortcuts keep excluding Settings.
+
+No setting was added. Keeping the old whole-window layout as an option would mean keeping a second search field, a second way back and a second focus model alive, and testing both.
+
+## Validation
+
+Run on this branch after merging upstream main 2685e692:
+
+- `cargo fmt --all --check`: pass.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: pass.
+- `python3 native/parity/check.py`: pass.
+- `python3 native/tools/i18n.py check`: pass.
+- `python3 tools/sync-docs.py`: no change.
+- ox-app unit tests filtered to the touched modules (settings, settings tab, address bar and completion, navigation, activation, typed addresses, location view, crumbs, locations, session restore, focus regions, search box), single-threaded under Xvfb in the isolation `native/tools/check.py` uses: 407 passed, 0 failed.
+- ox-core unit tests: `location::` 79 passed, `settings::` 174 passed.
+- Real keyboard and pointer input (xdotool) on Xvfb with a throwaway home of fictional folders, 1x, dark: the column, title and content keep the same pixel positions across all nine categories; 13 spellings of a Settings address were typed and gave the expected page or message.
+
+Run on earlier heads of the branch and not repeated after the merge: the same position measurement in light and in a 1920 px wide window; Back, Forward, Up, the crumb and chevron menus, middle-click and Ctrl+click on a crumb, the one-time tip, session restore after closing and after killing the app; captures at 2x.
+
+Not run: the full test suite and `python3 native/tools/check.py` as a whole; a real desktop session with a window manager or Wayland compositor; a screen reader; languages other than English; dragging a crumb by real input.
+
+## Compatibility and release impact
+
+- Persisted data: one new per-computer preference, `settingsSearchHintSeen`, records that the one-time tip was shown or is not needed. Saved sessions and tab histories that hold `ox:settings` keep working and show General. No `winspace` path, DBus ID, keyring schema or MIME handler changes.
+- Messages: the template gains "Search has moved here." and loses "Back to files", "Search settings" and "Your explorer, your way.". No `.po` file is edited, so the new tip shows in English until it is translated.
+- Public documentation: one sentence of the interface guide (`apps/web/lib/docs.json` and the generated Markdown) describes the new behavior. The website's tour pictures still show the earlier Settings layout; `tools/capture-native-tour.py` only got a new target for its Settings scene, and the pictures were not captured again. The built-in manual still says Settings has its own search box; that sentence is part of one long translated message and was left as it is.
+- Parity notes (`native/parity/features.toml`): SET-001, SET-003, SET-019 and ACC-016 describe the new behavior and name the new tests.
+- No dependency, license notice or packaging change. No screenshots are added to the repository.
+
+(End of the draft. The "Model:" line is left for whoever opens the pull request.)
+
+==== EARLIER REPORTS (5fee5e87 and before) ====
 
 Branch: settings-in-window (fork), head 5fee5e8766ddb44c34ca337096e65c8592bb8226
 One new commit on top of fc8140c7, ordinary push. Author and committer addition-official, no trailers. No pull request. No .po file edited.
