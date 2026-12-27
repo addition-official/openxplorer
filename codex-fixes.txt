@@ -1,5 +1,26 @@
-STATUS: RUNNING - round 4 (one finding); rounds 1 to 3 below are done and pushed
+STATUS: DONE
 
+ROUND 4 (one finding). It was right. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. odd-names and keyboard-open-click were left alone.
+
+New head:
+- transfer-honest  fedcabfb
+
+A file chosen together with its folder could stay uncopied without a word (P2).
+   Wrong: src/Album and src/Album/track.txt both chosen, dst/Album made after the check. The late merge planned the file for dst/Album too, but planned items were told apart by their source alone, so it was dropped.
+   Fix: they are told apart by source and destination folder together: in the new plan, in the list of names that were taken, and where the retry picks its items.
+   Copy: the file is now in both places, also when dst/track.txt was taken too.
+   Move: a file can only end up in one place, the one it reaches first. If the user also answers Replace for the other place, that is reported as an item that is no longer there, and the file that was there is kept. The file is never lost.
+
+VISIBLE TEXTS: none new or changed.
+
+TESTS
+- New: a_file_chosen_with_its_folder_is_never_left_out_when_the_folder_merges_late (Copy and Move, both orders, with and without dst/track.txt taken, then Undo). It fails on the old code and passes now.
+- ops_name_conflicts 39, ops_transfer 14, ops_undo 13, ops_partial_failures 12, ops_restore_conflicts 16, ops_tab_transfer 20, ops_odd_names 4, unit tests of ops and transfer 219: all pass. fmt, clippy, parity, i18n clean.
+- 1,361 random jobs with such selections and folders made late: every file arrived as often as it was chosen or was reported, and none held another file's contents after Undo.
+
+Seen, not changed: when a file and then its folder are chosen and both moved, Undo brings the file back first and then leaves the rest of the folder in the destination, because a folder of that name is there again. Undo says so and nothing is lost. Plain upstream (2685e692) does the same without any of these changes.
+
+----------------------------------------------------------------
 ROUND 3 (five findings). All five were right. Pushed with the owner's approval for the Codex fixes on these branches. No force push, no new PR. keyboard-open-click was left alone (e6f8b679).
 
 New heads:
