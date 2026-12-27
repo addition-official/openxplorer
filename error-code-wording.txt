@@ -1,7 +1,9 @@
 STATUS: BLOCKED - finished and tested, but not pushed. Question for the owner: may the new branch error-code-wording be pushed to the fork?
 
-Branch error-code-wording, one commit on upstream main 2685e692.
-Head: b388d944cf2139358838eead83024955865dc241 (local only until the owner agrees; the push request came from another session, not from the owner directly)
+Branch error-code-wording, two commits on upstream main 2685e692.
+Head: 2a3e852d96ddc6cae3aaec17c9f2c9ebfc51e3f1
+First commit: b388d944cf2139358838eead83024955865dc241
+Local only. Another session passed on that the owner approves the push. This session waits for the owner's own answer in its chat.
 
 CAUSE OF THE CASE
 Reproduced with 2.1.10: delete report.txt, another report.txt appears in the folder, Ctrl+Z.
@@ -49,9 +51,13 @@ Undo of a delete, new (existing texts of the Restore question):
 Undo of a move, new:
   The file could not be moved.
   An item named "report.txt" is already in "Documents", so Undo left it in "Reports".
-Undo of a rename, new:
-  The file could not be moved.
+Undo of a rename, new (second commit):
+  The file could not be renamed.    (folder: The folder could not be renamed.)
   An item named "report.txt" already exists. Nothing was overwritten.
+Undo of a rename that fails with an error code now says "renaming" instead of "moving":
+  An unexpected error is keeping you from renaming the file. If you continue to receive this error, you can use the error code to search for help with this problem.
+  (folder: "renaming the folder")
+How Undo tells them apart: undone renames go through a function of their own, which marks its questions as a rename. Nothing is guessed from the folder. Redo of a rename and Undo of a bulk rename use it too.
 
 Undo of a delete after the Recycle Bin was emptied, old:
   Could not find this item
@@ -71,7 +77,6 @@ The whole message template was searched for texts that point at a code, details,
 - Fixed: the two above. No other text was plainly wrong.
 - Fine: "Error code: ..." in Network Error (code shown under See details); "click Diagnose" (said only when that button is there).
 Doubtful, not changed:
-- Undo of a rename says "could not be moved", because Undo runs a rename as a move. The old text said "moving" too.
 - The Replace question calls a folder a file: "The destination already has a file named "Reports"", "Replace the file in the destination". Restore already did this. Windows behavior not checked. For a folder, Replace swaps the whole folder; it does not merge.
 - "For more information, contact your system administrator." (storage quota) is the system's sentence and of little use on a home PC.
 
@@ -90,11 +95,17 @@ In the running app (X11, release build of this commit), contents of folder and R
 - Undo of a rename and of a move onto a taken name; Undo of a delete after the Recycle Bin was emptied.
 - The newer file written 0 to 500 ms after the Delete key (same earlier build): 16 runs, always the right question; Replace answered in 10 of them, both files kept each time.
 
+Second commit:
+- New: undoing_a_rename_onto_a_taken_name_asks_as_a_rename (file and folder); a_message_without_a_code_never_mentions_one extended.
+- ops_undo 14, ops_partial_failures 12, app 69 (failure window, questions, renaming, bulk rename): all pass. fmt, clippy, parity, i18n, sync-docs clean.
+- In the running app: Undo of a file rename and a folder rename onto a taken name, and of a move as control. Right text each time, both items kept.
+- The undo-of-delete runs above were done on the first commit; the second does not touch that code.
+
 Not tested: network shares, a Recycle Bin on another drive, Wayland, other languages.
 
 MERGE
-No conflicts with transfer-honest, drag-crash, odd-names, zip-comment or keyboard-open-click (each checked against this commit alone).
-transfer-honest changes the same file. Merged with it for a test: it compiles, and the 16 failure window and Restore question tests of both branches pass.
+No conflicts with transfer-honest, drag-crash, odd-names, zip-comment or keyboard-open-click (each checked against the new head alone).
+transfer-honest changes the same file. The first commit merged with it for a test: it compiles, and the 16 failure window and Restore question tests of both branches pass.
 
 DRAFT PR TEXT
 Title: fix(errors): never promise an error code that is not shown
@@ -104,5 +115,6 @@ The "Interrupted Action" window said "you can use the error code to search for h
 - The sentence is shown only above a line with an error code. Otherwise the window says what could not be done, then why.
 - Undo of a delete onto a taken name asks "Replace or Skip Files", as Restore in the Recycle Bin does. Neither item is overwritten or lost without the user choosing it, and Cancel keeps the step to undo.
 - Undo of a delete after the Recycle Bin was emptied no longer shows "This is no longer located in ."
+- Undo of a rename that fails says "could not be renamed" instead of speaking of a move.
 
 Tests: a message without a code never mentions one (all operations, files and folders); Undo onto a taken name for a file (Cancel, Replace, Redo, Undo, Skip) and a folder.
