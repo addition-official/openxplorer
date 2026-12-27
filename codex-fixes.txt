@@ -1,5 +1,42 @@
-STATUS: RUNNING - round 5 (one finding and two checks); rounds 1 to 4 below are done and pushed
+STATUS: DONE
 
+ROUND 5 (one finding and two checks). It was right: a file could be lost. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. The other two branches were left alone.
+
+New head:
+- transfer-honest  0d710051  (cd1a0db9 the finding and both checks, 0d710051 a mistake of mine from round 3)
+
+IMPORTANT FOR A DEB BUILT FROM f7e0b5b3 OR fedcabfb: the file organizer has no Redo there after Undo when it moved files into more than one folder. My "no Redo" rule of round 3 was too wide, and I had not run the organizer test in rounds 3 and 4. No file is at risk. Fixed in 0d710051.
+
+1. A cleaned name met another file and Replace overwrote it for good (P1). Right.
+   Wrong: the engine only said which item was refused, not under which name. The plan looked for "report?.txt", did not find it, and Replace fell back to overwriting "report_.txt".
+   Fix: the engine says the name, and the plan and every later step go on with it.
+
+2. Every place that built a destination from the source's name:
+   - The new plan, the question, Replace, and a retry: use the real name now.
+   - Keep both: numbers the cleaned name, "report_ (2).txt".
+   - A folder with a cleaned name ("Al:bum") merges into "Al_bum", and the files in it are asked about. The selection after the paste finds it.
+   - The name is asked about once. It was up to four times.
+   - Names that differ in case on a drive that ignores case: tested again on NTFS mounted that way, right.
+   - The check for read-only places before the start still uses the own name, because the cleaned one is not known yet. The engine checks the real place of every item again before it writes.
+
+3. The fallback to overwriting. With replaced files going to the Recycle Bin, a file is now overwritten only where there is no Recycle Bin, as on a share. That is the documented behavior of the app (docs/ui-spec.md, Replace) and was not changed.
+   It never happens any more because a check failed or because the items changed after the question. Then nothing is touched and it is said. Before, two items that had become folders by then were merged and their files overwritten.
+   Two folders that keep changing hands during the job are not merged on Replace any more in this case. It is said instead.
+
+VISIBLE TEXTS
+No new sentence. This existing one can show in the cases of point 3:
+  An item named "Plan" already exists. Nothing was overwritten.
+
+TESTS
+- New: a_name_cleaned_for_the_drive_meets_the_item_of_that_name (Copy and Move; a file, a file in a folder with a cleaned name, both cleaned; Replace, Keep both and Skip; setting on and off; Undo). It failed on the old code with exactly this loss.
+- New: replace_overwrites_nothing_when_the_items_changed_since_the_question.
+- All 13 file-operation test files (ops_*), ops_name_conflicts 40 among them, the transfer tests 170, unit tests 262, and 180 app tests (transfer, conflicts, undo, organizer, clipboard, merge): all pass. fmt, clippy, parity, i18n clean.
+- On a real NTFS drive (image, ntfs-3g) with its own Recycle Bin, random jobs with such names: 267 as usual, 144 mounted to ignore case. Every file came back to its own place or was named as gone.
+Not tested: the app window with an NTFS drive (the same code was run without the window), FAT and exFAT, a real USB stick.
+
+Seen, not changed: when a whole folder is moved to such a drive and back by Undo, the names of files inside it stay cleaned ("x?.txt" comes back as "x_.txt"). Contents are right. This is how the engine copies folders, also without these changes.
+
+----------------------------------------------------------------
 ROUND 4 (one finding). It was right. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. odd-names and keyboard-open-click were left alone.
 
 New head:
