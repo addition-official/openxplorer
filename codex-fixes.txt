@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING - round 6 (one finding); rounds 1 to 5 below are done and pushed
 
 ROUND 5 (one finding and two checks). It was right: a file could be lost. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. The other two branches were left alone.
 
