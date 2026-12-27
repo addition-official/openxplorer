@@ -1,9 +1,47 @@
-STATUS: RUNNING
-
-Working on the three review findings on 7d150d68. The report below is the previous one.
-
----- previous report ----
 STATUS: DONE
+
+Branch: settings-in-window (fork), head c489f46d910cf24b252d67d812aa8832c47df45f
+Three new commits on top of 7d150d68, one per finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream.
+
+==== THIRD REVIEW ROUND, ON 7d150d68 ====
+
+All three findings are correct. Each was shown first with a new test that failed on 7d150d68 (3 new tests, 0 passed, 3 failed before any fix).
+
+1. (P2) Back to the folder, Forward to Settings: the tab was still left out  ->  0f159a4d
+   Wrong: as described. Only a navigation (push_location) cleared the mark "opened only for Settings"; a step through the history did not.
+   Fix: window/navigation.rs, step_history clears the mark when the step reaches a location that is not Settings.
+   History menu and Up, as asked: Back, Forward, the Back/Forward history menus and the mouse's side buttons all go through step_history (it is the only caller of the history's step function in the window), so one place covers them. Up is a navigation and went through push_location already; Up inside Settings (from Indexed folders to Search) stays in Settings and rightly keeps the mark.
+   Failing-first test: window::session_restore::tests::a_settings_tab_that_went_back_to_its_folder_is_a_folders_tab. Back and Forward between Settings pages keep the tab left out; Back to the folder and Forward to Settings saves it at its folder. Before: one saved tab. After: two.
+   Real input after the fix: Ctrl+, , Alt+Left, Alt+Right, app killed: the saved session holds two tabs at the folder. (On the build before, the same steps saved one.)
+
+2. (P2) Dead keys and Compose in the column  ->  78405b41
+   Wrong: as described; only a key that is a character by itself was handed to the search box.
+   Fix: window/settings_column.rs now uses is_text_key from window/input.rs (made visible to the window's modules), minus Space, which presses a category.
+   A second thing was wrong and is fixed in the same commit, found by real input: the key was handed over first and the keyboard and cursor moved afterwards, which resets the input method, so even a forwarded dead key lost its accent. The search box now takes the keyboard first and gets the key then.
+   Failing-first test: window::settings_column::tests::a_dead_key_or_compose_in_the_column_starts_a_search_too (dead_acute, dead_diaeresis and Compose start a search; Space, Enter, Escape, Down, Tab, Backspace and Shift do not). The earlier real-key test for plain letters still passes.
+   Real input after the fix (xdotool on Xvfb, layout "us intl"): Ctrl+, then dead acute, e, x gives "éx" in the search box; Ctrl+, then Compose, ", u gives "ü". Before the reordering the first gave "ex".
+   NOT tested: an input method framework such as IBus or Fcitx (GTK's built-in one was used).
+
+3. (P2) The category shown was only marked by color  ->  c489f46d
+   Wrong: as described.
+   Fix: window/settings_column.rs publishes the accessible state "selected" true on the row of the category shown and false on the others, in the same place the visual mark is set, which runs for every way of getting there (column, Back, Forward, crumbs, typed address, a page below a category). Looks and keys are unchanged; the list still has no GTK selection.
+   Failing-first test, through the AT-SPI bus as a screen reader reads it: window::tests::screen_reader::the_category_shown_is_heard_as_selected. General is heard as the only selected list item when Settings opens; then Appearance after a click in the column; Search for the page Indexed folders below it; Appearance again after Back.
+   Note: the project's screen reader tests skip silently where no accessibility bus runs. I installed at-spi2-core in my test container and ran with OX_REQUIRE_ATSPI=1, so the test really ran here. If your CI has no accessibility bus, this test passes there without checking anything, like the project's other screen reader tests.
+   NOT tested: Orca itself speaking it.
+
+CHANGED VISIBLE TEXT
+None. The message template is unchanged.
+
+CHECKS RUN ON c489f46d
+PASS  cargo fmt --all --check (also on the intermediate commit 78405b41)
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py
+PASS  python3 native/tools/i18n.py check
+PASS  ox-app tests of the touched modules (settings, screen reader, accessibility, session and session restore, navigation, window-wide typing, tab commands, tab moves, address bar), single-threaded in check.py's isolation, with the accessibility bus required: 449 passed, 0 failed, 1 ignored (by the project itself). All 14 screen reader tests ran and passed.
+PASS  Real input for findings 1 and 2, as listed.
+NOT RUN  The full test suite and native/tools/check.py as a whole. 2x, light theme, a real desktop. clippy ran on the final tree, not on each commit separately.
+
+==== EARLIER REPORTS (7d150d68 and before) ====
 
 Branch: settings-in-window (fork), head 7d150d68e22daa44bb5c1737f1a171db695428ff
 Two new commits on top of a6ae741e, one per finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream.
