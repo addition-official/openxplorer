@@ -1,9 +1,9 @@
-STATUS: BLOCKED - finished and tested, but not pushed. Question for the owner: may the new branch error-code-wording be pushed to the fork?
+STATUS: DONE - head 2a3e852d96ddc6cae3aaec17c9f2c9ebfc51e3f1
 
 Branch error-code-wording, two commits on upstream main 2685e692.
 Head: 2a3e852d96ddc6cae3aaec17c9f2c9ebfc51e3f1
 First commit: b388d944cf2139358838eead83024955865dc241
-Local only. Another session passed on that the owner approves the push. This session waits for the owner's own answer in its chat.
+Pushed to the fork with the owner's approval. No PR.
 
 CAUSE OF THE CASE
 Reproduced with 2.1.10: delete report.txt, another report.txt appears in the folder, Ctrl+Z.
