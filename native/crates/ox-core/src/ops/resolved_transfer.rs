@@ -50,12 +50,11 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gio::prelude::*;
-
-use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
+use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind, PlannedPlace};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
+use super::place::{folders_around, place_key, Places};
 use super::progress::throttled;
 use super::recycle_bin::{just_trashed_from, restore_found, restore_trashed_since, trashed_from};
 use super::results::{merge_results, ItemQuestions};
@@ -63,7 +62,7 @@ use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_on_engine, run_renamed_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{place_key, MovedItem, RecycledPlace, UndoRecord};
+use super::undo::{MovedItem, RecycledPlace, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
@@ -315,14 +314,16 @@ struct Run<'a> {
     total: TransferOutcome,
     /// Every item that landed, from every step.
     landed: Vec<Landed>,
+    /// The items without a conflict whose names were taken by their turn.
+    name_taken: HashSet<PlannedPlace>,
     /// The replaced files now in the Recycle Bin.
     kept: Vec<Kept>,
     /// Whether an item may meet one this transfer put there: two items of
     /// one name from different folders.
     meets_own: bool,
-    /// Where each item landed, by [`place_key`], the latest of a place,
-    /// once an item may meet it, and how many of `landed` are in it.
-    places: HashMap<String, usize>,
+    /// Where each item landed, by its index in `landed`, once an item may
+    /// meet it, and how many of them are in it.
+    places: Places<usize>,
     placed: usize,
     /// The items of `landed` a later one replaced.
     superseded: HashSet<usize>,
@@ -382,9 +383,10 @@ impl<'a> Run<'a> {
             started: earlier.started,
             total: earlier.total,
             landed: earlier.landed,
+            name_taken: HashSet::new(),
             kept: Vec::new(),
             meets_own,
-            places: HashMap::new(),
+            places: Places::default(),
             placed: 0,
             superseded: HashSet::new(),
             dropped: HashSet::new(),
@@ -475,9 +477,7 @@ impl<'a> Run<'a> {
     fn free_items_until_settled(&mut self) -> Result<(), OpsError> {
         let mut cancelled = self.free_items(None)?;
         for round in 1..=NAME_ROUNDS {
-            let taken: HashSet<String> = std::mem::take(&mut self.total.result.name_taken)
-                .into_iter()
-                .collect();
+            let taken = std::mem::take(&mut self.name_taken);
             if cancelled || taken.is_empty() {
                 break;
             }
@@ -490,15 +490,22 @@ impl<'a> Run<'a> {
     /// Plans the items `taken` again, whose names were taken since the
     /// check; the last time (`ask`), all of them as conflicts. Returns the
     /// new items that go in without a question.
-    fn plan_again(&mut self, taken: &HashSet<String>, ask: bool) -> Result<HashSet<String>, OpsError> {
-        let taken: HashSet<String> = self
+    fn plan_again(
+        &mut self,
+        taken: &HashSet<PlannedPlace>,
+        ask: bool,
+    ) -> Result<HashSet<PlannedPlace>, OpsError> {
+        let taken: HashSet<PlannedPlace> = self
             .scan
             .items
             .iter()
-            .filter(|item| item.kind == PlannedKind::Free && taken.contains(&canonical_item(&item.uri)))
-            .map(|item| item.uri.clone())
+            .filter(|item| {
+                let place = (canonical_item(&item.uri), item.destination_folder.clone());
+                item.kind == PlannedKind::Free && taken.contains(&place)
+            })
+            .map(PlannedItem::place)
             .collect();
-        let known: HashSet<String> = self.scan.items.iter().map(|item| item.uri.clone()).collect();
+        let known: HashSet<PlannedPlace> = self.scan.items.iter().map(PlannedItem::place).collect();
         let cancel = &self.context.cancel;
         let next = match self.scan.with_names_taken(&taken, ask, cancel) {
             Ok(next) => next,
@@ -507,22 +514,27 @@ impl<'a> Run<'a> {
             // as a whole.
             Err(_) => self.scan.with_names_taken(&taken, true, cancel)?,
         };
-        let is_again = |item: &&PlannedItem| taken.contains(&item.uri) || !known.contains(&item.uri);
+        let is_again = |item: &&PlannedItem| {
+            let place = item.place();
+            taken.contains(&place) || !known.contains(&place)
+        };
         let again: Vec<&PlannedItem> = next.items.iter().filter(is_again).collect();
         let measured = JobProgress::measured_items(next.mode, &again, &self.context.cancel)?;
         let pending = again
             .iter()
             .filter(|item| item.kind == PlannedKind::Free)
-            .map(|item| item.uri.clone())
+            .map(|item| item.place())
             .collect();
         // They have not ended: neither counted as handled nor as skipped.
         self.before = self
             .before
             .saturating_sub(u64::try_from(taken.len()).unwrap_or(u64::MAX));
-        let ended_early: HashSet<String> = taken.iter().map(|uri| canonical_item(uri)).collect();
+        let ended_early: HashSet<String> = taken.iter().map(|(uri, _)| canonical_item(uri)).collect();
         self.total.result.skipped.retain(|uri| !ended_early.contains(uri));
         let mut job = lock(&self.job);
-        job.take_back(&taken, measured);
+        let taken: Vec<&String> = taken.iter().map(|(uri, _)| uri).collect();
+        let again: Vec<&String> = again.iter().map(|item| &item.uri).collect();
+        job.take_back(&taken, &again, measured);
         job.follow(&next);
         drop(job);
         self.scan = Arc::new(next);
@@ -532,15 +544,16 @@ impl<'a> Run<'a> {
 
     /// The items without a conflict, and copies into their own folder,
     /// `only` those when given; true when the user cancelled.
-    fn free_items(&mut self, only: Option<&HashSet<String>>) -> Result<bool, OpsError> {
+    fn free_items(&mut self, only: Option<&HashSet<PlannedPlace>>) -> Result<bool, OpsError> {
         let scan = Arc::clone(&self.scan);
         let groups = [
             (PlannedKind::Free, ConflictPolicy::Skip),
             (PlannedKind::OwnFolderCopy, ConflictPolicy::KeepBoth),
         ];
         for (kind, policy) in groups {
-            let runs =
-                |item: &PlannedItem| item.kind == kind && only.is_none_or(|only| only.contains(&item.uri));
+            let runs = |item: &PlannedItem| {
+                item.kind == kind && only.is_none_or(|only| only.contains(&item.place()))
+            };
             for (folder, uris) in grouped(&scan.items, runs) {
                 for chunk in uris.chunks(MAX_ITEMS) {
                     let request = TransferRequest {
@@ -550,7 +563,11 @@ impl<'a> Run<'a> {
                         policy,
                     };
                     let ran = |run: &mut Self| run_on_engine(&mut run.engine, &request, run.context);
-                    if self.step(chunk, ran)? {
+                    let cancelled = self.step(chunk, ran)?;
+                    let taken = std::mem::take(&mut self.total.result.name_taken);
+                    self.name_taken
+                        .extend(taken.into_iter().map(|uri| (uri, folder.clone())));
+                    if cancelled {
                         return Ok(true);
                     }
                 }
@@ -735,25 +752,23 @@ impl<'a> Run<'a> {
             return None;
         }
         for (index, landed) in self.landed.iter().enumerate().skip(self.placed) {
-            self.places.insert(place_key(&landed.destination), index);
+            self.places.add(&landed.destination, index);
         }
         self.placed = self.landed.len();
         let uri = canonical_item(uri);
-        let mut place = uri.as_str();
-        loop {
-            if let Some(&index) = self.places.get(&place_key(place)) {
-                let landed = &self.landed[index];
-                if is_same_place(place, &landed.destination) {
-                    let rest = &uri[place.len()..];
-                    return Some(OwnLanding {
-                        index,
-                        is_whole: rest.is_empty(),
-                        original_uri: format!("{}{rest}", landed.source),
-                    });
-                }
+        // One replaced since is there no longer.
+        let is_there = |index: &usize| !self.superseded.contains(index);
+        for place in std::iter::once(uri.as_str()).chain(folders_around(&uri)) {
+            if let Some(&index) = self.places.find(place, is_there) {
+                let rest = &uri[place.len()..];
+                return Some(OwnLanding {
+                    index,
+                    is_whole: rest.is_empty(),
+                    original_uri: format!("{}{rest}", self.landed[index].source),
+                });
             }
-            place = &place[..place.rfind('/')?];
         }
+        None
     }
 
     /// The transfer overwrote its own item `own`. A moved one is gone; a
@@ -898,15 +913,21 @@ impl<'a> Run<'a> {
             .collect();
         if self.meets_own {
             // One inside a copied folder goes with it.
-            let places: HashSet<String> = copies.iter().map(|copy| place_key(copy)).collect();
-            copies.retain(|copy| !folders_around(&place_key(copy)).any(|folder| places.contains(folder)));
+            let mut places = Places::default();
+            for copy in &copies {
+                places.add(copy, ());
+            }
+            copies
+                .retain(|copy| !folders_around(copy).any(|folder| places.find(folder, |()| true).is_some()));
         }
         let mut steps = Vec::new();
         if !copies.is_empty() {
             steps.push(UndoRecord::Copy { copies });
         }
         let items: Vec<RecycledPlace> = self.kept.iter().rev().filter_map(Kept::place).collect();
-        if !items.is_empty() {
+        // Also with none to bring back: a copy over a copy of the same run is
+        // not offered to Redo ([`UndoRecord::replace_inverse`]).
+        if !items.is_empty() || !self.superseded.is_empty() {
             steps.push(UndoRecord::Recycled { items });
         }
         steps
@@ -930,7 +951,8 @@ impl<'a> Run<'a> {
         }
         let mut steps = Vec::new();
         let mut items = Vec::new();
-        // The places of `items` and every folder around them.
+        // The keys of `items` and every folder around them: two places
+        // that share one only make a step more.
         let mut around: HashSet<String> = HashSet::new();
         let mut kept = self.kept.iter().rev().peekable();
         for count in (0..=self.landed.len()).rev() {
@@ -957,7 +979,7 @@ impl<'a> Run<'a> {
                     items: std::mem::take(&mut items),
                 });
             }
-            around.extend(folders_around(&place).map(str::to_owned));
+            around.extend(folders_around(&landed.destination).map(place_key));
             around.insert(place);
             items.push(moved(landed));
         }
@@ -1034,11 +1056,6 @@ impl Kept {
     }
 }
 
-/// Every folder around the item at `place`, the innermost first.
-fn folders_around(place: &str) -> impl Iterator<Item = &str> {
-    std::iter::successors(Some(place), |place| place.rfind('/').map(|end| &place[..end])).skip(1)
-}
-
 /// An item this transfer put where another one is to go now.
 struct OwnLanding {
     /// The entry of `landed` it, or the folder it came in, is.
@@ -1047,26 +1064,6 @@ struct OwnLanding {
     is_whole: bool,
     /// Where it was before the transfer.
     original_uri: String,
-}
-
-/// Whether `uri`, which has the [`place_key`] of `landed`, is that very
-/// item: spelled the same, or one file under both names, as on a drive
-/// that folds case.
-fn is_same_place(uri: &str, landed: &str) -> bool {
-    if uri == canonical_item(landed) {
-        return true;
-    }
-    let id = |uri: &str| {
-        gio::File::for_uri(uri)
-            .query_info(
-                "id::file",
-                gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-                gio::Cancellable::NONE,
-            )
-            .ok()?
-            .attribute_string("id::file")
-    };
-    id(uri).is_some_and(|this| id(landed) == Some(this))
 }
 
 /// How many engine runs `scan` plans at most: each folder's items without
@@ -1179,22 +1176,20 @@ impl JobProgress {
         self.several_steps = planned_steps(scan) > 1;
     }
 
-    /// The items `taken` come after all, as what `again` measured: their
-    /// step had counted their files as done and their bytes as gone.
-    fn take_back(&mut self, taken: &HashSet<String>, again: HashMap<String, TreeTotals>) {
-        let before = self.planned_by(taken);
-        self.planned.retain(|uri, _| !taken.contains(uri));
+    /// The items `taken` come after all, as the items `again`, which write
+    /// what `measured` says: their step had counted their files as done and
+    /// their bytes as gone.
+    fn take_back(&mut self, taken: &[&String], again: &[&String], measured: HashMap<String, TreeTotals>) {
+        let before = self.planned_by(taken.iter().copied());
         self.files_before = self.files_before.saturating_sub(before.files);
         let mut totals = self.totals.unwrap_or(TreeTotals {
             bytes: self.bytes_before,
             files: self.files_before,
         });
         totals.files = totals.files.saturating_sub(before.files);
-        for written in again.values() {
-            totals = totals.plus(*written);
-        }
+        self.planned.extend(measured);
+        totals = totals.plus(self.planned_by(again.iter().copied()));
         self.totals = Some(totals).filter(|totals| totals.files > 0);
-        self.planned.extend(again);
     }
 
     /// The next step handles `items` planned items, `uris`, after
