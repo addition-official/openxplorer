@@ -1,5 +1,42 @@
-STATUS: RUNNING - round 6 (one finding); rounds 1 to 5 below are done and pushed
+STATUS: DONE
 
+ROUND 6 (one finding). It was right. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. The other branches were left alone.
+
+New head:
+- transfer-honest  f57f0dfd
+
+FOR THE NEXT COMBINED BUILD: this commit conflicts with error-code-wording in ops.rs, and one more line needs a change that git does not point out. Tested together, tests pass and the app compiles:
+- native/crates/ox-core/src/ops.rs, the recycle_bin line, keep all names of both sides:
+    restore_from_recycle_bin, trashed_items_for_taken_names, RecycledItem, RecycledName, TrashedItem, TrashedItems,
+- native/crates/ox-core/src/ops/recycle_bin.rs, in trashed_items_for_taken_names:
+    Some(uri) => items.uris.push(uri),      becomes      Some(item) => items.uris.push(item.uri),
+  (and the names of the loop and the match before it)
+drag-crash, odd-names, zip-comment and keyboard-open-click merge cleanly.
+
+Undo could restore another file under a reused Recycle Bin name (P1). Right, and wider than reported.
+   Wrong: Undo kept only the address in the Recycle Bin. After the bin was emptied and another file deleted, that file came back as the old one, without a word.
+   Wider: an ordinary Undo of a Replace has the same gap for a short time. It looks the files up first, then moves items back and may wait for an answer, then restores.
+   Fix: an item is kept with its original path, the deletion date as the bin wrote it, and the file number (inode). Every restore that Undo and Redo make, and the way back when a Replace fails, checks this right before. The record on disk is read, because GVfs may still answer for the old item. The inode is not used on FAT, exFAT and FUSE drives, where it can change; path and date are.
+   If it does not match, the item in the bin is left alone, and the old file is said to be gone. What depended on it stays where it is.
+
+Other places that use a saved Recycle Bin address, all in upstream too, not changed:
+- Delete permanently and Empty Recycle Bin: the question is about the items listed, and Yes deletes by their addresses. If another program empties the bin and deletes something while the question is open, the new item would be deleted for good. This is the one worth fixing next, upstream.
+- Restore, Restore all and dragging out of the bin: the same gap between the list or the Replace question and the restore. Restore puts an item where it itself came from. After a question, or when dragged, the other item could go into the planned folder.
+- error-code-wording (own branch): Undo of a delete onto a taken name goes through that same Restore, so it has the gap while its question is open.
+- Undo of a delete, and of a simple Replace, takes the newest item deleted from that very path since then. If the user deleted another file from the same path later, that one comes back. It goes to its own place, never to another one.
+
+VISIBLE TEXTS
+No new sentence. This existing one can show in more cases:
+  Could not find this item
+  It is no longer in the Recycle Bin.
+
+TESTS
+- New: an_undo_never_restores_another_file_under_a_reused_recycle_bin_name (a file from elsewhere, and one deleted from the very same path in the same second). It fails on the old code with c's contents at a's place.
+- All 13 file-operation test files (ops_*), ops_name_conflicts 41, ops_recycle_bin 18 and ops_undo 13 among them, and 262 unit tests: all pass. fmt, clippy, parity, i18n clean.
+- About 1,700 random jobs, 219 of them on a real NTFS drive with its own Recycle Bin: Undo never said "gone" about a file that was still there.
+Not tested: the app window, a FAT or exFAT stick, a changed time zone (by design only).
+
+----------------------------------------------------------------
 ROUND 5 (one finding and two checks). It was right: a file could be lost. Pushed with the owner's approval for the Codex fixes on this branch. No force push, no new PR. The other two branches were left alone.
 
 New head:
