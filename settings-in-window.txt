@@ -1,9 +1,49 @@
-STATUS: RUNNING
-
-Working on the two further review findings on a6ae741e. The report below is the previous one.
-
----- previous report ----
 STATUS: DONE
+
+Branch: settings-in-window (fork), head 7d150d68e22daa44bb5c1737f1a171db695428ff
+Two new commits on top of a6ae741e, one per finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream.
+
+==== SECOND REVIEW ROUND, ON a6ae741e ====
+
+Both findings are correct. Each was shown first with new tests that failed on a6ae741e (3 tests, 0 passed, 3 failed before any fix).
+
+1. (P2) Typing "Settings/" could block on a path of this PC  ->  3e2cad29
+   Wrong: for a file: folder the code called Path::is_dir() on the GTK thread. A local path can be a slow or lost CIFS/NFS mount or a GVfs FUSE path.
+   Fix: window/address_completion.rs. The blocking call is gone; a folder of this PC goes through the same asynchronous query and kept answer as every other location (typed_folder_exists).
+   No flash: until the answer is there nothing but typed-history entries is offered, so the categories never show before a real folder's items.
+   Failing-first tests (the lookup is held back by the test hook the project already has, as a slow mount would):
+   - window::tests::address_input::settings_typed_beside_a_folder_named_settings_waits_for_the_answer: with a real folder Settings holding Printers and Scanners, "Settings/" shows nothing while the lookup is held; one more character does not ask again; after the answer "Settings/S" shows "Settings/Scanners/" only (the text typed by then); Backspace shows both folders at once from the kept answer.
+   - window::tests::address_input::settings_typed_without_such_a_folder_offers_its_pages_after_the_answer: nothing while held, then the nine pages, "Settings/General" first.
+   Before the fix both failed at "the folder to be asked about": no asynchronous query was made.
+   Real input after the fix (xdotool on Xvfb, 1x, dark): in Documents with a real folder Settings/Printers, six captures taken right after the slash show first no list, then "Settings/Printers/"; the categories appear in none. In Pictures, without such a folder, "Settings/" lists the nine pages.
+   To know: selecting all and typing over, or any text without a slash, ends the question and a later "Settings/" asks again. While only characters are added or removed after the slash, the folder is asked about once.
+   NOT tested: a really slow or lost network mount. The test holds the lookup back instead.
+
+2. (P2) A reopened Settings tab was saved as a folder tab  ->  7d150d68
+   Wrong: as described. ClosedTab did not keep the mark "opened only for Settings", so after Ctrl+, / close / Ctrl+Shift+T the tab was saved at the folder behind it and the next start restored that folder twice.
+   Fix: window/tab_commands.rs keeps the mark in the closed tab and gives it back on reopening (Ctrl+Shift+T and the closed-tabs list use the same function).
+   Other places that recreate a tab, checked one by one (window/session.rs has three constructors):
+   - Duplicate tab (Session::duplicate): dropped the mark too. FIXED in the same commit: the copy of a Ctrl+, tab is left out as well.
+   - Move to another window (insert_moved through MovedTab): already carries the mark since a6ae741e.
+   - A new tab (Session::add): the mark is set where Ctrl+, opens the tab; nothing to carry.
+   - Session restore and saved tab sessions: they read what the snapshot wrote, and the snapshot never writes a marked tab, so there is no mark to carry.
+   - The second pane of a split tab: Settings is never a pane.
+   Failing-first test: window::session_restore::tests::a_settings_tab_reopened_or_duplicated_is_still_left_out. Before: after reopening, the saved session held the folder twice. After: once, also after duplicating; a copy taken to a folder is saved as that folder's tab.
+   Real input after the fix: Ctrl+, , Ctrl+W, Ctrl+Shift+T (Settings is back), app killed: the saved session holds one tab, the folder. The same steps on a6ae741e saved the folder twice.
+
+CHANGED VISIBLE TEXT
+None. The message template is unchanged.
+
+CHECKS RUN ON 7d150d68
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py
+PASS  python3 native/tools/i18n.py check
+PASS  ox-app tests of the touched modules (settings, address bar and completion, accessibility, tab moves, tab sessions, tab commands, session and session restore, typed addresses, navigation, command palette), single-threaded in check.py's isolation: 440 passed, 0 failed, 1 ignored (by the project itself). This includes the three new tests and the earlier one for a location without a local path.
+PASS  Real input for both findings, as listed.
+NOT RUN  The full test suite and native/tools/check.py as a whole. A real slow mount or share. 2x, light theme, a real desktop. clippy ran on the final tree, not on each commit separately.
+
+==== EARLIER REPORTS (a6ae741e and before) ====
 
 Branch: settings-in-window (fork), head a6ae741ee391a7e197cce071a3f614df80561c44
 Four new commits on top of 28b836ed, one per review finding, ordinary push, no force push. Author and committer addition-official, no trailers. No .po edits. Nothing posted upstream, no pull request action by me.
