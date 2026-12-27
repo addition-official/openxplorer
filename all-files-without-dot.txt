@@ -1,3 +1,78 @@
-STATUS: RUNNING
+STATUS: DONE
 
-New branch all-files-without-dot from upstream main 2685e692: files without a dot under "All Files". Started.
+Branch: all-files-without-dot (fork), head 0b254915bfba1b5407e37125662993c0cba932a2
+One commit on top of upstream main 2685e692, ordinary push. Author and committer addition-official, no trailers. No .po edits. No pull request opened by me.
+
+CAUSE (confirmed, as you read it)
+native/crates/ox-core/src/integration/file_chooser_request.rs. Chromium sends All Files as the pattern "*.*". is_all_files() knew that pattern, but FileFilter::matches() gave it to the shell glob matcher, where "*.*" needs a dot in the name. So "notes" or "roblox-anywhere" did not pass.
+Confirmed by tests that failed before the fix (3 tests in the app, 0 passed, 3 failed): a file without a dot does not pass the listing's filter; an Open dialog with the type "*.*" never lists it (timed out waiting for it); and a Save name under a type holding "*.*" beside "*.txt" got ".txt" added.
+
+FIX
+FileFilter::matches(): a type's pattern "*.*" lets every file through, also when it stands beside other patterns of the same type. Nothing else changes: "*.png", "*.tar.*" and every other pattern are matched as before, and the glob matcher itself is untouched (glob_matches("*.*", "notes") is still false; only a type's pattern is read this way).
+
+EVERYTHING THAT USES THE FILTER (all go through that one function, so one change covers them)
+- The listing of the folder: ChooserListing::passes -> matches. Covered by test and real run.
+- Search results in the dialog: the same passes() (app search results, live search, and the index query through passes_file). Covered by test (search "anywhere" finds the file).
+- The item count: counts what the listing shows. Real run: "3 items" for notes, report.txt, roblox-anywhere.
+- A name typed in File name: real run, "roblox-anywhere" typed and Enter returns that file. (An Open dialog resolves a typed name without asking the filter; this worked before for a name typed in full, but the file could not be seen or clicked.)
+- A file already selected when the type changes: changing the type filters the list again through the same function; under "*.*" nothing is filtered out any more, so a selected file without a dot stays. NOT tested as its own case.
+- Save dialogs: no extension is added for All Files (unchanged, tested before), and now also none for a type that holds "*.*" beside a real type, because every name fits it. Changing the type to All Files leaves the name alone. Covered by test.
+- OpenFile through the portal from GTK apps: GTK sends "*", which always matched; the request path is the same as in the real run below.
+- Hidden files: unchanged, they follow Hidden items. In the test and the real run ".hidden" is not listed.
+
+TESTS (new)
+- ox-core tests/integration_file_chooser.rs: all_files_written_with_a_dot_lets_files_without_a_dot_through ("*.*", "*", and "*.png" beside "*.*" pass roblox-anywhere, notes, Makefile, report.txt, .hidden, a.b.c; "*.tar.*" and "*.png" still refuse "notes"; "*.?*" is not All Files; the bare glob is unchanged).
+- ox-app folder_view/filter.rs: all_files_lists_a_file_without_a_dot.
+- ox-app window/picker.rs: all_files_in_an_open_dialog_lists_files_without_a_dot (a real dialog window answering a portal request: lists notes, report.txt, roblox-anywhere and not .hidden; search finds the file; choosing it answers with its URI); the Save name test extended.
+
+CHECKS RUN
+PASS  cargo fmt --all --check
+PASS  cargo clippy --workspace --all-targets --locked -- -D warnings
+PASS  python3 native/parity/check.py
+PASS  python3 native/tools/i18n.py check (no message changed)
+PASS  ox-core: the file chooser integration tests, 45 passed; integration unit tests, 98 passed.
+PASS  ox-app: picker, folder filter and search result tests, single-threaded in check.py's isolation: 129 passed, 0 failed.
+PASS  One real run under Xvfb, 1x, dark and light, throwaway home: the app running, and an OpenFile request sent to it over D-Bus on its private session bus by a small script that holds the desktop portal's name there (the app refuses any other caller: "Only the desktop portal may open OpenXplorer's file dialogs."). Options: current_folder = a folder Uploads holding notes, report.txt, .hidden and roblox-anywhere; filters = [("All Files", [(0, "*.*")])].
+      Result: the Open dialog lists notes, report (its extension hidden as usual) and roblox-anywhere, shows "3 items" and "All Files" in the type list; .hidden is not listed. Typing roblox-anywhere in File name and Enter answers: response 0, uris [file://.../Uploads/roblox-anywhere], current_filter ("All Files", [(0, "*.*")]).
+NOT TESTED  Chrome itself, and xdg-desktop-portal in between (the request was sent straight to the app's portal backend). The same real run on the build before the fix (the failing tests stand for it). A type change with a file selected, as its own case. 2x, a real desktop, a screen reader. The full test suite was not run.
+
+CAPTURES (our own app only; cropped to the dialog)
+all-files-without-dot-1x-dark-open-dialog.png, all-files-without-dot-1x-light-open-dialog.png
+
+DRAFT PULL REQUEST TEXT
+
+Title:
+fix(dialogs): List files without a dot under All Files
+
+Body:
+Model: <to be filled in by whoever opens the pull request>
+CLA: I agree
+
+## Problem and resulting behavior
+
+An Open dialog whose type was "All Files" did not list files without a dot in their name. A script called `roblox-anywhere` could not be picked in a browser's upload dialog; in a folder of 397 items the dialog showed 391, the six missing ones being the files named without a dot.
+
+Chromium sends All Files as the pattern `*.*`, which names every file in Windows. `FileFilter::is_all_files()` already knew that pattern, but `FileFilter::matches()` handed it to the shell glob matcher, where it asks for a dot.
+
+A type's pattern `*.*` now lets every file through, also beside other patterns of the same type. Every other pattern, such as `*.png` or `*.tar.*`, is matched as before. The folder's listing, the search results in the dialog and the item count all ask this function, so they show these files. A Save dialog adds no extension for a type that holds `*.*`. Hidden files keep following Hidden items.
+
+## Validation
+
+- `cargo fmt --all --check`: pass.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: pass.
+- `python3 native/parity/check.py`: pass.
+- `python3 native/tools/i18n.py check`: pass.
+- ox-core: `cargo test -p ox-core --test integration_file_chooser`, 45 passed; `--lib integration::`, 98 passed.
+- ox-app unit tests filtered to the picker, the folder filter and the search results, single-threaded under Xvfb in the isolation `native/tools/check.py` uses: 129 passed, 0 failed. The three new or extended app tests failed before the change.
+- One run of the app under Xvfb with a throwaway home: an `OpenFile` request with `filters = [("All Files", [(0, "*.*")])]` for a folder holding `notes`, `report.txt`, `.hidden` and `roblox-anywhere`, sent to the app's portal backend on a private session bus by a script holding the portal's bus name. The dialog listed the three files that are not hidden, showed "3 items", and answered with the URI of `roblox-anywhere` after its name was typed.
+
+Not run: the full test suite and `python3 native/tools/check.py` as a whole; a browser and xdg-desktop-portal in front of the app; a real desktop session.
+
+## Compatibility and release impact
+
+- No message, setting or persisted data changes. No `.po` file is edited.
+- Callers that send `*.*` as one pattern among several in a type now get every file listed under that type.
+- Parity notes: INT-032 in `native/parity/features.toml` says how `*.*` is read and names the new tests.
+- No dependency, license notice, packaging or public documentation change. No screenshots are added to the repository.
+
+(End of the draft. The "Model:" line is left for whoever opens the pull request.)
