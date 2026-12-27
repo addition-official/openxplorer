@@ -34,7 +34,7 @@ No new sentence. This existing one can show in more cases:
 TESTS
 - New: an_undo_leaves_a_file_that_took_the_place_during_a_replace_alone (Move and Copy, the other file still there or gone again). It failed on the old code.
 - New: an_undo_takes_an_edited_file_back_and_leaves_another_one_alone, and two unit tests of the mark.
-- Random jobs with another program creating, replacing and deleting files at the destination and emptying the bin, before any item and also during Undo: 1,676 jobs, in 1,128 of them items met. After the fix no wrong file was moved back and none was lost. Before it, every run failed.
+- Random jobs with another program creating, replacing and deleting files at the destination and emptying the bin, before any item and also during Undo: 1,676 jobs, in 1,128 of them items met. With the final version no wrong file was moved back, and with the Recycle Bin setting none was lost. They found two gaps in my first drafts; they were not run on the old code.
 - Random jobs without another program, 132 of them on a real NTFS drive: only the known harmless differences of the earlier rounds.
 - All 13 ops_* files (ops_name_conflicts 43) and 264 unit tests pass. fmt, clippy, parity, i18n clean.
 - tests/transfer: 169 of 170 pass. discard_staging_keeps_a_folder_that_replaced_the_staging fails here, and fails the same on f57f0dfd without this commit. My reading: this disk gives the new folder the number of the one just deleted, and that check in upstream compares only the number. Worth a small fix upstream, not changed here.
