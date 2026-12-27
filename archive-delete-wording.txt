@@ -28,7 +28,7 @@ About Windows: I have no source for what Windows asks here, so neither the code 
 
 OTHER "REMOVE" TEXTS IN ARCHIVES (looked for; none changed)
 - "The archive was changed, but its previous copy could not be removed from {location}." A message about the app's own leftover copy after a change, not about the user's delete. Left.
-- "The new archive was moved or replaced while it was written. Nothing was removed." Shown when creating an archive with "delete the originals" style cleanup fails; not the delete command inside an archive. Left.
+- "The new archive was moved or replaced while it was written. Nothing was removed." An error while a new archive is being created (ox-core archive/create.rs); not the delete command inside an archive. Left.
 - The progress window during the delete says "Updating the archive…", no "Remove".
 DOUBTFUL, FOR YOUR DECISION (not changed)
 1. The new text no longer names the archive ("from comment.zip"). The existing questions have no place for it, and the address bar and the tab show the archive.
