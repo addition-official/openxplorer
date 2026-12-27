@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING - round 4 (one finding); rounds 1 to 3 below are done and pushed
 
 ROUND 3 (five findings). All five were right. Pushed with the owner's approval for the Codex fixes on these branches. No force push, no new PR. keyboard-open-click was left alone (e6f8b679).
 
