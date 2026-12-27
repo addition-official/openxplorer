@@ -1,4 +1,63 @@
-STATUS: RUNNING - round 2 (six more findings); round 1 below is done and pushed
+STATUS: DONE
+
+ROUND 2 (six findings). All six were right. Pushed with the owner's approval for the Codex fixes on these branches. No force push, no new PR.
+
+New heads:
+- transfer-honest      2752fe34  (92695225 finding 1, 2752fe34 finding 2)
+- odd-names            57c1c174  (8c94112a finding 3, 990ec134 finding 4, 667353e7 finding 5, 399d27a8 and 57c1c174 from the search through the code)
+- keyboard-open-click  e6f8b679  (finding 6)
+
+Each finding was shown with a test that fails on the old code and passes now.
+
+A. transfer-honest
+
+1. "Report.txt" and "report.txt" taken for one place (P1). Right.
+   Wrong: landings were kept in lower case, so one hid the other and Undo put a's contents at the wrong place.
+2. A copied "A" and a merged "a" taken for one folder (P2). Right.
+   Wrong: copies inside "a" were left out of Undo, so the files they had replaced could not come back.
+   Fix for both, and for every other place in this undo code that compared in lower case (also the one that decides what a blocked Undo holds back): lower case only finds candidates. Then the folder itself decides. Two spellings are one place only when the folder answers to both but does not list both. That is right on Linux drives and on drives that ignore case. Hard links stay two places.
+   To avoid a third round I also ran, outside the branch:
+   - 80 fixed cases (Move and Copy, setting on and off, two and three items, files and folders, a file there before, Undo blocked or not) on a drive that ignores case. This found one more mistake of mine, a third spelling on disk, before it was pushed.
+   - Random jobs with mixed names, nested folders, random answers and blocked places: 2,084 on a normal drive, 193 on a drive that ignores case. Nothing lost without being named, no file's contents at another file's place.
+   Seen, not changed: on a drive that ignores case, a replaced "Report.txt" comes back as "report.txt" when the new file was spelled so. Contents are right.
+
+B. odd-names
+
+3. ZIP in a folder with an unreadable name (P2). Right. It opens like a folder now, and Up leads back.
+4. Open in Terminal in such a folder (P2). Right, fixed for the folder and for a file in it.
+   A path with a line break is still refused on purpose: it could reach the terminal as input.
+5. Names typed in smb://nas/work/two%0Alines (P2). Right, fixed for every folder only a listing can name.
+
+Search through all strict normalise calls (about 60 outside tests):
+   Fixed, and worse than reported:
+   - Dialogs that show the folder as text (Extract all, Create archive, Restore a copy) and an edited address took "Fold?r" with the replacement character for a real name. Extract all then made a second folder of that name beside the real one. The shown text now stands for the one item that shows so. Two that show the same are refused.
+   Fixed:
+   - Show in folder from another app; a recent item on a share; drives whose own folder has such a name; Eject; the tabs of a drive that was renamed.
+   Left strict on purpose:
+   - What settings keep: pins, saved searches, indexed folders, folder locations, snapshot sources, startup folder, the last folder of Open and Save dialogs, rules of the file organizer (it says so when such a folder is chosen).
+   - The search index, which leaves such items out. Searches there run live since round 1.
+   - Servers, shares and sign-in, mapped drives, typed links.
+   Not fixed, listed:
+   - A deleted folder with such a name cannot be opened inside the Recycle Bin. Restoring it does not use this code. The addresses of the Recycle Bin have their own rules, so this is a separate change.
+
+C. keyboard-open-click
+
+6. Underline and hand cursor stay after scrolling (P2). Right. Both go at once, over another item and over blank space.
+   Kept, because an existing test asks for it: when the list scrolls within the 0.4 seconds a hover takes to select, the item that is there at the end is selected.
+
+VISIBLE TEXTS
+No new sentence. This existing one can now also show in the dialogs and the address bar, when two items show the same unreadable name:
+  This name contains characters that can't be read. Rename it, then try again.
+
+TESTS
+- transfer-honest: ops_name_conflicts 38 (2 new), ops_transfer 14, ops_undo 13, ops_partial_failures 12, ops_restore_conflicts 16, ops_recycle_bin 18, ops_organizer 3, unit tests of ops and transfer 219 (2 new). All pass.
+- odd-names: core unit tests (location, session, integration, network, entry) 457, terminal 38, ops_odd_names 5, location_javascript 12: all pass. App 182 (ZIP, archives, opening, address, drives, organizer): 178 pass. 4 need an installed app that opens ZIPs, which the test machine lacks; the same 4 fail there on keyboard-open-click, which has none of these changes.
+- keyboard-open-click: 95 (resting pointer, single click, details pane, gallery), with a real pointer: all pass.
+- fmt and clippy clean on all three. i18n check clean on transfer-honest and odd-names.
+Not tested: a real FAT stick or Windows server (the drive that ignores case was a test file system), Wayland for finding 6.
+
+----------------------------------------------------------------
+ROUND 1 (five findings), done before
 
 Codex findings on three pull request branches. All five were right. One new commit per finding, pushed with the owner's approval, no force push, no rebase, no new PR.
 
