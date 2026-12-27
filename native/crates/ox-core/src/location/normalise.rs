@@ -413,9 +413,10 @@ fn normalise_plain_path(address: &str, base: Option<&str>, home: &Path) -> Resul
     local_path_uri(&join_path(&base_path, &expanded))
 }
 
-/// The address `typed`, a relative path, has below `base` when a name in
-/// the path of `base` is not UTF-8: joined in the escaped form, which
-/// keeps the bytes of the folders around it. `None` for any other `base`.
+/// The address `typed`, a relative path, has below `base` when only a
+/// listing can name `base`, as one whose path is not UTF-8 or holds a line
+/// break: joined in the escaped form, which keeps the bytes of the folders
+/// around it. `None` for any other `base`.
 fn below_unreadable(base: &str, typed: &str) -> Option<String> {
     let (scheme, rest) = base.split_once("://")?;
     // Relative paths do not start in the Recycle Bin and other pages.
@@ -423,7 +424,7 @@ fn below_unreadable(base: &str, typed: &str) -> Option<String> {
         return None;
     }
     let (authority, path) = rest.split_at(rest.find('/')?);
-    if percent_encoding::percent_decode_str(path).decode_utf8().is_ok() {
+    if normalise(base).is_ok() || normalise_item(base).is_err() {
         return None;
     }
     let mut segments: Vec<Cow<'_, str>> = path
@@ -441,6 +442,37 @@ fn below_unreadable(base: &str, typed: &str) -> Option<String> {
         }
     }
     Some(format!("{scheme}://{authority}/{}", segments.join("/")))
+}
+
+/// What a field shows for the location `uri`, to be edited and read back
+/// with [`normalise_shown`]: a local path, else the address. A path that
+/// cannot be typed, as one that is not UTF-8 or holds a line break, shows as
+/// its escaped address, which names nothing else.
+pub fn field_text(uri: &str) -> String {
+    let path = normalise(uri)
+        .ok()
+        .and_then(|uri| gio::File::for_uri(&uri).path());
+    match path.as_deref().and_then(Path::to_str) {
+        Some(path) => path.to_owned(),
+        None => uri.to_owned(),
+    }
+}
+
+/// [`normalise_location`] for a field or an address bar that may hold the
+/// address of a listed item ([`field_text`]), which is taken as
+/// [`normalise_item`] takes it.
+///
+/// # Errors
+///
+/// As [`normalise_location`].
+pub fn normalise_shown(typed: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
+    normalise_location(typed, base, home).or_else(|refusal| {
+        let is_uri = typed.contains("://");
+        is_uri
+            .then(|| normalise_item(python_strip(typed)).ok())
+            .flatten()
+            .ok_or(refusal)
+    })
 }
 
 /// The path `~` or `~/rest` stands for, `home` or `home/rest`, like
@@ -766,12 +798,51 @@ mod tests {
             ),
             ("smb://nas/work/Fold%E9r", "../plans", "smb://nas/work/plans"),
             ("trash:///Fold%E9r", "Docs", "file:///home/test/Docs"),
+            (
+                "smb://nas/work/two%0Alines",
+                "child",
+                "smb://nas/work/two%0Alines/child",
+            ),
+            ("smb://nas/work/two%0Alines", "..", "smb://nas/work"),
+            (
+                "file:///tmp/two%0Alines",
+                "child",
+                "file:///tmp/two%0Alines/child",
+            ),
+            (
+                "sftp://build/srv/Fold%E9r",
+                "a b",
+                "sftp://build/srv/Fold%E9r/a%20b",
+            ),
         ] {
             let resolved = normalise_location(typed, Some(base), home);
             assert_eq!(resolved.as_deref(), Ok(expected), "{typed} in {base}");
         }
         let refused = normalise_location("a\nb", Some("file:///tmp/Fold%E9r"), home);
         assert!(refused.is_err(), "a typed control character is still refused");
+    }
+
+    /// What a field shows for a folder reads back as that very folder, also
+    /// beside one really named with the replacement character, and with a
+    /// name added to it.
+    ///
+    /// parity: NAV-037
+    #[test]
+    fn a_field_reads_back_as_the_location_it_shows() {
+        let resolve = |text: &str| normalise_shown(text, None, Path::new("/home/test"));
+        for (uri, shown) in [
+            ("file:///tmp/a%20b", "/tmp/a b"),
+            ("file:///tmp/Fold%E9r", "file:///tmp/Fold%E9r"),
+            ("file:///tmp/Fold%EF%BF%BDr", "/tmp/Fold\u{fffd}r"),
+            ("file:///tmp/two%0Alines", "file:///tmp/two%0Alines"),
+            ("smb://nas/work/two%0Alines", "smb://nas/work/two%0Alines"),
+        ] {
+            assert_eq!(field_text(uri), shown);
+            assert_eq!(resolve(shown).as_deref(), Ok(uri));
+            let added = resolve(&format!("{shown}/New name.zip"));
+            assert_eq!(added, Ok(format!("{uri}/New%20name.zip")));
+        }
+        assert!(resolve("/tmp/two\nlines").is_err(), "typed text stays strict");
     }
 
     #[test]
