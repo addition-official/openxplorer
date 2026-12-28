@@ -1,0 +1,18 @@
+STATUS: QUESTION - ready for the VM
+HEAD: test-combined-75 87414254 (deb 75), report only, no product code changed
+QUESTION: the VM can be started; the token goes into the session's chat, not into this file
+
+READY
+- test-combined-75 (87414254) built from source (release build) and running on a virtual 1920x1080 display at 1x, window maximized to 1920x1032 (48 px kept free at the bottom, as Windows' taskbar does), dark, Pure Windows mode on (switched on in Settings), throwaway user and home.
+- Made-up files for both sides: Compare (5 folders, 15 files of different types and sizes) and Long (300 files); the cmd lines that make the same set in the VM.
+- OpenXplorer's side is already pictured: the Details, icon, List, Tiles and Content views, hover and selection, right-click menus, command bar menus.
+- Scripts for pictures, crops, pixel measurements and the wheel test, the bridge helper dry-run against a local stand-in.
+
+MEASURED SO FAR, OPENXPLORER ONLY (filmed at 60 pictures a second, one notch 3 times)
+- Details: one wheel notch moves the list 87 px (2.7 rows of 32 px) in one single picture, with no movement in between, all 3 times. 3 notches 261 px, 5 quick notches 435 px, each notch its own jump.
+- Large icons: one notch moves 89 px in one single picture, all 3 times.
+- No setting and no entry in native/parity/features.toml covers the plain wheel; it is what GTK does by itself.
+- Whether Windows differs is not known yet; that needs the VM.
+
+LIMITS
+- This machine has no Segoe UI, so OpenXplorer's text is drawn in Noto Sans here. Letter shapes and text widths will not be counted as differences.
