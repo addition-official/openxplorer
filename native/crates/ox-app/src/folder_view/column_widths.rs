@@ -4,8 +4,9 @@
 //!
 //! Ports `columnDefaults` and `applyColumnLayout` in `v2.0.0:desktop/ui/app.js`:
 //! Name takes the remaining width until the user resizes it, the other
-//! columns default to 176 (Date modified), 330 (Folder path), 135 (Type),
-//! 130 (Size) and 90 (Extension) pixels, and saved widths are clamped to the limits the Python app uses (ox-core's [`Column::width_range`]).
+//! columns default to 144 (Date modified), 330 (Folder path), 120 (Type),
+//! 80 (Size, its end included) and 90 (Extension) pixels, Date modified,
+//! Type and Size as measured on Windows 11 (build 26200), and saved widths are clamped to the limits the Python app uses (ox-core's [`Column::width_range`]).
 //! The details view applies these widths and saves them after a resize.
 
 use ox_core::settings::{Column, ColumnWidths};
@@ -61,18 +62,19 @@ const fn edge_gutter(column: SortColumn) -> u32 {
 }
 
 /// Width of a column nobody resized (`columnDefaults` in app.js). Name has
-/// none: it takes the remaining space. Date modified shows the time too,
-/// so it starts wider than the web app's 152 pixels, enough for
-/// `12/31/2026 11:59 PM` at 125% text size. Size keeps the web app's 90
-/// pixels here, but the view widens it to [`size_minimum`], measured in the
-/// list's font, which is wider for a size such as `6,291,456 KB`.
+/// none: it takes the remaining space. Date modified, Type and Size are
+/// Windows 11's (measured on build 26200, 100%): 144, 120 and 80 pixels,
+/// Size's with the [`EDGE_GUTTER`] this leaves out. The view widens Size to
+/// [`size_minimum`], measured in the list's font, which is wider for a size
+/// such as `6,291,456 KB`.
 const fn default_width(column: SortColumn) -> Option<u32> {
     match column {
         SortColumn::Name => None,
-        SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => Some(176),
+        SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => Some(144),
         SortColumn::FolderPath | SortColumn::OriginalLocation => Some(330),
-        SortColumn::Type => Some(135),
-        SortColumn::Size | SortColumn::Extension => Some(90),
+        SortColumn::Type => Some(120),
+        SortColumn::Size => Some(80 - EDGE_GUTTER),
+        SortColumn::Extension => Some(90),
         SortColumn::GitStatus => Some(100),
         SortColumn::Owner | SortColumn::Permissions | SortColumn::Tags => Some(110),
     }
@@ -82,27 +84,16 @@ const fn default_width(column: SortColumn) -> Option<u32> {
 /// asks for it ("Name column starts at Windows' width").
 pub(crate) const WINDOWS_NAME_WIDTH: u32 = 256;
 
-/// The text size, in percent, at which `column`'s default width was
-/// chosen: the dates' at 125%, which their default already fits, the
-/// others' at 100%.
-const fn default_fits_percent(column: SortColumn) -> f64 {
-    match column {
-        SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => 125.0,
-        _ => 100.0,
-    }
-}
-
 /// The default width of `column` at a text drawn `scale` times its 100%
-/// size: as much wider as the text is larger than the size the default
-/// was chosen for, never narrower than the default, within the column's
-/// limits. Size has its own measured minimum ([`size_minimum`]) and is
+/// size: as much wider as the text is larger, never narrower than the
+/// default, within the column's limits. Size has its own measured minimum ([`size_minimum`]) and is
 /// not scaled. `None` for Name, which fills the space.
 pub(crate) fn scaled_default_width(column: SortColumn, scale: f64) -> Option<u32> {
     let width = default_width(column)?;
     if column == SortColumn::Size {
         return Some(width);
     }
-    let growth = (scale * 100.0 / default_fits_percent(column)).max(1.0);
+    let growth = scale.max(1.0);
     let limits = width_limits(column);
     let scaled = (f64::from(width) * growth).round();
     Some(fitted_pixels(
@@ -139,11 +130,10 @@ pub(crate) fn scaled_width(width: u32, scale: f64) -> u32 {
 pub(crate) const SIZE_THAT_FITS: u64 = 9_999_999 * 1024;
 
 /// A Size cell's room beside its text, without the list's end gutter:
-/// 12 pixels at the start and 26 at the end, 14 of them the gutter, and 2
-/// more so rounding never cuts the last digit. The cell pads only 4 at
-/// its end (folder-views.css), so its sizes stand near a selected row's
-/// ring, as in Windows; the column keeps the width it had.
-const SIZE_TEXT_PADDING: i32 = 12 + 26 - 14 + 2;
+/// 12 pixels at the start and 4 at the end (folder-views.css), so its
+/// sizes stand near a selected row's ring, as in Windows, less the gutter
+/// they reach into, and 2 more so rounding never cuts the last digit.
+const SIZE_TEXT_PADDING: i32 = 12 + 4 - 14 + 2;
 
 /// The narrowest width Size may have, in the pixels settings save, when
 /// [`SIZE_THAT_FITS`] is `text_width` pixels wide in the list's font:
@@ -225,12 +215,16 @@ mod tests {
 
     /// parity: VIEW-028
     #[test]
-    fn unsaved_columns_start_at_the_python_defaults() {
+    fn unsaved_columns_start_at_windows_widths() {
         assert_eq!(start_width(SortColumn::Name, None), None);
-        assert_eq!(start_width(SortColumn::Modified, None), Some(176));
+        assert_eq!(start_width(SortColumn::Modified, None), Some(144));
         assert_eq!(start_width(SortColumn::FolderPath, None), Some(330));
-        assert_eq!(start_width(SortColumn::Type, None), Some(135));
-        assert_eq!(start_width(SortColumn::Size, None), Some(90));
+        assert_eq!(start_width(SortColumn::Type, None), Some(120));
+        assert_eq!(
+            start_width(SortColumn::Size, None),
+            Some(70),
+            "its narrowest; 84 with its end"
+        );
     }
 
     /// parity: VIEW-028
@@ -245,7 +239,7 @@ mod tests {
         assert_eq!(start_width(SortColumn::Name, Some(&saved)), Some(300));
         assert_eq!(start_width(SortColumn::Modified, Some(&saved)), Some(100));
         assert_eq!(start_width(SortColumn::Size, Some(&saved)), Some(600));
-        assert_eq!(start_width(SortColumn::Type, Some(&saved)), Some(135));
+        assert_eq!(start_width(SortColumn::Type, Some(&saved)), Some(120));
     }
 
     /// parity: VIEW-028
@@ -299,24 +293,23 @@ mod tests {
         );
     }
 
-    /// Larger text widens the default widths by as much as the text grew
-    /// past the size each default was chosen for; smaller text keeps them.
+    /// Larger text widens the default widths by as much as it grew; smaller text keeps them.
     ///
     /// parity: ACC-012, VIEW-028
     #[test]
     fn default_widths_grow_with_the_text() {
-        assert_eq!(scaled_default_width(SortColumn::Type, 1.0), Some(135));
-        assert_eq!(scaled_default_width(SortColumn::Type, 2.0), Some(270));
-        assert_eq!(scaled_default_width(SortColumn::Type, 0.8), Some(135));
-        assert_eq!(scaled_default_width(SortColumn::Modified, 1.25), Some(176));
-        assert_eq!(scaled_default_width(SortColumn::Modified, 2.0), Some(282));
+        assert_eq!(scaled_default_width(SortColumn::Type, 1.0), Some(120));
+        assert_eq!(scaled_default_width(SortColumn::Type, 2.0), Some(240));
+        assert_eq!(scaled_default_width(SortColumn::Type, 0.8), Some(120));
+        assert_eq!(scaled_default_width(SortColumn::Modified, 1.25), Some(180));
+        assert_eq!(scaled_default_width(SortColumn::Modified, 2.0), Some(288));
         assert_eq!(
             scaled_default_width(SortColumn::Size, 2.0),
-            Some(90),
+            Some(66),
             "Size is measured"
         );
         assert_eq!(scaled_default_width(SortColumn::Name, 2.0), None);
-        assert_eq!(start_width_at(SortColumn::Type, None, 2.0), Some(270));
+        assert_eq!(start_width_at(SortColumn::Type, None, 2.0), Some(240));
         let saved = ColumnWidths {
             file_type: Some(150),
             ..ColumnWidths::default()
@@ -334,7 +327,7 @@ mod tests {
     /// parity: VIEW-028
     #[test]
     fn size_holds_its_measured_text() {
-        assert_eq!(size_minimum(80), 106);
+        assert_eq!(size_minimum(80), 84);
         assert_eq!(size_minimum(10), 70);
         assert_eq!(size_minimum(900), 600);
     }

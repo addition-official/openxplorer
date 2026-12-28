@@ -15,7 +15,7 @@ use super::file_ops_support::{
     dialog_over, is_renaming_in_place, name_editor, open_dialog, press_shortcut, select_names, text_field,
     wait_for_no_dialog,
 };
-use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Pointer};
 use crate::window::session::PaneSide;
 use crate::window::slow_click_rename::NamePress;
@@ -1108,4 +1108,43 @@ fn a_refused_rename_in_place_asks_to_try_again_in_windows_words() {
     fs::set_permissions(fixture.path(""), fs::Permissions::from_mode(0o755)).expect("mode");
     dialog.press("Try Again");
     wait_until("the rename", || fixture.path("Plan.txt").is_file());
+}
+
+/// The field that renames an item in Details is as wide as the name in it,
+/// as Windows 11's, grows and shrinks as the name is typed, and stops at
+/// the end of the Name column.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn the_rename_field_is_as_wide_as_the_name_while_it_is_typed() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("view", Some("details"));
+    wait_for_frames(&test.window, 3);
+    test.select_named("Notes 2.txt");
+    test.activate("rename", None);
+    let field = super::file_ops_support::name_editor(&test);
+    let width_with = |text: &str| {
+        field.set_text(text);
+        wait_for_frames(&test.window, 3);
+        field.width()
+    };
+    let short = width_with("Notes 2.txt");
+    let longer = width_with("Notes from the harbour 2.txt");
+    let longest = width_with(&"Notes from the harbour ".repeat(30));
+    assert!((40..160).contains(&short), "as wide as a short name: {short}");
+    assert!(
+        longer > short + 40,
+        "it grows with the name: {longer} after {short}"
+    );
+    assert!(longest > longer, "and further: {longest}");
+    let view = test.window.folder_pane().view_widget();
+    let place = field.compute_bounds(&view).expect("the field is in the list");
+    #[expect(clippy::cast_precision_loss, reason = "a view is a few thousand pixels wide")]
+    let room = view.width() as f32;
+    assert!(
+        place.x() + place.width() <= room,
+        "never past the column: {place:?}"
+    );
+    assert_eq!(width_with("Notes 2.txt"), short, "and shrinks again");
 }

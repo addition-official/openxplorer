@@ -560,13 +560,13 @@ mod tests {
         );
     }
 
-    /// Date modified starts wide enough for a late date and time at 125%
-    /// text size (13-pixel text grows to 16.25 pixels) in the window's font
-    /// stack (`base.css`), when one of its fonts is installed.
+    /// Date modified starts wide enough for a late date and time in the
+    /// window's font stack (`base.css`) at the list's 12 pixels, when one of
+    /// its fonts is installed; larger text widens the column as much.
     ///
     /// parity: VIEW-028
     #[gtk::test]
-    fn the_default_date_width_fits_a_date_and_time_at_125_percent() {
+    fn the_default_date_width_fits_a_date_and_time() {
         let (view, _model) = view_of(&["a.txt"]);
         if let Err(fallback) = window_font(view.column_view()) {
             eprintln!(
@@ -578,11 +578,11 @@ mod tests {
             .column_view()
             .create_pango_layout(Some("12/31/2026 11:59 PM"));
         let mut font = gtk::pango::FontDescription::from_string(WINDOW_FONT_STACK);
-        font.set_absolute_size(16.25 * f64::from(gtk::pango::SCALE));
+        font.set_absolute_size(12.0 * f64::from(gtk::pango::SCALE));
         layout.set_font_description(Some(&font));
         let text = layout.pixel_size().0;
         let column = view.column(SortColumn::Modified).expect("a Date modified column");
-        let cell_padding = 12;
+        let cell_padding = 12 + 2;
         assert!(
             text + cell_padding <= column.fixed_width(),
             "{text} pixels of text in a {}-pixel column",
@@ -599,9 +599,9 @@ mod tests {
 
     /// The room a Size cell's text has in a Size column `fixed` pixels
     /// wide: its padding (folder-views.css) is 12 pixels at the start and
-    /// 26 at the end, the list's own 14 among them.
+    /// 4 at the end.
     fn size_text_room(fixed: i32) -> i32 {
-        fixed - 12 - 26
+        fixed - 12 - 4
     }
 
     /// Size's default and narrowest width follow the list's font: with a

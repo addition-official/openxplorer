@@ -62,36 +62,37 @@
    and 19px in a 20px box).
    As in Windows 11's navigation pane, every top-level row keeps the
    room of an expander before its icon, so Home, the pinned folders,
-   This PC and Network line their icons up in one column (28px in from
-   the pane) and only This PC and Network draw a chevron there. Rows
+   This PC and Network line their icons up in one column (34px in from
+   the pane, the names 5px after them, as measured on Windows 11 build
+   26200) and only This PC and Network draw a chevron there. Rows
    inside This PC and Network sit one 16px level further in. */
-.sidebar .side-entry { padding: 0 11px 0 19px; }
+.sidebar .side-entry { padding: 0 11px 0 25px; }
 /* Rows inside This PC and Network (.side-entry.indent). */
-.sidebar list.places > row.indent .side-entry { padding-left: 35px; }
-/* A computer under Network draws its own chevron in the 14px before its
+.sidebar list.places > row.indent .side-entry { padding-left: 41px; }
+/* A computer under Network draws its own chevron in the 20px before its
    icon, which stays in the column of the other rows inside Network; its
    shares sit one 16px level further in (SIDE-035). */
 .sidebar list.places > row.indent.expandable .side-entry { padding-left: 21px; }
-.sidebar list.places > row.indent2 .side-entry { padding-left: 51px; }
+.sidebar list.places > row.indent2 .side-entry { padding-left: 57px; }
 /* A folder that expands keeps its chevron before its icon, which stays
-   in its level's column, as on a drive or computer (14px less). Deeper
+   in its level's column, as on a drive or computer (20px less). Deeper
    folders add 16px a level in code. */
 .sidebar list.places > row.indent2.expandable .side-entry { padding-left: 37px; }
 /* The dashed tail of an empty Quick access sits 7px further in (6px
    margin, 1px border), so its glyph takes the same column. */
-.sidebar list.places > row.quick-drop-tail .side-entry { padding-left: 12px; }
-/* This PC and Network: the 9px chevron starts 5px in and the icon 19px
+.sidebar list.places > row.quick-drop-tail .side-entry { padding-left: 18px; }
+/* This PC and Network: the 9px chevron starts 5px in and the icon 25px
    after it, in the column of the other top-level icons. */
 .sidebar list.places > row.group .side-entry { padding-left: 5px; }
 /* The chevron of This PC and Network (SIDE-033): a 17px button of its
-   own around the 9px glyph, which stays where it was (5px in, 5px before
+   own around the 9px glyph, which stays where it was (5px in, 11px before
    the icon), with its own highlight, a step past the row's, as the eject
    button has. */
 window.ox .sidebar button.side-expander {
   min-width: 17px;
   min-height: 17px;
   padding: 0;
-  margin: 0 1px 0 -4px;
+  margin: 0 7px 0 -4px;
   border: none;
   border-radius: 4px;
   box-shadow: none;
@@ -99,7 +100,7 @@ window.ox .sidebar button.side-expander {
   color: @ox_text;
 }
 window.ox .sidebar button.side-expander:hover { background-color: @ox_pressed; }
-.sidebar .side-glyph, .sidebar .side-art { margin: 0 14px 0 2px; }
+.sidebar .side-glyph, .sidebar .side-art { margin: 0 5px 0 2px; }
 .sidebar .pin { color: @ox_text_tertiary; margin-left: 12px; }
 /* The eject button of a removable drive (DEV-007): a subtle 24px button
    at the row's end, as GNOME's places sidebar shows it. */

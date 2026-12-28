@@ -322,7 +322,7 @@ fn compact_view_spaces_tiles_and_content_as_windows() {
 
 /// The usual view keeps its spacing: Details rows 32 apart, a heading 40
 /// below the row before it and 32 above its first row, the column header
-/// 32 tall with its line, the navigation pane's rows 32 apart and 56
+/// 26 tall with its line, the navigation pane's rows 32 apart and 56
 /// across a separator; Tiles' rows 75 apart and a heading over one row 110 from the
 /// next; Content's items 48 apart, their lines a pixel apart, a heading
 /// about 29 above its first item and 54 below the last before it. The
@@ -338,7 +338,7 @@ fn the_usual_view_keeps_its_spacing() {
     assert!(!test.window.shows_compact_density());
     assert_eq!(
         details_spacing(&test),
-        (32, 40, 32, 32),
+        (32, 40, 32, 26),
         "(row, above heading, below heading, header)"
     );
     assert_eq!(

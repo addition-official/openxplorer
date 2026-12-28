@@ -332,7 +332,7 @@ mod tests {
             "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
         ]
         .map(|item| {
-            format!("{item} {{ outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }}")
+            format!("{item} {{ outline: 1px solid @ox_item_outline; outline-offset: -1px; }}")
         });
         let control_rings = [
             "window.ox button:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }",

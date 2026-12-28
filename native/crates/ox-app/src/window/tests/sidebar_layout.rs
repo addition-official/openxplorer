@@ -112,7 +112,7 @@ fn pinned_rows_line_up_with_home_on_the_32_pixel_pitch() {
         bounds(&test, &icon).x
     };
     let column = icon_x("Home");
-    assert_eq!(column, 28, "a chevron's room before the icon");
+    assert_eq!(column, 34, "a chevron's room before the icon, as in Windows 11");
     assert_eq!(icon_x("Documents"), column, "pins line up with Home");
     assert_eq!(icon_x("This PC"), column, "This PC's chevron sits in that room");
     assert_eq!(icon_x("Network"), column);

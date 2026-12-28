@@ -560,7 +560,7 @@ fn column_titles_sort_and_resize_from_the_keyboard() {
         gdk::ModifierType::SHIFT_MASK
     ));
     assert_eq!(type_column.fixed_width(), before + 50);
-    // Home fits the column to the listed types, all shorter than 135.
+    // Home fits the column to the listed types, all shorter than 120.
     assert!(press_on(type_title, gdk::Key::Home, gdk::ModifierType::empty()));
     let fitted = type_column.fixed_width();
     assert!((80..before).contains(&fitted), "fitted to the items: {fitted}");
@@ -770,7 +770,7 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
             test.window.workspace().position(),
         )
     };
-    assert_eq!(widths(), (176, 135, 210), "the 100% defaults");
+    assert_eq!(widths(), (144, 120, 210), "the 100% defaults");
 
     skin.set_text_size(TextSize::from_percent(200));
     wait_for_frames(&test.window, 3);
@@ -799,13 +799,13 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
     let size_dragged = width_of(SortColumn::Size);
     skin.set_text_size(before);
 
-    assert_eq!(large, (282, 270, 420), "twice the text, wider columns and pane");
+    assert_eq!(large, (288, 240, 420), "twice the text, wider columns and pane");
     assert_eq!(name_room, 280, "Name keeps room for names");
     assert!(
-        header_width >= 280 + 282 + 270,
+        header_width >= 280 + 288 + 240,
         "the list scrolls sideways: {header_width}"
     );
-    assert_eq!(back, (176, 135, 210));
+    assert_eq!(back, (144, 120, 210));
     assert_eq!(
         dragged, 300,
         "a width the user chose grows with the text, as in Windows"
@@ -876,8 +876,8 @@ fn a_window_opened_at_large_text_starts_with_wide_defaults() {
     let width_of = |column: SortColumn| details.column(column).expect("a column").fixed_width();
 
     assert_eq!(test.window.workspace().position(), 420, "the navigation pane");
-    assert_eq!(width_of(SortColumn::Modified), 282);
-    assert_eq!(width_of(SortColumn::Type), 270);
+    assert_eq!(width_of(SortColumn::Modified), 288);
+    assert_eq!(width_of(SortColumn::Type), 240);
 }
 
 /// In a window too narrow for the navigation pane's 200% default, the pane

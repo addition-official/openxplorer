@@ -73,7 +73,7 @@ window.ox .landing button.pc-title {
   padding: 4px 9px 4px 12px;
   min-height: 0;
   border: none;
-  border-right: 1px solid alpha(@ox_text, 0.32);
+  border-right: 1px solid @ox_column_divider;
   border-radius: 0;
   background: none;
   box-shadow: none;
