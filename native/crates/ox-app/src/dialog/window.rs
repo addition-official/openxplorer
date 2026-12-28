@@ -269,6 +269,12 @@ impl Dialog {
         dialog
     }
 
+    /// Shows the folder about to be deleted in place of the icon beside the
+    /// message ([`DialogFrame::show_folder_being_deleted`]).
+    pub(crate) fn show_folder_being_deleted(&self, role: ox_core::windows_icons::IconRole) {
+        self.imp().frame.show_folder_being_deleted(role);
+    }
+
     /// [`Self::message_box`] with the error icon, Windows' red circle, as
     /// File Explorer's box that says a typed address was not found.
     pub(crate) fn error_box(parent: &impl IsA<gtk::Window>, title: &str, message: &str) -> Self {

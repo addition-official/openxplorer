@@ -69,8 +69,8 @@ fn menu_columns(listing: DetailsListing) -> Vec<SortColumn> {
 }
 
 /// The titles' menu, as Windows 11 File Explorer's: "Size Column to Fit"
-/// for the column it was opened on (`under`, unavailable outside the
-/// titles), "Size All Columns to Fit", the columns that can be shown or
+/// for the column it was opened on (`under`), left out right of the last
+/// title, "Size All Columns to Fit", the columns that can be shown or
 /// hidden, checked while they show (Name checked and grayed, as it cannot
 /// be hidden), and "More...", which opens Choose Details. The rows show
 /// check marks only, no icons. With `showing`, the columns showing now,
@@ -88,8 +88,7 @@ fn column_menu_entries(
         WindowAction::FitColumn,
         under.map_or("", SortColumn::as_str),
     )
-    .without_glyph()
-    .disabled_when(under.is_none());
+    .without_glyph();
     let fit_all = MenuItem::new(
         &gettext("Size All Columns to Fit"),
         Icon::Document,
@@ -98,11 +97,11 @@ fn column_menu_entries(
     .without_glyph();
     let more =
         MenuItem::new(&gettext("More..."), Icon::Document, WindowAction::ChooseDetails).without_glyph();
-    let mut entries = vec![
-        MenuEntry::Item(fit_one),
-        MenuEntry::Item(fit_all),
-        MenuEntry::Divider,
-    ];
+    let mut entries = Vec::new();
+    if under.is_some() {
+        entries.push(MenuEntry::Item(fit_one));
+    }
+    entries.extend([MenuEntry::Item(fit_all), MenuEntry::Divider]);
     entries.extend(column_toggle_entries(chosen, listing, showing));
     entries.push(MenuEntry::Divider);
     entries.push(MenuEntry::Item(more));
@@ -261,6 +260,11 @@ impl BrowserWindow {
         let popover = kept.unwrap_or_else(|| {
             let popover = MenuPopover::new(Vec::new());
             popover.set_parent(details);
+            // Windows 11 opens its old Win32 menu here, drawn as the title
+            // bar's window menu is (measured on build 26200).
+            popover.set_legacy_look(true, false);
+            popover.set_system_menu(true);
+            popover.add_css_class("column-menu");
             popover
         });
         // The rows are drawn once the menu is in the window, which enables

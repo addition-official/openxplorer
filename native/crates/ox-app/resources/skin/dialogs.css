@@ -320,3 +320,12 @@ notebook.organizer-tabs > stack { background: none; }
 .organizer-list > row { padding: 2px 4px; }
 .organizer-row-title { font-weight: 600; }
 .organizer-skipped .organizer-row-title { color: @ox_muted; font-weight: normal; }
+
+/* The folder about to be deleted, beside the question: the app's own
+   folder with a red cross on a white disc at its corner, as on a
+   disconnected share (skin/icons.css). */
+window.ox ox-dialog-frame.message-box .delete-cross {
+  color: @ox_critical_fill;
+  background-color: @ox_on_critical;
+  border-radius: 9999px;
+}

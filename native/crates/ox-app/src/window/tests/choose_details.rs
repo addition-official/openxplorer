@@ -611,7 +611,7 @@ fn choose_details_works_with_the_keyboard_alone() {
 }
 
 /// A real right-click on the empty part of the titles' row opens the
-/// menu too, with Size Column to Fit grayed, and a real click on
+/// menu too, without Size Column to Fit, and a real click on
 /// "More..." opens Choose Details.
 ///
 /// parity: VIEW-033
@@ -645,7 +645,12 @@ fn a_real_click_on_more_opens_choose_details() {
     pointer.release(Button::Secondary);
     wait_until("the titles' menu", || open_titles_menu(&details).is_some());
     let menu = open_titles_menu(&details).expect("the titles' menu");
-    assert_eq!(menu.items()[0].availability, ItemAvailability::Disabled);
+    assert_eq!(
+        menu.items()[0].label,
+        "Size All Columns to Fit",
+        "no column to size"
+    );
+    assert!(menu.has_css_class("system-menu"), "drawn as the window menu");
     wait_for_frames(&test.window, 3);
     wait_for_frames(&menu, 3);
     let list = menu.row_list();

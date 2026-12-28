@@ -616,6 +616,12 @@ fn shift_delete_deletes_permanently_after_its_own_confirmation() {
     // A Windows message box, as Windows 11 asks it, with Yes as default.
     super::file_ops_support::assert_windows_message_box(dialog.upcast_ref(), "Yes");
     assert_eq!(dialog.title_text(), "Delete Folder");
+    assert!(
+        descendants::<gtk::Image>(&dialog)
+            .iter()
+            .any(|image| image.has_css_class("delete-cross") && image.is_mapped()),
+        "a folder with a red cross beside the question"
+    );
     assert_eq!(
         dialog.message_text(),
         "Are you sure you want to permanently delete this folder?"
