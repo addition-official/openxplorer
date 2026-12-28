@@ -6,7 +6,7 @@
 //! skin so the desktop theme (Zorin's) cannot leak into it; only this
 //! application's GTK settings change, never GNOME's.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -18,6 +18,7 @@ use super::accent::{self, Accent};
 use super::contrast::Contrast;
 use super::desktop_text::font_family_rule;
 use super::fonts::{css_for_text_size, css_for_text_size_with_spacing};
+use super::light_windows;
 use super::stylesheets;
 use super::Appearance;
 use crate::icons;
@@ -73,6 +74,9 @@ pub(super) struct Providers {
     accent: gtk::CssProvider,
     /// The high-contrast rules, empty at normal contrast.
     high_contrast: gtk::CssProvider,
+    /// The accent's tokens of the light copy ([`light_windows`]), once
+    /// there is one.
+    light_accent: OnceCell<gtk::CssProvider>,
 }
 
 impl Providers {
@@ -114,6 +118,7 @@ impl Providers {
             text_size: provider_with(&css_for_text_size(TextSize::DEFAULT)),
             accent: provider_with(""),
             high_contrast: provider_with(""),
+            light_accent: OnceCell::new(),
         }
     }
 
@@ -134,6 +139,31 @@ impl Providers {
     pub(super) fn draw_accent(&self, accent: Accent, appearance: Appearance, neutral_items: bool) {
         self.accent
             .load_from_string(&accent::stylesheet(accent, appearance, neutral_items));
+        if let Some(light) = self.light_accent.get() {
+            light.load_from_string(&light_accent(accent, neutral_items));
+        }
+    }
+
+    /// Adds the light copy of the skin for the windows that ask for it,
+    /// the first time one does; whether there is one.
+    pub(super) fn add_light_copy(&self, display: &gdk::Display, accent: Accent, neutral_items: bool) -> bool {
+        if self.light_accent.get().is_some() {
+            return true;
+        }
+        let Some(builtin) = light_windows::builtin_light().filter(|_| self.settings.is_some()) else {
+            return false;
+        };
+        // Just over GTK's own theme, which it adds with its settings'
+        // priority, below every rule of the skin.
+        let over_builtin = gtk::STYLE_PROVIDER_PRIORITY_SETTINGS + 1;
+        light_windows::add(display, &builtin, over_builtin);
+        let rules = format!("{}\n{}", stylesheets::RULES, icons::tint_stylesheet());
+        light_windows::add(display, &light_windows::scoped(&rules), Layer::Rules.priority());
+        let palette = light_windows::scoped(stylesheets::palette(Appearance::Light));
+        light_windows::add(display, &palette, Layer::Palette.priority());
+        let tokens = light_accent(accent, neutral_items);
+        let tokens = light_windows::add(display, &tokens, Layer::Accent.priority());
+        self.light_accent.set(tokens).is_ok()
     }
 
     /// Loads the font sizes and heights of `size`, `icon_spacing`, and the
@@ -163,6 +193,11 @@ impl Providers {
         };
         self.high_contrast.load_from_string(rules);
     }
+}
+
+/// The tokens of `accent` for the light copy.
+fn light_accent(accent: Accent, neutral_items: bool) -> String {
+    light_windows::scoped(&accent::stylesheet(accent, Appearance::Light, neutral_items))
 }
 
 /// GTK's own theme, which the skin draws over.

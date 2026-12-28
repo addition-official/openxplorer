@@ -15120,6 +15120,22 @@ native = "partial"
 native_note = "native/crates/ox-app/src/window/details_pane/width_edge.rs (the edge, its keys and its saving; the_keys_move_the_edge_10_pixels_40_with_shift), window/breakpoints.rs (chosen_details_pane_width: the width within the room the files keep; a_chosen_pane_width_leaves_the_files_their_room), window/pane_row.rs (the row that gives the pane its natural width first), details_pane/media.rs and preview_divider.rs (pictures decoded for the pane's width and given more height: a_wider_pane_gives_a_picture_more_room), details_pane/contents.rs (the Preview pane's picture read again for a wider pane), ox-core settings/preferences.rs (detailsPaneWidth, 180 to 1600, cleared by null and by PreferencesUpdate::reset_layout: settings/tests/preferences.rs the_details_pane_width_persists_within_bounds_and_clears); native/crates/ox-app/src/window/tests/details_width_edge.rs (the_keys_resize_the_pane_and_home_returns_the_windows_width; a_double_click_and_the_layout_reset_return_the_windows_width; a_narrower_window_shows_less_of_a_wide_pane; a_wider_pane_shows_a_larger_picture). Still missing: a test that drags the edge with a real pointer (the drag follows the pointer in the window's coordinates and saves once let go)."
 
 [[feature]]
+id = "PROP-042"
+area = "PROP"
+title = "Properties in light colors while the app is dark"
+behaviour = "Settings › General › 'Always show Properties in light colors', off by default and on in Pure Windows mode. Off, Properties follow the app's theme. On, every Properties window opened from then on is light in the dark theme too, with every tab, its menus and lists, and the windows opened from it (permissions, Advanced Security Settings, Change Icon, questions); the browsing window keeps its theme, the accent color and the window's size stay as they are. In high contrast nothing changes: Properties keep the high-contrast colors. Stored as lightProperties only when on."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "side by side with Windows 11 File Explorer, build 26200.9974 (2026-12-28): Properties are light while Windows is dark",
+]
+python_tests = []
+bridge = ["preferences"]
+native = "done"
+native_note = "native/crates/ox-app/src/theme/light_windows.rs (a second copy of the skin and of GTK's light theme, its color names and rules bound to windows of the class ox-light, loaded when the first one opens; rules_are_bound_to_light_windows_and_their_contents, gtk_reads_the_light_copy), native/crates/ox-app/src/theme.rs (Skin::draw_light), native/crates/ox-app/src/window/item_dialogs.rs (present_properties). Tests: native/crates/ox-app/src/window/tests/light_properties.rs. In a GTK that keeps its light theme elsewhere than 4.14 the setting has no effect rather than mixing the two. A tooltip is a window of its own and keeps the app's theme, as do icons from a Windows icons folder the user chose."
+
+[[feature]]
 id = "SET-001"
 area = "SET"
 title = "Settings opens as its own tab"

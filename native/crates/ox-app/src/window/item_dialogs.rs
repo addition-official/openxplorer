@@ -367,6 +367,9 @@ impl BrowserWindow {
         if self.is_picking() {
             self.own_in_dialog(window.upcast_ref());
         }
+        if self.context().settings_data().preferences.light_properties {
+            self.context().skin().draw_light(window.upcast_ref());
+        }
         self.hand_over_startup_id(window);
         window.present();
     }

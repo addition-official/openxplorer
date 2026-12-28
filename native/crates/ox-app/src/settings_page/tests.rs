@@ -2063,6 +2063,12 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             default: true,
         },
         NewSwitch {
+            category: Category::General,
+            title: "Always show Properties in light colors",
+            key: "lightProperties",
+            default: false,
+        },
+        NewSwitch {
             category: Category::FilesAndFolders,
             title: "Sort folder shortcuts with folders",
             key: "sortFolderShortcutsWithFolders",
