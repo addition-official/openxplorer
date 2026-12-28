@@ -4875,6 +4875,22 @@ native = "done"
 native_note = "native/crates/ox-app/src/folder_view/cells/type_badge.rs: FileCell lays a TypeBadge over its icon frame, built when the cell first shows a badged preview, and only in icon tiles, Tiles and Content rows; shown only with a preview (never with a custom icon, a folder's picture or a File icons picture) of a content type outside image/* and video/*: the default app's icon (gio::AppInfo::default_for_type), else the theme's icon for the type (g_content_type_get_icon), looked up once per content type, edge and scale and kept as an IconPaintable, so a bind costs a map lookup; one the theme lacks or GTK cannot load (image-missing) is skipped, and without either the badge shows the item's own art (Art, following File icons and Windows icon files). The badge is centred over the icon square with margins that put it on the drawn picture's bottom-right corner (ContentFit::Contain), so a portrait page carries it on the page, not in the empty strip beside it; an overlay child, it never changes the cell's size. It fades with a cut (item-art). When the desktop's apps (GAppInfoMonitor) or the icon theme change, the kept icons are forgotten and every badge shown draws its icon again on the next idle, and a badge draws again when its scale factor changes; the thumbnails are not read again. Folder Options' View tab 'Display file icon on thumbnails' (preferences.hideTypeOverlay, stored only when off) reaches the cells through PreviewPolicy::type_overlays, which looks the pictures up again. Tests: type_badge.rs (the_badge_is_a_quarter_of_the_thumbnail_on_its_corner, documents_carry_the_badge_and_pictures_and_videos_do_not), native/crates/ox-app/src/window/tests/view_styles.rs (a_documents_thumbnail_carries_its_type_badge_and_a_pictures_does_not, folder_options_has_the_general_view_and_search_tabs_of_windows). The Details and Preview panes show the thumbnail without the badge."
 
 [[feature]]
+id = "VIEW-076"
+area = "VIEW"
+title = "New items at the end of the list"
+behaviour = "Settings › Files & folders › 'Put new items at the end of the list', off by default and on in Pure Windows mode. Off, a new folder or file goes to its sorted place at once, selected, scrolled to and renamed in place. On, a new folder, shortcut, document or ZIP made with the New menu stands at the end of the list while it is named and after that, several one after another, until the list is sorted or grouped another way, refreshed (F5) or opened again; in a grouped list it stands at the end of its group. Other changes in the folder and renames leave it there; after Undo of its rename it is sorted. Stored as newItemsAtEnd only when on."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "side by side with Windows 11 File Explorer, build 26200.9974 (2026-12-28): a new folder stood at the end while it was named in 5 of 6 tries and stayed there after Enter in 4 of 4; a new ZIP too (seen once)",
+]
+python_tests = []
+bridge = ["preferences"]
+native = "done"
+native_note = "native/crates/ox-app/src/folder_view/model/sorters.rs (NewItems), native/crates/ox-app/src/folder_view/model.rs (put_at_end, follow_rename, sort_new_items), native/crates/ox-app/src/window/file_ops/new_items.rs (put_new_item_at_end). Tests: native/crates/ox-app/src/window/tests/new_items_at_end.rs. Items pasted, dropped or extracted go to their sorted places: Windows was not measured there."
+
+[[feature]]
 id = "SEL-001"
 area = "SEL"
 title = "Mouse selection: click, Ctrl+click, Shift+click"

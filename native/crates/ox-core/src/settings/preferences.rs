@@ -699,6 +699,12 @@ pub struct Preferences {
     /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sort_folder_shortcuts_with_folders: bool,
+    /// A new folder or file stays at the end of the list, also once it is
+    /// named, until the list is sorted again or reloaded, as in Windows 11.
+    /// Off by default: it stands in its sorted place at once (VIEW-076).
+    /// Stored as `newItemsAtEnd`, only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub new_items_at_end: bool,
     /// What a double-click on the empty space of the file view does: go
     /// up a folder or select every item, as KDE Dolphin offers. Nothing by
     /// default, as in Windows 11. Stored as `emptySpaceDoubleClick`, only
@@ -1237,6 +1243,7 @@ impl Default for Preferences {
             status_bar_notes: true,
             lock_emblems: true,
             sort_folder_shortcuts_with_folders: false,
+            new_items_at_end: false,
             empty_space_double_click: EmptySpaceDoubleClick::Nothing,
             show_git_status: true,
             colour_tags: false,
@@ -1748,6 +1755,7 @@ impl Preferences {
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(&mut self.new_items_at_end, update.new_items_at_end);
         replace_if_some(
             &mut self.sort_folder_shortcuts_with_folders,
             update.sort_folder_shortcuts_with_folders,
@@ -2077,6 +2085,8 @@ pub struct PreferencesUpdate {
     pub lock_emblems: Option<bool>,
     /// See [`Preferences::sort_folder_shortcuts_with_folders`].
     pub sort_folder_shortcuts_with_folders: Option<bool>,
+    /// See [`Preferences::new_items_at_end`].
+    pub new_items_at_end: Option<bool>,
     /// See [`Preferences::empty_space_double_click`].
     pub empty_space_double_click: Option<EmptySpaceDoubleClick>,
     /// Show Git status and the branch in repositories, or not.
@@ -2377,6 +2387,7 @@ impl PreferencesUpdate {
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
+            new_items_at_end: flag("newItemsAtEnd"),
             empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
             show_git_status: flag("showGitStatus"),
             colour_tags: flag("colourTags"),
@@ -3156,6 +3167,19 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(!read.shortcut_suffix, "read back");
+    }
+
+    #[test]
+    fn new_items_at_end_is_off_by_default_and_stored_only_when_on() {
+        let mut preferences = Preferences::default();
+        assert!(!preferences.new_items_at_end);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert!(stored.get("newItemsAtEnd").is_none());
+        let on = PreferencesUpdate::from_json(&json!({"newItemsAtEnd": true})).unwrap();
+        preferences.apply(&on);
+        assert!(preferences.new_items_at_end);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["newItemsAtEnd"], json!(true));
     }
 
     #[test]

@@ -158,6 +158,11 @@ impl<'a> IntoIterator for &'a SelectedItemsRef {
     }
 }
 
+/// `uri` as [`FileItem::canonical_uri`] writes an item's.
+fn canonical(uri: &str) -> String {
+    ox_core::location::normalise_item(uri).unwrap_or_else(|_| uri.to_owned())
+}
+
 /// The name `uri` ends in, without its percent-encoding.
 fn last_name(uri: &str) -> Vec<u8> {
     let uri = uri.trim_end_matches('/');
@@ -339,6 +344,7 @@ impl FolderModel {
         self.sort_model.sort();
 
         let options = Rc::clone(&self.rules.options);
+        let new_items = Rc::clone(&self.rules.new_items);
         let sort_model = self.sort_model.downgrade();
         column_sorter.connect_changed(move |column_sorter, _| {
             let sorts_by_columns = options.get().role.is_none();
@@ -348,6 +354,7 @@ impl FolderModel {
                 return;
             }
             follow(column_sorter);
+            new_items.borrow_mut().forget(None);
             if sorts_by_columns {
                 if let Some(sort_model) = sort_model.upgrade() {
                     sort_model.sort();
@@ -408,6 +415,7 @@ impl FolderModel {
         // references one object may have.
         let selected = self.selected_uris();
         self.rules.options.set(options);
+        self.rules.new_items.borrow_mut().forget(None);
         self.sort_model.sort();
         if grouping.is_some() != was_grouped {
             // GTK 4.14's tree list passes no groups through, so grouped
@@ -490,10 +498,34 @@ impl FolderModel {
             return;
         }
         self.rules.options.set(options);
+        self.rules.new_items.borrow_mut().forget(None);
         // Not before the details view's sorter arrived.
         if let Some(sorter) = self.item_sorter.borrow().as_ref() {
             self.sort_model.sort();
             sorter.changed(gtk::SorterChange::Different);
+        }
+    }
+
+    /// Keeps the item at `uri`, new in the folder, at the end of the list,
+    /// or of its group, until the list is sorted another way or
+    /// [`Self::sort_new_items`] (VIEW-076). Called before it is listed.
+    pub(crate) fn put_at_end(&self, uri: &str) {
+        self.rules.new_items.borrow_mut().add(canonical(uri));
+    }
+
+    /// The item at `from` was renamed to `to`: one kept at the end stays
+    /// there.
+    pub(crate) fn follow_rename(&self, from: &str, to: &str) {
+        let mut new_items = self.rules.new_items.borrow_mut();
+        new_items.rename(&canonical(from), canonical(to));
+    }
+
+    /// Lets the new items of `folder` go to their sorted places, as the
+    /// folder is listed afresh.
+    pub(crate) fn sort_new_items(&self, folder: &str) {
+        let forgot = self.rules.new_items.borrow_mut().forget(Some(&canonical(folder)));
+        if forgot {
+            self.sort_model.sort();
         }
     }
 

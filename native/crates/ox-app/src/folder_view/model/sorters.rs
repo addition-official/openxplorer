@@ -164,6 +164,52 @@ pub(super) struct SortRules {
     /// The details view's sorted columns, the one chosen last first: GTK
     /// keeps the earlier ones to break its ties.
     pub(super) columns: Rc<RefCell<Vec<(SortColumn, SortDirection)>>>,
+    /// New items kept at the end of the list, or of their group
+    /// (VIEW-076).
+    pub(super) new_items: Rc<RefCell<NewItems>>,
+}
+
+/// The items kept behind the sorted ones, by their canonical address, with
+/// their places among each other, from 1. Usually empty.
+#[derive(Debug, Clone, Default)]
+pub(super) struct NewItems(HashMap<String, u32>);
+
+impl NewItems {
+    /// Puts the item at `uri` behind every other one.
+    pub(super) fn add(&mut self, uri: String) {
+        let last = self.0.values().copied().max().unwrap_or(0);
+        self.0.insert(uri, last + 1);
+    }
+
+    /// Follows a rename: the item keeps its place.
+    pub(super) fn rename(&mut self, from: &str, to: String) {
+        if let Some(place) = self.0.remove(from) {
+            self.0.insert(to, place);
+        }
+    }
+
+    /// Lets the items of `folder` go to their sorted places, or all of
+    /// them; whether there were any.
+    pub(super) fn forget(&mut self, folder: Option<&str>) -> bool {
+        let before = self.0.len();
+        let folder = folder.map(|folder| folder.trim_end_matches('/'));
+        self.0.retain(|uri, _| {
+            let parent = uri
+                .trim_end_matches('/')
+                .rsplit_once('/')
+                .map(|(parent, _)| parent);
+            folder.is_some_and(|folder| parent != Some(folder))
+        });
+        self.0.len() != before
+    }
+
+    /// Where `item` stands: 0 for a sorted one.
+    fn place(&self, item: &FileItem) -> u32 {
+        if self.0.is_empty() {
+            return 0;
+        }
+        self.0.get(item.canonical_uri()).copied().unwrap_or(0)
+    }
 }
 
 impl SortRules {
@@ -190,7 +236,9 @@ pub(super) fn compare(a: &FileItem, b: &FileItem, rules: &SortRules) -> Ordering
         let b = groups::group_in(grouping, b, &clocks);
         groups::compare_groups(grouping, &a, &b)
     });
+    let new_items = rules.new_items.borrow();
     by_group
+        .then_with(|| new_items.place(a).cmp(&new_items.place(b)))
         .then_with(|| compare_folders(a, b, &options))
         .then_with(|| {
             let mut orders = rules.keys().into_iter().map(|(by, direction)| {
@@ -212,8 +260,9 @@ pub(super) fn compare(a: &FileItem, b: &FileItem, rules: &SortRules) -> Ordering
 
 /// What one item sorts by, worked out once for a sort.
 struct Record<'a> {
-    /// Its group's place among the groups, then folders apart from files.
-    place: (u32, bool),
+    /// Its group's place among the groups, then its place among the new
+    /// items at the end, then folders apart from files.
+    place: (u32, u32, bool),
     /// The first sort key, when it is a number.
     first: i128,
     name: &'a [u8],
@@ -267,6 +316,7 @@ fn order_of(items: &[FileItem], rules: &SortRules) -> Vec<usize> {
         _ => Vec::new(),
     };
     let descending = options.direction() == SortDirection::Descending;
+    let new_items = rules.new_items.borrow();
     let mut records: Vec<Record<'_>> = items
         .iter()
         .enumerate()
@@ -276,6 +326,7 @@ fn order_of(items: &[FileItem], rules: &SortRules) -> Vec<usize> {
             Record {
                 place: (
                     places.as_ref().map_or(0, |places| places[index]),
+                    new_items.place(item),
                     options.folders_first && (is_file != descending),
                 ),
                 first: first.get(index).copied().unwrap_or_default(),

@@ -73,6 +73,13 @@ const SORT_FOLDER_SHORTCUTS_WITH_FOLDERS: RowText = RowText {
     keywords: "sort folder shortcuts symbolic links symlinks folders first above files order windows",
 };
 
+const NEW_ITEMS_AT_END: RowText = RowText {
+    title: "Put new items at the end of the list",
+    description: "A new folder or file stays at the end while you name it and after that, until you sort \
+                  or refresh the list, as in Windows 11. Off, it goes to its sorted place at once.",
+    keywords: "new folder file zip create bottom last end list sort order place position windows",
+};
+
 const EMPTY_SPACE_DOUBLE_CLICK: RowText = RowText {
     title: "Double-click on empty space",
     description: "What a double-click on the empty space of a folder or search results does: go up \
@@ -486,6 +493,16 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
                 read: |preferences| preferences.sort_folder_shortcuts_with_folders,
                 write: |on| PreferencesUpdate {
                     sort_folder_shortcuts_with_folders: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            NEW_ITEMS_AT_END,
+            PreferenceBinding {
+                read: |preferences| preferences.new_items_at_end,
+                write: |on| PreferencesUpdate {
+                    new_items_at_end: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },
