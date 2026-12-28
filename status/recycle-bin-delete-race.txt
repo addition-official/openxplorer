@@ -1,0 +1,82 @@
+STATUS: QUESTION - finished, tested and committed, but NOT pushed yet. The owner's rule is "push no code branch" except the ones they name, so this new branch waits for their own yes in the session's chat.
+
+Branch: recycle-bin-delete-race, from upstream main 9ef9af65
+Head: fe33c253 (one commit, author and committer addition-official, no trailers). It exists only in the session's container until it is pushed.
+
+CAUSE
+The question was about the items listed, but Yes deleted by their addresses (trash:///name). The Recycle Bin uses a name again once its item is gone. If another program emptied the bin while the question showed and deleted something of the same name, the new item had the same address and was deleted for good, without a word. Reproduced in the window with Delete, before the change: "deleted, though nobody was asked about it".
+
+WHAT CHANGED
+- Before the question, each item gets the mark that Undo already uses (StoredMark), not a second mechanism. It now holds the whole description (original place, deletion date) and the file number with its creation time. On drives that do not keep file numbers the description decides. An item without a description is told apart by its file number, or by size and date.
+- After Yes, the mark is compared right before each item is deleted. If it differs, or the item is gone, nothing is deleted for it.
+- Selected items: what the window showed (original place and date) must also still be true when the question is made, as the list on the screen can be older.
+- An item with a missing or damaged description can still be deleted.
+
+THE ROUTES
+- Delete and Shift+Delete of selected items: checked, also when the settings say not to ask.
+- Empty Recycle Bin in the Recycle Bin, and Empty from the right-click menu of the bin in the sidebar: one and the same code, checked.
+- Empty with the question off: there is no question. It deletes what is there at that moment, each item checked in the same way.
+
+EMPTY AND ITEMS THAT ARRIVE WHILE THE QUESTION IS OPEN
+Before: they were kept (there was a test for it), unless they got the name of an item that had gone; then they were deleted. Now they are kept in both cases.
+
+ITEMS ALREADY GONE
+The app already reports them, one question per item with "Do this for all current items", so that stays. An item that is another one now is reported in the same way.
+
+THE GAP THAT IS LEFT
+- Between the check and the delete there are a few system calls. In that moment another program would have to remove the item and its description and delete another file of the same name. Linux has no way to delete a file only if it is a certain one, so this cannot be closed fully.
+- Items that are not in a usual Trash folder, or have no description file, are deleted through GVfs by address. There the gap is as long as one request to GVfs.
+- For Empty, the marks are read right after the listing and before the question shows. An item swapped in that moment (about 0.1 s for 6,000 items) is taken for the one listed.
+- If GVfs does not say where an item is kept, or its place cannot be read, it cannot be checked. Then it is not deleted, and the message says it is gone although it may still be there. I know of no usual case; the other file manager's Empty still works for it.
+
+TEXTS
+None new. These existing ones show, in Windows' "Item Not Found" question:
+  Could not find this item
+  This is no longer located in Recycle Bin.
+In the template one existing entry only moved to another source file. No .po edits.
+
+SPEED
+6,000 made-up items while a window watches the bin, unoptimized test build, 5 and 8 rounds, alternating. The rounds differ a lot:
+                          before      after
+  until the question      0.1-0.8 s   0.2-1.1 s   (about 0.1 to 0.15 s more)
+  deleting them           1.0-1.9 s   0.8-1.6 s   (one listing less)
+Not noticeably slower.
+
+TESTS
+- New, window: yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about (Delete, Shift+Delete, Empty, Empty from the sidebar). Fails on 9ef9af65 at its first route, passes now.
+- New, core: only_the_very_items_listed_are_deleted_after_a_question, a_selected_item_that_is_another_one_by_the_question_stays, an_item_without_a_readable_description_can_be_deleted, and two unit tests of the mark.
+- Passed: window tests with "recycle_bin" in the name 38; with "delete", "restore_conflicts" or "removable_delete" 35; ops_recycle_bin 21, ops_restore_conflicts 16, ops_undo 13, ops_name_conflicts 42; 271 unit tests of ops, transfer and gio_node. fmt, clippy, parity and i18n checks clean.
+Not tested: the deb, a real USB stick or NTFS drive with its own Recycle Bin (the rule for drives without file numbers only in a unit test), KDE's or Nautilus' own emptying at the same time (the tests remove the files as they do).
+
+PULL REQUEST #684
+Does not merge by itself: conflicts in two files, ox-app .../file_ops/recycle_bin.rs (the use lines) and ox-core .../ops/recycle_bin_storage.rs (the use lines, the safety rules at the top, `described`, `stored_item`). I resolved it in a throwaway copy:
+- use lines and safety rules: keep both sides. The paragraph "Restoring many items at once" is #684's.
+- `described`: #684's version. With mine, its test only_a_plain_origin_is_read_from_a_description fails.
+- `stored_item`: mine, with #684's test counter moved into `target_uri`.
+Then the core tests of both pass (170 unit tests, ops_recycle_bin 21, ops_restore_conflicts 17, ops_undo 13) and the app compiled. Whichever is merged second needs this.
+
+DRAFT PULL REQUEST TEXT
+Title: fix(recycle-bin): Delete for good only the items the question was about
+
+Model: <to be filled in by the owner>
+CLA: <the owner's own statement, see the template>
+
+## Problem and resulting behavior
+
+Delete permanently and Empty Recycle Bin list the items, ask, and after Yes deleted them by address. The Recycle Bin uses a name again once its item is gone. When another program emptied it while the question showed, and another file of the same name was deleted, Yes deleted that new file for good.
+
+Each item now carries what tells it apart from before the question: its description, with the original location and the date, and its file number. It is compared right before the item is deleted. Another item is left alone, and the one asked about is reported with the existing "Item Not Found" question. This covers Delete, Shift+Delete and Empty Recycle Bin, also from the sidebar. It extends the mark that Undo of a Replace already uses.
+
+A gap of a few system calls stays between the comparison and the delete, as Linux cannot delete a file on the condition that it is a certain one.
+
+## Validation
+
+- `cargo test -p ox-core` for the unit tests of ops, transfer and gio_node, ops_recycle_bin, ops_restore_conflicts, ops_undo and ops_name_conflicts: pass
+- `cargo test -p ox-app --lib` for the Recycle Bin, delete and restore tests, native GTK under Xvfb with a private Recycle Bin: pass. The new window test fails without the change.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `python3 native/parity/check.py`, `python3 native/tools/i18n.py check`: clean
+- Emptying 6,000 items takes as long as before within the spread of the rounds; the question comes about 0.1 s later.
+- Not run: the full suite, Wayland, SMB, a removable drive.
+
+## Compatibility and release impact
+
+No change to persisted data, desktop integration, dependencies or license notices. No new text. The tests use made-up names in temporary folders.
