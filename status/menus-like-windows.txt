@@ -4,13 +4,10 @@ Menus, ZIP commands and pages like Windows 11. Compared against
 status/compare-windows-vm.txt, sections 3 to 6. Every branch starts from
 upstream main 0e6f9ca9 and holds one commit.
 
-QUESTIONS
-1. Two more branches, new-items-at-end and light-properties, are finished but
-   NOT pushed. They were asked for by another session; the owner's own order
-   names five branches. May they be pushed to the fork?
-2. Properties for several files keeps its Security tab, which Windows does not
-   have there. It changes all the files at once. Keep it always, or give it a
-   setting that Pure Windows mode turns off?
+QUESTION
+Properties for several files keeps its Security tab, which Windows does not
+have there. It changes all the files at once. Keep it always, or give it a
+setting that Pure Windows mode turns off?
 
 THE BRANCHES
 1. menu-missing-entries      35f29f20  pushed
@@ -18,8 +15,8 @@ THE BRANCHES
 3. menu-details              0a481368  pushed
 4. properties-several-files  ad73aa69  pushed
 5. pages-like-windows        e3cbb8fd  pushed
-6. new-items-at-end          e81e795e  local only, not pushed
-7. light-properties          b92aba82  local only, not pushed
+6. new-items-at-end          e81e795e  pushed
+7. light-properties          b92aba82  pushed
 
 DO THE FIVE FIT TOGETHER?
 Yes, but git needs help. Merged in the order 1 to 5 in a throwaway checkout:
@@ -236,7 +233,7 @@ Notes overridden:
 - PROP-002 said the title with two names was Windows'. The measurement shows one.
 
 Left out: Digital Signatures and Advanced, which mean nothing on Linux. Kept: the
-Security tab, see question 2.
+Security tab, see the question at the top.
 
 Tests: ox-core 44 passed. ox-app 154 selected, 153 passed; one described the old
 Contains row and was updated. The repeated run passed 39 of 39.
@@ -302,8 +299,8 @@ Draft pull request
   fictional.
 
 
-6. new-items-at-end (not pushed)
---------------------------------
+6. new-items-at-end
+-------------------
 Noticeable: with a new setting on, a new folder or file stays at the end of the
 list until you sort or refresh.
 
@@ -337,8 +334,8 @@ Draft pull request
   are fictional.
 
 
-7. light-properties (not pushed)
---------------------------------
+7. light-properties
+-------------------
 Noticeable: with a new setting on, Properties windows stay light while the app is
 dark.
 
