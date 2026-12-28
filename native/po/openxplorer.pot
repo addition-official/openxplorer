@@ -8395,6 +8395,11 @@ msgstr ""
 msgid "Wait for the operation using these files or folders to finish."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Undo can't take back the changes inside “{name}”."
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo copy"
 msgstr ""
@@ -8405,6 +8410,11 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo the rest anyway?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Use Undo again to go on with the step before them: “{step}”."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

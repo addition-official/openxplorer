@@ -27,7 +27,9 @@
 //! the Trash by its Undo: the record lists the items that went into them.
 //!
 //! Not undoable: permanent delete and emptying the Recycle Bin (nothing is
-//! left to bring back), and a file a Replace overwrote, as Windows 11 does
+//! left to bring back), a change inside an archive, which is in the journal
+//! only so that Undo stops there and says so instead of reversing the
+//! operation before it, and a file a Replace overwrote, as Windows 11 does
 //! (the setting off) or where nothing could go to the Recycle Bin: the record
 //! names it, Undo says it can't bring it back, and its replacement stays
 //! when the rest is undone. Every undo step runs with the same safety
@@ -37,7 +39,8 @@
 //! describes as another record: Redo reverses an Undo with it, and Undo a
 //! Redo. The journal that keeps both directions is `journal`.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use super::journal::JournalDirection;
 use super::recycle_bin::TrashedItem;
@@ -135,6 +138,13 @@ pub enum UndoRecord {
         /// The folders, each after the folder it is in.
         folders: Vec<String>,
     },
+    /// A change inside an archive opened like a folder, which cannot be
+    /// undone: Undo says so and does nothing else, so it never reaches the
+    /// operation before it by surprise.
+    ArchiveChange {
+        /// The archive.
+        archive_uri: String,
+    },
     /// A copy, move or restore that replaced files, which went to the
     /// Recycle Bin or were overwritten, or that removed the folders it
     /// emptied: undone by undoing `steps` in order, then restoring each
@@ -222,6 +232,9 @@ pub enum Operation {
     Delete,
     /// Restore from the Recycle Bin.
     Restore,
+    /// A change inside an archive, which no command names, as neither can
+    /// reverse it.
+    ArchiveChange,
 }
 
 impl Operation {
@@ -236,6 +249,7 @@ impl Operation {
             Operation::Move => crate::i18n::gettext_static("Move"),
             Operation::Delete => crate::i18n::gettext_static("Delete"),
             Operation::Restore => crate::i18n::gettext_static("Restore"),
+            Operation::ArchiveChange => "",
         }
     }
 
@@ -253,6 +267,7 @@ impl Operation {
             (Undo, Operation::Move) => crate::i18n::gettext_static("Undo Move"),
             (Undo, Operation::Delete) => crate::i18n::gettext_static("Undo Delete"),
             (Undo, Operation::Restore) => crate::i18n::gettext_static("Undo Restore"),
+            (_, Operation::ArchiveChange) => direction.command_name(),
             (Redo, Operation::Rename) => crate::i18n::gettext_static("Redo Rename"),
             (Redo, Operation::Link) => crate::i18n::gettext_static("Redo Link"),
             (Redo, Operation::New) => crate::i18n::gettext_static("Redo New"),
@@ -317,6 +332,7 @@ impl UndoRecord {
             | UndoRecord::RemadeFolders { .. } => Operation::Move,
             UndoRecord::Trash { .. } => Operation::Delete,
             UndoRecord::Restore { .. } => Operation::Restore,
+            UndoRecord::ArchiveChange { .. } => Operation::ArchiveChange,
             UndoRecord::Replace { operation, .. } => *operation,
         }
     }
@@ -381,8 +397,8 @@ impl UndoRecord {
             UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies.clone(),
             UndoRecord::Restore { restored } => restored.clone(),
             UndoRecord::EmptiedFolders { folders } | UndoRecord::RemadeFolders { folders } => folders.clone(),
-            // Each is a step's own item too.
-            UndoRecord::Expects { .. } => Vec::new(),
+            // Each is a step's own item too; and an archive's change stays.
+            UndoRecord::Expects { .. } | UndoRecord::ArchiveChange { .. } => Vec::new(),
             UndoRecord::Recycled { items } => items
                 .iter()
                 .map(|item| crate::location::file_uri(&item.original_path))
@@ -522,7 +538,9 @@ impl UndoRecord {
             UndoRecord::Trash { .. } | UndoRecord::Recycled { .. } => UndoRecord::Restore {
                 restored: finished.clone(),
             },
-            UndoRecord::Replace { .. } | UndoRecord::Expects { .. } => return None,
+            UndoRecord::Replace { .. } | UndoRecord::Expects { .. } | UndoRecord::ArchiveChange { .. } => {
+                return None;
+            }
             // Made again, they are removed again, the innermost first; and
             // the other way round.
             UndoRecord::EmptiedFolders { .. } => UndoRecord::RemadeFolders {
@@ -533,6 +551,68 @@ impl UndoRecord {
             },
         };
         Some(inverse)
+    }
+
+    /// The part of this record a reversal the user cancelled left, given
+    /// the `result` of reversing it: the counterpart of
+    /// [`UndoRecord::inverse`], which describes the part it did. It stays
+    /// the next step, so Cancel loses nothing and the operation before it
+    /// is not taken for the next one. An item skipped before the
+    /// cancellation is left too. `None` when nothing is left.
+    ///
+    /// A [`UndoRecord::Replace`] needs the result of each of its parts, so
+    /// this gives it back whole; `undo_apply` puts its rest together.
+    pub fn remaining(&self, result: &TransferResult) -> Option<UndoRecord> {
+        let mut done = Finished::of(&result.done);
+        let remaining = match self {
+            UndoRecord::Rename { original_uri, .. } => (!done.takes(original_uri)).then(|| self.clone())?,
+            UndoRecord::BatchRename { items } => UndoRecord::BatchRename {
+                items: left(items, |item| done.takes(&item.original_uri))?,
+            },
+            UndoRecord::Create { uri, .. } => (!done.takes(uri)).then(|| self.clone())?,
+            UndoRecord::Link { links } => UndoRecord::Link {
+                links: left(links, |uri| done.takes(uri))?,
+            },
+            UndoRecord::Copy { copies } => UndoRecord::Copy {
+                copies: left(copies, |uri| done.takes(uri))?,
+            },
+            UndoRecord::Duplicate { copies } => UndoRecord::Duplicate {
+                copies: left(copies, |uri| done.takes(uri))?,
+            },
+            UndoRecord::Restore { restored } => UndoRecord::Restore {
+                restored: left(restored, |uri| done.takes(uri))?,
+            },
+            UndoRecord::Move { items } => UndoRecord::Move {
+                items: left(items, |item| done.takes(&item.moved_uri))?,
+            },
+            UndoRecord::Trash {
+                original_paths,
+                trashed_since,
+            } => UndoRecord::Trash {
+                original_paths: left(original_paths, |path| done.takes(&uri_of(path)))?,
+                trashed_since: *trashed_since,
+            },
+            UndoRecord::Recycled { items } => UndoRecord::Recycled {
+                items: left(items, |item| done.takes(&uri_of(&item.original_path)))?,
+            },
+            // A folder that is there already, or holds an item now, was
+            // skipped because nothing is to be done for it.
+            UndoRecord::EmptiedFolders { folders } => {
+                let mut skipped = Finished::of(&result.skipped);
+                UndoRecord::EmptiedFolders {
+                    folders: left(folders, |uri| done.takes(uri) || skipped.takes(uri))?,
+                }
+            }
+            UndoRecord::RemadeFolders { folders } => {
+                let mut skipped = Finished::of(&result.skipped);
+                UndoRecord::RemadeFolders {
+                    folders: left(folders, |uri| done.takes(uri) || skipped.takes(uri))?,
+                }
+            }
+            UndoRecord::Expects { .. } | UndoRecord::ArchiveChange { .. } => return None,
+            UndoRecord::Replace { .. } => self.clone(),
+        };
+        Some(remaining)
     }
 
     /// The inverse of reversing a [`UndoRecord::Replace`] of `operation`
@@ -580,6 +660,43 @@ impl UndoRecord {
             overwritten: Vec::new(),
         })
     }
+}
+
+/// The URI of the item at `path` as GIO writes it, which is how a restored
+/// item is reported.
+fn uri_of(path: &Path) -> String {
+    gio::prelude::FileExt::uri(&gio::File::for_path(path)).to_string()
+}
+
+/// The items a reversal finished, each to be taken once: two items of a
+/// step may have come from one place.
+struct Finished<'a>(HashMap<&'a str, usize>);
+
+impl<'a> Finished<'a> {
+    fn of(uris: &'a [String]) -> Self {
+        let mut counts = HashMap::new();
+        for uri in uris {
+            *counts.entry(uri.as_str()).or_default() += 1;
+        }
+        Self(counts)
+    }
+
+    /// Whether the item at `uri` is finished; it is taken then.
+    fn takes(&mut self, uri: &str) -> bool {
+        match self.0.get_mut(uri) {
+            Some(count) if *count > 0 => {
+                *count -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The `items` that are not `finished`, in order; `None` when all are.
+fn left<T: Clone>(items: &[T], mut finished: impl FnMut(&T) -> bool) -> Option<Vec<T>> {
+    let left: Vec<T> = items.iter().filter(|item| !finished(item)).cloned().collect();
+    (!left.is_empty()).then_some(left)
 }
 
 /// The record that restores `trashed` (the URIs a reversal moved to the
