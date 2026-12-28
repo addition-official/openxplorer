@@ -1,4 +1,29 @@
-STATUS: DONE
+STATUS: QUESTION - both Codex findings on #695 are fixed, tested and committed, but NOT pushed yet. A push goes straight into the open pull request, and the owner's yes was for the first push, so this one waits for their own yes in the session's chat.
+
+SECOND COMMIT (Codex on #695)
+New head: 2b863102ab248732549a80aee2369538df8797ee (on top of fe33c253, author and committer addition-official, no trailers). Until the push, #695 stays at fe33c253.
+
+1. Time zone: right, fixed.
+   The date was compared as a time, read in the computer's zone. After a zone change, a row shown before no longer matched, so Delete and Shift+Delete said "Item Not Found" until the list was refreshed.
+   Now the date is compared as text, exactly as the description says it. The window keeps that text with each row. It has no zone, so nothing has to be converted.
+   Daylight saving: GVfs passes the text on unchanged, also for an hour that occurs twice or never (tried with zones Berlin and UTC). So such a date always matches itself.
+   The promise is not weaker but stricter: the text must be equal. Two texts that mean the same time no longer match, and a date that cannot be read as a time is compared too. The mark that is compared after Yes is unchanged.
+2. Name too long: right, fixed.
+   A name of 246 to 255 bytes leaves no room for ".trashinfo", so such an item has no description. The error for that ("name too long") was taken for a failed read. It now counts as "no description", and the item is told apart by its file number, or by size and date. Then GVfs deletes it, as for other items without a description.
+
+Tests, both fail on fe33c253 with "It is no longer in the Recycle Bin.":
+- an_item_shown_in_another_time_zone_can_be_deleted: an ordinary date, the hour that occurs twice, the one that never occurs, and two dates written in another way. With another date in the description, nothing is deleted.
+- an_item_with_a_name_too_long_for_a_description_can_be_deleted: 246 and 255 bytes, selected and with Empty.
+Passed: ops_recycle_bin 23 (17 of them also with the zone set to Berlin), ops_restore_conflicts 16, ops_undo 13, ops_name_conflicts 42, 357 unit tests of ops, transfer, gio_node and entry, window tests 38 and 35 as before. fmt, clippy, parity and i18n clean. No text changed.
+Not tested: changing the zone of a running desktop; the test shifts the time of the row instead.
+
+PULL REQUEST TEXT: no sentence became untrue. One can be added after "It is compared right before the item is deleted.":
+  A selected item must also still have the original location and the deletion date the window showed; the date is compared as it is written, so a change of the time zone makes no difference.
+
+#684: the same two files conflict as before. The merge was not tried again with this commit.
+
+----------------------------------------------------------------
+FIRST COMMIT
 
 Branch: recycle-bin-delete-race, from upstream main 9ef9af65
 Head: fe33c25323b1eb3c711022dcea8fde3e9169d19c (one commit, author and committer addition-official, no trailers). Pushed to the fork with the owner's yes, ordinary push, no pull request.
