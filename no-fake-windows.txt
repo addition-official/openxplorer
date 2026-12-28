@@ -1,4 +1,4 @@
-STATUS: QUESTION
+STATUS: DONE
 
 Nothing is merged. No pull request, not even a draft.
 Texts I changed are in English until the translations follow (I may not edit the .po files).
@@ -6,7 +6,7 @@ Texts I changed are in English until the translations follow (I may not edit the
 HEADS
 - no-windows-error-codes  78c7bebfa58fab966e065cdd14a39728a0d34576  (on the fork, unchanged)
 - true-texts              25045652b7dc5929a048a2ed4614c3aa60071a77  (on the fork, one more commit)
-- honest-controls         d16cca49b8452f37ec7166e765e8d43877cc7e52  (NOT under this name on the fork yet, see the questions)
+- honest-controls         d16cca49b8452f37ec7166e765e8d43877cc7e52  (on the fork)
 
 
 ==== PART 3: WHAT BECAME OF THE 30 POINTS ====
@@ -25,7 +25,7 @@ HEADS
 12. done (true-texts): button "Network settings", sentence "To check your network connection, click Network settings."
 13a. done (true-texts): "People need a Samba user name and password on this computer to open shared folders, unless the share allows guests."
 13b. done (honest-controls): the real name of the group when the system tells it, otherwise "the group that may share folders". The number "(os error 13)" is gone: "Access is denied."
-13c. LEFT OUT, waiting for you: "Share..." and "Advanced Sharing..." open the same window. Not touched.
+13c. LEFT AS IT IS, the owner's decision for now: "Share..." and "Advanced Sharing..." open the same window. Not touched.
 14. done (true-texts): "This share is already connected. Disconnect it, and then try again."
 15a. LEFT OUT: the project's rules do not allow it. The recorded answers come from the old program itself, a test compares them again with its sources, and the rules say the new program must repeat such a message word for word.
 15b. LEFT OUT, my advice was wrong here: "Windows drive letters are not Linux paths. ..." falls under the same rule, with 8 recorded answers.
@@ -44,10 +44,6 @@ HEADS
 28. done (true-texts): both places in Help name the setting that changes it. Help on network discovery follows the new text of point 1.
 29. done (true-texts): "The file is no longer open." and "OpenXplorer was not ready to do this."
 30. done (true-texts): both unused texts are removed.
-
-QUESTIONS FOR YOU
-- 13c: keep "Share...", keep "Advanced Sharing...", or keep both?
-- May I push the branch honest-controls to the fork? Your task named two branches I may push (and status). The other session asked for this third one, but that is not your yes. So that nothing is lost, the same commit is on claude/serene-davinci-bwvlgf (2f59bc2c98e9444aff8edc1a744304e0ed58967b), the branch set up for this session, merged with the fork's own main.
 
 CHECKED AND FINE, IN GROUPS
 - Menus: right-click menus, command bar, New, Send to, This PC, Network, navigation pane. Every entry followed does something. What needs a missing program (Bluetooth, mail, Disks, phones) is left out, or grey with a reason.
@@ -263,7 +259,7 @@ No change to persisted data, desktop integration, dependencies or license notice
 
 ==== BRANCH 3: honest-controls ====
 Head: d16cca49b8452f37ec7166e765e8d43877cc7e52
-One commit on upstream main 25c3bc2e. Not pushed under its own name yet, see the questions.
+One commit on upstream main 25c3bc2e. Pushed to the fork with the owner's approval.
 
 WHAT CHANGED: points 2, 3, 4, 5, 6, 7, 13b, 18 (reason), 19, 22, 24 and 25 above.
 
