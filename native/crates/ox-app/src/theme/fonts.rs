@@ -485,7 +485,10 @@ fn selection_bar_rules(scale: f64) -> [String; 2] {
 /// (`legacy.win10`, Settings' Right-click menu set to Windows 10), its rows
 /// are Windows 10's 22 pixels at 100% text (measured, ui-spec.md §4.9).
 /// The window menu (`system-menu`) has the 22-pixel rows of
-/// Windows 11's system menu (measured in the VM on 2026-11-24). The root
+/// Windows 11's system menu (measured in the VM on 2026-11-24).
+/// The column titles' menu (`column-menu`) is drawn as that one, 216 pixels
+/// wide with its edge at 100% text, and a tab's menu (`tab-menu`) 220
+/// (both measured on build 26200); a longer translation widens them. The root
 /// chevron's list (`root-places`) is as wide as its own 214 pixels. A
 /// compact submenu, such as Compress to…, is as wide as its rows, as
 /// Windows 11's submenus are.
@@ -498,6 +501,8 @@ fn menu_rules(scale: f64) -> String {
     let legacy_row = 22.0 * scale + 2.0;
     let system_row = 22.0 * scale;
     let windows_10_row = 22.0 * scale;
+    let column_menu_width = 206.0 * scale;
+    let tab_menu_width = 212.0 * scale;
     format!(
         "popover.ox-menu list > row, popover.menu.ox-menu modelbutton {{ min-height: {row:.0}px; }}\n\
          popover.ox-menu > contents, popover.menu.ox-menu > contents {{ min-width: {width:.0}px; }}\n\
@@ -509,6 +514,8 @@ fn menu_rules(scale: f64) -> String {
          popover.ox-menu.legacy.win10 list > row {{ min-height: {windows_10_row:.0}px; }}\n\
          popover.ox-menu.root-places > contents {{ min-width: 0; }}\n\
          popover.ox-menu.legacy.system-menu list > row {{ min-height: {system_row:.0}px; }}\n\
+         popover.ox-menu.legacy.column-menu > contents {{ min-width: {column_menu_width:.0}px; }}\n\
+         popover.ox-menu.classic.tab-menu > contents {{ min-width: {tab_menu_width:.0}px; }}\n\
          popover.ox-menu list.address-suggestions > row {{ min-height: {suggestion_row:.0}px; }}"
     )
 }

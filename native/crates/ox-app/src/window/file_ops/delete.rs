@@ -393,6 +393,11 @@ impl BrowserWindow {
             &confirmation.body,
             ox_core::windows_icons::IconRole::DeleteConfirmation,
         );
+        // One folder is asked about with a folder and a red cross, as
+        // Windows 11 does (seen on build 26200).
+        if items.len() == 1 && entry.as_ref().is_some_and(is_folder) {
+            dialog.show_folder_being_deleted(ox_core::windows_icons::IconRole::DeleteConfirmation);
+        }
         if let [item] = items {
             dialog.add_field(&item_details(item, entry.as_ref()));
         }

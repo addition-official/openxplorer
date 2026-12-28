@@ -210,6 +210,7 @@ mod imp {
             self.obj().add_controller(super::copy_on_double_click());
             let menu = MenuPopover::new(Vec::new());
             menu.set_offset(0, 0);
+            menu.add_css_class("tab-menu");
             menu.set_parent(&*self.obj());
             menu.add_controller(super::close_the_menus_tab_on_ctrl_w());
             menu.connect_closed(glib::clone!(
