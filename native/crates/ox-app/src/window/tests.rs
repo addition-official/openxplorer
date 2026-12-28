@@ -89,6 +89,7 @@ mod memory;
 mod menu_sweep;
 mod middle_click;
 mod more_explorer_keys;
+mod moved_folder;
 pub(super) mod name_conflicts;
 mod narrow_windows;
 mod nav_pane;
