@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Bounded concurrent transfers. Conflicting source/destination trees stay exclusive.
+//! Bounded concurrent transfers. Conflicting source/destination trees stay
+//! exclusive, also between windows ([`AppContext::use_places`]).
 //! Each job is an action of the application's progress window.
+//!
+//! [`AppContext::use_places`]: crate::app_context::AppContext::use_places
+use crate::app_context::BusyPlaces;
 use crate::window::transfer_panel::{Action, TransferKind, TransferPanel, Verb};
 use crate::window::BrowserWindow;
 use gtk::gio;
@@ -11,17 +15,16 @@ use ox_core::transfer::{Cancellation, TransferMode};
 
 pub(in crate::window) const MAX_JOBS: usize = 4;
 
+/// Said when an operation would meet one that runs in any window.
+pub(in crate::window) const IN_USE: &str =
+    crate::i18n::message_id("Wait for the operation using these files or folders to finish.");
+
 #[derive(Debug)]
 pub(super) struct Job {
     cancel: Cancellation,
     pub(super) panel: TransferPanel,
-    locations: Vec<String>,
-}
-
-fn overlaps(left: &str, right: &str) -> bool {
-    let left = gio::File::for_uri(left);
-    let right = gio::File::for_uri(right);
-    left == right || left.has_prefix(&right) || right.has_prefix(&left)
+    /// The files and folders it uses, kept from every window's operations.
+    _places: BusyPlaces,
 }
 
 /// The files a transfer of `uris` into `destination` in `mode` may change:
@@ -58,8 +61,8 @@ pub(super) fn changed_locations(
 
 impl BrowserWindow {
     /// Admits a transfer with its own panel and cancellation token, up to
-    /// `MAX_JOBS`. Exclusive writes, update locks and overlapping source or
-    /// destination paths refuse new jobs.
+    /// `MAX_JOBS`. Exclusive writes, update locks and source or destination
+    /// paths that an operation of any window uses refuse new jobs.
     pub(super) fn begin_transfer(
         &self,
         label: &str,
@@ -81,17 +84,11 @@ impl BrowserWindow {
             .cloned()
             .chain(destination.map(str::to_owned))
             .collect();
-        if operations.jobs.iter().any(|job| {
-            job.locations
-                .iter()
-                .any(|active| locations.iter().any(|next| overlaps(active, next)))
-        }) {
+        let Some(places) = self.context().use_places(&locations) else {
             drop(operations);
-            self.show_message(ox_core::i18n::gettext_static(
-                "Wait for the operation using these files or folders to finish.",
-            ));
+            self.show_message(ox_core::i18n::gettext_static(IN_USE));
             return None;
-        }
+        };
         let mut context = OperationContext::new(self.context().write_protection());
         context.unstorable = Some(self.unstorable_asker());
         context.move_by_copying = Some(self.move_by_copying_asker());
@@ -107,7 +104,7 @@ impl BrowserWindow {
         operations.jobs.push(Job {
             cancel: context.cancel.clone(),
             panel,
-            locations,
+            _places: places,
         });
         drop(operations);
         self.update_file_commands();
@@ -254,5 +251,83 @@ mod tests {
         assert!(test.window.begin_operation("Exclusive archive").is_none());
         test.window.end_transfer(&second.cancel);
         assert!(!test.window.is_writing_files());
+    }
+
+    /// An operation of one window keeps its files and folders from every
+    /// other window: a second window may not delete, rename or move the
+    /// folder a copy writes into, says why, and may once the copy ended.
+    /// Files the copy does not use stay free.
+    ///
+    /// parity: OPS-024, OPS-025
+    #[gtk::test]
+    fn another_window_leaves_the_files_of_a_running_operation_alone() {
+        use gtk::prelude::{EditableExt, EntryExt};
+
+        use crate::test_support::harness::{wait_until, Fixture};
+        use crate::window::tests::file_ops_support::{
+            dialog_over, is_renaming_in_place, name_editor, require_private_trash, select_names,
+        };
+
+        const REFUSED: &str = "Wait for the operation using these files or folders to finish.";
+        require_private_trash();
+        let fixture = Fixture::standard();
+        let first = TestWindow::open(&fixture.uri_of("Documents"));
+        let second = first.open_beside(&fixture.uri());
+        second.wait_for_listing("the folder");
+        let copy = first
+            .window
+            .begin_transfer(
+                "Copying",
+                &["file:///else/large.bin".into()],
+                Some(&fixture.uri_of("Documents")),
+            )
+            .expect("the copy starts");
+
+        for command in ["trash", "rename"] {
+            second.window.show_message("");
+            select_names(&second, &["Documents"]);
+            second.activate(command, None);
+            if command == "rename" {
+                let field = name_editor(&second);
+                field.set_text("Papers");
+                field.emit_activate();
+            }
+            wait_until("the refusal", || second.window.shown_message() == REFUSED);
+            wait_until("the name box to go", || !is_renaming_in_place(&second));
+            assert!(dialog_over(&second).is_none(), "{command}");
+            assert!(fixture.path("Documents").is_dir(), "{command}");
+        }
+        // Operations that run alone in their window ask too.
+        let uses = |uri: String| {
+            let started = second.window.begin_operation_on("Renaming", &[uri]).is_some();
+            if started {
+                second.window.end_operation();
+            }
+            started
+        };
+        assert!(!uses(fixture.uri_of("Documents/Plan.txt")));
+        assert!(!uses(fixture.uri()), "the folder around it");
+        assert!(uses(fixture.uri_of("Notes 2.txt")), "another file");
+
+        first.window.end_transfer(&copy.cancel);
+        select_names(&second, &["Documents"]);
+        second.activate("rename", None);
+        let field = name_editor(&second);
+        field.set_text("Papers");
+        field.emit_activate();
+        wait_until("the rename", || fixture.path("Papers").is_dir());
+
+        // The other way round: an operation that runs alone in one window.
+        assert!(second
+            .window
+            .begin_operation_on("Renaming", &[fixture.uri_of("Papers")])
+            .is_some());
+        let into = fixture.uri_of("Papers");
+        assert!(first
+            .window
+            .begin_transfer("Copying", &["file:///else/a.txt".into()], Some(&into))
+            .is_none());
+        assert_eq!(first.window.shown_message(), REFUSED);
+        second.window.end_operation();
     }
 }

@@ -102,11 +102,11 @@ impl BrowserWindow {
 
     /// Renames `batch` as the window's one operation and reports it.
     async fn run_batch_rename(&self, batch: &BatchRename) {
-        let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RENAMING)) else {
+        let uris: Vec<String> = batch.items.iter().map(|item| item.uri.clone()).collect();
+        let Some(context) = self.begin_operation_on(ox_core::i18n::gettext_static(RENAMING), &uris) else {
             return;
         };
         // Their players stop before the files are renamed.
-        let uris: Vec<String> = batch.items.iter().map(|item| item.uri.clone()).collect();
         let _players = crate::media_player::hold_players_within(&uris).await;
         let outcome = rename_batch(batch, &context).await;
         self.end_operation();

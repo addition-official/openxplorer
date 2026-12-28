@@ -318,7 +318,8 @@ impl BrowserWindow {
         }
         let cancel = Cancellation::new();
         let label = ox_core::i18n::gettext_static(PREPARING);
-        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel) {
+        let places = [archive.uri.clone(), folder.clone()];
+        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &places) {
             return;
         }
         self.update_archive_actions();
@@ -460,7 +461,9 @@ impl BrowserWindow {
     ) {
         let cancel = Cancellation::new();
         let label = ox_core::i18n::gettext_static(PREPARING_COMPRESSION);
-        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel) {
+        let mut places = uris.clone();
+        places.push(folder.clone());
+        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &places) {
             return;
         }
         self.update_archive_actions();
@@ -571,6 +574,7 @@ impl BrowserWindow {
 
     /// Hides the panel and enables the archive commands again.
     pub(super) fn finish_archive_operation(&self) {
+        self.release_places();
         self.transfer_panel().finish();
         self.update_archive_actions();
     }

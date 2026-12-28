@@ -44,6 +44,7 @@ use super::commit::{commit_replace, publish_staged, verify_installation};
 use super::copy::Copier;
 use super::engine::SharedAccounting;
 use super::error::TransferError;
+use super::held_staging::HeldStaging;
 use super::item_failure::ItemFailures;
 use super::journal::{ResumePoint, TransferJournal};
 use super::modes::{secure_local_staging, DirectoryModes};
@@ -99,6 +100,9 @@ pub(crate) struct ItemStaging {
     /// The local staging folder the engine created, recorded when it was
     /// made private; `None` for remote and device staging.
     pub(crate) created: Option<ItemIdentity>,
+    /// That folder itself, wherever another program puts it while the item
+    /// is copied, as by renaming the destination folder.
+    pub(crate) held: Option<HeldStaging>,
     /// Who the published item is, by device and inode, recorded before it
     /// was published and carried across publication: the staged item,
     /// which a rename keeps, and with Replace the folder it was merged
@@ -388,6 +392,7 @@ impl StagedCopy<'_> {
         // XFER-004: the folder that was made private is the only one cleanup
         // may empty.
         staging.created = secure_local_staging(stage.root())?;
+        staging.held = HeldStaging::of(stage.root(), staging.created);
         let workers = self.workers(layout);
         if let Some(journal) = self.journal {
             journal.staging_created(stage.root(), staging.created);

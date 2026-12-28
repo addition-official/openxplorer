@@ -303,7 +303,7 @@ impl BrowserWindow {
                 if !confirmed {
                     return Err(ox_core::i18n::gettext_static(NOT_RENAMED).to_owned());
                 }
-                let (admitted, _writing) = window.admit_write()?;
+                let (admitted, _writing) = window.admit_write_on(std::slice::from_ref(&uri))?;
                 let context = OperationContext { cancel, ..admitted };
                 // Its player stops before the file is renamed.
                 let _players = crate::media_player::hold_players_within(std::slice::from_ref(&uri)).await;
@@ -338,7 +338,7 @@ impl BrowserWindow {
         {
             return Ok(false);
         }
-        let (context, _writing) = self.admit_write()?;
+        let (context, _writing) = self.admit_write_on(&[uri.to_owned()])?;
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
         let renamed = rename_item(uri, name, &context)
             .await

@@ -426,7 +426,7 @@ pub(in crate::window) fn is_triggered_by(
 /// Panics unless the Recycle Bin is the private one of this test run, as
 /// `native/tools/check.py` sets it up: a test must never fill or empty the
 /// user's own. The same check as ox-core's Recycle Bin tests.
-pub(super) fn require_private_trash() {
+pub(in crate::window) fn require_private_trash() {
     let data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
     let temp = std::env::temp_dir();
     let is_private = data_home.as_ref().is_some_and(|folder| folder.starts_with(&temp));

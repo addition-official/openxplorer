@@ -141,7 +141,7 @@ impl BrowserWindow {
             delete_permanently = without_recycle_bin;
         }
         let label = format!("{}…", step.label(direction));
-        let Some(context) = self.begin_operation(&label) else {
+        let Some(context) = self.begin_operation_on(&label, &step.record.locations()) else {
             self.context().put_back_journal_step(direction, step);
             return;
         };

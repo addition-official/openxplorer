@@ -512,7 +512,7 @@ impl BrowserWindow {
         uri: &str,
         name: &str,
     ) -> Option<Result<RenamedItem, OpsError>> {
-        let (context, _writing) = match self.admit_write() {
+        let (context, _writing) = match self.admit_write_on(&[uri.to_owned()]) {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 self.take_rename_next();

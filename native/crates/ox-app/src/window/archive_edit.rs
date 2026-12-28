@@ -239,7 +239,11 @@ impl BrowserWindow {
         }
         let cancel = Cancellation::new();
         let label = ox_core::i18n::gettext("Updating the archive…");
-        if !self.claim_transfer_panel(TransferKind::Archive, &label, &cancel) {
+        let mut places = vec![inside.archive_uri.clone()];
+        if let ArchiveEdit::AddItems { uris, .. } = &edit {
+            places.extend(uris.iter().cloned());
+        }
+        if !self.claim_transfer_panel(TransferKind::Archive, &label, &cancel, &places) {
             return None;
         }
         self.update_archive_actions();

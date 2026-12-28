@@ -20,6 +20,7 @@ use super::deletion_progress::delete_counting;
 use super::error::TransferError;
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
+use super::held_staging::StagingNow;
 use super::item_failure::{FailedItem, FailureAnswer, FailureCause, ItemFailures};
 use super::item_mark::ItemMark;
 use super::journal::{ResumePoint, TransferJournal};
@@ -1429,8 +1430,30 @@ impl TransferEngine {
         let Some(stage) = staging.stage else {
             return;
         };
-        let root = stage.root();
+        let mut root = stage.root();
         if let Err(problem) = discard_stage(root, staging.created, staging.place, &*self.sleep) {
+            // The folder it was made in has another name now, or went
+            // somewhere else: the staging is removed where it is.
+            let now = match staging.held.as_ref().filter(|_| problem.is_not_found()) {
+                Some(held) => held.place(),
+                None => StagingNow::Unknown,
+            };
+            let mut problem = problem;
+            let moved;
+            match now {
+                StagingNow::Gone => return,
+                StagingNow::At(uri) => {
+                    if let Ok(node) = (self.factory)(&uri) {
+                        match node.delete_staging(staging.created) {
+                            Ok(()) => return,
+                            Err(error) => problem = error,
+                        }
+                        moved = node;
+                        root = moved.as_ref();
+                    }
+                }
+                StagingNow::Unknown => {}
+            }
             let problem = self.failures.explain(problem);
             let message = leftover_report(root, staging.place, &problem);
             let item = FailedItem {
