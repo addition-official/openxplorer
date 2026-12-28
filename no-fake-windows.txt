@@ -1,1 +1,270 @@
-STATUS: RUNNING
+STATUS: DONE
+
+NOTHING IS MERGED OR PROPOSED. Two branches on the fork, no pull request.
+Texts I changed are in English until the translations follow (I may not edit the .po files).
+
+
+==== PART 3: THE LIST FOR YOU ====
+
+Ordered by how often an ordinary user sees it. "Tried" = I clicked it in the real app (virtual display, regular user, throwaway home). "Read" = followed in the code only.
+No button or menu entry is completely dead. What is left are controls without an effect in some places, and texts that are wrong or only partly true.
+
+A. SEEN OFTEN
+
+1. Network page, when nothing is found (tried)
+   Where: click Network in the left pane; yellow bar at the top.
+   Text: "Network discovery is turned off. Network computers and devices are not visible. Click to change..."
+   Really: a click changes nothing. It opens a small menu with "How to turn on network discovery" and "Open Help". The bar also shows when reading the network failed for another reason.
+   Advice: change to "No computers or devices were found on the network. Click for help..."
+
+2. Properties > Details, "Attributes" (tried)
+   Where: right-click a file > Properties > Details.
+   Text: "Attributes" with "A".
+   Really: every file says A. Linux has no such mark, so it always shows the same. And a file you hid with the app's own Hidden box does not get its H; only names starting with a dot do. I tried that: hidden, but the row still said "A".
+   Advice: drop the A, make H follow the Hidden box (small fix), and leave the row out when it is empty.
+
+3. Properties > Details, "Computer" (tried on this PC, read for shares)
+   Text: "{name} (this PC)", for example "vm (this PC)".
+   Really: always this computer's name, also for a file on a network share or a phone, where it is wrong.
+   Advice: keep for files on this PC; remove for shares and phones.
+
+4. Properties > Security (tried)
+   Where: right-click any file or folder > Properties > Security.
+   a) Column "Deny": always empty. Linux has no "deny". Advice: remove the column.
+   b) "To change permissions, click Edit." also shows when Edit... is grey, with no reason (tried with a link; the same for files you do not own). Advice: when grey, say "You can't change the permissions of this item."
+   c) A link always shows "Full control" for everybody. That describes the link, not the file behind it. Advice: show the target's permissions.
+   d) Where permissions are unknown (phones, some shares) nothing is ticked, which looks like "nobody may do anything" (read). Advice: say "The permissions of this item are not known."
+   e) Advanced > column "Type": always "Allow", even beside Access "None" (read). Advice: remove the column.
+
+5. Properties of the system drive, name box (tried)
+   Where: This PC > right-click Local Disk > Properties, box at the top.
+   Really: you can type a name, but Apply always answers "This drive cannot be renamed." on the system drive.
+   Advice: make the box grey for drives that cannot be renamed.
+
+6. Home page, View (tried)
+   Where: Settings > "Open Quick access on Home" on (off by default); Home > View > Extra large icons, List, Details and so on.
+   Really: the View button changes its picture, the page does not change at all. Sort by and Group by are grey there, View is not.
+   Advice: make View's sizes grey on Home.
+
+7. Folder Options > General > Privacy (read)
+   Where: ... > Options > General.
+   Texts: "Show recently used files" and "Show recently visited folders" (new text, was "Show frequently used folders").
+   Really: they do nothing while Settings > Appearance > "Show more items in the navigation pane menus" is off. Only the other setting, "Show more items in the navigation pane", makes them grey with a reason. "Show recently used files" also does nothing while "Show Recent files in the navigation pane" is off.
+   Advice: make them grey with a reason in those cases too.
+
+8. Folder Options > General > "Clear OpenXplorer history", button "Clear" (read)
+   Really: it also empties the desktop's own list of recent files, so other programs lose theirs too, and it does not ask.
+   Advice: keep the button, change the text to "Clear OpenXplorer history and the desktop's recent files".
+
+9. Settings > Appearance > "Show Recent files in the navigation pane" (read)
+   Text: "... Off, recent files are on Home only, as in Windows 11."
+   Really: Home shows recent files only with "Open Quick access on Home" on, which is off by default. By default they are then nowhere.
+   Advice: change to "Off, recent files show only on Home, while Open Quick access on Home is on."
+
+10. Settings > Appearance > "Use the desktop font" (read)
+   Text: "Text uses your desktop's interface font and size instead of Segoe UI."
+   Really: Segoe UI is a Windows font. Without it installed the app uses Noto Sans.
+   Advice: change to "... instead of OpenXplorer's own."
+
+B. NETWORK
+
+11. Map network drive, the blue link (tried)
+   Where: right-click Network or This PC > Map network drive...
+   Text: "Connect to a Web site that you can use to store your documents and pictures."
+   Really: it closes this window and opens "Add a network location", with the type set to "Secure WebDAV (HTTPS)". You can choose Windows share, SSH, FTP, FTP with TLS, WebDAV and NFS.
+   Your question, is it truthful? No. An ordinary web site cannot be connected, there is no choice of storage sites, and most of what the window offers is not a web site.
+   Advice: change to "Add a network location" (the app already has this text). The link itself is useful, keep it.
+
+12. Network Error > Diagnose (read)
+   Where: type the address of a server that does not answer.
+   Text: "... To try to identify and resolve network problems, click Diagnose."
+   Really: the button opens the desktop's network settings. Nothing is diagnosed. Without such a settings app, button and sentence are left out.
+   Advice: button "Network settings", sentence "To check your network connection, click Network settings."
+
+13. Properties > Sharing (tried without Samba set up)
+   Where: right-click a folder > Properties > Sharing.
+   a) "People must have a user account and password for this computer to access shared folders, unless the share allows guests." Really: Samba, which does the sharing, usually has its own passwords. The normal login password does not work until it is also set in Samba (command smbpasswd). The app never says so. Advice: change to "People need a Samba user name and password on this computer to open shared folders, unless the share allows guests."
+   b) Without permission it said "Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. Permission denied (os error 13)". The number helps nobody, and the group has another name on some systems. Advice: leave the number out and say "the group that may share folders".
+   c) "Share..." and "Advanced Sharing..." open the same window (read). Advice: keep one, your choice.
+
+14. Connect using different credentials, on a share that is already connected (read)
+   Text: "Multiple connections to a server or shared resource by the same user, using more than one user name, are not allowed. Disconnect all previous connections to the server or shared resource and try again."
+   Really: a Windows rule. Here only this one share is connected already.
+   Advice: change to "This share is already connected. Disconnect it, and then try again."
+
+15. Typed addresses (read)
+   a) "Only local paths, smb:// locations and connected devices are supported in this build." Untrue: SSH, FTP, WebDAV, NFS and Google Drive work too. Not changed, because the old program's recorded test answers hold this text in many places. Advice: change to "OpenXplorer cannot open this kind of address."
+   b) "Windows drive letters are not Linux paths. Use /home/… or \\server\share." But a letter you gave with Map network drive does work. Advice: change to "No network drive has this letter."
+
+C. DRIVES AND COPYING
+
+16. "The disk is write-protected." / "Remove the write-protection or use another disk." (read)
+   Where: copy something to a drive that can only be read.
+   Really: also shown when the system only opened the drive for reading, for example a Windows drive after hibernation, a disc image, or a drive with errors. There is no switch to move then.
+   Advice: change to "This drive can only be read." / "Use another drive."
+
+17. Ejecting a drive in use (read)
+   Texts: "Save any open files on this disc, and then close the files or programs using the files before trying again." and "If you choose to continue, the files will be closed, which might cause data to be lost."
+   Really: "disc" is wrong for a USB stick, and Continue takes the drive away while the programs keep running; it does not close files.
+   Advice: "this drive", and "If you choose to continue, the drive is disconnected while its files are in use, which might cause data to be lost."
+
+18. Format (read)
+   Text: "WARNING: Formatting will erase ALL data on this disk."
+   Really: only the chosen part of the disk is erased.
+   Advice: "... on this drive." When formatting fails, "OpenXplorer was unable to complete the format." gives no reason; add the system's.
+
+D. SELDOM SEEN
+
+19. Read-only on a folder (read): the choice "Apply changes to this folder only" in "Confirm Attribute Changes" changes nothing; the box jumps back. Windows greys it out. Advice: grey it.
+20. Customize > "Optimize this folder for:" (read): five choices, two results. Pictures and Videos give large icons; General items, Documents and Music give the list with details. It does nothing while "Remember each folder's view settings" is off, and does not say so. Advice: keep, say so.
+21. Previous Versions, tip over the list (read): "Snapshots must already exist and be readable through your NAS. ..." also for folders on this PC; "never overwrites the live item" is untrue with "Restore over the original (Windows)" on. Advice: shorten to "Previous versions come from snapshot and backup folders."
+22. "Block the app while its Open/Save dialog is open (like Windows)" (read): works only on GNOME with Wayland. The row says GNOME, but stays clickable elsewhere. Advice: grey it elsewhere.
+23. Folder Options > Search (read): "Always search file names and contents" stands under "When searching non-indexed locations" but also counts for indexed folders; on shares only names are searched. Advice: keep, add "on this PC".
+24. Gallery > Collection > Manage collection (read): "Default save location" beside Pictures. Nothing in the app saves there by default. Advice: remove the note.
+25. Extracting (read): an archive holding a name Windows forbids (CON, a colon, a final dot) is refused, also on a Linux drive where it would be fine. Advice: refuse only when the target drive cannot store the name.
+26. "Hidden files and folders" says "folders, or drives" (read): I found nothing that hides drives of this PC. Advice: "Don't show hidden files and folders".
+27. Location of Documents and so on (read): "Check this folder, then Apply. Existing files stay where they are." But the app offers to move them afterwards. Advice: add "unless you choose to move them afterwards".
+28. Help (read): "Restore writes a separate copy and never replaces the original" and "can't be typed in a name" are true only with the default settings. Advice: add "unless you change it in Settings".
+29. System sentences in programmer language (read): "The handle is invalid.", "Incorrect function.", "The process cannot access the file because it is being used by another process." True, but hard to read. Advice: keep the third, reword the first two one day.
+30. Two texts never shown but still translated (read): "Opened a read-only temporary copy. Changes are NOT saved back into the ZIP." and "Finds servers advertising on this network. ...". Advice: remove.
+
+CHECKED AND FINE, IN GROUPS
+- Menus: right-click menus, command bar, New, Send to, This PC, Network, navigation pane. Every entry followed does something. What needs a missing program (Bluetooth, mail, Disks, phones) is left out, or grey with a reason.
+- Columns: every column offered in the title menu and Choose Details has a real source. No column is always empty.
+- Settings: every switch and list is really used by the app. The other sentences I compared with the code were true (30 minutes in memory, 14 days, 500 results, system title bar, animations and more).
+- Folder Options: all other rows work, on all three tabs.
+- Properties: General (Read-only, Hidden, Size on disk, dates), Shortcut, Customize pictures, Hardware, real permission changes, sharing itself.
+- Format: file system, Allocation unit size, Quick format (off really overwrites with zeros), Volume label, Restore device defaults all do what they say. Safely remove appears only when the drive was really stopped.
+- Map network drive: "Drive:" and "Save in the sidebar · reconnect when opened" are honest; a typed Z: works.
+- Create Shortcut, the question about a changed extension, Replace or Skip, names Windows cannot use (only asked when copying to a drive with that limit), passwords for archives, administrator permission.
+- Windows names that are true here stay: Recycle Bin, This PC, Microsoft Word Document, Pure Windows mode.
+
+NOT CHECKED
+- Real USB sticks, phones, printers, Samba servers, KDE and Wayland. No comparison with a Windows PC.
+- Some long descriptions in Settings: I checked that the switch is used, not every word (Sharper text, file organizer, Windows icon files, encryption of new archives).
+
+QUESTION FOR YOU
+Which of 1 to 30 may I change? My first choice: 1, 2, 5, 6, 11 and 12.
+
+
+==== BRANCH 1: no-windows-error-codes ====
+Head: 78c7bebfa58fab966e065cdd14a39728a0d34576
+One commit on upstream main 25c3bc2e.
+
+TEXTS, WORD FOR WORD
+Window "Interrupted Action", first line, old:
+  An unexpected error is keeping you from copying the file. If you continue to receive this error, you can use the error code to search for help with this problem.
+  (the same with "copying the folder", "moving the file", "moving the folder", "deleting the file", "deleting the folder", "renaming the file", "renaming the folder")
+First line, new (texts of pull request #694, nothing new):
+  The file could not be copied.
+  The folder could not be copied.
+  The file could not be moved.
+  The folder could not be moved.
+  The file could not be deleted.
+  The folder could not be deleted.
+  The file could not be renamed.
+  The folder could not be renamed.
+Second line, old:  Error 0x8007048F: The device is not connected.
+Second line, new:  The device is not connected.
+Network Error > See details, and Details on the page of a folder that cannot be opened, old:
+  Error code: 0x80070043
+  The network name cannot be found.
+New: only the reason.
+Removed from the template: the 8 long sentences, "Error {code}: {message}", "Error code: {code}\n{message}". No text is new.
+Buttons, questions and what they do are unchanged.
+
+SO THAT NO REASON GETS LOST (this changes more than removing the number)
+- Errors the app has no sentence for said only "Unspecified error" (0x80004005). They now show the system's own message, for example "libmtp error: could not rename". "Unspecified error" is left only when the system gives no message. That message can be technical, and is in the desktop's language.
+- A server that refuses, cannot be reached or does not answer always said "The network name cannot be found." (copied from Windows), although the name was right. It now says "The remote computer refused the network connection.", "The network location cannot be reached." or that the time ran out. All existing texts.
+- When a message of the app ends in a system reason, all of it is shown now, not only the end.
+What still has numbers and stays: "HTTP {status}" at updates, exit numbers of started programs, "(0x7075)" in messages about damaged ZIP files. These are not Windows error codes.
+
+TESTS RUN
+- 529 matching tests of ox-core and ox-app (error texts, failure window, unavailable page, network, renaming, clipboard, transfers, undo, phones): all passed. Each run had its own virtual display, session bus and throwaway home. The container runs as root, so I took away root's right to ignore file permissions; with that right, 4 permission tests failed in my first run, as expected. That first run also showed one test that still expected the old text; I updated it.
+- cargo fmt, clippy with the repository's options (Rust 1.95.0), parity/check.py, i18n.py check, sync-docs.py: passed, nothing left to change.
+- Real app, regular user, virtual display: typed \\127.0.0.1\Projects (no server there): "The remote computer refused the network connection." under See details. Copied a file that cannot be read: "The file could not be copied." / "The request could not be performed because of an I/O device error."
+NOT TESTED: full suite, real shares, phones and pulled-out sticks, Wayland, screen reader.
+
+DRAFT PULL REQUEST
+Title: fix(errors): Say what went wrong without Windows error codes
+
+## Problem and resulting behavior
+
+A failed copy, move, delete or rename showed "An unexpected error is keeping you from ... you can use the error code to search for help with this problem." with a Windows code such as 0x8007048F, and an unreachable share or drive showed "Error code: 0x80070043". Searching for these codes leads to Windows help that does not apply on Linux.
+
+The window now says what could not be done ("The file could not be copied.") and the reason ("The device is not connected."). Buttons and behavior are unchanged. So that no information is lost, an error without a sentence of its own keeps the system's message instead of "Unspecified error", and a server that refuses, cannot be reached or does not answer says so instead of "The network name cannot be found."
+
+## Validation
+
+- 529 matching native tests in isolated Xvfb and D-Bus sessions: passed. rustfmt, Clippy, parity/check.py, i18n.py check, sync-docs.py: passed.
+- Tried in the app under Xvfb: a refused share and a file that cannot be read.
+- Not run: the full suite, Wayland, real SMB servers, phones and removable drives.
+
+## Compatibility and release impact
+
+No change to persisted data, desktop integration, dependencies or license notices. Ten messages leave the translation template, none is added. All names in the tests are fictional.
+
+
+==== BRANCH 2: true-texts ====
+Head: cc96046efe92cdf1baa32fdde2f150290ccf109a
+One commit on upstream main 25c3bc2e. It merges with branch 1 without a conflict (tried locally).
+
+TEXTS, WORD FOR WORD (old -> new)
+1. Folder Options > View
+   old: Restore previous folder windows at logon
+   new: Reopen my tabs when OpenXplorer starts   (word for word the title in Settings; it is the same switch)
+2. Folder Options > View
+   old: Show pop-up description for folder and desktop items
+   new: Show pop-up description for files and folders   (the app draws no desktop)
+3. Folder Options > General
+   old: Underline icon titles consistent with my browser
+   new: Underline icon titles all the time   (no browser setting is read; access key is now U, was B)
+4. Folder Options > General > Privacy
+   old: Show frequently used folders
+   new: Show recently visited folders   (the list is sorted by last visit)
+5. Properties > Sharing
+   old: Set custom permissions, create multiple shares, and set other advanced sharing options.
+   new: Set the share name, comments, guest access and whether others can only read.   (that is all the window offers)
+6. Save window
+   old: You don't have permission to save in this location. Contact the administrator to obtain permission.
+   new: You don't have permission to save in this location.
+7. Storage quota used up
+   old: The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files. For more information, contact your system administrator.
+   new: The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files.
+8. A server or drive that does not answer in time
+   old: The semaphore timeout period has expired.
+   new: This operation returned because the timeout period expired.   (existing text)
+9. Something that is not a link
+   old: The file or directory is not a reparse point.
+   new: The file or directory is not a symbolic link.
+10. Extract window, information button
+   old: For SMB, open and sign in to the source and destination shares first. Password-protected ZIPs need an external archive manager.
+   new: For SMB, open and sign in to the source and destination shares first.   (the app asks for the password and opens such ZIPs itself)
+11. Settings > About > About this build
+   old: ZIP files can be browsed read-only and extracted.
+   new: ZIP, TAR and 7z archives can be browsed, changed and extracted.
+12. Open as administrator, when not available: the two ` signs around GVfs are gone.
+No control was removed or changed in what it does. Searching Settings for "restore previous folder windows at logon" still finds the switch.
+
+TESTS RUN
+- 396 matching tests of ox-core and ox-app (Folder Options, view styles, single click, Open and Save window, Sharing, extracting, About, settings, start): all passed, isolated as above.
+- cargo fmt, clippy (Rust 1.95.0), parity/check.py, i18n.py check, sync-docs.py: passed, nothing left to change.
+- Real app: Folder Options > General and View, and Properties > Sharing show the new texts and they fit.
+NOT TESTED: full suite, texts 6 to 12 on screen, Wayland, other languages (they show English for the changed texts until translated).
+
+DRAFT PULL REQUEST
+Title: fix(text): Correct texts that are untrue on Linux
+
+## Problem and resulting behavior
+
+Some texts copied from Windows, or left from earlier versions, are untrue here. "Restore previous folder windows at logon" has nothing to do with logging in: it is the same switch as "Reopen my tabs when OpenXplorer starts", so it now has that name. Folder Options also named a browser setting that is not read, desktop items the app does not draw and "frequently used" folders that are the recently visited ones. The Sharing tab promised custom permissions and several shares, Extract said password-protected ZIPs need another program, and two messages sent home users to an administrator. These texts now say what the app does. No control changes what it does.
+
+## Validation
+
+- 396 matching native tests in isolated Xvfb and D-Bus sessions: passed. rustfmt, Clippy, parity/check.py, i18n.py check, sync-docs.py: passed.
+- Checked in the app under Xvfb: Folder Options and the Sharing tab.
+- Not run: the full suite, Wayland.
+
+## Compatibility and release impact
+
+No change to persisted data, desktop integration, dependencies or license notices. The changed messages need new translations; until then they show in English. The access key of the underline option is now U. All names in the tests are fictional.
