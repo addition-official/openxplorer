@@ -83,6 +83,7 @@ mod item_dialogs;
 mod known_folder_tabs;
 mod landing_pages;
 mod late_replies;
+mod light_properties;
 mod listing;
 mod look;
 mod memory;

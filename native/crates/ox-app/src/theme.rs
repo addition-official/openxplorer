@@ -14,6 +14,7 @@ pub(crate) mod contrast;
 mod cursor_theme;
 pub(crate) mod desktop_text;
 mod fonts;
+mod light_windows;
 mod providers;
 mod stylesheets;
 pub(crate) mod system;
@@ -326,6 +327,20 @@ impl Skin {
         true
     }
 
+    /// Draws `window`, and the windows opened from it, in the light colours
+    /// whatever the theme (PROP-042); not in high contrast, which has its
+    /// own.
+    pub(crate) fn draw_light(&self, window: &gtk::Window) {
+        if self.imp().contrast.get() == Contrast::High {
+            return;
+        }
+        let neutral = self.imp().neutral_items.get();
+        let display = WidgetExt::display(window);
+        if self.providers().add_light_copy(&display, self.accent(), neutral) {
+            light_windows::light_up(window);
+        }
+    }
+
     /// The desktop's accent drawn now.
     pub(crate) fn accent(&self) -> Accent {
         self.imp().accent.get()
@@ -363,6 +378,9 @@ impl Skin {
             return;
         }
         self.providers().draw_contrast(contrast);
+        if contrast == Contrast::High {
+            light_windows::put_out();
+        }
         self.draw_explorer_icons();
     }
 
