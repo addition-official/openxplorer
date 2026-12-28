@@ -31,7 +31,7 @@ Desktop: Rust + GTK 4 + GIO/GVfs.",
 /// What About this build says after the channel: the limitations.
 const ABOUT_LIMITS: &str = crate::i18n::message_id(
     "Replacing existing files requires confirmation; locations without a \
-Recycle Bin offer a confirmed permanent delete. Cached filename/path search is opt-in. Images and supported media show previews. ZIP files can be browsed read-only and extracted. Open folders update \
+Recycle Bin offer a confirmed permanent delete. Cached filename/path search is opt-in. Images and supported media show previews. ZIP, TAR and 7z archives can be browsed, changed and extracted. Open folders update \
 through GIO file monitors.",
 );
 

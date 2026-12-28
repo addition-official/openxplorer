@@ -6,7 +6,7 @@
 //! held the item pointed at joins the selection, and with Shift the items
 //! from the one with keyboard focus to it are selected. The pointer is a
 //! hand over items, and their names are underlined, always ("Underline
-//! icon titles consistent with my browser") or only the one pointed at
+//! icon titles all the time") or only the one pointed at
 //! ("Underline icon titles only when I point at them", Windows' default).
 //!
 //! A Ctrl, Shift or Alt click selects as before and opens nothing, and

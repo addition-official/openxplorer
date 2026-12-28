@@ -49,11 +49,9 @@ const TARGET_LABEL: &str = crate::i18n::message_id("Files will be extracted to t
 const NO_FOLDER: &str = crate::i18n::message_id("Enter the folder to extract to.");
 /// Shown while the members are checked.
 const CHECKING: &str = crate::i18n::message_id("Checking archive contents…");
-/// For shares and encrypted archives, in the information bubble.
-const EXTRACT_HINT: &str = crate::i18n::message_id(
-    "For SMB, open and sign in to the source and destination shares first. \
-                            Password-protected ZIPs need an external archive manager.",
-);
+/// For shares, in the information bubble.
+const EXTRACT_HINT: &str =
+    crate::i18n::message_id("For SMB, open and sign in to the source and destination shares first.");
 /// Extract before the check finished.
 const WAIT_FOR_CHECK: &str = crate::i18n::message_id("Still checking the archive. Try again in a moment.");
 /// The information button's name for screen readers and its tooltip.

@@ -146,10 +146,7 @@ fn click_items() -> [Setting; 2] {
         Setting {
             label: message_id("Click items as follows"),
             choices: Some([
-                (
-                    message_id("Underline icon titles consistent with my _browser"),
-                    true,
-                ),
+                (message_id("_Underline icon titles all the time"), true),
                 (
                     message_id("Underline icon titles only when I _point at them"),
                     false,
@@ -171,7 +168,7 @@ fn privacy_settings() -> [Setting; 2] {
             |update, preferences, on| show_place(update, preferences, RECENT_URI, on),
         ),
         check(
-            message_id("Show frequently used folders"),
+            message_id("Show recently visited folders"),
             |preferences| shows_place(preferences, RECENT_LOCATIONS_URI),
             |update, preferences, on| show_place(update, preferences, RECENT_LOCATIONS_URI, on),
         ),
@@ -248,13 +245,13 @@ fn advanced_settings() -> [Setting; 12] {
             |update, _, on| update.per_folder_views = Some(on),
         ),
         check(
-            message_id("Restore previous folder windows at logon"),
+            message_id("Reopen my tabs when OpenXplorer starts"),
             |preferences| preferences.restore_session,
             |update, _, on| update.restore_session = Some(on),
         ),
         // The items' infotips.
         check(
-            message_id("Show pop-up description for folder and desktop items"),
+            message_id("Show pop-up description for files and folders"),
             |preferences| !preferences.hide_infotips,
             |update, _, on| update.hide_infotips = Some(!on),
         ),

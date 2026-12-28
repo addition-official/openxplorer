@@ -942,14 +942,13 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub single_click_open: bool,
     /// With single-click on, the names of items are always underlined
-    /// (Folder Options' "Underline icon titles consistent with my
-    /// browser"); off, only the name pointed at is (Windows' default,
+    /// (Folder Options' "Underline icon titles all the time"); off, only the name pointed at is (Windows' default,
     /// "Underline icon titles only when I point at them"). Stored only
     /// when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub underline_titles_always: bool,
     /// Items show no infotip on hover (Folder Options' "Show pop-up
-    /// description for folder and desktop items" off). Stored only when
+    /// description for files and folders" off). Stored only when
     /// on, as are the next five.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_infotips: bool,
