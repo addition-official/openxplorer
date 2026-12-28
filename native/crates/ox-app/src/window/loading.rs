@@ -160,6 +160,10 @@ impl BrowserWindow {
             // not take away what an operation there has just said.
             if mode == LoadMode::Navigate {
                 self.hide_message();
+                // Listed afresh, a new item kept at the end is sorted.
+                if let Some(folder) = self.current_uri() {
+                    self.folder_pane().model().sort_new_items(&folder);
+                }
             }
             if mode == LoadMode::Reload {
                 self.folder_pane().model().tree().refresh_expanded();

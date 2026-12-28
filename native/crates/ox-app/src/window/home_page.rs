@@ -2400,6 +2400,9 @@ impl BrowserWindow {
         if from == to {
             return;
         }
+        for pane in self.folder_panes() {
+            pane.model().follow_rename(from, to);
+        }
         let moved = |kept: &str| -> Option<String> {
             if kept == from {
                 return Some(to.to_owned());
