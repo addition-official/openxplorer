@@ -12,7 +12,7 @@
 //! | Another program holds it | File In Use (Folder …) | The action can't be completed because the file is open in another program · Close the file and try again. | Try Again · Skip · Cancel |
 //! | It is gone | Item Not Found | Could not find this item · This is no longer located in <folder>. Verify the item's location and try again. | Try Again · Skip · Cancel |
 //! | A folder would go into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. | Skip · Cancel |
-//! | Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. … · Error 0x8007048F: The device is not connected. | Try Again · Skip · Cancel |
+//! | Another error of the system | Interrupted Action | The file could not be copied. · The device is not connected. | Try Again · Skip · Cancel |
 //! | A failure the app itself explains | Interrupted Action | The file could not be copied. · what happened | Try Again · Skip · Cancel |
 //! | Something to sort out by hand, such as a kept backup | Interrupted Action | what happened and where | OK, shown after Cancel too |
 //!
@@ -20,13 +20,12 @@
 //! Size and Date modified (a folder's Date created; for the destination
 //! folder, the folder's). "Do this for all current items", shown while
 //! other items remain, makes Skip skip, and Continue continue, every later
-//! item without asking. The system's error is shown only for the
-//! unexpected error, as Windows shows it there: its error code line, in
-//! Windows' words ([`SystemError::code_line`]). The progress
+//! item without asking. The system's error is shown only where
+//! nothing more precise is known: under what could not be done, the reason
+//! in Windows' words. Windows says "An unexpected error is keeping you
+//! from copying the file" there and shows an error code to search for;
+//! such a code leads to nothing on Linux, so neither is said. The progress
 //! window's More details shows where the item is and where it was going.
-//! Windows' "unexpected error" sentence points at that error code, so it
-//! is said only above one ([`shows_error_code`]): the app's own messages
-//! have none, and say by themselves what happened.
 //!
 //! Continue, with the administrator shield "Open as administrator" shows,
 //! runs the item again under `admin://`, the access Open as administrator
@@ -97,7 +96,7 @@ enum Question {
     /// refused before anything changed (XFER-016). Trying again cannot
     /// help, so it offers Skip and Cancel only.
     InsideSource,
-    /// "Interrupted Action": an unexpected error.
+    /// "Interrupted Action": any other error, with its reason.
     Unexpected,
     /// "Interrupted Action": the destination's drive may not be written.
     WriteProtected,
@@ -187,23 +186,17 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
             gettext("Remove the write-protection or use another disk."),
         ),
         Question::Unexpected => {
-            let (heading, message) = if shows_error_code(item) {
-                let heading = if item.cause == FailureCause::Renaming {
-                    unexpected_rename_heading(is_folder)
-                } else {
-                    unexpected_heading(item.mode, is_folder)
-                };
-                (heading, error_code_line(&item.error))
-            } else if item.cause == FailureCause::NeedsAttention {
+            let needs_attention = item.cause == FailureCause::NeedsAttention;
+            let heading = if needs_attention && system_reason(&item.error).is_none() {
                 // It says what happened to the item, which may well have
                 // been copied or moved.
-                (String::new(), item.error.clone())
+                String::new()
             } else if item.cause == FailureCause::Renaming {
-                (failed_rename_heading(is_folder), item.error.clone())
+                failed_rename_heading(is_folder)
             } else {
-                (failed_heading(item.mode, is_folder), item.error.clone())
+                failed_heading(item.mode, is_folder)
             };
-            (gettext("Interrupted Action"), heading, message)
+            (gettext("Interrupted Action"), heading, reason_line(&item.error))
         }
     };
     Wording {
@@ -220,36 +213,36 @@ fn is_write_protected(error: &str) -> bool {
     SystemError::from_sentence(sentence) == Some(ox_core::system_error::WRITE_PROTECT)
 }
 
-/// The line under "An unexpected error…": Windows' error code line
-/// ("Error 0x8007048F: The device is not connected.") for an error the
-/// system reported, or `error` itself, a message of the app's own that has
-/// no code.
-fn error_code_line(error: &str) -> String {
-    // The item is named above the line, so a path the error names is left
-    // out of it.
-    let sentence = error.rsplit_once(": ").map_or(error, |(_, sentence)| sentence);
-    SystemError::from_sentence(sentence).map_or_else(|| error.to_owned(), SystemError::code_line)
+/// The system's reason in `error` ("The device is not connected."), when
+/// that is all it says, alone or after the item's place, which is named
+/// above it; `None` for a message of the app's own, also one that ends in
+/// the system's reason after telling what happened.
+fn system_reason(error: &str) -> Option<SystemError> {
+    let is_place = |text: &str| {
+        text.starts_with('/')
+            || text
+                .split_once("://")
+                .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(char::is_whitespace))
+    };
+    let sentence = match error.rsplit_once(": ") {
+        Some((place, sentence)) if is_place(place) => sentence,
+        _ => error,
+    };
+    SystemError::from_sentence(sentence)
 }
 
-/// The line under "An unexpected error…" about something the user must sort
-/// out by hand: all of `error`, which says what happened, where the item is
-/// now and what to do, also when it ends in the system's reason. Only a
-/// reason that stands alone, or after nothing but the item's place, which
-/// is named above it, gets Windows' error code line.
-fn attention_line(error: &str) -> String {
-    let is_place = |place: &str| place.starts_with('/') || place.starts_with("file://");
-    match error.rsplit_once(": ") {
-        Some((before, _)) if !is_place(before) => error.to_owned(),
-        _ => error_code_line(error),
-    }
+/// The line under "The file could not be copied.": the system's reason
+/// alone, or all of `error`, which says what happened, where the item is
+/// now and what to do.
+fn reason_line(error: &str) -> String {
+    system_reason(error).map_or_else(|| error.to_owned(), SystemError::message)
 }
 
 /// What Windows asks when renaming `name`, a folder when `is_folder`, in
 /// `folder` failed with `error`, or `None` for a failure that is said
 /// another way: a cancellation, or a taken name, which has questions of
 /// its own. Access denied, an item in use and an item gone have Windows'
-/// own questions; anything else is "Interrupted Action" with the error
-/// code line, or what the app itself says about it.
+/// own questions; anything else is "Interrupted Action" with the reason.
 fn rename_wording(error: &OpsError, is_folder: bool, folder: &str) -> Option<Wording> {
     let said = error.to_string();
     let sentence = said
@@ -277,30 +270,7 @@ fn rename_wording(error: &OpsError, is_folder: bool, folder: &str) -> Option<Wor
     Some(wording(question, &renamed, is_folder, folder))
 }
 
-/// "An unexpected error is keeping you from copying the file. …", by what
-/// the run does to a file or a folder.
-fn unexpected_heading(mode: TransferMode, is_folder: bool) -> String {
-    let template = match (mode, is_folder) {
-        (TransferMode::Copy, false) => crate::i18n::message_id("An unexpected error is keeping you from copying the file. If you continue to receive this error, you can use the error code to search for help with this problem."),
-        (TransferMode::Copy, true) => crate::i18n::message_id("An unexpected error is keeping you from copying the folder. If you continue to receive this error, you can use the error code to search for help with this problem."),
-        (TransferMode::Move, false) => crate::i18n::message_id("An unexpected error is keeping you from moving the file. If you continue to receive this error, you can use the error code to search for help with this problem."),
-        (TransferMode::Move, true) => crate::i18n::message_id("An unexpected error is keeping you from moving the folder. If you continue to receive this error, you can use the error code to search for help with this problem."),
-        (TransferMode::Trash | TransferMode::Delete, false) => crate::i18n::message_id("An unexpected error is keeping you from deleting the file. If you continue to receive this error, you can use the error code to search for help with this problem."),
-        (TransferMode::Trash | TransferMode::Delete, true) => crate::i18n::message_id("An unexpected error is keeping you from deleting the folder. If you continue to receive this error, you can use the error code to search for help with this problem."),
-    };
-    gettext(template)
-}
-
-/// "An unexpected error is keeping you from renaming the file. …".
-fn unexpected_rename_heading(is_folder: bool) -> String {
-    gettext(if is_folder {
-        crate::i18n::message_id("An unexpected error is keeping you from renaming the folder. If you continue to receive this error, you can use the error code to search for help with this problem.")
-    } else {
-        crate::i18n::message_id("An unexpected error is keeping you from renaming the file. If you continue to receive this error, you can use the error code to search for help with this problem.")
-    })
-}
-
-/// "The file could not be renamed.", above a message of the app's own.
+/// "The file could not be renamed.", above the reason.
 fn failed_rename_heading(is_folder: bool) -> String {
     gettext(if is_folder {
         crate::i18n::message_id("The folder could not be renamed.")
@@ -310,7 +280,7 @@ fn failed_rename_heading(is_folder: bool) -> String {
 }
 
 /// "The file could not be copied.", by what the run does to a file or a
-/// folder: above a message of the app's own, which says why.
+/// folder: above the reason.
 fn failed_heading(mode: TransferMode, is_folder: bool) -> String {
     let template = match (mode, is_folder) {
         (TransferMode::Copy, false) => crate::i18n::message_id("The file could not be copied."),
@@ -325,19 +295,6 @@ fn failed_heading(mode: TransferMode, is_folder: bool) -> String {
         }
     };
     gettext(template)
-}
-
-/// Whether the question about `item` shows the system's error code: not
-/// for a message of the app's own, also one that ends in the system's
-/// reason after telling the user what to sort out.
-fn shows_error_code(item: &FailedItem) -> bool {
-    let is_place = |text: &str| text.starts_with('/') || text.starts_with("file://");
-    let sentence = match item.error.rsplit_once(": ") {
-        Some((before, _)) if item.cause == FailureCause::NeedsAttention && !is_place(before) => &item.error,
-        Some((_, sentence)) => sentence,
-        None => &item.error,
-    };
-    SystemError::from_sentence(sentence).is_some()
 }
 
 /// "There is not enough space on {drive}.", then what `needed` bytes the
@@ -789,8 +746,7 @@ impl BrowserWindow {
     async fn tell_about_failure(&self, item: &FailedItem, cancel: &Cancellation) -> FailureAnswer {
         let entry = read_entry(&item.uri).await;
         let is_folder = entry.as_ref().is_some_and(|entry| entry.is_dir);
-        let mut wording = wording(Question::Unexpected, item, is_folder, "");
-        wording.message = attention_line(&item.error);
+        let wording = wording(Question::Unexpected, item, is_folder, "");
         let name = last_name(&item.name).to_owned();
         let text = [wording.heading.as_str(), wording.message.as_str()]
             .into_iter()
@@ -977,12 +933,16 @@ mod tests {
         let message = "The item was copied to file:///media/sample/USB/Reports, but the original could \
                        not be removed. Check the copy, then delete the original. \
                        /home/sample/Reports/plan.docx: Access is denied.";
-        assert_eq!(attention_line(message), message);
+        assert_eq!(reason_line(message), message);
         let reason = "The request could not be performed because of an I/O device error.";
-        assert_eq!(attention_line(reason), error_code_line(reason));
-        assert_ne!(attention_line(reason), reason, "with its code");
-        let placed = format!("/home/sample/plan.docx: {reason}");
-        assert_eq!(attention_line(&placed), error_code_line(reason));
+        assert_eq!(reason_line(reason), reason);
+        for place in [
+            "/home/sample/plan.docx",
+            "file:///home/sample/a b.docx",
+            "smb://nas/Shared/a.docx",
+        ] {
+            assert_eq!(reason_line(&format!("{place}: {reason}")), reason);
+        }
     }
 
     /// Each failure takes Windows 11's caption and words.
@@ -1064,22 +1024,20 @@ mod tests {
         );
         let unexpected = wording(Question::Unexpected, &copy(FailureCause::Other), false, "");
         assert_eq!(unexpected.caption, "Interrupted Action");
-        assert!(unexpected
-            .heading
-            .starts_with("An unexpected error is keeping you from copying the file."));
+        assert_eq!(unexpected.heading, "The file could not be copied.");
         assert_eq!(
             unexpected.message,
-            "Error 0x8007045D: The request could not be performed because of an I/O device error."
+            "The request could not be performed because of an I/O device error."
         );
     }
 
-    /// No question mentions an error code that it does not show: the app's
-    /// own messages come without Windows' sentence about one, and a
-    /// message with a code keeps it.
+    /// No question shows or mentions an error code, which leads to nothing
+    /// on Linux: each says what could not be done and why, the system's
+    /// reason and the app's own messages alike.
     ///
     /// parity: OPS-047
     #[test]
-    fn a_message_without_a_code_never_mentions_one() {
+    fn no_failure_shows_an_error_code() {
         let taken = "An item named “plan.docx” already exists in its original folder. \
                      It was left in the Recycle Bin.";
         let copied = "The item was copied to file:///media/sample/USB/Reports, but the original could \
@@ -1109,12 +1067,17 @@ mod tests {
                         ..item(mode, cause)
                     };
                     let said = wording(Question::Unexpected, &failed, is_folder, "");
-                    let shows_code = said.message.starts_with("Error 0x");
-                    assert_eq!(said.heading.contains("error code"), shows_code, "{said:?}");
-                    assert_eq!(said.heading.contains("unexpected error"), shows_code, "{said:?}");
-                    assert!(shows_code || said.message == error, "said whole: {said:?}");
-                    if error == reason || error == placed {
-                        assert!(shows_code, "{said:?}");
+                    for text in [&said.heading, &said.message] {
+                        assert!(!text.contains("0x") && !text.contains("error code"), "{said:?}");
+                        assert!(!text.contains("unexpected error"), "{said:?}");
+                    }
+                    let is_reason = error == reason || error == placed;
+                    let own_attention = cause == FailureCause::NeedsAttention && !is_reason;
+                    assert_eq!(said.heading.is_empty(), own_attention, "{said:?}");
+                    if is_reason {
+                        assert_eq!(said.message, reason);
+                    } else {
+                        assert_eq!(said.message, error, "said whole");
                     }
                 }
             }
@@ -1144,12 +1107,11 @@ mod tests {
                 "/home/sample",
             );
             let own = own.expect("a question");
-            assert!(!own.heading.contains("error code"), "{own:?}");
             assert_eq!(own.message, "Close the archive first.");
             let system = rename_wording(&OpsError::Failed(reason.into()), is_folder, "/home/sample");
             let system = system.expect("a question");
-            assert!(system.heading.contains("error code"), "{system:?}");
-            assert!(system.message.starts_with("Error 0x"), "{system:?}");
+            assert_eq!(system.heading, own.heading);
+            assert_eq!(system.message, reason);
         }
     }
 
