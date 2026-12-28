@@ -1,0 +1,44 @@
+STATUS: QUESTION - both branches are merged with upstream main and pushed; error-code-wording has one place where the two Undo behaviors contradict (see QUESTION). No pull request opened.
+
+NEW HEADS (ordinary merge commits of upstream main 9ef9af65, 2.1.11 plus #673; ordinary pushes, fast-forward, no force push; author and committer addition-official, no trailers; no .po change, no image or binary added):
+- error-code-wording       2a3e852d -> ab89e924
+- all-files-without-dot    5cc44e5d -> c0ff5116
+
+1. error-code-wording (ab89e924)
+Conflict: native/crates/ox-core/src/ops.rs, the "pub use recycle_bin::{...}" list. Resolved as codex-fixes.txt round 6 says, keeping every name of both sides:
+    restore_from_recycle_bin, trashed_items_for_taken_names, RecycledItem, RecycledName, TrashedItem, TrashedItems,
+The line git does not point out, ops/recycle_bin.rs in trashed_items_for_taken_names: main's find_trashed_since now returns TrashedItem (address, original path, deletion date, mark) instead of an address, so
+    for (path, uri) ... match uri { Some(uri) => items.uris.push(uri),
+became
+    for (path, item) ... match item { Some(item) => items.uris.push(item.uri),
+Nothing else was changed by hand. fmt left it as written.
+
+QUESTION (not guessed, not changed): main's check and this branch's question do not both hold in one case.
+- Main (#663): Undo of a delete runs restore_trashed_since -> restore_found, which checks item.is_there(...) right before each restore, so a bin item that is no longer the one found (bin emptied, another file deleted under the reused name) is left alone and said to be gone; it never overwrites.
+- This branch: when a name the Undo restores is taken again, the window asks "Replace or Skip Files" and restores through Restore (journal.rs reverse_step -> restore_asking -> restore_scan, the question, restore_free_items / restore_answered_items). That path works by the bin address only (TrashedItems.uris) and never calls is_there.
+- So after the merge, for Undo of a delete onto a taken name, main's check is not made: the items are found, the question may stay open, then they are restored by address. Main itself did make the check there (restore_found, with an error question per item instead of Replace or Skip). Undo of a delete onto a free name still goes through restore_found with the check, and Undo of a Replace (Recycled items) is main's code unchanged.
+- This is the gap round 6 already wrote down for this branch ("Undo of a delete onto a taken name goes through that same Restore, so it has the gap while its question is open"); after #663 it means the branch drops main's check in that case.
+- Keeping both needs new code, for example passing the TrashedItem (not only its address) through restore_asking and checking is_there right before each restore, leaving a changed item alone and saying it is gone. Should that be done on error-code-wording before its pull request, or is the gap acceptable as round 6 recorded it?
+
+Checks on ab89e924 (isolated, G_DEBUG=fatal-criticals):
+- cargo fmt --all --check: clean.
+- cargo clippy --workspace --all-targets --locked -- -D warnings: clean.
+- python3 native/parity/check.py: pass. python3 native/tools/i18n.py check: pass. tools/sync-docs.py --check: pass (run at the same time as fmt and clippy).
+- cargo test -p ox-core --no-fail-fast --test ops_undo --test ops_recycle_bin --test ops_restore_conflicts --test ops_partial_failures: 60 passed, 0 failed (ops_undo 14, ops_recycle_bin 18, ops_restore_conflicts 16, ops_partial_failures 12).
+- cargo test -p ox-app --lib --no-fail-fast window::file_ops::failure_dialog window::tests::restore_conflicts:: (failure window and restore question): 16 passed, 0 failed.
+No test covers the case in the QUESTION (a bin item replaced by another while the Replace or Skip question is open).
+
+2. all-files-without-dot (c0ff5116)
+Conflict: native/parity/features.toml, INT-032 native_note. Kept main's text as it is (with #673's removal of a deleted test's name and the new Open/Save setting title) and put the branch's one sentence before it:
+    Under a type whose pattern is '*.*', which is how Chromium writes All Files, every file is listed, also one without a dot in its name, as '*.*' names every file in Windows; other patterns with a dot stay shell globs (ox-core integration/file_chooser_request.rs FileFilter::matches; tests: all_files_written_with_a_dot_lets_files_without_a_dot_through, all_files_in_an_open_dialog_lists_files_without_a_dot, all_files_lists_a_file_without_a_dot)
+The three tests it names are the branch's own and exist after the merge (ox-core tests/integration_file_chooser.rs, ox-app window/picker.rs, ox-app folder_view/filter.rs); the note names no removed test.
+Removed tests: the merged tree has main's tests plus exactly these three new ones; none of the 78 tests #673 removed came back (checked by listing every #[test], #[gtk::test] and #[tokio::test] function of main, the branch and the merge).
+
+Checks on c0ff5116 (isolated, G_DEBUG=fatal-criticals):
+- cargo fmt --all --check: clean.
+- cargo clippy --workspace --all-targets --locked -- -D warnings: clean.
+- parity check, i18n check, sync-docs --check: pass.
+- cargo test -p ox-core --no-fail-fast --test integration_file_chooser: 43 passed, 2 failed. The new all_files_written_with_a_dot_lets_files_without_a_dot_through passes. The 2 failures are main's own tests, unchanged by the branch (its diff to that file adds one import name and the new test): a_gtk_environment_file_that_cannot_be_written_leaves_dialogs_off and a_kde_script_that_cannot_be_written_leaves_dialogs_off. Each makes a folder mode 0555 and expects the write to fail; this container runs tests as root, which can still write there ("the file could not be written" / "the script could not be written" assertions). They failed the same way in debs 74's run. Not run on main alone here.
+- cargo test -p ox-app --lib --no-fail-fast window::picker folder_view::filter: 118 passed, 0 failed (all_files_in_an_open_dialog_lists_files_without_a_dot and all_files_lists_a_file_without_a_dot among them). A first attempt stopped while compiling because the disk was full; the build cache (target/debug/incremental) was deleted and the run repeated.
+
+Not done: no pull request, no deb, no full suite, no real start.
