@@ -101,7 +101,7 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
 
     let (advanced_group, content) = group(&ox_core::i18n::gettext("Advanced Sharing"));
     content.append(&paragraph(&ox_core::i18n::gettext(
-        "Set custom permissions, create multiple shares, and set other advanced sharing options.",
+        "Set the share name, comments, guest access and whether others can only read.",
     )));
     let advanced = gtk::Button::builder()
         .halign(gtk::Align::Start)

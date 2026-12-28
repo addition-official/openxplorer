@@ -93,8 +93,12 @@ pub const INVALID_PARAMETER: SystemError = win32(87, message_id("The parameter i
 /// `ERROR_DISK_FULL`.
 pub const DISK_FULL: SystemError = win32(112, message_id("There is not enough space on the disk."));
 /// `ERROR_SEM_TIMEOUT`, what Windows reports for a share that stops
-/// answering.
-pub const SEM_TIMEOUT: SystemError = win32(121, message_id("The semaphore timeout period has expired."));
+/// answering. Windows says "The semaphore timeout period has expired.";
+/// there is no such thing here, so it is said as [`TIMEOUT`] is.
+pub const SEM_TIMEOUT: SystemError = win32(
+    121,
+    message_id("This operation returned because the timeout period expired."),
+);
 /// `ERROR_INVALID_NAME`.
 pub const INVALID_NAME: SystemError = win32(
     123,
@@ -151,11 +155,12 @@ pub const CONNECTION_ABORTED: SystemError = win32(
     1236,
     message_id("The network connection was aborted by the local system."),
 );
-/// `ERROR_DISK_QUOTA_EXCEEDED`.
+/// `ERROR_DISK_QUOTA_EXCEEDED`. Windows goes on "For more information,
+/// contact your system administrator.", which is no help on a home PC.
 pub const DISK_QUOTA_EXCEEDED: SystemError = win32(
     1295,
     message_id(
-        "The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files. For more information, contact your system administrator.",
+        "The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files.",
     ),
 );
 /// `ERROR_LOGON_FAILURE`.
@@ -175,9 +180,9 @@ pub const CANT_RESOLVE_FILENAME: SystemError = win32(
     1921,
     message_id("The name of the file cannot be resolved by the system."),
 );
-/// `ERROR_NOT_A_REPARSE_POINT`.
+/// `ERROR_NOT_A_REPARSE_POINT`, which Windows calls a reparse point.
 pub const NOT_A_REPARSE_POINT: SystemError =
-    win32(4390, message_id("The file or directory is not a reparse point."));
+    win32(4390, message_id("The file or directory is not a symbolic link."));
 /// `E_FAIL`, for anything else.
 /// Its sentence is said only when the system gave no message.
 pub const UNSPECIFIED: SystemError = win32(0, message_id("Unspecified error"));

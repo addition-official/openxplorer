@@ -41,10 +41,10 @@ fn the_general_tab_opens_folders_in_their_own_window_and_clears_history() {
     assert!(general("Open each folder in the same window").is_active());
     assert!(general("Double-click to open an item (single-click to select)").is_active());
     assert!(general("Show recently used files").is_active());
-    assert!(general("Show frequently used folders").is_active());
+    assert!(general("Show recently visited folders").is_active());
     general("Open each folder in its own window").set_active(true);
     general("Show recently used files").set_active(false);
-    general("Show frequently used folders").set_active(false);
+    general("Show recently visited folders").set_active(false);
 
     test.window.address_bar().remember_typed("/srv/Example projects");
     Settings::open(test.settings_directory())
@@ -110,7 +110,7 @@ fn the_general_tab_opens_folders_in_their_own_window_and_clears_history() {
 /// General: Click items as follows starts at Windows' Double-click, its
 /// underline choices grayed out until Single-click is chosen; OK turns
 /// single-click on in every open window at once, underlining every name
-/// with "consistent with my browser", and Restore Defaults brings
+/// with "all the time", and Restore Defaults brings
 /// Double-click back, which every window follows too.
 ///
 /// parity: SEL-018, VIEW-020
@@ -120,7 +120,7 @@ fn click_items_as_follows_turns_single_click_on_in_every_window() {
 
     const SINGLE: &str = "Single-click to open an item (point to select)";
     const DOUBLE: &str = "Double-click to open an item (single-click to select)";
-    const ALWAYS: &str = "Underline icon titles consistent with my browser";
+    const ALWAYS: &str = "Underline icon titles all the time";
     const ON_POINT: &str = "Underline icon titles only when I point at them";
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
@@ -180,7 +180,7 @@ fn click_items_as_follows_turns_single_click_on_in_every_window() {
     follow(ClickMode::Double);
 }
 
-/// Privacy's "Show recently used files" and "Show frequently used
+/// Privacy's "Show recently used files" and "Show recently visited
 /// folders" choose whether the navigation pane lists Recent files and
 /// Recent locations, which it lists only while Settings' "Show more items
 /// in the navigation pane" is on (SIDE-034). While it is on, the default,
@@ -190,7 +190,7 @@ fn click_items_as_follows_turns_single_click_on_in_every_window() {
 /// parity: VIEW-020, SIDE-034
 #[gtk::test]
 fn privacy_check_boxes_follow_the_navigation_pane_switch() {
-    const LABELS: [&str; 2] = ["Show recently used files", "Show frequently used folders"];
+    const LABELS: [&str; 2] = ["Show recently used files", "Show recently visited folders"];
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let options = open_folder_options(&test);
@@ -241,7 +241,7 @@ fn privacy_check_boxes_follow_the_navigation_pane_switch() {
 /// parity: SIDE-034
 #[gtk::test]
 fn privacy_check_boxes_follow_the_switch_while_folder_options_is_open() {
-    const LABELS: [&str; 2] = ["Show recently used files", "Show frequently used folders"];
+    const LABELS: [&str; 2] = ["Show recently used files", "Show recently visited folders"];
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let options = open_folder_options(&test);
@@ -270,8 +270,8 @@ fn privacy_check_boxes_follow_the_switch_while_folder_options_is_open() {
     close_folder_options(&test, &options, "Cancel");
 }
 
-/// View: "Show status bar" and "Show pop-up description for folder and
-/// desktop items" off hide the status bar and the items' infotips, and
+/// View: "Show status bar" and "Show pop-up description for files and
+/// folders" off hide the status bar and the items' infotips, and
 /// "Automatically type into the Search Box" sends text typed in the file
 /// list to the search box; Restore Defaults brings them all back.
 ///
@@ -285,7 +285,7 @@ fn the_view_tab_hides_the_status_bar_and_infotips_and_types_into_the_search_box(
     let view = |label: &str| option_check(&options, "View", label);
     assert!(view("Select the typed item in the view").is_active());
     view("Show status bar").set_active(false);
-    view("Show pop-up description for folder and desktop items").set_active(false);
+    view("Show pop-up description for files and folders").set_active(false);
     view("Show preview handlers in preview pane").set_active(false);
     view("Automatically type into the Search Box").set_active(true);
     close_folder_options(&test, &options, "OK");
@@ -604,6 +604,7 @@ fn folder_options_choices_and_buttons_have_access_keys() {
     let expected = [
         (general("Open each folder in the same window"), Key::a),
         (general("Open each folder in its own window"), Key::w),
+        (general("Underline icon titles all the time"), Key::u),
         (button("General", "Clear"), Key::l),
         (button("General", "Restore Defaults"), Key::d),
         (button("View", "Apply to Folders"), Key::o),
