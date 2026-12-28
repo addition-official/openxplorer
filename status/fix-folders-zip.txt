@@ -1,0 +1,3 @@
+STATUS: RUNNING
+
+Findings 4, 5, 8 and 9 of status/bug-hunt-75.txt. Work started 2026-12-28 from upstream main 9ef9af65.
