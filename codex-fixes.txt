@@ -1,5 +1,43 @@
-STATUS: RUNNING - round 9 (one finding); rounds 1 to 8 below are done and pushed
+STATUS: DONE
 
+ROUND 9 (one finding). It was right. Pushed with the owner's approval for the Codex fixes on this branch. One commit, no force push, no new PR. The other branches were left alone.
+
+New head:
+- transfer-honest  074df7bf
+
+A missing mark was read as permission (P1)
+   Fix: every item of a job whose items met is now listed for Undo, also one without a mark. "No mark" is an entry of its own and means: cannot be verified. Undo leaves that item alone and says so with the text from round 8. An item missing from the list counts the same.
+
+The same rule in the other places
+1. When the mark is made
+   - A mark that could not be read is not read again later. That could have marked another program's file as the job's own.
+   - When a later item is to replace one without a mark, the file there is treated as one that was there before.
+2. When it is checked
+   - If the item cannot be read, that is no match. Before, a failed query counted as "gone" and the check was skipped. Only a clear "not found" counts as gone now.
+   - A missing file number or date is no match, also when it is missing both times. If only the creation time is missing, the number, size and date must all match.
+   - If the type of drive cannot be read, that is no match.
+3. Items in the Recycle Bin (round 6)
+   - A missing or empty path, date or number is no match. An empty path used to match any file.
+   - If the bin item could be compared before and cannot be now, that is no match. Before, a weaker check by path and date took over.
+   - If it cannot be read when it is recorded, it is not offered for Undo at all. For a move, Undo then warns first that the old file cannot come back.
+
+What this costs: on a phone or share that gives no dates, Undo leaves the files of such a job where they are and says so.
+Not changed: a folder on a share, FAT, exFAT or FUSE drive is still only checked to be a folder, as nothing else about it stays the same (round 7). Jobs whose items did not meet are not checked, as before.
+
+VISIBLE TEXTS: none new or changed.
+
+FOR THE NEXT COMBINED BUILD: the same conflict with error-code-wording and the same two edits as in round 6. Tested together again: tests pass, the app compiles. The other four branches merge cleanly.
+
+TESTS
+- New: an_undo_leaves_an_item_alone_whose_mark_is_missing (move and copy, the item still there or another file in its place). It failed on the old code: the other program's file went to b's place.
+- New: a_missing_fact_is_no_match and an_item_with_a_missing_fact_is_no_match, for the marks and the bin items.
+- 15,953 random jobs on the simulated phone, now also with every fifth mark missing: no wrong file, nothing lost.
+- 103 random jobs with another program interfering: no wrong file. 390 without one, 132 of them on an NTFS drive: only the known harmless differences, so Undo still works where it should. The two spellings of round 8: right in all 8.
+- All 13 ops_* files and 269 unit tests pass. fmt, clippy, parity, i18n clean.
+- tests/transfer: 169 of 170. discard_staging_keeps_a_folder_that_replaced_the_staging failed again. It fails on and off here, also without these commits (rounds 7 and 8).
+Not tested: a real share that stops answering, a real phone, a FAT or exFAT stick, the app window.
+
+----------------------------------------------------------------
 ROUND 8 (two findings and a wording). Both were right. Pushed with the owner's approval for the Codex fixes on this branch. One commit, no force push, no new PR. The other branches were left alone.
 
 New head:
