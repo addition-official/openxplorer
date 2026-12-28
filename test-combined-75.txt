@@ -4,3 +4,83 @@ DEB: claude/test-combined-75-deb ae5a673f30f1953cb7fba27214f916de4b7581c5
   openxplorer_2.1.11+test75_all.deb (io.winspace.Development)
 SHA256: 9ff4e8402b9117661905e4e0a6149cb7ca56b5d87cdd462c2a4d8960ab8dface
 RUN: https://github.com/addition-official/openxplorer/actions/runs/52365301386
+
+HEADS: test-combined-75 87414254, started from upstream main 9ef9af65 (2.1.11 plus #673; nothing newer on main), so the deb is 2.1.11+test75.
+- cf04259b ci: the fork's test deb workflow (.github/workflows/fork-test-deb.yml, as on test-combined-74, Rust 1.95.0). Upstream main has no such file, and Actions runs the workflow of the pushed branch, so the branch needs it. Fork-only CI file; nothing else.
+- archive-delete-wording 2c86f08b -> 82b79555: no conflicts.
+- all-files-without-dot c0ff5116 -> 17359b85: no conflicts.
+- error-code-wording 8f4ca5b8 -> f9dfb6d1: no conflicts.
+- recycle-bin-delete-race fe33c253 -> 4cc65e3c: conflicts below.
+- 87414254 fix(restore): check only the items Restore can compare as it starts (see below).
+Not included: the owner's open pull requests #674 to #691 and #659.
+
+FROM DEB 74, NEITHER IN MAIN NOR IN THE LIST: nothing that changes the app.
+- Checked by content, since upstream took the branches in as squashes: odd-names, keyboard-open-click, search-box-click-away, drag-crash, zip-comment and pure-windows-late-settings are in main line for line.
+- transfer-honest 0d710051: 82 of its 1,891 added lines are not in main as written, but all 17 tests it added are in main; main's #663 rewrote that code (for example RecycledPlace became main's TrashedItem in later rounds). Nothing to carry.
+- settings-in-window bdcfec65: 7 lines differ; its test the_search_box_has_no_tooltip came in with #665 and was deleted by #673 on purpose, so it stays out. The rest is superseded by #665.
+- open-save-dialog-wording f21c0722: 2 lines, a test name and a parity note, superseded by #661.
+- The only deb 74 piece not in main is the fork's workflow file, carried over as cf04259b.
+
+CONFLICTS AND HOW EACH WAS RESOLVED (error-code-wording with recycle-bin-delete-race):
+- native/crates/ox-core/src/ops.rs, the "pub use recycle_bin::{...}" list: union of both sides (everything_to_delete, selected_to_delete, DeletableItem from the race branch; trashed_items_for_taken_names, TrashedItem, TrashedItems from error-code-wording).
+- native/crates/ox-app/src/window/file_ops/recycle_bin.rs, the "use ox_core::ops::{...}" list: union of both sides; list_recycle_bin_names dropped, as the race branch no longer uses it there (the compiler said so). The rest of the file merged by itself: its delete code is the race branch's, unchanged.
+- native/po/openxplorer.pot: regenerated with i18n.py extract.
+
+PAST THE MARKED LINES (the two behaviors together):
+- The race branch changes StoredMark (now the whole description, file number and, where needed, size and date) and StoredItem::is_from (same meaning: the description's Path names the place), and it does not change TrashedItem::is_there. error-code-wording calls is_there before each restore. They do not contradict: Undo still restores only the item it found, with main's own check, and a permanent delete still removes only the items asked about (shown in the real start (d) and (e)).
+- One gap in error-code-wording itself, made visible by reading the two together: for the ordinary Restore command it built the item from what GVfs reports, with no mark, so is_there compared the description's Path and DeletionDate text. An item whose description is missing, damaged or written in another form (for example a DeletionDate with fractional seconds, which GVfs still reads) could not be compared even when nothing changed, and Restore would have left it in the Recycle Bin as gone, though main restores it.
+- Fixed in 87414254 (on test-combined-75 only, not on the error-code-wording branch): Restore and Restore all items add an item to the checked list only when it can be compared as Restore starts; any other item is restored exactly as on main. Restore all items now reads its items the same way as Restore. So the check only ever stops an item that changed while the restore ran. Shown in the real start (a) below.
+- error-code-wording itself (8f4ca5b8) does not have this fix yet; it should get the same commit before its pull request.
+
+CHECKS AND TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite; on 87414254):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings: clean. parity, i18n and sync-docs --check: pass (run at the same time as fmt and clippy).
+- cargo test -p ox-core --lib --no-fail-fast ops::: 166 passed, 0 failed.
+- cargo test -p ox-core --no-fail-fast --test ops_undo --test ops_recycle_bin --test ops_restore_conflicts --test ops_partial_failures --test integration_file_chooser: 106 passed, 2 failed.
+- cargo test -p ox-app --lib --no-fail-fast window::file_ops window::tests::recycle_bin:: window::tests::restore_conflicts:: window::tests::zip_folder:: window::tests::undo_without_recycle_bin:: window::picker folder_view::filter: 225 passed, 2 failed.
+- All 4 failures come from running as root (this container runs the tests as root, which can write where a test made a file or folder read-only):
+  - integration_file_chooser a_gtk_environment_file_that_cannot_be_written_leaves_dialogs_off and a_kde_script_that_cannot_be_written_leaves_dialogs_off (a folder of mode 0555);
+  - window::tests::zip_folder::a_zip_opens_in_the_tab_like_a_folder and the_menus_inside_a_zip_are_short ("a ZIP is read-only").
+  They failed the same way in debs 69 to 74, on upstream code too.
+- A "panicked ... the backend answers: The connection is closed" line in the log comes from a reply a picker test's harness still waited for while the test's bus closed; that test (a_share_s_local_path_is_never_waited_for_on_the_main_thread) passed.
+
+REAL START (Xvfb, a regular user, throwaway home and Recycle Bin, fresh settings, the built dev binary of 87414254, real X clicks and keys, made-up files under ~/Demo; items put in the Recycle Bin with gio trash, as another program would):
+ (a) PASS. Restore one item (Single.txt), then two together (Pair A.txt, Pair B.txt), then Restore all items (All one.txt, All two.txt): each back in Demo/Restore with its own text, the Recycle Bin empty.
+     Also: an item whose description was rewritten with DeletionDate "2026-12-28T19:10:08.250" (GVfs still reads it as 19:10:08): Restore all items put it back with its text. (This is the case 87414254 fixes.)
+ (b) PASS. Plan.txt and List.txt deleted, new files of those names made. Restore Plan.txt: "Replace or Skip Files", "Moving 1 item to Taken", "The destination already has a file named "Plan.txt""; Replace: Plan.txt holds the old text, the newer one is in the Recycle Bin. Restore List.txt: Skip: List.txt keeps the newer text, the old one stays in the Recycle Bin.
+ (c) PASS. Notes.txt deleted, a new Notes.txt made, Ctrl+Z: "Replace or Skip Files"; Replace: the old text is back, the newer file in the Recycle Bin.
+ (d) PASS. In the Recycle Bin (5 items): Remove me.txt, Delete, "Delete File" / "Are you sure you want to permanently delete this file?", Yes: only Remove me.txt is gone, the other 4 stay. Empty Recycle Bin in the command bar: "Delete Multiple Items" / "Are you sure you want to permanently delete these 4 items?", Yes: the Recycle Bin is empty, description files included. Two more items, right-click Recycle Bin in the sidebar, Empty Recycle Bin: "... these 2 items?", Yes: empty.
+ (e) PASS. Swap.txt and Stay.txt in the Recycle Bin; Empty Recycle Bin opened its question; meanwhile Swap.txt was removed from the Recycle Bin and another Swap.txt (from Demo/Bin/Other, other text) trashed, which got the same address. Yes: Stay.txt is gone; the new Swap.txt is still in the Recycle Bin with its text; the window said "Item Not Found", "Could not find this item", "This is no longer located in Recycle Bin. Verify the item's location and try again." for the one asked about; Skip ended it.
+ (f) PASS. Open a folder (double-click Inbox), copy Draft.txt into Archive (Ctrl+C, Ctrl+V), rename the copy with F2, move it back into Inbox (Ctrl+X, Ctrl+V): right names and text in each place. Ctrl+, opened Settings at General.
+ - No critical, no error in the app's log; the app was alive to the end and stopped cleanly. The theme warning of debs 73 and 74 is gone.
+ - Seen while driving, not a fault: a single click on the item that is already selected starts renaming it after a moment, as in Windows. My first try at (f) clicked the renamed item again and typed into its name box; done again with a click on empty space first, it passed.
+
+PASSWORD-FREE UPDATES: native/packaging is identical to upstream main 9ef9af65: the install script is main's, unchanged; a record of "off" stays off; nothing turns it on over that.
+
+IDENTITY AND SAFETY: the 14 commits on top of upstream main 9ef9af65 are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers; no image or other binary added; no .po file changed (the .pot regenerated by the project's tool). The Actions run checked the package for Windows icon, font and program files: none.
+
+VISIBLE CHANGES THAT CAME WITH UPSTREAM MAIN SINCE 2685e692 (plain words):
+- Settings opens inside the browsing window, with Back, Forward, the address bar and the search box, and the column of categories at the left; the old front page is gone (#665). The settings search moved to the window's search box, with a tip "Search has moved here." the first time.
+- A click on Home, This PC, the details pane or the Settings page takes the cursor out of the search box (56d74b7a).
+- The GNOME Open/Save dialog setting is worded by what it does (#661).
+- Undo is safer after a copy or move in which files replaced each other: each file goes back where it came from, or Undo says why it cannot. A name taken while a copy or move runs is asked about instead of the item being skipped; a moved item whose original cannot be removed is reported in full (#663).
+- Files and folders whose names contain unreadable characters or line breaks open, are searched and can be started with (#66x, odd names).
+- A click reaches the item that came under a resting pointer after the keyboard moved the list (#662).
+- A tab keeps its scroll position when the keyboard goes back to its item (#670).
+- Pictures inside a ZIP show as thumbnails and previews (#668).
+- A ZIP keeps its own comment when something in it changes (#664).
+- Pressing on a tooltip no longer can crash the app when it turns into a drag (#649).
+- A Flathub channel under app.openxplorer.OpenXplorer is added for the Flatpak build, and the Debian build script offers its channels (#669, #672); no change in the Debian app.
+- Release notes for 2.1.11 in the app (#671). Dependency updates and test work (#666, #667, #673) change nothing visible.
+
+NEW TEXT FROM UPSTREAM MAIN SINCE 2685e692, word for word (from the message template):
+- "Block the app while its Open/Save dialog is open (like Windows)"
+- "The app that opened the dialog waits until you close it, as in Windows, and the dialog moves with that app's window. Off, the dialog is a separate window and the app stays usable. This works only on GNOME."
+- "This name contains characters that can't be read. Rename it, then try again."
+- "Search has moved here."
+- "Undo left “{name}” in “{folder}”, because an item in it could not go back first."
+- "Undo left “{name}” in “{folder}”, because it was changed or replaced since."
+- "Undo is safer: after a move or copy in which files replaced each other, it puts each file back where it came from, or says why it can't. If a name is taken while a copy or move runs, OpenXplorer now asks about it instead of skipping the item. Dragging a file right after a tooltip showed no longer crashes the app, and files whose names contain unreadable characters now open. Pictures inside a ZIP file show as thumbnails and previews. Settings now opens in the browsing window, with Back, Forward, the address bar and the search box."
+Removed: "Back to files", "Search settings", "Your explorer, your way.", "Keep Open/Save dialogs modal on GNOME (like Windows)", "On GNOME, another app's Open or Save dialog stays modal, so that app waits until the dialog closes, as in Windows. GNOME then moves the dialog with that app's window. Off, the dialog moves on its own and the app stays usable."
+The four branches add no new text of their own on top of main; the archive delete question reuses the permanent-delete texts, and the gone messages are existing ones.
+
+OPEN: error-code-wording (8f4ca5b8) lacks 87414254; say if it should be pushed there too.
