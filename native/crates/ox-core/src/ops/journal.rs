@@ -10,7 +10,9 @@
 //! the operation the user started, so both commands keep naming it ("Undo
 //! New", "Redo New", as Windows Explorer words them) whatever record
 //! reverses it now. A new
-//! operation empties the Redo stack, as in every editor.
+//! operation empties the Redo stack, as in every editor. A change inside an
+//! archive is a step too, though nothing can reverse it: Undo stops at it
+//! and says so, instead of reversing the operation before it.
 
 use std::collections::VecDeque;
 
@@ -91,9 +93,14 @@ impl UndoJournal {
     }
 
     /// Remembers a finished operation. A new operation makes the undone
-    /// ones impossible to redo, so the Redo stack is emptied.
+    /// ones impossible to redo, so the Redo stack is emptied. Changes made
+    /// inside one archive in a row are one step: Undo says once that it
+    /// cannot take them back.
     pub fn record(&mut self, record: UndoRecord) {
         self.redo.clear();
+        if matches!(record, UndoRecord::ArchiveChange { .. }) && self.last() == Some(&record) {
+            return;
+        }
         push_bounded(&mut self.undo, JournalEntry::of_operation(record));
     }
 
@@ -125,6 +132,26 @@ impl UndoJournal {
         Some(entry.label(direction))
     }
 
+    /// The step `direction` takes next, left where it is.
+    pub fn next(&self, direction: JournalDirection) -> Option<&JournalEntry> {
+        self.stack(direction).back()
+    }
+
+    /// The label of the step `direction` takes after the next one, when it
+    /// has one that can be reversed.
+    pub fn label_after_next(&self, direction: JournalDirection) -> Option<String> {
+        let entry = self.stack(direction).iter().rev().nth(1)?;
+        (entry.operation != Operation::ArchiveChange).then(|| entry.label(direction))
+    }
+
+    /// Forgets `entry`, a step nothing can reverse, once the user was told
+    /// so; nothing happens when it is not the step Undo takes next any more.
+    pub fn forget(&mut self, entry: &JournalEntry) {
+        if self.undo.back() == Some(entry) {
+            self.undo.pop_back();
+        }
+    }
+
     /// Removes and returns the step `direction` takes now. Take it before
     /// the reversal starts, so no other window can take the same step;
     /// give it back with [`Self::put_back`] when the reversal changed
@@ -134,7 +161,8 @@ impl UndoJournal {
     }
 
     /// Returns a step taken in `direction` whose reversal was refused
-    /// before it changed anything, so the command can try it again.
+    /// before it changed anything, or what a reversal the user cancelled
+    /// left of it, so the command can go on with it.
     pub fn put_back(&mut self, direction: JournalDirection, entry: JournalEntry) {
         push_bounded(self.stack_mut(direction), entry);
     }
@@ -323,6 +351,39 @@ mod tests {
             journal.label(JournalDirection::Undo).as_deref(),
             Some("Undo Rename")
         );
+    }
+
+    fn change_in(archive: &str) -> UndoRecord {
+        UndoRecord::ArchiveChange {
+            archive_uri: format!("file:///tmp/{archive}"),
+        }
+    }
+
+    /// A change inside an archive is the step Undo comes to first, under
+    /// the command's plain name, and nothing undone before it can be
+    /// redone; several in a row in one archive are one step.
+    ///
+    /// parity: OPS-029, OPS-031
+    #[test]
+    fn a_change_inside_an_archive_stands_before_the_older_steps() {
+        let mut journal = UndoJournal::new();
+        journal.record(rename(1));
+        let undone = journal.take(JournalDirection::Undo).expect("a step");
+        journal.record_reversal(JournalDirection::Undo, undone.operation, Some(rename(9)));
+        journal.record(rename(2));
+        journal.record(change_in("box.zip"));
+        journal.record(change_in("box.zip"));
+        journal.record(change_in("other.zip"));
+
+        assert_eq!(journal.label(JournalDirection::Undo).as_deref(), Some("Undo"));
+        assert_eq!(journal.label(JournalDirection::Redo), None);
+        for archive in ["other.zip", "box.zip"] {
+            let told = journal.next(JournalDirection::Undo).expect("a step").clone();
+            assert_eq!(told.record, change_in(archive));
+            journal.forget(&told);
+            journal.forget(&told);
+        }
+        assert_eq!(journal.last(), Some(&rename(2)), "the older step waits");
     }
 
     #[test]

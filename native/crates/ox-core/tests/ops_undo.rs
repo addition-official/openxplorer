@@ -216,9 +216,14 @@ fn undoing_a_replacing_copy_deletes_the_agreed_copies_that_have_no_recycle_bin()
             reversal.inverse
         );
     };
-    assert!(steps.is_empty(), "{steps:?}");
+    // Named by its address there, not only by the path it had.
+    assert!(replaced.is_empty(), "{replaced:?}");
+    let [UndoRecord::Recycled { items }] = steps.as_slice() else {
+        panic!("one step, which restores the item: {steps:?}");
+    };
+    let paths: Vec<&Path> = items.iter().map(|item| item.original_path.as_path()).collect();
     assert_eq!(
-        replaced,
+        paths,
         [destination.join("a.txt")],
         "only what went to the Recycle Bin"
     );

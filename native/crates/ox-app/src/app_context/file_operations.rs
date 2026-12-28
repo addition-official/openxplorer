@@ -37,7 +37,28 @@ impl AppContext {
         step
     }
 
-    /// Returns a step whose reversal was refused before anything changed.
+    /// The step `direction` takes next when it is a change inside an
+    /// archive, and the label of the step before it, if any.
+    pub(crate) fn archive_change_ahead(
+        &self,
+        direction: JournalDirection,
+    ) -> Option<(JournalEntry, Option<String>)> {
+        let journal = self.imp().undo_journal.borrow();
+        let change = journal
+            .next(direction)
+            .filter(|step| matches!(step.record, UndoRecord::ArchiveChange { .. }))?;
+        Some((change.clone(), journal.label_after_next(direction)))
+    }
+
+    /// Forgets the change inside an archive the user was told Undo cannot
+    /// take back.
+    pub(crate) fn forget_journal_step(&self, step: &JournalEntry) {
+        self.imp().undo_journal.borrow_mut().forget(step);
+        self.notify_journal_changed();
+    }
+
+    /// Returns a step whose reversal was refused before anything changed,
+    /// or the rest of one the user cancelled.
     pub(crate) fn put_back_journal_step(&self, direction: JournalDirection, step: JournalEntry) {
         self.imp().undo_journal.borrow_mut().put_back(direction, step);
         self.notify_journal_changed();
