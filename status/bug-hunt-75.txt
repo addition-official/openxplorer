@@ -1,5 +1,119 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Bug hunt on test-combined-75 at 87414254, compared with upstream main 9ef9af65. Report only: no product code changed.
-Interim: undo/redo chains, Recycle Bin, jobs in progress, previews, long and odd names, Settings in the window, 10,000 items, archives, search results and drag and drop have had a first round. No crash and no lost file so far.
-Two findings reproduced on both versions, details follow: an Undo that is cancelled is forgotten; a refused rename keeps coming back until Escape is pressed.
+Bug hunt on test-combined-75 at 87414254, compared with upstream main 9ef9af65. Report only: no product code changed, no pull request, issue or comment.
+2026-12-28. Release builds of both versions, used through real clicks and keys by an unprivileged user on virtual X11 displays (Openbox, GTK 4.14.5), each run with its own throwaway home, Recycle Bin and session bus. After each file action the disk was compared with what should be there.
+
+RESULT
+- 9 findings, all CONFIRMED. No crash, no freeze and no lost file content.
+- All 9 are also in upstream main. None comes from the four fixes in build 75.
+- "Starts" below counts separate runs, each with a new home.
+- No statement here says what Windows does, except in finding 9, which has a source.
+
+FINDINGS, WORST FIRST
+
+1. CONFIRMED. Ctrl+Z right after changing something inside a ZIP silently undoes a different, older action in another folder.
+   Steps: Cut note.txt in Documents and paste it into Documents/Keep. Open box.zip like a folder. Delete a file in it (Yes), or paste one into it, or rename one. Press Ctrl+Z.
+   What happened: The ZIP stays changed. note.txt moves from Keep back to Documents. The window shows only the ZIP and says nothing (checked by picture). If the older action was a copy, that copy goes to the Recycle Bin. If it was a delete, the deleted file comes back.
+   What should happen: Undo reverses the change in the ZIP, or says that it cannot, and leaves older actions alone.
+   How often: 5 of 5 starts on 75 (one in Pure Windows mode), 2 of 2 on upstream.
+   Likely cause: ox-app/src/window/archive_edit.rs:214 (run_archive_edit) records nothing in the undo journal, so walk_journal (ox-app/src/window/file_ops/journal.rs:70) takes the step before it.
+   Harm: a file changes place without the user seeing it. Nothing is deleted for good.
+
+2. CONFIRMED. If you press Cancel while an Undo is running or asking something, the rest of that Undo is lost for good, and the next Ctrl+Z undoes an older action instead.
+   Steps, form A: Copy older.txt into K. Then move three files to another drive. Press Ctrl+Z. At "Move by copying?" press Cancel. Press Ctrl+Z again.
+   What happened: The three files stay on the other drive and can no longer be undone. The second Ctrl+Z puts the copy of older.txt in the Recycle Bin, without a word.
+   Form B: Cancel in the progress window while the first of four files is on its way back. One file is back, three stay on the other drive, and Ctrl+Z goes on to the older action.
+   Form C: The folder with the moved file was renamed outside the app. Undo says "Could not find this item", Cancel. After the folder has its name back, Ctrl+Z still skips the move and undoes the older copy.
+   What should happen: What was not undone stays the next step to undo. The app already does this for the "Replace or Skip Files" question of an undone delete.
+   How often: A 2 of 2 starts on 75, 1 of 1 on upstream. B 1 of 1 on each. C 2 of 2 on each.
+   Likely cause: ox-app/src/window/file_ops/journal.rs:121. A cancelled reversal goes to record_reversal (ox-core/src/ops/journal.rs:145), which records only what came back and drops the rest. put_back is used only for errors and for that one question.
+
+3. CONFIRMED. With a second window you can rename or delete the folder that a copy is still writing into; the copy then fails with a message about the wrong file and leaves a large hidden folder behind.
+   Steps: Copy three large files from L into R (Settings, copy speed limit 10 MB/s, makes it easy to hit). During the second file press Ctrl+N, go to the parent folder and rename R to RR, or delete R.
+   What happened: The rename or delete goes through. The copy stops with "Could not find this item. This is no longer located in .../L", naming the original, which is still there. After Cancel, a hidden folder ".winspace-transfer-....part" with a whole file in it (70 MB here) stays in RR. A last message names it under its old address in R, where it is not. It is still there after a restart of the app.
+   What should happen: The second window refuses with "Wait for the operation using these files or folders to finish.", as the first window does. If the folder does disappear, the message should name the destination.
+   How often: rename 3 of 3 starts on 75, 1 of 1 on upstream. Delete 1 of 1 on 75, not tried on upstream. The originals were always intact.
+   Likely cause: The check for overlapping jobs looks only at the jobs of its own window (ox-app/src/window/file_ops/jobs.rs:77 to 98, self.imp().file_operations). The message: ox-app/src/window/file_ops/failure_dialog.rs:919 always blames the source for "not found".
+   Another program that renames the folder should cause the same failure; not tried.
+
+4. CONFIRMED. A folder that contains one subfolder you may not read cannot be deleted, moved or renamed, although the system allows it.
+   Steps: Folder Proj is yours, and in it is a folder data that belongs to root with mode 700, as containers often leave behind. Delete Proj, or cut and paste it on the same drive, or rename it.
+   What happened: "You need permission to perform this action", with Proj as the item. The message does not say that data is the reason. Try Again fails again.
+   What should happen: It works. "gio trash Proj" as the same user puts an identical folder in the Recycle Bin.
+   How often: 2 of 2 starts on 75, 1 of 1 on upstream, for each of the three actions. Delete also failed in a third start on 75, with an unreadable folder owned by the user.
+   Likely cause: ox-core/src/transfer/guard.rs, Unreadable::Fails, used by engine.rs:1190 and ops/rename.rs:164. This is on purpose: native/parity/features.toml says such a folder cannot be checked for protected locations. The price is that these folders cannot be cleaned up with the app. At the least the message could name the subfolder.
+
+5. CONFIRMED. When a parent folder is renamed, a tab open further inside keeps showing the old list as if nothing had happened, and everything done there fails.
+   Steps: Open Documents/P/Q in a tab. In a second tab rename P to PP (or rename it outside the app). Go back to the first tab.
+   What happened: The tab still shows Q and its files, for as long as I waited (7 seconds). Opening a file says "The system cannot find the file specified.", Delete says "Could not find this item", New folder shows a short note with the same reason. F5 then goes to Documents. If a new, empty P/Q is made meanwhile, the tab still lists the old files.
+   What should happen: What already happens when the open folder itself is renamed or deleted: the tab leaves for the nearest folder that exists, or follows the new name.
+   How often: 3 of 3 starts on 75, 2 of 2 on upstream.
+   Likely cause: ox-app/src/folder_view/watch.rs:315 watches only the open folder, and the system reports nothing there when a folder further up is renamed. For a rename made in the app itself, the new place is known.
+   The report on build 69 mentions this situation in passing, but not as a finding.
+
+6. CONFIRMED. When a rename is refused, clicking Cancel and then clicking anywhere brings the same message back, again and again.
+   Steps: In a folder you may not write to, select a file, F2, type a new name, Enter. "File Access Denied" appears. Click Cancel, then click on an empty spot or on another file.
+   What happened: The message comes back at every click (4 times in a row, then I stopped). The name box stays open behind it. Only the Escape key in the name box ends it.
+   What should happen: Cancel ends the rename and the old name is back.
+   How often: 2 of 2 starts on 75, 2 of 2 on upstream.
+   Likely cause: ox-app/src/window/file_ops/inline_rename.rs, commit_name, last branch (about line 455): after Cancel the name box gets the keyboard again, and leaving it (connect_leave, line 167) tries the same rename again.
+
+7. CONFIRMED. If a copied file is no longer where it was put, Undo asks "Are you sure you want to permanently delete this file?" about a file that is not there.
+   Steps: Copy a.txt into G. Rename G to G2 outside the app. Ctrl+Z.
+   What happened: The question for a permanent delete. Yes then says "Could not find this item". The copy in G2 is untouched. The same question came after finding 3, for two files at once.
+   What should happen: Only the message that the item is not there any more. Nothing would have been deleted permanently in this folder: it has a Recycle Bin.
+   How often: 5 of 5 starts on 75, 2 of 2 on upstream.
+   Likely cause: ox-app/src/window/file_ops/journal.rs:251 (confirm_undo_without_recycle_bin) plans a delete of the copies, and a missing item seems to count as one without a Recycle Bin (ox-core/src/ops/delete_plan.rs:236, item_has_trash).
+
+8. CONFIRMED. Renaming a folder that is pinned to Quick access leaves a dead pin with the old name.
+   Steps: Pin folder Q to Quick access. Rename Q to Q2 in the app. Click the pin.
+   What happened: The pin still says Q and opens "This location is unavailable. This folder can't be found."
+   What should happen: The pin follows the rename. The app already does that for Recent and Favorites.
+   How often: 2 of 2 starts on 75, 2 of 2 on upstream.
+   Likely cause: the pins are not among the places that follow a rename. ox-app/src/window/home_page.rs:2378 (follow_renamed_item) does it for Home's lists. Read from the code, not traced.
+
+9. CONFIRMED. Dropping a file on a ZIP in the file list does nothing and says nothing.
+   Steps: Drag add.txt onto box.zip in the same folder and release.
+   What happened: The frame of the whole folder lights up, not the ZIP. After the drop nothing has changed and there is no message (checked by picture).
+   What should happen: The file is added to the ZIP. The project's own test file quotes Microsoft's help page "Zip and unzip files" (support.microsoft.com): "drag them to the zipped folder". Pasting into the opened ZIP works.
+   How often: 3 of 3 starts on 75, 1 of 1 on upstream.
+   Likely cause: only folders take a drop (ox-app/src/window/file_drop/targets.rs). A missing feature rather than a fault. The comments there and in window/tests/drop_on_zip.rs still say that ZIPs are read-only, which is no longer true.
+
+SEEN ONCE, NOT REPRODUCED, SO NOT COUNTED
+- SUSPECTED: after New > Text Document, a name typed about a second later was lost and the file kept "New Text Document.txt". 1 of 1, then 0 of 3 with the same steps and 0 of 15 in similar ones. The computer was busy.
+- One line "gdk_monitor_get_geometry: assertion failed" during random input. No visible effect.
+
+TESTED WITHOUT FINDING ANYTHING ELSE
+- Undo and redo: random chains of copy, move, replace, skip, rename, bulk rename, delete, new folder, duplicate and restore. After each Undo and Redo the folders had to be exactly as before or after that step. About 300 checked steps in normal mode, no difference that was the app's fault.
+- By hand: undo and redo after the Recycle Bin was emptied, after the source folder was deleted for good, with one renamed file missing, swapped names, names that differ only in capitals, across tabs and windows.
+- Recycle Bin: Restore, onto a taken name (Replace, Compare, Escape), into a deleted and into a read-only folder, Undo and Redo of each, permanent delete, Empty.
+- Cut and paste between two tabs, after the source was renamed or deleted, twice, into the same folder, a folder into itself. Replace when the original or the target disappeared or became a folder while the question was open: the existing file always survived.
+- Copies in progress: deleting a source, deleting something else, closing the tab, Cancel, Ctrl+Z, closing the window (it asks). Full disk for copy and move.
+- Preview and details pane: video, music, pictures, PDF and text, whole, broken, empty, 20 MB, and 5 MB in a single line. Rename, undo, redo and delete of the file shown or playing.
+- 10,000 files: copy 2.5 s, undo 1.6 s, redo 2.4 s, delete 0.8 s, undo 2.3 s, all complete.
+- Names of 120 and 255 bytes, more than 255 bytes, not UTF-8, with a line break, emoji and special characters: copy, undo, duplicate, keep both.
+- Rename while files appear and disappear in the folder, or while that very file is deleted or renamed outside: never the wrong file.
+- Links, broken links, named pipes, files and folders without read permission.
+- Settings in the window: Back, Forward, Up, address, search, tabs, reopening a closed tab, file keys pressed there, second window. Tabs restored after a restart, also split tabs and a tab at Settings.
+- Clicks under a resting pointer, Back, scroll position after changing tabs, and changing views, in six views.
+- ZIP, 7z and TAR: extract and undo. ZIP: create, undo, redo, password wrong and right, change inside, the ZIP renamed while open.
+- Search results: rename, delete, cut and paste, undo, items that disappear.
+- Drag and drop: move, Ctrl copy, replace, onto a tab, onto the Recycle Bin, onto itself, undo.
+- Open and Save dialogs, called as the desktop portal does: types, wrong name, overwrite question, read-only and missing folder, name too long.
+- SMB share (Samba in the same container): rename, copy, replace, move a folder down and back, permanent delete, new folder, undo.
+- Pure Windows mode: the chains for tabs and windows, ZIP, search and drag and drop gave the same files as normal mode, apart from its rule that a replaced file is overwritten.
+- Random keys and clicks: about 4,500 actions in normal and Pure Windows mode, two of the runs with files changing underneath. No crash and no freeze over 2 seconds (measured in the later runs).
+
+NOT TESTED
+- Wayland, GNOME and KDE sessions, screen scaling, touch and pen, a screen reader, languages other than English.
+- The packaged .deb: I built the same commit myself.
+- A real browser and xdg-desktop-portal in front of the dialogs. A Windows server or NAS. A server that disappears during a copy. Phones, real USB sticks, FAT and NTFS drives.
+- Tiles and Content views were not reached. Gallery only briefly. A picture inside a ZIP was opened in the preview pane, but the picture itself was not compared.
+- Cancelling an extraction or a compression: both finished before the click.
+- TAR.GZ extraction in the app (my script stopped there); 7z and TAR were not edited from inside.
+- Random undo chains in Pure Windows mode: one short run only, as my check does not know its overwrite rule.
+- The project's own tests were not run, as asked.
+
+QUESTIONS
+- Finding 4 is a deliberate safety rule. Should it stay as it is, name the subfolder that is in the way, or let folders on the user's own drive through?
+- Finding 1: should Undo work for changes inside a ZIP, or is a message that they cannot be undone enough?
