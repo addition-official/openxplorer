@@ -12,7 +12,7 @@ RESULT
 FINDINGS, WORST FIRST
 
 1. CONFIRMED. Ctrl+Z right after changing something inside a ZIP silently undoes a different, older action in another folder.
-   Steps: Cut note.txt in Documents and paste it into Documents/Keep. Open box.zip like a folder. Delete a file in it (Yes), or paste one into it, or rename one. Press Ctrl+Z.
+   Steps: Cut note.txt in Documents and paste it into Documents/Keep. Open box.zip like a folder. Delete a file in it (Yes), or paste one into it. Press Ctrl+Z. (Renaming inside the ZIP runs through the same code; not tried with an older action waiting.)
    What happened: The ZIP stays changed. note.txt moves from Keep back to Documents. The window shows only the ZIP and says nothing (checked by picture). If the older action was a copy, that copy goes to the Recycle Bin. If it was a delete, the deleted file comes back.
    What should happen: Undo reverses the change in the ZIP, or says that it cannot, and leaves older actions alone.
    How often: 5 of 5 starts on 75 (one in Pure Windows mode), 2 of 2 on upstream.
@@ -45,7 +45,7 @@ FINDINGS, WORST FIRST
 
 5. CONFIRMED. When a parent folder is renamed, a tab open further inside keeps showing the old list as if nothing had happened, and everything done there fails.
    Steps: Open Documents/P/Q in a tab. In a second tab rename P to PP (or rename it outside the app). Go back to the first tab.
-   What happened: The tab still shows Q and its files, for as long as I waited (7 seconds). Opening a file says "The system cannot find the file specified.", Delete says "Could not find this item", New folder shows a short note with the same reason. F5 then goes to Documents. If a new, empty P/Q is made meanwhile, the tab still lists the old files.
+   What happened: The tab still shows Q and its files, for as long as I waited (about 6 seconds). Opening a file says "The system cannot find the file specified.", Delete says "Could not find this item", New folder shows a short note with the same reason. F5 then goes to Documents. If a new, empty P/Q is made meanwhile, the tab still lists the old files.
    What should happen: What already happens when the open folder itself is renamed or deleted: the tab leaves for the nearest folder that exists, or follows the new name.
    How often: 3 of 3 starts on 75, 2 of 2 on upstream.
    Likely cause: ox-app/src/folder_view/watch.rs:315 watches only the open folder, and the system reports nothing there when a folder further up is renamed. For a rename made in the app itself, the new place is known.
