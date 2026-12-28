@@ -66,7 +66,7 @@ const TEXT_SIZE_IN_VIEW_MENU: RowText = RowText {
 
 const DESKTOP_FONT: RowText = RowText {
     title: "Use the desktop font",
-    description: "Text uses your desktop's interface font and size instead of Segoe UI.",
+    description: "Text uses your desktop's interface font and size instead of OpenXplorer's own.",
     keywords: "font typeface family desktop system interface noto segoe size accessibility",
 };
 
@@ -143,7 +143,7 @@ const STATUS_BAR_NOTES: RowText = RowText {
 const RECENT_FILES_IN_NAVIGATION_PANE: RowText = RowText {
     title: "Show Recent files in the navigation pane",
     description: "Lists Recent files in the navigation pane while it shows more items. Off, recent \
-                  files are on Home only, as in Windows 11.",
+                  files show only on Home, while Open Quick access on Home is on.",
     keywords: "recent files navigation pane sidebar history row hide windows home",
 };
 

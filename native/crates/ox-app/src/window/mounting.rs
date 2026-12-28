@@ -294,11 +294,11 @@ impl BrowserWindow {
         let text = [
             ox_core::i18n::format_message("'{drive}' is currently in use.", &[("drive", label)]),
             ox_core::i18n::gettext(
-                "Save any open files on this disc, and then close the files or programs using the files \
+                "Save any open files on this drive, and then close the files or programs using the files \
                  before trying again.",
             ),
             ox_core::i18n::gettext(
-                "If you choose to continue, the files will be closed, which might cause data to be lost.",
+                "If you choose to continue, the drive is disconnected while its files are in use, which might cause data to be lost.",
             ),
         ]
         .join("\n\n");

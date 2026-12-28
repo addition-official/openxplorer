@@ -97,9 +97,7 @@ pub enum NetworkError {
     /// already connected with one.
     #[error(
         "{}",
-        crate::i18n::gettext("Multiple connections to a server or shared resource by the same user, using more than one \
-             user name, are not allowed. Disconnect all previous connections to the server or shared resource and \
-             try again.")
+        crate::i18n::gettext("This share is already connected. Disconnect it, and then try again.")
     )]
     ConnectedWithAnotherAccount,
     /// One of the server's mounts cannot be unmounted.

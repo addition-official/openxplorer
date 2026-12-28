@@ -30,9 +30,8 @@ use super::window_action::WindowAction;
 use super::BrowserWindow;
 
 /// What the bar says, in Windows 11's words.
-const DISCOVERY_OFF: &str = crate::i18n::message_id(
-    "Network discovery is turned off. Network computers and devices are not visible. Click to change...",
-);
+const DISCOVERY_OFF: &str =
+    crate::i18n::message_id("No computers or devices were found on the network. Click for help...");
 
 /// The bar's menu, as Windows' bar opens one.
 fn bar_menu() -> Vec<MenuEntry> {

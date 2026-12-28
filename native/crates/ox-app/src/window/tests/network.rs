@@ -465,7 +465,7 @@ fn network_says_when_discovery_is_turned_off() {
     assert!(parts.bar.is_visible());
     assert_eq!(
         texts_in(&parts.text),
-        ["Network discovery is turned off. Network computers and devices are not visible. Click to change..."]
+        ["No computers or devices were found on the network. Click for help..."]
     );
     assert_eq!(
         parts.text.tooltip_text().as_deref(),
@@ -1364,7 +1364,10 @@ fn a_share_that_cannot_be_reached_says_network_error_and_stays() {
     );
     let buttons = dialog.button_labels();
     assert_eq!(buttons.last().map(String::as_str), Some("Cancel"));
-    assert!(buttons.len() == 1 || buttons[0] == "Diagnose", "{buttons:?}");
+    assert!(
+        buttons.len() == 1 || buttons[0] == "Network settings",
+        "{buttons:?}"
+    );
     dialog.press("Cancel");
     super::file_ops_support::wait_for_no_dialog(&test);
     wait_until("the tab back on its folder", || {

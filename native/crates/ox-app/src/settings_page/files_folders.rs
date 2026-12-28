@@ -45,10 +45,11 @@ const FOLDER_STYLES: RowText = RowText {
 };
 
 const SHOW_HIDDEN: RowText = RowText {
-    title: "Show hidden files, folders, and drives",
+    title: "Show hidden files and folders",
     description: "Items whose names start with a dot show in every folder. View > Show > Hidden \
                   items and Folder Options change it too.",
-    keywords: "show hidden items hidden files dot files dotfiles invisible ctrl+h folder options",
+    keywords:
+        "show hidden items hidden files folders and drives dot files dotfiles invisible ctrl+h folder options",
 };
 
 const HIDE_EXTENSIONS: RowText = RowText {

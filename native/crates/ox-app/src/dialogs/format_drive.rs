@@ -21,7 +21,7 @@ use crate::window::{ButtonStyle, Dialog};
 
 /// The question asked before the drive is erased, in Windows' words.
 const WARNING: &str = crate::i18n::message_id(
-    "WARNING: Formatting will erase ALL data on this disk.\nTo format the disk, click OK. To quit, click CANCEL.",
+    "WARNING: Formatting will erase ALL data on this drive.\nTo format the drive, click OK. To quit, click CANCEL.",
 );
 
 /// The first allocation unit size listed, which leaves the size to the

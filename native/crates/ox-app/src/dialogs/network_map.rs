@@ -30,8 +30,7 @@ const MAP_MESSAGE_WITHOUT_LETTER: &str =
     crate::i18n::message_id("Specify the folder that you want to connect to:");
 
 /// The link that opens Add a network location, in Windows' words.
-const WEB_SITE_LINK: &str =
-    crate::i18n::message_id("Connect to a Web site that you can use to store your documents and pictures.");
+const WEB_SITE_LINK: &str = crate::i18n::message_id("Add a network location");
 
 /// The letters of the Drive list, Z: first, as Windows offers them; C: is
 /// the system drive. On Linux a letter is only the end of the share's
@@ -199,7 +198,7 @@ pub(crate) fn map_network_dialog_with(
     dialog
 }
 
-/// "Connect to a Web site…": cancels Map network drive and opens Add a
+/// "Add a network location": cancels Map network drive and opens Add a
 /// network location, as Windows' link starts the Add Network Location
 /// wizard. SFTP, FTP, WebDAV and NFS folders are mapped there; their
 /// addresses typed in Folder work too.
@@ -611,7 +610,7 @@ mod tests {
         parent.close();
     }
 
-    /// "Connect to a Web site…" cancels Map network drive, dropping a
+    /// "Add a network location" cancels Map network drive, dropping a
     /// connection still running, and opens Add a network location, as
     /// Windows' link starts its wizard.
     ///

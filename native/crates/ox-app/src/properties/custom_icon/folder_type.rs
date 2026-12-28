@@ -14,7 +14,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use ox_core::settings::FolderTemplate;
 
-use super::super::window::{group, ApplyFuture, Pending, PropertiesWindow};
+use super::super::window::{group, paragraph, ApplyFuture, Pending, PropertiesWindow};
 
 /// The list's names for the templates, in [`FolderTemplate::ALL`]'s order.
 fn template_name(template: FolderTemplate) -> String {
@@ -105,6 +105,10 @@ pub(super) fn folder_type_group(window: &PropertiesWindow, uri: &Rc<RefCell<Stri
     content.append(&caption);
     content.append(&list);
     content.append(&subfolders);
+    content.append(&paragraph(&ox_core::i18n::gettext(
+        "Pictures and Videos show large icons, the others a list with details. This has an effect only while \
+         Remember each folder's view settings is on in Folder Options.",
+    )));
     let current = window
         .opener()
         .and_then(|opener| opener.folder_template(&uri.borrow()))

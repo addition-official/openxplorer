@@ -119,8 +119,8 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
 
     let (password, content) = group(&ox_core::i18n::gettext("Password Protection"));
     content.append(&paragraph(&ox_core::i18n::gettext(
-        "People must have a user account and password for this computer to access shared folders, unless \
-         the share allows guests.",
+        "People need a Samba user name and password on this computer to open shared folders, unless the share \
+         allows guests.",
     )));
     content.append(&paragraph(&ox_core::i18n::gettext(
         "To change this setting, use Advanced Sharing.",

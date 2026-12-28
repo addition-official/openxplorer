@@ -493,8 +493,8 @@ fn hidden_state(test: &TestWindow) -> Option<bool> {
     test.window.lookup_action("hidden")?.state()?.get::<bool>()
 }
 
-const SHOW_HIDDEN: &str = "Show hidden files, folders, and drives";
-const DONT_SHOW_HIDDEN: &str = "Don't show hidden files, folders, or drives";
+const SHOW_HIDDEN: &str = "Show hidden files and folders";
+const DONT_SHOW_HIDDEN: &str = "Don't show hidden files and folders";
 const ICONS_ONLY: &str = "Always show icons, never thumbnails";
 const REMEMBER_VIEWS: &str = "Remember each folder's view settings";
 
@@ -571,7 +571,7 @@ fn folder_options_has_the_general_view_and_search_tabs_of_windows() {
         [
             "Include system directories",
             "Include compressed files (ZIP, 7Z, TAR...)",
-            "Always search file names and contents (this might take several minutes)",
+            "Always search file names and contents on this PC (this might take several minutes)",
         ]
     );
     // Windows push buttons, as the Properties window draws them, not links.

@@ -46,7 +46,7 @@ const fn win32(code: u32, sentence: &'static str) -> SystemError {
 }
 
 /// `ERROR_INVALID_FUNCTION`.
-pub const INVALID_FUNCTION: SystemError = win32(1, message_id("Incorrect function."));
+pub const INVALID_FUNCTION: SystemError = win32(1, message_id("OpenXplorer was not ready to do this."));
 /// `ERROR_FILE_NOT_FOUND`.
 pub const FILE_NOT_FOUND: SystemError = win32(2, message_id("The system cannot find the file specified."));
 /// `ERROR_PATH_NOT_FOUND`.
@@ -56,7 +56,7 @@ pub const TOO_MANY_OPEN_FILES: SystemError = win32(4, message_id("The system can
 /// `ERROR_ACCESS_DENIED`.
 pub const ACCESS_DENIED: SystemError = win32(5, message_id("Access is denied."));
 /// `ERROR_INVALID_HANDLE`.
-pub const INVALID_HANDLE: SystemError = win32(6, message_id("The handle is invalid."));
+pub const INVALID_HANDLE: SystemError = win32(6, message_id("The file is no longer open."));
 /// `ERROR_NOT_ENOUGH_MEMORY`.
 pub const NOT_ENOUGH_MEMORY: SystemError = win32(
     8,

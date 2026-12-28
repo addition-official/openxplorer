@@ -183,8 +183,8 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
         ),
         Question::WriteProtected => (
             gettext("Interrupted Action"),
-            gettext("The disk is write-protected."),
-            gettext("Remove the write-protection or use another disk."),
+            gettext("This drive can only be read."),
+            gettext("Use another drive."),
         ),
         Question::Unexpected => {
             let (heading, message) = if shows_error_code(item) {
