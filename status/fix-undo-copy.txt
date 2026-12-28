@@ -1,3 +1,206 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Findings 1, 2, 3, 6 and 7 of bug-hunt-75.txt: branches undo-honest, busy-across-windows and refused-rename. Work has started, nothing to test yet.
+Findings 1, 2, 3, 6 and 7 of bug-hunt-75.txt are fixed, on three branches. Nothing was left out as too risky. No pull request, nothing on GitHub upstream.
+2026-12-28. All three branches start from upstream main 0e6f9ca9 (#692 to #695 merged), as the workflow session asked during the work; the brief still named older starting points.
+
+  undo-honest           647e2565274aedb438f20fa0cbd8565675b0bade   findings 1, 2, 7
+  busy-across-windows   bf7375e3488db49f581da10ad281b4e94045e5b9   finding 3
+  refused-rename        e4d05f0301ecd015e6f4bc3dd703d2429fa43b58   finding 6
+
+One commit each, author and committer addition-official, no trailers.
+
+HOW IT WAS CHECKED
+- Each finding was first repeated in the old version (0e6f9ca9) with real clicks and keys: virtual X11 display, Openbox, unprivileged user, throwaway home and Recycle Bin. Then the same steps ran in a build with all three branches merged. In the old version every finding showed again; with the fixes none did. (Finding 2: forms A and B by hand. Form C by hand only for a copy, together with finding 7; for a move in a window test.)
+- Findings 3 and 6: the new tests were run against the old code and fail there (4 of 4), and pass with the fixes. Not run there: the test with two windows, as it uses functions the old code does not have.
+- Findings 1, 2 and 7: the new tests use functions the old code does not have, so they cannot be compiled against it. There the proof that the bug existed is the run in the old app, not a failing test.
+
+----------------------------------------------------------------
+BRANCH undo-honest
+
+Finding 1, Ctrl+Z after a change inside an archive
+Cause: such a change was not in the list of steps, so Ctrl+Z took the step before it.
+In one sentence: Ctrl+Z after a change inside a ZIP now tells you that this cannot be undone, and touches nothing.
+What you see: a small box titled "Undo" with OK. It names the archive and, if there is one, the step before.
+What the next Ctrl+Z does, and why: it undoes that older step.
+- If Ctrl+Z stayed at the ZIP for good, all older steps would be lost to you: stuck.
+- If it went on by itself, that would be the bug again: a surprise.
+- So the first press only tells, and it names what the next press will do. The app already works this way when a Replace overwrote a file for good.
+Several changes in a row in one archive count as one, so there is one box and not five.
+Redo: after a change in an archive there is nothing to redo, as after any new action. Before, Ctrl+Y could also redo something older elsewhere.
+Menus: Undo shows as plain "Undo" (existing text) while the archive change is next, then again as "Undo Move" and so on. Redo is gray.
+Covers delete, new folder, rename, paste and drop, in ZIP, TAR and 7z.
+
+Finding 2, Cancel during Undo or Redo
+Cause: after Cancel only what had come back was remembered; the rest was dropped.
+In one sentence: if you cancel an Undo halfway, the rest stays the next step, and what already came back can be redone.
+- Form A (Cancel at "Move by copying?"), form B (Cancel in the progress window) and form C (Cancel at "Could not find this item"), and the same for Redo.
+- Also when files were replaced: Undo and Redo of a Replace now remember the files in the Recycle Bin by their own address there. Without that, my first version brought back the wrong one of two files from the same place after a Cancel. A test caught it, only when two steps fell in different seconds; the test now makes sure they do.
+- Skip still means: leave this one out, for good. But if you cancel later in the same Undo, the skipped ones stay too.
+- Where items of one move replaced each other, Redo was never offered. That is unchanged.
+
+Finding 7, question about a permanent delete for a file that is not there
+Cause: a missing file counted as one that has no Recycle Bin.
+In one sentence: if the copy is no longer where it was, Undo only says so.
+- A second question would have followed ("may have changed after it was copied"), as a missing file counted as changed too. That is fixed as well.
+- Only files that are gone for certain are left out. A share that does not answer still asks, and the question for places without a Recycle Bin works as before.
+- One existing test had to change: it used a missing file as its example of "cannot be read". It now uses a share that is not connected.
+
+New texts (two), word for word:
+  Undo can't take back the changes inside “{name}”.
+  Use Undo again to go on with the step before them: “{step}”.
+Example: Undo can't take back the changes inside “box.zip”. Use Undo again to go on with the step before them: “Undo Move”.
+
+- One existing test of Replace was adapted: it checked how the file is remembered, by place, and now checks the same by address.
+
+Tests: ops_undo_cancel 7 (new), ops_undo 14, ops_name_conflicts 42, ops_restore_conflicts 17, ops_organizer 3, window tests 3 (new).
+
+----------------------------------------------------------------
+BRANCH busy-across-windows
+
+Finding 3
+Cause: each window knew only its own jobs. And "not found" always blamed the original.
+In one sentence: a folder that is being copied into can no longer be renamed or deleted from another window, and if another program does it, the message names the right folder and no hidden leftover stays.
+- The whole app now keeps one list of the places in use. Every window asks it before it copies, moves, deletes, renames, undoes, duplicates, extracts, compresses or changes an archive.
+- If the destination goes away by another program, "Could not find this item" names the destination folder and where it was.
+- The hidden .winspace-transfer-....part folder is removed where it is now.
+
+Why the cleanup is safe: the app keeps that one folder open while it copies, so the system itself says where it is. Nothing is searched by name. It is removed only if it is the very folder the copy made (checked by its file number, twice). Tested with another folder and file placed at the old address: untouched. If it cannot be removed, the message gives its real place. If another program moved the folder to another drive, that program's copy of the hidden folder is not ours and stays.
+
+What you may notice
+- Copying the same file from two windows at once is refused too. Within one window it already was.
+- While such an error question is open, the drive should refuse to be ejected, because of the open folder, and after the answer it should work again. That is how the system works; I did not try it.
+
+New texts: none. The refusal is the existing "Wait for the operation using these files or folders to finish."
+
+Not covered, all quick actions: a new folder, a new file or links made inside a folder in use are still allowed from another window, as they harm nothing. Restore from the Recycle Bin does not reserve the folder it restores into. The limit of four jobs still counts per window.
+
+Tests: jobs, places in use, questions, extraction, archives and version restore 46 (3 new); transfer 49 (1 new, for renamed, moved and removed); one new unit test for finding the folder again.
+
+----------------------------------------------------------------
+BRANCH refused-rename
+
+Finding 6
+Cause: after Cancel the name box got the keyboard back, and leaving it tried the same name again.
+In one sentence: Cancel now ends the rename and the old name is back.
+- Try Again and Escape work as before.
+- Taken name: No in "Rename File" still goes back to the name box, as before. But a click elsewhere with that same name now ends the rename instead of asking again. The same for a name that is too long, "..", a name taken by a folder, and Cancel at "Rename and hide?".
+- A typed bad character such as / is refused at once with the balloon and never gets into the name. That was already right.
+- Another name typed after a refusal is still used when you click away.
+
+New texts: none.
+
+Tests: the rename tests, 28 (1 new, 1 changed because Cancel now ends the rename).
+
+----------------------------------------------------------------
+ALL THREE
+
+Checks on the three branches merged, final code. All passed:
+- Window tests: Undo, jobs, restore, name conflicts, rename, Recycle Bin, ZIP folder, file operations 157.
+- Window tests just before the last change to the Undo of a Replace: also clipboard, new folder, extraction, archives, drag and drop, context menus, bulk rename and others, 301 in all.
+- Core: 241 unit tests of ops, transfer and archive edit, and the test files named above.
+- Clippy with the project's flags and its Rust 1.95: clean for both crates. With the newest Rust it complains about old code outside these changes.
+- On each branch: fmt, parity and i18n clean.
+- By hand in the final build: findings 1, 2 (form B) and 7 again, and a Replace with Undo, Redo, Undo, Redo. The hand runs for form A and findings 3 and 6 were on the build before the last change, which does not touch them.
+- Some tests of read-only files fail when run as root, also without these changes. I ran them without root's special rights.
+
+Merging
+- The three branches merge with each other without conflicts.
+- error-code-wording and recycle-bin-delete-race are in upstream main already, so they are included. Do not merge those two old branches again: main holds them squashed, and git then reports conflicts that mean nothing.
+- The other session's branches (findings 4, 5, 8, 9) were not on the fork yet, so I could not try them.
+
+NOT TESTED
+- The deb, Wayland, GNOME and KDE, other languages, a screen reader.
+- A real USB stick, NTFS or FAT drive, a share, a phone. The second drive was a memory drive.
+- The full test suite, as asked.
+- In the real app, only deleting inside a ZIP was tried. Paste, rename and new folder there are covered by a window test. A drop runs through the same code as paste, but was not tried on its own.
+- Redo with Cancel only in tests, not in the real app.
+
+FOUND ON THE WAY, NOT FIXED
+CONFIRMED, also in upstream main, not from these branches: Undo can bring back the wrong file. Delete a.txt. Make a new a.txt in the same folder. Undo twice. The second Undo brings back the new a.txt and not the deleted one. The deleted one stays in the Recycle Bin, so nothing is lost. Tried once with a small test of the undo functions, not by hand. Cause: Undo of a delete looks for the newest file in the Recycle Bin that came from that place (ox-core/src/ops/recycle_bin.rs, find_trashed_since).
+
+QUESTIONS
+1. Should I fix that last one too? The method is ready: finding 2 now remembers files in the Recycle Bin by their own address.
+2. Shift+Delete and emptying the Recycle Bin cannot be undone either, and Ctrl+Z after them still undoes the step before without a word (read in the code, not tried). Should Undo stop and say so there too?
+
+----------------------------------------------------------------
+DRAFT PULL REQUEST TEXTS
+In each: fill in "Model:" yourself; the CLA line is your own statement.
+
+=== 1. undo-honest ===
+Title: fix(undo): Never undo an older step in place of the one the user means
+
+Model: <to be filled in by the owner>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Undo could go past the step the user meant and reverse an older one elsewhere without a word.
+
+- After a change inside an archive (delete, paste, drop, rename, new folder), Ctrl+Z undid the operation before it, in another folder. The change is a step of its own now: Undo says that it cannot be taken back, names the step before it, and does nothing else. Only the next Undo goes on with that one, as after a Replace that overwrote files. Redo is emptied, as after any new operation.
+- Cancel during an Undo or a Redo ("Move by copying?", the progress window, an item that failed) dropped what was not reversed yet. It stays the next step now, and what came back can be taken back with the other command. For a Replace, the files in the Recycle Bin are remembered by their address there, since an item from the same place may go there in between.
+- For a copy that is no longer where it was put, Undo asked whether to delete it permanently. It only says that the item could not be found. The question for places without a Recycle Bin is unchanged.
+
+A real Undo inside archives is not part of this.
+
+## Validation
+
+- `cargo test -p ox-core --test ops_undo_cancel --test ops_undo --test ops_name_conflicts --test ops_restore_conflicts --test ops_organizer`: pass
+- `cargo test -p ox-app --lib` for the Undo, restore, name conflict, ZIP folder, Recycle Bin and file operation tests, native GTK under Xvfb with a private Recycle Bin: pass
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the documented flags for ox-core and ox-app, `python3 native/parity/check.py`, `python3 native/tools/i18n.py check`: clean
+- By hand under Xvfb, before and after the change: a delete in a ZIP followed by Ctrl+Z, Cancel at the question and in the progress window for a move to another file system, a copied item whose folder was renamed.
+- Not run: the full suite, Wayland, SMB, a removable drive.
+
+## Compatibility and release impact
+
+Two new messages, in the template. No change to persisted data, desktop integration, dependencies or license notices. The tests use made-up names in temporary folders.
+
+=== 2. busy-across-windows ===
+Title: fix(transfers): Keep a running operation's files from every window
+
+Model: <to be filled in by the owner>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The check for overlapping jobs saw only the jobs of its own window. A second window could rename or delete the folder a copy was writing into. The copy then failed with a message that named the original, which was still there, and a hidden `.winspace-transfer-*.part` folder stayed behind and was reported under its old address.
+
+- The application keeps the places of every running operation, and each window asks before a copy, move, delete, rename, Undo, duplicate, extraction, compression or archive change starts. The refusal is the existing "Wait for the operation using these files or folders to finish."
+- When another program takes the destination away, "Item Not Found" names the destination folder and where it was.
+- The staging folder is held open (`O_PATH`) while the item is copied, so it is found where it is now and removed there, only while device and inode are those of the folder the engine made. If it cannot be removed, the message gives its real place.
+
+Copying the same file from two windows at once is refused as well, as within one window. While a question about a failed item is open, the held folder should keep its drive from being unmounted (not tried).
+
+## Validation
+
+- `cargo test -p ox-core --test transfer` for the staging, failure, resume and GIO engine tests, and the unit test of the held folder: pass
+- `cargo test -p ox-app --lib` for the jobs, question, rename, extraction, archive and version restore tests, native GTK under Xvfb: pass
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the documented flags for ox-core and ox-app, `python3 native/parity/check.py`, `python3 native/tools/i18n.py check`: clean
+- By hand under Xvfb, before and after the change: rename of the destination in a second window and by another program during a copy, and with the change also a delete in the second window.
+- Not run: the full suite, Wayland, SMB, MTP, a removable drive.
+
+## Compatibility and release impact
+
+No new text. No change to persisted data, desktop integration, dependencies or license notices. The tests use made-up names in temporary folders.
+
+=== 3. refused-rename ===
+Title: fix(rename): End a refused rename instead of asking again at every click
+
+Model: <to be filled in by the owner>
+CLA: I agree
+
+## Problem and resulting behavior
+
+After a rename the system refused, Cancel gave the name box the keyboard back. Leaving it tried the same name again, so "File Access Denied" came back at every click, and only Escape ended it.
+
+Cancel now ends the rename with the old name. A name refused for another reason (taken, too long, not allowed, or Cancel at "Rename and hide?") still leaves the box open for another try, but leaving it with that same name ends the rename too. Enter tries it again, and another name typed there is still used when the box is left.
+
+## Validation
+
+- `cargo test -p ox-app --lib` for the rename tests, native GTK under Xvfb, without root's right to write anywhere: pass
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the documented flags for ox-core and ox-app, `python3 native/parity/check.py`, `python3 native/tools/i18n.py check`: clean
+- By hand under Xvfb, before and after the change: a rename in a read-only folder, Cancel, then clicks elsewhere; Try Again once the folder may be written.
+- Not run: the full suite, Wayland.
+
+## Compatibility and release impact
+
+No new text. No change to persisted data, desktop integration, dependencies or license notices. The tests use made-up names in temporary folders.
