@@ -303,8 +303,11 @@ window.ox .notice-card button.notice-card-close {
 }
 window.ox .search-hint button.search-hint-close { min-width: 24px; min-height: 24px; padding: 0; color: @ox_muted; }
 
-/* The accent part of a command glyph drawn from the Windows symbol font:
-   the part Windows 11 File Explorer draws in its accent blue (New's plus,
-   Cut's rings, Copy's front sheet, Rename's text, Share's arrow, Sort's
-   down arrow), over the glyph in the text color. */
+/* The accent part of a command glyph, the app's own or the Windows symbol
+   font's: the part Windows 11 File Explorer draws in its accent blue
+   (New's plus, Cut's rings, Copy's front sheet, Rename's text, Share's
+   arrow, Sort's down arrow), over the glyph in the text color. */
 image.glyph-accent { color: @ox_glyph_accent; }
+/* A command that cannot run is gray, its accent part too. */
+popover.ox-menu list > row:disabled image.glyph-accent,
+popover.ox-menu button:disabled image.glyph-accent { color: @ox_text_disabled; }
