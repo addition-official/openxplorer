@@ -45,6 +45,7 @@
 mod about;
 mod actions;
 mod activation;
+mod active_list;
 mod active_tab;
 mod address_bar;
 mod address_completion;

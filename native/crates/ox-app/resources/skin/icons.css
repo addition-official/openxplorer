@@ -38,6 +38,8 @@ gridview.files > child:selected art .emblem { background-color: @ox_item_selecte
 columnview.files > listview > row:selected:hover art .emblem,
 gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:selected:hover art .emblem,
 gridview.files > child:selected > .item-cell:hover art .emblem { background-color: @ox_item_selected_hover; }
+columnview.files.selection-away > listview > row:selected:not(:hover) art .emblem,
+gridview.files.selection-away > child:selected:not(:hover) art .emblem { background-color: @ox_item_selected_inactive; }
 
 /* A folder's picture on its icon (PROP-037), in the larger icon views and
    the Customize tab's preview: a photo card with a white edge and a soft

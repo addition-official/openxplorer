@@ -864,9 +864,9 @@ impl BrowserWindow {
 
     /// Moves [`KEYBOARD_IN_CLASS`] to the item that has the keyboard now.
     fn mark_keyboard_item(&self) {
-        let item = gtk::prelude::GtkWindowExt::focus(self)
-            .filter(|_| self.is_active())
-            .and_then(|focus| keyboard_item(&focus));
+        let focus = gtk::prelude::GtkWindowExt::focus(self).filter(|_| self.is_active());
+        self.mark_active_list(focus.as_ref());
+        let item = focus.and_then(|focus| keyboard_item(&focus));
         let marked = &self.imp().keyboard_item;
         let old = marked.upgrade();
         if old == item {

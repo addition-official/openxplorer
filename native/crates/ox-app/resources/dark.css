@@ -57,13 +57,27 @@
 @define-color ox_selected_edge alpha(#80b4e0, .16);        /* C21 */
 @define-color ox_focus_outer @ox_accent;           /* C29 visible: #ffffff */
 /* The file list and the navigation pane, as Windows 11 File Explorer draws
-   their items (C17, C19, C20 "items", C29, C30; approximations): neutral
-   greys, not a tint, and the two-tone keyboard ring. The selection stays
-   at #3d3d3d rather than Windows' #444, so the grey Date, Type and Size
-   text keeps 4.5:1 on it. */
-@define-color ox_item_hover #2d2d2d;
-@define-color ox_item_selected #3d3d3d;
+   their items (C17, C19, C20 "items", C29, C30), measured on Windows 11
+   build 26200, dark, 1x: neutral greys, not a tint, and the two-tone
+   keyboard ring. The selection fades while its list or window does not
+   have the keyboard. */
+@define-color ox_item_hover #4d4d4d;
+@define-color ox_item_selected #505050;
 @define-color ox_item_selected_hover @ox_item_selected;
+@define-color ox_item_selected_inactive #333333;
+/* The items' text (C10, C11 "items"), measured with them: names, Tiles'
+   and Content's other lines, and the other columns with their titles. */
+@define-color ox_item_text #ffffff;
+@define-color ox_item_line @ox_item_text;
+@define-color ox_item_muted #dedede;
+/* The status colours of the Git column and the navigation pane's pin,
+   light enough for 4.5:1 on the selection. */
+@define-color ox_item_success #9fdd96;
+@define-color ox_item_critical #ffb3bb;
+@define-color ox_item_accent mix(@ox_accent, white, .3);
+@define-color ox_item_tertiary #c2c2c2;
+/* A Gallery photo's place until the photo shows. */
+@define-color ox_gallery_placeholder #2d2d2d;
 @define-color ox_item_focus_outer #ffffff;
 @define-color ox_item_focus_inner alpha(black, .7);
 

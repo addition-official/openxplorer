@@ -27,6 +27,10 @@
 .sidebar list.places > row:hover { background-color: @ox_item_hover; }
 .sidebar list.places > row:active { background-color: @ox_item_selected; }
 .sidebar list.places > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+/* The open place is fainter while the keyboard is elsewhere, as a list's
+   selection is (.selection-away in folder-views.css). */
+.sidebar:not(.keyboard-here) list.places > row:selected:not(:hover):not(.file-drop-active),
+.sidebar:not(.keyboard-here) .folder-tree listview > row:selected:not(:hover):not(.file-drop-active) { background-color: @ox_item_selected_inactive; }
 /* The category shown, in the column beside a Settings category. */
 .settings-column list.places > row.current { background-color: @ox_item_selected; }
 .settings-column list.places > row.current .name { font-weight: 600; }
@@ -101,6 +105,7 @@ window.ox .sidebar button.side-expander {
 window.ox .sidebar button.side-expander:hover { background-color: @ox_pressed; }
 .sidebar .side-glyph, .sidebar .side-art { margin: 0 14px 0 2px; }
 .sidebar .pin { color: @ox_text_tertiary; margin-left: 12px; }
+.sidebar list.places > row:hover .pin, .sidebar list.places > row:selected .pin { color: @ox_item_tertiary; }
 /* The eject button of a removable drive (DEV-007): a subtle 24px button
    at the row's end, as GNOME's places sidebar shows it. */
 window.ox .sidebar button.side-eject { min-width: 24px; min-height: 24px; margin-left: 6px; color: @ox_muted; }

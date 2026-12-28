@@ -42,6 +42,8 @@ flowbox.drive-tiles > flowboxchild:hover { background-color: @ox_item_hover; }
 flowbox.drive-tiles > flowboxchild:active { background-color: @ox_item_selected; }
 flowbox.drive-tiles > flowboxchild:selected { background-color: @ox_item_selected; color: @ox_text; }
 flowbox.drive-tiles > flowboxchild:selected:hover { background-color: @ox_item_selected_hover; }
+/* Fainter without the keyboard, as a folder's (.selection-away). */
+.landing:not(.keyboard-here) flowbox.drive-tiles > flowboxchild:selected:not(:hover) { background-color: @ox_item_selected_inactive; }
 flowbox.drive-tiles > flowboxchild:focus-visible {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: -2px;
@@ -66,7 +68,7 @@ flowbox.drive-tiles.pc-list > flowboxchild { padding: 2px; margin: 0; }
 flowbox.drive-tiles.pc-content > flowboxchild { margin: 0; border-radius: 0; border-bottom: 1px solid @ox_border; }
 flowbox.drive-tiles.pc-icons > flowboxchild { padding: 6px; }
 .landing .pc-details .pc-cell { padding: 0 9px 0 0; }
-.landing .pc-details .pc-cell-text { color: @ox_muted; }
+.landing .pc-details .pc-cell-text { color: @ox_item_muted; }
 /* Details' titles: as a folder's column titles. */
 .landing .pc-details-titles { margin: 0 0 4px 0; border-bottom: 1px solid @ox_border; }
 window.ox .landing button.pc-title {
@@ -77,7 +79,7 @@ window.ox .landing button.pc-title {
   border-radius: 0;
   background: none;
   box-shadow: none;
-  color: @ox_muted;
+  color: @ox_item_muted;
 }
 window.ox .landing button.pc-title:hover { background-color: @ox_hover; }
 .landing .card-sub { color: @ox_muted; }
