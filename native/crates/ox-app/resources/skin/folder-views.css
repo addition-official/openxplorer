@@ -160,15 +160,25 @@ window.compact-density.windows-column-headers columnview.files > header > button
    right, which keeps cells under their titles. */
 columnview.files > listview { background-color: @ox_bg; padding: 4px 0 8px 0; }
 columnview.files > listview > row {
-  margin: 1px 0;
+  /* Windows 11's highlight is 24px high in rows 28px apart (measured on
+     build 26200, dark, 1x). The 2px above and below it are a clear
+     border, not a margin, so the pointer is on a row wherever it is in
+     the list, as in Windows: hover, clicks and drops leave no gaps. The
+     focus outlines below are inset shadows, which stay on the highlight,
+     where an outline would go round the border. */
+  margin: 0;
+  border: 0 solid transparent;
+  border-width: 2px 0;
   /* Windows 11's row corners are nearly square (ref-02, 100%): the ring's
      corner pixel is lit, the one inside it 30% ring. Of the radii GTK
      can draw, 1px comes closest (corner 79%, inside it none; 2px leaves
-     the corner 32%). The hover and selection fills share it. */
-  border-radius: 1px;
+     the corner 32%). The hover and selection fills share it. The 2px of
+     the border come off the upright radius. */
+  border-radius: 1px / 3px;
   padding: 0;
   color: @ox_item_text;
   background: none;
+  background-clip: padding-box;
   outline: none;
   transition: background-color 83ms linear;
 }
@@ -183,9 +193,8 @@ columnview.files > listview > row {
    item under the pointer alone draws none, and a folder a drag would drop
    into keeps the drop outline (below). Keyboard navigation draws Windows'
    two-tone ring instead, 2px dark outside 1px light (ui-spec.md §4.5,
-   §4.13). The dark ring is an outline, as GTK 4 paints a later
-   inset shadow over an earlier one rather than under it, which would
-   hide it under the light one. A row whose name is being edited in place
+   §4.13). GTK 4 paints a later inset shadow over an earlier one, so the
+   dark ring comes last. A row whose name is being edited in place
    (.renaming, folder_view/cells.rs) draws neither, as Windows 11 draws no
    focus rectangle around an item being renamed. */
 columnview.files > listview > row:hover { background-color: @ox_item_hover; }
@@ -195,12 +204,8 @@ columnview.files > listview > row:selected {
   color: @ox_item_text;
 }
 columnview.files > listview > row:selected:hover { background-color: @ox_item_selected_hover; }
-columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
-columnview.files > listview > row:focus-visible:not(.renaming) {
-  outline: 2px solid @ox_item_focus_outer;
-  outline-offset: -2px;
-  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
-}
+columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { box-shadow: inset 0 0 0 1px @ox_item_focus_outer; }
+columnview.files > listview > row:focus-visible:not(.renaming) { box-shadow: inset 0 0 0 3px @ox_item_focus_inner, inset 0 0 0 2px @ox_item_focus_outer; }
 columnview.files > listview > row > cell {
   padding: 0 12px;
   margin: 0;
@@ -289,6 +294,7 @@ columnview.files > listview > row > cell > .group-slot {
   margin: 8px 0 0 0;
   padding: 0;
 }
+columnview.files > listview > row.heading-row { border-width: 1px 0; }
 columnview.files > listview > row.heading-row,
 columnview.files > listview > row.heading-row:hover,
 columnview.files > listview > row.heading-row:selected,
@@ -302,7 +308,7 @@ columnview.files > listview > row.heading-row:focus-within {
    (.keyboard-in) would go round the heading's gap too: the heading draws
    its own, round its box. */
 columnview.files > listview > row.keyboard-in.heading-row:focus:not(:focus-visible):not(.file-drop-active) {
-  outline: none;
+  box-shadow: none;
 }
 columnview.files > listview > row.heading-row:hover > cell > .group-slot .group-header { background-color: @ox_item_hover; }
 columnview.files > listview > row.heading-row:selected > cell > .group-slot .group-header,
@@ -730,11 +736,11 @@ gridview.files.content > child:focus-within > .item-cell.heading-row {
    rows' area: its own outline is painted over by that area. */
 columnview.files.file-drop-active > listview, gridview.files.file-drop-active,
 .empty-folder-area.file-drop-active,
-columnview.files > listview > row.file-drop-active,
 gridview.files > child.file-drop-active {
   outline: 2px solid @ox_accent;
   outline-offset: -2px;
 }
+columnview.files > listview > row.file-drop-active { box-shadow: inset 0 0 0 2px @ox_accent; }
 columnview.files > listview > row.file-drop-active,
 gridview.files > child.file-drop-active { background-color: @ox_selected; }
 /* The note over the folder pane that says what a release would do:
@@ -793,6 +799,10 @@ window.ox.compact-density .files entry.rename-field {
   margin-top: -2px;
   margin-bottom: -2px;
 }
+
+/* In a Details row the field is as tall as the row's highlight, so the
+   rows below never move. */
+window.ox:not(.compact-density) columnview.files entry.rename-field { min-height: 22px; }
 
 /* Windows' balloon under that field when a typed or pasted character is
    refused (OPS-010): the tooltip's look, with a tail pointing at the field. */
