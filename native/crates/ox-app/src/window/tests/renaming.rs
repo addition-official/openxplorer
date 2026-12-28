@@ -1190,3 +1190,37 @@ fn leaving_the_field_with_a_refused_name_ends_the_rename() {
     test.window.folder_pane().focus_view();
     wait_until("the rename", || fixture.path("Plan.txt").is_file());
 }
+
+/// Renaming a folder with an unreadable folder inside is refused, as it
+/// cannot be checked, and the question names the folder in the way.
+///
+/// parity: OPS-047, XFER-020
+#[gtk::test]
+fn a_rename_refused_by_an_unreadable_folder_inside_names_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Documents/data")).expect("fixture subfolder");
+    fixture.write("Documents/data/kept.txt");
+    let inside = fixture.path("Documents/data");
+    fs::set_permissions(&inside, fs::Permissions::from_mode(0o000)).expect("mode");
+    let unreadable = fs::read_dir(&inside).is_err();
+    let test = TestWindow::open(&fixture.uri());
+    if unreadable {
+        select_names(&test, &["Documents"]);
+        test.activate("rename", None);
+        let field = name_editor(&test);
+        field.set_text("Papers");
+        field.emit_activate();
+
+        let dialog = open_dialog(&test);
+        assert_eq!(dialog.title_text(), "Folder Access Denied");
+        let text = dialog.message_text();
+        let named = format!("{} is not accessible.\n\nAccess is denied.", inside.display());
+        assert!(text.ends_with(&named), "{text}");
+        dialog.press("Cancel");
+        wait_until("the field to come back", || field.is_sensitive());
+        assert!(fixture.path("Documents").is_dir(), "not renamed");
+    }
+    fs::set_permissions(&inside, fs::Permissions::from_mode(0o755)).expect("mode");
+}

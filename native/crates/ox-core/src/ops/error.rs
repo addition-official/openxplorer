@@ -29,6 +29,10 @@ pub enum OpsError {
     /// The backend refused access.
     #[error("{0}")]
     PermissionDenied(String),
+    /// A folder inside the item may not be read, so the item cannot be
+    /// checked for protected locations (XFER-020); the message names it.
+    #[error("{0}")]
+    UnreadableFolder(String),
     /// The name is taken; nothing was overwritten.
     #[error("{0}")]
     Exists(String),
@@ -56,7 +60,7 @@ impl OpsError {
             OpsError::Cancelled => "cancelled",
             OpsError::NotMounted(_) => "not-mounted",
             OpsError::NotFound(_) => "not-found",
-            OpsError::PermissionDenied(_) => "permission-denied",
+            OpsError::PermissionDenied(_) | OpsError::UnreadableFolder(_) => "permission-denied",
             OpsError::Exists(_) => "exists",
             OpsError::NotSupported(_) => "not-supported",
             OpsError::NotDirectory(_) => "not-directory",
@@ -89,6 +93,7 @@ impl From<TransferError> for OpsError {
                 OpsError::NotSupported(message)
             }
             TransferError::PermissionDenied(message) => OpsError::PermissionDenied(message),
+            TransferError::UnreadableFolder(message) => OpsError::UnreadableFolder(message),
             TransferError::RecoveryRequired(message)
             | TransferError::NoSpace(message)
             | TransferError::Busy(message)

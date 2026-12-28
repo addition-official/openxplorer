@@ -44,6 +44,11 @@ pub enum TransferError {
     /// (`G_IO_ERROR_PERMISSION_DENIED`, `EACCES`, `EPERM`).
     #[error("{0}")]
     PermissionDenied(String),
+    /// A folder inside the item may not be read, so the item cannot be
+    /// checked for protected locations and is left as it is (XFER-020).
+    /// The message names that folder.
+    #[error("{0}")]
+    UnreadableFolder(String),
     /// The destination's drive is full (`G_IO_ERROR_NO_SPACE`, `ENOSPC`).
     #[error("{0}")]
     NoSpace(String),

@@ -290,6 +290,51 @@ fn destination_folder_access_denied_offers_continue_with_the_shield() {
     drop(locked);
 }
 
+/// A folder that cannot be checked because one inside it may not be read
+/// asks "Folder Access Denied" with the path of the folder in the way, so
+/// the user knows which one to see to (XFER-020).
+///
+/// parity: OPS-047, XFER-020
+#[gtk::test]
+fn an_unreadable_folder_inside_the_item_is_named() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let cancel = start_operation(&test);
+    let inside = fixture.path("Documents/data").display().to_string();
+    let item = |mode, destination_folder| FailedItem {
+        mode,
+        name: "Documents".into(),
+        error: format!("{inside} is not accessible.\n\nAccess is denied."),
+        more_items: true,
+        cause: FailureCause::UnreadableFolder,
+        uri: fixture.uri_of("Documents"),
+        destination_folder,
+        needed: None,
+        administrator: true,
+    };
+    for item in [
+        item(TransferMode::Trash, None),
+        item(TransferMode::Delete, None),
+        item(TransferMode::Move, Some(fixture.uri())),
+    ] {
+        let (worker, panel) = ask_in_action(&test, &cancel, &item);
+        assert_eq!(panel.caption_shown(), "Folder Access Denied");
+        let texts = panel.failure_texts();
+        assert!(
+            texts.iter().any(
+                |text| text.starts_with("You need permission to perform this action")
+                    && text.contains(&format!("{inside} is not accessible."))
+            ),
+            "{texts:?}"
+        );
+        assert!(texts.iter().any(|text| text == "Documents"), "{texts:?}");
+        assert_eq!(panel.failure_button_labels(), ["Try Again", "Skip", "Cancel"]);
+        panel.press_failure("Skip");
+        assert_eq!(answer_of(worker, &panel), FailureAnswer::Skip);
+    }
+    test.window.end_operation();
+}
+
 /// An operation outside the transfer engine, such as Redo removing a
 /// folder again, cannot run the item again as administrator: in a folder
 /// the user may not change, it asks "File Access Denied" with Try Again,

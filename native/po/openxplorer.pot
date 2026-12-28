@@ -9062,7 +9062,7 @@ msgid "“{name}” is not a link."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/loading/denied_folder.rs
+#: crates/ox-app/src/window/loading/denied_folder.rs crates/ox-core/src/transfer/guard.rs
 msgid "{path} is not accessible.\n\nAccess is denied."
 msgstr ""
 
