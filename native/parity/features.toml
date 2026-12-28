@@ -6540,6 +6540,22 @@ bridge = []
 native = "done"
 native_note = "native/crates/ox-app/src/window/sidebar/network_tree.rs (network_lists_computers_and_this_pc_the_mapped_drives, an_expanded_computer_lists_its_shares); native/crates/ox-app/src/window/network_pane.rs; native/crates/ox-app/src/window/tests/network.rs (the_navigation_pane_expands_network_to_computers_and_shares). Review 5 U1."
 [[feature]]
+id = "SIDE-036"
+area = "SIDE"
+title = "Pins follow a folder that is renamed or moved"
+behaviour = "A folder pinned to Quick access that the app renames or moves keeps its pin, at the same place in the order, under its new address, also when a folder further up is renamed or moved, and with Undo and Redo. The pin takes the folder's new name unless the user named it. Favorites (HOME-036), Gallery's folders, the folder new windows open in and the folders with a display style of their own follow in the same way. What another program renames is not followed."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = [
+  "native/crates/ox-core/src/settings/moves.rs",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-core/src/settings/moves.rs (pins_follow_a_folder_and_what_is_above_it_and_keep_their_place, swapped_names_swap_the_pins, a_pin_left_at_the_new_address_gives_way_and_an_unpinned_name_does_not_hide, nothing_changes_for_items_no_place_names, favorites_gallery_folders_startup_folder_and_styles_follow); native/crates/ox-app/src/app_context/moved_places.rs saves off the main thread and only when a place changed; native/crates/ox-app/src/window/tests/sidebar.rs (a_pin_follows_a_renamed_or_moved_folder_and_undo_and_redo). A pinned folder merged into a folder of its name does not follow: only the items inside it are moved."
+
+[[feature]]
 id = "CMD-001"
 area = "CMD"
 title = "Command bar buttons and tooltips"

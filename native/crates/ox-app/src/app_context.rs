@@ -27,6 +27,7 @@ mod desktop_bookmarks;
 mod external_open;
 mod file_operations;
 mod known_folders;
+mod moved_places;
 mod network_places;
 mod phones;
 mod previous_versions;
@@ -299,6 +300,7 @@ impl AppContext {
         context.read_tab_sessions();
         context.follow_recent_privacy();
         context.follow_icon_files();
+        context.follow_moved_places();
         context
     }
 

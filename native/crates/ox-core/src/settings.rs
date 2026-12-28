@@ -36,6 +36,7 @@ mod error;
 mod file_icons;
 mod labels;
 mod model;
+mod moves;
 mod mutate;
 mod pane_options;
 mod preferences;
@@ -87,7 +88,7 @@ pub use view_properties::{
     ViewScope, MAX_FOLDER_VIEWS,
 };
 
-use crate::location::same_location;
+use crate::location::{same_location, MovedItems};
 use save::{replace_private_file, OldFile, SettingsLock};
 
 /// Settings shared by every window of both applications.
@@ -344,31 +345,29 @@ impl Settings {
         })
     }
 
-    /// Follows a rename or move of the item at `from` to `to` in Favorites
-    /// (HOME-036): a favorite that is that item, or is inside it when it is
-    /// a folder, keeps its place in the list under its new address, as
-    /// Windows' Favorites go on naming a renamed file. Nothing else changes,
-    /// and nothing is saved when no favorite is affected. Returns the
-    /// resulting preferences.
+    /// Has the saved places follow the items an operation renamed or moved,
+    /// each from where it was to where it is now: Quick access pins and
+    /// their order (SIDE-034), Favorites (HOME-036), Gallery's folders, the
+    /// startup folder and the folders' own display styles. A place that is
+    /// a moved item, or is inside one, keeps its place in its list under
+    /// its new address. Returns whether any changed; the file is written
+    /// only then.
     ///
     /// # Errors
     ///
     /// Every error of [`update_preferences`](Self::update_preferences).
-    pub fn move_favorites(&mut self, from: &str, to: &str) -> Result<Preferences, SettingsError> {
-        self.mutate(|data| {
-            let (Some(from), Some(to)) = (favorite_key(from), favorite_key(to)) else {
-                return Ok(data.preferences.clone());
-            };
-            let Some(favorites) = moved_favorites(&data.preferences.favorites, &from, &to) else {
-                return Ok(data.preferences.clone());
-            };
-            let update = PreferencesUpdate {
-                favorites: Some(favorites),
-                ..PreferencesUpdate::default()
-            };
-            data.preferences.apply(&update);
-            Ok(data.preferences.clone())
-        })
+    pub fn follow_moves(&mut self, moved: &MovedItems) -> Result<bool, SettingsError> {
+        let lock = SettingsLock::acquire(&self.directory)?;
+        let mut updated = self.clone();
+        updated.reload();
+        // Another process may have pinned a folder since our last read.
+        // Decide whether a write is needed only after taking the lock.
+        let changed = moves::follow(&mut updated.data, moved);
+        if changed {
+            updated.save_while_locked(&lock)?;
+        }
+        *self = updated;
+        Ok(changed)
     }
 
     /// Adds the folder at `uri` to Gallery's collection, at the end, or
@@ -648,32 +647,6 @@ impl Settings {
         }
         Ok(())
     }
-}
-
-/// `favorites` with the item at `from` moved to `to`, both in their
-/// canonical form ([`favorite_key`]): the favorite that is it, and every
-/// one inside it, renamed in place. `None` when no favorite is affected.
-fn moved_favorites(favorites: &[String], from: &str, to: &str) -> Option<Vec<String>> {
-    if from == to {
-        return None;
-    }
-    let inside = format!("{}/", from.trim_end_matches('/'));
-    let mut moved = false;
-    let favorites = favorites
-        .iter()
-        .map(|kept| {
-            if kept == from {
-                moved = true;
-                to.to_owned()
-            } else if let Some(rest) = kept.strip_prefix(&inside) {
-                moved = true;
-                format!("{}/{rest}", to.trim_end_matches('/'))
-            } else {
-                kept.clone()
-            }
-        })
-        .collect();
-    moved.then_some(favorites)
 }
 
 #[cfg(test)]
