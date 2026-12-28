@@ -19,7 +19,8 @@ impl BrowserWindow {
         if preview.runnable() == 0 {
             return;
         }
-        let Some(context) = self.begin_operation(starting_label(TransferMode::Move)) else {
+        let places = std::slice::from_ref(&preview.folder);
+        let Some(context) = self.begin_operation_on(starting_label(TransferMode::Move), places) else {
             return;
         };
         // A player of a file the run moves stops first.

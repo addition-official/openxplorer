@@ -132,7 +132,7 @@ fn start_operation(test: &TestWindow) -> Cancellation {
     let cancel = Cancellation::new();
     assert!(test
         .window
-        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel));
+        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel, &[]));
     cancel
 }
 
@@ -481,6 +481,56 @@ fn a_gone_or_held_file_asks_in_windows_words() {
     test.window.end_operation();
 }
 
+/// When the destination folder is what is gone, as after another program
+/// renamed it, "Item Not Found" names that folder and where it was, not the
+/// item, which is still there.
+///
+/// parity: OPS-047
+#[gtk::test]
+fn a_destination_that_is_gone_is_named_not_the_item() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let cancel = start_operation(&test);
+    let place = fixture.root().display().to_string();
+    let documents = fixture.path("Documents").display().to_string();
+    // The destination, whether the item is there, and what is named.
+    for (destination, item, named, located) in [
+        ("Gone folder", "Notes 2.txt", "Gone folder", &place),
+        ("Documents", "Documents/Gone.txt", "Gone.txt", &documents),
+        ("Gone folder", "Documents/Gone.txt", "Gone.txt", &documents),
+    ] {
+        let name = item.rsplit('/').next().unwrap_or(item);
+        let item = FailedItem {
+            mode: TransferMode::Copy,
+            name: name.into(),
+            error: "No such file or directory".into(),
+            more_items: false,
+            cause: FailureCause::NotFound,
+            uri: fixture.uri_of(item),
+            destination_folder: Some(fixture.uri_of(destination)),
+            needed: None,
+            administrator: true,
+        };
+        let (worker, panel) = ask_in_action(&test, &cancel, &item);
+        let texts = panel.failure_texts();
+        assert_eq!(
+            texts[0],
+            format!(
+                "Could not find this item\n\nThis is no longer located in {located}. Verify the item's \
+                 location and try again."
+            )
+        );
+        assert!(texts.iter().any(|text| text == named), "{named}: {texts:?}");
+        assert!(
+            named == name || !texts.iter().any(|text| text == name),
+            "{texts:?}"
+        );
+        panel.press_failure("Skip");
+        assert_eq!(answer_of(worker, &panel), FailureAnswer::Skip);
+    }
+    test.window.end_operation();
+}
+
 /// Takes write permission from a folder, and gives it back when dropped,
 /// also when the test fails, so the fixture can be removed.
 struct Locked(std::path::PathBuf);
@@ -511,7 +561,7 @@ fn a_full_drive_asks_in_the_progress_window() {
     let cancel = Cancellation::new();
     assert!(test
         .window
-        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel));
+        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel, &[]));
     let item = FailedItem {
         mode: TransferMode::Copy,
         name: "Documents".into(),

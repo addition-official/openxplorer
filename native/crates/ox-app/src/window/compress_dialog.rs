@@ -249,10 +249,13 @@ impl BrowserWindow {
             return;
         }
         let cancel = Cancellation::new();
+        let mut places = request.uris.clone();
+        places.push(request.destination_uri.clone());
         if !self.claim_transfer_panel(
             TransferKind::Archive,
             ox_core::i18n::gettext_static("Preparing compression…"),
             &cancel,
+            &places,
         ) {
             return;
         }

@@ -20,6 +20,7 @@
 //! being formatted and the quick writes, which wait for each other in
 //! every window ([`write_holds`]).
 
+mod busy_places;
 mod clipboard_keeper;
 mod default_open;
 mod default_prompt;
@@ -38,6 +39,7 @@ mod star_prompt;
 mod tab_sessions;
 mod write_holds;
 
+pub(crate) use busy_places::BusyPlaces;
 pub(crate) use default_open::add_to_desktop_history;
 pub(crate) use default_prompt::now as default_prompt_now;
 #[cfg(test)]
@@ -174,6 +176,9 @@ mod imp {
         /// The number of writes running outside the operation panel,
         /// which formatting waits for.
         pub(super) held_writes: Rc<Cell<u32>>,
+        /// The files and folders the operations of every window work on,
+        /// which no other operation touches meanwhile.
+        pub(super) busy_places: Rc<super::busy_places::Registry>,
         /// The desktop integration, made on first use.
         pub(super) desktop_integration: OnceCell<DesktopIntegration>,
         /// The worker mirroring the pins into the desktop's places list,

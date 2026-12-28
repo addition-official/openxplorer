@@ -140,7 +140,7 @@ impl BrowserWindow {
         if uris.is_empty() {
             return;
         }
-        let Some(context) = self.begin_operation(starting_label(TransferMode::Move)) else {
+        let Some(context) = self.begin_operation_on(starting_label(TransferMode::Move), &uris) else {
             return;
         };
         let _players = crate::media_player::hold_players_within(&uris).await;

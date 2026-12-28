@@ -282,7 +282,14 @@ impl BrowserWindow {
                 async move {
                     let cancel = Cancellation::new();
                     let label = ox_core::i18n::gettext_static(PREPARING);
-                    if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel) {
+                    let places = [request.archive_uri.clone(), request.destination_uri.clone()];
+                    if self.context().is_in_use(&places) {
+                        refusal.replace(Some(
+                            ox_core::i18n::gettext_static(super::file_ops::IN_USE).to_owned(),
+                        ));
+                        return Err(ArchiveError::Cancelled);
+                    }
+                    if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &places) {
                         refusal.replace(Some(ox_core::i18n::gettext_static(OPERATION_RUNNING).to_owned()));
                         return Err(ArchiveError::Cancelled);
                     }

@@ -69,7 +69,7 @@ impl BrowserWindow {
             return;
         }
         let uris = self.folder_pane().model().selected_uris();
-        let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
+        let Some(context) = self.begin_operation_on(ox_core::i18n::gettext_static(RESTORING), &uris) else {
             return;
         };
         let outcome = match found_in_recycle_bin(&uris, &context.cancel).await {
@@ -85,7 +85,9 @@ impl BrowserWindow {
         if !self.allows(FileCommand::RestoreAll) {
             return;
         }
-        let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
+        let Some(context) =
+            self.begin_operation_on(ox_core::i18n::gettext_static(RESTORING), &[TRASH_URI.to_owned()])
+        else {
             return;
         };
         let outcome = match list_recycle_bin(&context.cancel).await {
@@ -233,7 +235,9 @@ impl BrowserWindow {
     /// original names, never overwriting, a taken name asking "Replace or
     /// Skip Files" as a restore does (OPS-046).
     pub(crate) async fn move_out_of_recycle_bin(&self, uris: Vec<String>, folder: String) {
-        let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RESTORING)) else {
+        let mut places = uris.clone();
+        places.push(folder.clone());
+        let Some(context) = self.begin_operation_on(ox_core::i18n::gettext_static(RESTORING), &places) else {
             return;
         };
         let outcome = self
@@ -268,7 +272,7 @@ impl BrowserWindow {
             return;
         }
         let uris: Vec<String> = deletable.iter().map(|item| item.uri.clone()).collect();
-        let Some(context) = self.begin_operation(starting_label(TransferMode::Delete)) else {
+        let Some(context) = self.begin_operation_on(starting_label(TransferMode::Delete), &uris) else {
             return;
         };
         // "Deleting 2 items from Recycle Bin", as Windows reads it.
@@ -309,7 +313,9 @@ impl BrowserWindow {
         } else {
             None
         };
-        let Some(context) = self.begin_operation(starting_label(TransferMode::Delete)) else {
+        let Some(context) =
+            self.begin_operation_on(starting_label(TransferMode::Delete), &[TRASH_URI.to_owned()])
+        else {
             return;
         };
         // The progress window counts the items as Windows' does.

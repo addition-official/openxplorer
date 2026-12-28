@@ -102,7 +102,7 @@ use std::collections::HashSet;
 
 pub(super) use availability::{DriveMayHaveChanged, FileCommand};
 pub(super) use clipboard::{ClipboardContent, ClipboardKind};
-pub(super) use jobs::MAX_JOBS;
+pub(super) use jobs::{IN_USE, MAX_JOBS};
 pub(crate) use name_balloon::{allow_linux_name_characters, refuse_forbidden_characters};
 pub(crate) use names::trim_typed_name;
 pub(super) use shortcuts::file_key_bindings;
@@ -114,6 +114,9 @@ pub(crate) struct FileOperations {
     /// The cancellation of the operation that runs now; `None` while none
     /// runs (`state.operation` in app.js, OPS-024).
     running: Option<Cancellation>,
+    /// The files and folders the operation that runs alone uses, kept from
+    /// every window's operations.
+    places: Option<crate::app_context::BusyPlaces>,
     /// Independent copy, move and delete jobs, with their own panels.
     jobs: Vec<jobs::Job>,
     /// What the desktop's clipboard offers Paste, as last read

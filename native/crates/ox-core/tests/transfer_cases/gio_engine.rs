@@ -436,3 +436,95 @@ fn skip_all_and_cancel_about_an_entry_inside_a_folder() {
     );
     cancelled.assert_no_staging();
 }
+
+/// Another program renames, moves or removes the destination folder while
+/// a file is copied into it. The failure says that something was not found
+/// and which folder the copy was for, and the engine's own staging is
+/// removed where it is now, so nothing hidden stays behind; every other
+/// file keeps what it holds, also in a new folder at the old address.
+///
+/// parity: XFER-002, XFER-003
+#[test]
+fn staging_is_removed_where_the_destination_folder_is_now() {
+    use std::sync::{Arc, Mutex};
+
+    use ox_core::transfer::{FailedItem, FailureAnswer, FailureCause};
+
+    fn staged_in(folder: &Path) -> bool {
+        fs::read_dir(folder).is_ok_and(|names| {
+            names.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".winspace-transfer-")
+            })
+        })
+    }
+
+    for (case, now_at) in [
+        ("renamed", Some("RR")),
+        ("moved", Some("else/R")),
+        ("removed", None),
+    ] {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let place = |name: &str| temp.path().join(name);
+        for folder in ["L", "R", "else"] {
+            fs::create_dir(place(folder)).expect("a folder");
+        }
+        write(&place("L/first.txt"), "first");
+        write(&place("L/second.txt"), "second");
+        write(&place("R/mine.txt"), "mine");
+        let destination = file_uri(&place("R"));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        let (old, new) = (place("R"), now_at.map(place));
+        let moved_away = new.clone();
+        let mut done = false;
+        let mut engine = gio_engine()
+            .with_progress(move |_| {
+                // While the second file is staged.
+                if done || !old.join("first.txt").exists() || !staged_in(&old) {
+                    return;
+                }
+                done = true;
+                match &moved_away {
+                    Some(new) => fs::rename(&old, new).expect("the folder is renamed"),
+                    None => fs::remove_dir_all(&old).expect("the folder is removed"),
+                }
+                fs::create_dir(&old).expect("a new folder at the old address");
+                fs::write(old.join("theirs.txt"), "theirs").expect("a file in it");
+            })
+            .with_failure_question(move |item: &FailedItem| {
+                log.lock().unwrap().push(item.clone());
+                FailureAnswer::Cancel
+            });
+        let operation = Operation::Copy {
+            destination_folder: &destination,
+            policy: ConflictPolicy::Skip,
+        };
+        let sources = ["L/first.txt", "L/second.txt"].map(|name| file_uri(&place(name)));
+
+        let result = engine
+            .run(operation, &sources, &Cancellation::new())
+            .expect("the run is accepted");
+
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1, "{case}: one question, no leftover: {asked:?}");
+        assert_eq!(asked[0].cause, FailureCause::NotFound, "{case}: {asked:?}");
+        assert_eq!(asked[0].destination_folder.as_ref(), Some(&destination));
+        assert!(
+            result.cancelled && result.recovery.is_empty(),
+            "{case}: {result:?}"
+        );
+        assert_eq!(raw_names(&place("R")), [OsString::from("theirs.txt")], "{case}");
+        assert_eq!(read(&place("R/theirs.txt")), "theirs");
+        if let Some(now) = new {
+            let mut names = raw_names(&now);
+            names.sort();
+            assert_eq!(names, ["first.txt", "mine.txt"].map(OsString::from), "{case}");
+            assert_eq!(read(&now.join("first.txt")), "first");
+            assert_eq!(read(&now.join("mine.txt")), "mine");
+        }
+        assert_eq!(read(&place("L/second.txt")), "second", "{case}: the original");
+    }
+}
