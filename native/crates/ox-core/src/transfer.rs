@@ -140,6 +140,6 @@ pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub(crate) use types::progress_fraction;
 pub use types::{
     ByteProgress, ConflictPolicy, ItemCount, Landed, NameTaken, Operation, Progress, ProgressScope,
-    TransferMode, TransferResult,
+    TransferMode, TransferResult, Trashed,
 };
 pub use unstorable::{UnstorableAnswer, UnstorableItem, UnstorableQuestion, UnstorableReason};

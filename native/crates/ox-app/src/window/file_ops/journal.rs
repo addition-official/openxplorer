@@ -8,8 +8,8 @@
 //! runs, so two windows can never take the same one; a reversal refused
 //! before it changed anything goes back, and Cancel leaves what was not
 //! reversed as the next step, beside what was, which the other command
-//! takes back. A change inside an archive cannot be undone: Undo stops at
-//! it and says so, and only the next Undo goes on with the step before it.
+//! takes back. A change nothing can take back, as a permanent delete
+//! or one inside an archive, is a step too: Undo stops at it and says so, and only the next Undo goes on with the step before it.
 //! Each reversal runs as the
 //! window's one operation, with the transfer panel and Cancel, and reuses
 //! the safety rules of the operation that reverses it (see
@@ -24,10 +24,12 @@
 //! that brings items back from the Recycle Bin onto names that are taken
 //! again asks "Replace or Skip Files", as Restore there does (OPS-041).
 
+use std::collections::HashSet;
+
 use ox_core::ops::{
     changed_copies_except, items_still_there, merge_results, plan_delete, removed_by_undo, reverse_deleting,
-    trashed_items_for_taken_names, JournalDirection, JournalEntry, OperationContext, OpsError, Reversal,
-    TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
+    trashed_items_for_taken_names, FinalChange, JournalDirection, JournalEntry, OperationContext, OpsError,
+    Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
 };
 use ox_core::transfer::{Cancellation, TransferResult};
 
@@ -67,18 +69,13 @@ fn left_of_both(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<U
     match (first, then) {
         (
             Some(UndoRecord::Trash {
-                mut original_paths,
+                mut items,
                 trashed_since,
             }),
-            Some(UndoRecord::Trash {
-                original_paths: more, ..
-            }),
+            Some(UndoRecord::Trash { items: more, .. }),
         ) => {
-            original_paths.extend(more);
-            Some(UndoRecord::Trash {
-                original_paths,
-                trashed_since,
-            })
+            items.extend(more);
+            Some(UndoRecord::Trash { items, trashed_since })
         }
         (first, then) => first.or(then),
     }
@@ -136,7 +133,7 @@ impl BrowserWindow {
         if !self.allows(command_for(direction)) {
             return;
         }
-        if self.stops_at_an_archive_change(direction).await {
+        if self.stops_at_a_final_change(direction).await {
             return;
         }
         let Some(step) = self.context().take_journal_step(direction) else {
@@ -236,16 +233,25 @@ impl BrowserWindow {
         }
         // What stays to undo when the user cancels: the items not back.
         let waiting = |restored: &TransferResult| {
-            let UndoRecord::Trash { trashed_since, .. } = &step.record else {
+            let UndoRecord::Trash {
+                items: deleted,
+                trashed_since,
+            } = &step.record
+            else {
                 return None;
             };
-            let original_paths: Vec<_> = items
+            let left: HashSet<_> = items
                 .iter()
                 .filter(|item| !restored.done.contains(&item.uri))
-                .map(|item| item.original_path.clone())
+                .map(|item| &item.original_path)
                 .collect();
-            (!original_paths.is_empty()).then_some(UndoRecord::Trash {
-                original_paths,
+            let left: Vec<_> = deleted
+                .iter()
+                .filter(|item| left.contains(&item.original_path))
+                .cloned()
+                .collect();
+            (!left.is_empty()).then_some(UndoRecord::Trash {
+                items: left,
                 trashed_since: *trashed_since,
             })
         };
@@ -293,37 +299,52 @@ impl BrowserWindow {
         })
     }
 
-    /// Whether the next step is a change inside an archive, which nothing
-    /// can take back: says so, with OK alone, and does nothing else, as for
-    /// a Replace that only overwrote files. The step is used up then, so
-    /// the next Undo goes on with the one before it, which the message
-    /// names.
-    async fn stops_at_an_archive_change(&self, direction: JournalDirection) -> bool {
-        let Some((change, before)) = self.context().archive_change_ahead(direction) else {
+    /// Whether nothing can take back the next step: says so, with OK alone,
+    /// and does nothing else, as for a Replace that only overwrote files.
+    /// The step is used up then, so the next Undo goes on with the one
+    /// before it, which the message names.
+    async fn stops_at_a_final_change(&self, direction: JournalDirection) -> bool {
+        let Some((step, change, before)) = self.context().final_change_ahead(direction) else {
             return false;
         };
-        let UndoRecord::ArchiveChange { archive_uri } = &change.record else {
-            return false;
-        };
-        let name = self.imp().locations.borrow().base_name(archive_uri);
-        let mut said = ox_core::i18n::format_message(
-            "Undo can't take back the changes inside “{name}”.",
-            &[("name", &name)],
-        );
+        let mut said = self.final_change_text(&change);
         if let Some(before) = before {
             said.push(' ');
             said.push_str(&ox_core::i18n::format_message(
-                "Use Undo again to go on with the step before them: “{step}”.",
+                "Use Undo again to go on with the step before that: “{step}”.",
                 &[("step", &before)],
             ));
         }
-        let dialog = Dialog::message_box(self, &change.label(direction), &said);
+        let dialog = Dialog::message_box(self, &step.label(direction), &said);
         dialog.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent);
         dialog.open();
         dialog.next_response().await;
         dialog.finish();
-        self.context().forget_journal_step(&change);
+        self.context().forget_journal_step(&step);
         true
+    }
+
+    /// What Undo says of `change`.
+    fn final_change_text(&self, change: &FinalChange) -> String {
+        match change {
+            FinalChange::InArchive { archive_uri } => {
+                let name = self.imp().locations.borrow().base_name(archive_uri);
+                ox_core::i18n::format_message(
+                    "Undo can't take back the changes inside “{name}”.",
+                    &[("name", &name)],
+                )
+            }
+            FinalChange::Deleted => {
+                ox_core::i18n::gettext("Undo can't bring back what was permanently deleted.")
+            }
+            FinalChange::Formatted => {
+                ox_core::i18n::gettext("Undo can't take back the formatting of a drive.")
+            }
+            FinalChange::Properties => {
+                ox_core::i18n::gettext("Undo can't take back changes to the properties of files or folders.")
+            }
+            FinalChange::Rotated => ox_core::i18n::gettext("Undo can't take back the rotation of pictures."),
+        }
     }
 
     /// Says that Undo of `step` can't bring back the files its Replace
@@ -484,7 +505,7 @@ mod tests {
         let replaced = UndoRecord::Replace {
             operation: Operation::Restore,
             steps: vec![restore(&[asked])],
-            replaced: vec!["/tmp/example/asked.txt".into()],
+            replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt").into()],
             replaced_since: 7,
             overwritten: Vec::new(),
         };
@@ -493,7 +514,7 @@ mod tests {
             Some(UndoRecord::Replace {
                 operation: Operation::Restore,
                 steps: vec![restore(&[late]), restore(&[asked])],
-                replaced: vec!["/tmp/example/asked.txt".into()],
+                replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt").into()],
                 replaced_since: 7,
                 overwritten: Vec::new(),
             })

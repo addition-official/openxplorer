@@ -10,9 +10,8 @@
 //! the operation the user started, so both commands keep naming it ("Undo
 //! New", "Redo New", as Windows Explorer words them) whatever record
 //! reverses it now. A new
-//! operation empties the Redo stack, as in every editor. A change inside an
-//! archive is a step too, though nothing can reverse it: Undo stops at it
-//! and says so, instead of reversing the operation before it.
+//! operation empties the Redo stack, as in every editor. A change that
+//! nothing can reverse is a step too: Undo stops at it and says so, instead of reversing the operation before it.
 
 use std::collections::VecDeque;
 
@@ -93,12 +92,12 @@ impl UndoJournal {
     }
 
     /// Remembers a finished operation. A new operation makes the undone
-    /// ones impossible to redo, so the Redo stack is emptied. Changes made
-    /// inside one archive in a row are one step: Undo says once that it
-    /// cannot take them back.
+    /// ones impossible to redo, so the Redo stack is emptied. Changes of
+    /// one kind that cannot be undone, in a row, are one step: Undo says once
+    /// that it cannot take them back.
     pub fn record(&mut self, record: UndoRecord) {
         self.redo.clear();
-        if matches!(record, UndoRecord::ArchiveChange { .. }) && self.last() == Some(&record) {
+        if matches!(record, UndoRecord::Final { .. }) && self.last() == Some(&record) {
             return;
         }
         push_bounded(&mut self.undo, JournalEntry::of_operation(record));
@@ -141,7 +140,7 @@ impl UndoJournal {
     /// has one that can be reversed.
     pub fn label_after_next(&self, direction: JournalDirection) -> Option<String> {
         let entry = self.stack(direction).iter().rev().nth(1)?;
-        (entry.operation != Operation::ArchiveChange).then(|| entry.label(direction))
+        (entry.operation != Operation::Final).then(|| entry.label(direction))
     }
 
     /// Forgets `entry`, a step nothing can reverse, once the user was told
@@ -216,6 +215,7 @@ fn push_bounded(stack: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
 mod tests {
     use super::*;
     use crate::location::ItemKind;
+    use crate::ops::FinalChange;
 
     fn rename(number: usize) -> UndoRecord {
         UndoRecord::Rename {
@@ -235,7 +235,7 @@ mod tests {
     /// so the inverse restores it.
     fn restore_new_folder() -> UndoRecord {
         UndoRecord::Trash {
-            original_paths: vec!["/tmp/New folder".into()],
+            items: vec![std::path::PathBuf::from("/tmp/New folder").into()],
             trashed_since: 7,
         }
     }
@@ -354,8 +354,10 @@ mod tests {
     }
 
     fn change_in(archive: &str) -> UndoRecord {
-        UndoRecord::ArchiveChange {
-            archive_uri: format!("file:///tmp/{archive}"),
+        UndoRecord::Final {
+            change: FinalChange::InArchive {
+                archive_uri: format!("file:///tmp/{archive}"),
+            },
         }
     }
 

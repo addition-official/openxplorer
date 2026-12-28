@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Undo never goes past what it could not do: Cancel leaves the rest of the
 //! step as the next one, an item that is gone is said to be gone and never
-//! asked about as a permanent delete, and a change inside an archive stops
-//! it, with a message (OPS-029, OPS-031, OPS-016, ARC-030).
+//! asked about as a permanent delete, and a change nothing can take back
+//! stops it, with a message (OPS-029, OPS-031, OPS-016, ARC-030).
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -210,7 +210,7 @@ fn said_and_older_step_kept(test: &TestWindow, fixture: &Fixture) {
     assert_eq!(
         dialog.message_text(),
         "Undo can't take back the changes inside “Bundle.zip”. \
-         Use Undo again to go on with the step before them: “Undo Delete”."
+         Use Undo again to go on with the step before that: “Undo Delete”."
     );
     assert_eq!(dialog.button_labels(), ["OK"]);
     dialog.press("OK");
@@ -219,4 +219,118 @@ fn said_and_older_step_kept(test: &TestWindow, fixture: &Fixture) {
     assert_eq!(labels(test), ["Undo Delete", "Redo"]);
     assert!(!fixture.path("Notes 10.txt").exists(), "the older delete stays");
     assert_eq!(fs::read(fixture.path("Bundle.zip")).unwrap(), zip);
+}
+
+/// What Undo says at a permanent delete.
+pub(super) const DELETED: &str = "Undo can't bring back what was permanently deleted.";
+/// What it says at changed properties.
+pub(super) const PROPERTIES: &str = "Undo can't take back changes to the properties of files or folders.";
+/// What it says at rotated pictures.
+pub(super) const ROTATED: &str = "Undo can't take back the rotation of pictures.";
+
+/// Undo stops at the last change, says `said`, naming the step before it by
+/// its label `before`, and does nothing else.
+pub(super) fn undo_stops_and_says(test: &TestWindow, said: &str, before: Option<&str>) {
+    wait_until("the change to end", || !test.window.is_writing_files());
+    wait_until("Undo to stand at the change", || {
+        labels(test)[0] == "Undo" && is_enabled(test, "undo")
+    });
+    test.activate("undo", None);
+    let dialog = open_dialog(test);
+    let expected = before.map_or_else(
+        || said.to_owned(),
+        |step| format!("{said} Use Undo again to go on with the step before that: “{step}”."),
+    );
+    assert_eq!(dialog.message_text(), expected);
+    assert_eq!(dialog.button_labels(), ["OK"]);
+    dialog.press("OK");
+    wait_for_no_dialog(test);
+    assert_eq!(labels(test), [before.unwrap_or("Undo"), "Redo"]);
+    assert_eq!(is_enabled(test, "undo"), before.is_some());
+}
+
+/// Undo after a permanent delete, by Shift+Delete, where there is no Recycle
+/// Bin, in the Recycle Bin or by emptying it, says that it cannot bring the
+/// items back and leaves the older step alone. Several in a row are said
+/// once.
+///
+/// parity: OPS-029, OPS-016, OPS-042, OPS-043
+#[gtk::test]
+fn undo_stops_at_a_permanent_delete_and_says_so() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    for name in ["One.txt", "Two.txt", "Three.txt", "Four.txt"] {
+        fixture.write(name);
+    }
+    let test = TestWindow::open(&fixture.uri());
+    delete(&test, "Notes 10.txt");
+    let delete_for_good = |action: &str, name: &str| {
+        select_names(&test, &[name]);
+        test.activate(action, None);
+        open_dialog(&test).press("Yes");
+        wait_until("the item to go", || !test.names().contains(&name.to_owned()));
+        assert_ended_without_a_message(&test);
+    };
+
+    delete_for_good("delete-permanently", "One.txt");
+    delete_for_good("delete-permanently", "Two.txt");
+    undo_stops_and_says(&test, DELETED, Some("Undo Delete"));
+    crate::window::file_ops::report_no_recycle_bin(&fixture.uri_of("Three.txt"));
+    // Dropped on the Recycle Bin.
+    let (window, dropped) = (test.window.clone(), fixture.uri_of("Three.txt"));
+    gtk::glib::spawn_future_local(async move { window.trash_dropped(vec![dropped]).await });
+    open_dialog(&test).press("Yes");
+    wait_until("the item to go", || !fixture.path("Three.txt").exists());
+    undo_stops_and_says(&test, DELETED, Some("Undo Delete"));
+    assert!(!fixture.path("Notes 10.txt").exists(), "the older step waits");
+
+    // No keeps the item, and there is nothing to say.
+    select_names(&test, &["Notes 2.txt"]);
+    test.activate("delete-permanently", None);
+    open_dialog(&test).press("No");
+    wait_for_no_dialog(&test);
+    assert_eq!(labels(&test)[0], "Undo Delete");
+
+    delete(&test, "Four.txt");
+    test.activate("go-to", Some(ox_core::location::TRASH_URI));
+    wait_until("the Recycle Bin", || {
+        test.names().contains(&"Four.txt".to_owned())
+    });
+    delete_for_good("trash", "Four.txt");
+    undo_stops_and_says(&test, DELETED, Some("Undo Delete"));
+    test.activate("empty-recycle-bin", None);
+    open_dialog(&test).press("Yes");
+    wait_until("the empty Recycle Bin", || test.names().is_empty());
+    undo_stops_and_says(&test, DELETED, Some("Undo Delete"));
+}
+
+/// A colour tag is a property Undo cannot take back; a restored previous
+/// version is a copy it takes away.
+///
+/// parity: OPS-029
+#[gtk::test]
+fn undo_stops_at_a_colour_tag_and_takes_a_restored_version_away() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window
+        .restore_copy(fixture.uri_of("Notes 2.txt"), fixture.uri_of("Documents"));
+    let copy = fixture.path("Documents/Notes 2.txt");
+    wait_until("the copy", || copy.is_file() && !test.window.is_writing_files());
+    assert_eq!(labels(&test)[0], "Undo Copy");
+
+    let probe = fixture.path("Notes 10.txt");
+    if ox_core::tags::set_colour(&probe, ox_core::tags::TagColour::Blue, true).is_ok() {
+        test.change_preferences(&ox_core::settings::PreferencesUpdate {
+            colour_tags: Some(true),
+            ..ox_core::settings::PreferencesUpdate::default()
+        });
+        wait_until("tags to be on", ox_core::tags::enabled);
+        select_names(&test, &["Notes 2.txt"]);
+        test.window.toggle_colour_tag("red");
+        undo_stops_and_says(&test, PROPERTIES, Some("Undo Copy"));
+        ox_core::tags::set_enabled(false);
+    }
+    test.activate("undo", None);
+    wait_until("the copy to go", || !copy.exists());
 }
