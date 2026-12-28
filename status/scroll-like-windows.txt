@@ -1,1 +1,105 @@
-STATUS: RUNNING
+STATUS: DONE
+BOTH BRANCHES ARE FINISHED and can go into the next test build.
+wheel-whole-rows  637a19d26802e253b401cda4e193f6d6cfbce3dd
+sidebar-arrows    c985f77d49caee73367918560e4c8906f5fdfb3b
+Both start at upstream main 0e6f9ca9. No pull request, nothing on GitHub upstream, no force push.
+
+QUESTIONS
+1. c985f77d on sidebar-arrows has "Claude <noreply@anthropic.com>" as author and committer. My mistake: the identity was set in an earlier command and did not carry over. It is already pushed, so I left it, as told. A squash merge would normally hide it; otherwise it needs a force push from you, or your OK for one. wheel-whole-rows has the right identity.
+2. In Compact view nobody can keep the arrows always visible any more. Windows has no such choice. Is that fine? (Before: Compact view with the setting off showed them.)
+
+================ BRANCH wheel-whole-rows ================
+What you notice: each notch of the wheel moves whole rows, and a row always stops at the top edge; in List view the wheel now scrolls sideways, one column at a time.
+
+MEASURED in the real app (Xvfb, throwaway home, ordinary user, real wheel events, window 1920x1032, 1500 files, read from pictures). Pixels per notch:
+  View          Windows                OX before   OX now
+  Details       84 (3 rows of 28)      87          96  (3 rows of 32)
+  Large icons   351 (3 of 117)         89          387 (3 of 129)
+  Extra large   554 (2 of 277)         89          578 (2 of 289)
+  Medium        252 (3 of 84)          89          243 (3 of 81)
+  Small icons   93 (3 of 31)           about 88    87  (3 of 29)
+  Tiles         168 (3 of 56)          89          225 (3 of 75)
+  Content       144 (3 of 48)          89          144 (3 of 48)
+  List          133 sideways (1 col.)  0           234 sideways (1 column)
+  The number of rows is Windows'. The pixels still differ because our rows have other heights; that is the other session's part, and the wheel follows any row height.
+  Same in both directions; two notches at once moved exactly double wherever that could be measured from the pictures.
+- Wayland (Weston, itself inside Xvfb): Details 96, Large 387, List 234. The dead wheel in List happened on Wayland too before the change: 0 of 6.
+- No animation: filmed at 60 pictures a second in a folder of 10,000 files, 12 single notches in Details, Small and Large icons and List gave 12 changes each, none in between.
+- Speed with 10,000 files: I saw no slowdown. 20 quick notches were drawn in 5 to 10 steps now, 1 to 6 before; a debug build with software drawing, so only a rough comparison.
+
+HOW IT BEHAVES
+- First notch from the top: a full step. Windows' shorter one did not fall out naturally, so it is not copied.
+- From inside a row (end of the list, after the scroll bar, keyboard or touchpad) the first notch ends at the nearest row's edge, up to half a row more or less.
+- A group heading counts as one row. A window too low for 3 rows moves by as many as it shows whole, at least 1, so none is skipped.
+- Very fast turns over tall rows can take a second frame, because rows further down are not laid out yet.
+- Search results, Recycle Bin, ZIPs and the Open and Save dialogs use the same two list views, so they share the code. Home, This PC and Network use it for their rows and headings (3 per notch; Windows was not measured there).
+- NOT changed: Gallery, and the small lists in dialogs, menus and side panes.
+- Lines per notch: fixed at 3 (Windows' default). I know of no dependable setting to follow: GTK and GNOME offer none. No setting was added.
+- Difference from Windows that needs a setting: none, so nothing for Pure Windows mode.
+- Mice that report fine steps scroll smoothly; in List they now move sideways too. Touchpads are left to GTK as before, also in List (sideways swipe).
+
+FOUND AND FIXED on the way: a notch right after Back was undone while the old position was being restored (lost 3 of 3; now 3 of 3 count). It has its own test.
+
+TEXTS: no text of the app changed; the .pot is unchanged. One new sentence in the guide (docs/interface.md, docs.json):
+  "A notch of the mouse wheel scrolls by three whole rows, two of Extra large icons or one column of List, as in Windows; a touchpad scrolls smoothly."
+  New entry VIEW-077 in features.toml and a row in ui-spec.md. 076 is left free for the other session.
+
+TESTS
+- New, window/tests/wheel.rs (6, real wheel events) and folder_view/row_wheel.rs (4): all pass. Five of the six were run on unchanged code and failed there; the sixth (after Back) fails without its fix.
+- 722 tests of the touched parts and their neighbours (lists, selection, keys, rubber band, drag and drop, going back, search, Home, ZIP, Recycle Bin, dialogs): 716 passed. 6 failed because this machine runs tests as root; all 6 pass as an ordinary user.
+- fmt, clippy (Rust 1.95.0, as in CI), parity, i18n check, sync-docs, public-data audit: pass.
+NOT TESTED: a real touchpad and a real fine-step mouse (only by unit tests of what their events say); right-to-left List in the app; GTK other than 4.14.5; GNOME or KDE themselves; Open and Save dialogs, ZIP, Recycle Bin and search with real wheel events (only the shared code and their existing tests).
+
+OLD BUG, NOT FROM THIS CHANGE, NOT FIXED: under heavy load the icon views can go blank and stay blank after jumping to the end right after switching view. 2 of 8 runs on unchanged upstream code, "Extra large" and "Large icons", 501 files. My test for the end of the list met it a few times; it now waits for the list to settle, which makes it rarer but may not rule it out.
+
+DRAFT PULL REQUEST
+Title: feat(views): Scroll by whole rows with the mouse wheel
+## Problem and resulting behavior
+One notch of the mouse wheel scrolled a fixed distance that had nothing to do with the rows, so lists stopped in the middle of a row, and in List view the plain wheel did nothing. As in Windows 11 (measured on 26200.9974), one notch now moves three rows in Details, Large, Medium and Small icons, Tiles and Content, two in Extra large icons and one column sideways in List, at once, and a row then starts at the edge. Home, This PC and Network move by their rows too. Touchpads and wheels that report parts of a notch keep scrolling smoothly; Ctrl and Shift with the wheel work as before.
+## Validation
+New tests turn a real wheel on a private X display in every view, at 100% and 150% text and in Compact view, at the end of the list, over group headings, in 10,000 files, on Home and right after Back. They fail without the change. 722 tests of the touched parts were run; 6 fail when run as root and pass as an ordinary user. fmt, clippy, parity, i18n and sync-docs pass. Checked in the real app on X11 (Xvfb) and Wayland (Weston). Not checked: a physical touchpad or fine-step mouse, SMB, the full suite.
+## Compatibility and release impact
+No change to stored data, settings, dependencies or licenses. The guide has one new sentence. Test files have made-up names.
+
+================ BRANCH sidebar-arrows ================
+What you notice: the small arrows in the navigation pane are always there, also in Pure Windows mode; only in Compact view do they hide until you point at the pane or use the keyboard in it.
+
+MEASURED in the real app (arrows of This PC, Local Disk and Network):
+                                        Windows          OX now
+  Normal, pointer in the list           visible          visible
+  Normal, pointer in the pane           visible          visible
+  Normal, 3 s after leaving the pane    visible          visible
+  Compact, pointer in the list          hidden           hidden
+  Compact, pointer in the pane          visible          visible
+  Compact, keyboard in the pane         visible          visible (reached with F6)
+  Each case looked at once in the app; Windows 9 of 9, 6 of 6 and 3 of 3. The arrows fade in over 0.15 s, as before; Windows' fade was not measured.
+
+HOW THE SETTING FITS NOW
+- "Hide expand arrows in the sidebar" stays, off by default. Off = like Windows. On = hidden until needed in every view: the user's own choice, which keeps working.
+- Pure Windows mode now turns it OFF (it turned it on before).
+- Whoever already has Pure Windows mode on had it switched on by the mode. It is switched off once at the next start, so the mode does not show as "Custom" and the arrows appear. Turning it on by hand afterwards stays. Limit: if someone in Pure Windows mode had deliberately turned it off and on again, that looks the same and is switched off once too.
+
+TEXTS
+- Title, unchanged: "Hide expand arrows in the sidebar"
+- Description, old: "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) show only while you point at the pane or move through it with the keyboard."
+- Description, new: "The navigation pane's arrows (This PC, drives, Network and the folder tree) show only while you point at the pane or move through it with the keyboard. While this is off, they hide this way only in Compact view, as in Windows."
+- Guide, Pure Windows mode, old: "Open Quick access on Home and Hide expand arrows in the sidebar turn on,"
+  new: "Open Quick access on Home turns on, Hide expand arrows in the sidebar turns off (the arrows then hide only in Compact view),"
+- Guide, folder tree, old: "Settings → Appearance → Navigation pane → Hide expand arrows shows the navigation pane’s arrows only while you point at the pane or move through it with the keyboard, as in Windows."
+  new: "The navigation pane’s arrows always show, as in Windows; in Compact view they show only while you point at the pane or move through it with the keyboard. Settings → Appearance → Navigation pane → Hide expand arrows in the sidebar hides them this way in every view."
+- The .pot is regenerated; no .po file touched, so the new description is English until it is translated. SIDE-032 and ui-spec.md updated.
+
+TESTS
+- New: the_arrows_hide_only_in_compact_view_as_in_windows and a_corrected_windows_value_replaces_the_earlier_one_once. Both fail without the change and pass with it.
+- 61 app tests around it (arrows with a real pointer, Compact view, Pure Windows mode, settings page and its search): 60 passed at first; the 1 failure was a slip in my new test, fixed, and the 3 arrow tests then passed. 15 settings tests: pass.
+- fmt, clippy (Rust 1.95.0), parity, i18n check, sync-docs, public-data audit: pass.
+NOT TESTED: Wayland for this branch; the folder tree's arrows in the real app (only in the tests).
+
+DRAFT PULL REQUEST
+Title: fix(navigation-pane): Show the expand arrows except in Compact view
+## Problem and resulting behavior
+Pure Windows mode hid the navigation pane's expand arrows until the pointer was over the pane. Windows 11 (measured on 26200.9974) does that only in Compact view. The arrows beside This PC, the drives, Network and the folder tree now always show, and in Compact view they show only while the pointer is over the pane or keyboard focus is in it. "Hide expand arrows in the sidebar" still hides them in every view for whoever turns it on; Pure Windows mode now turns it off.
+## Validation
+Two new tests, which fail without the change; the tests of the arrows, Compact view, Pure Windows mode and the settings page pass. fmt, clippy, parity, i18n and sync-docs pass. Checked in the real app on X11 (Xvfb). Not checked: Wayland, SMB, the full suite.
+## Compatibility and release impact
+Where Pure Windows mode was turned on by an earlier release, hideExpandArrows is set to false once at the next start; a mark among the mode's remembered values keeps this from happening again. In Compact view the arrows now hide by default. One settings description changed and needs translating. No change to dependencies or licenses. Test files have made-up names.
