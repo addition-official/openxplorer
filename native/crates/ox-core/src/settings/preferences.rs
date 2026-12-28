@@ -598,8 +598,8 @@ pub struct Preferences {
     pub hide_sidebar: bool,
     /// The navigation pane's expand arrows (beside This PC and Network,
     /// and in the folder tree) show only while the pointer is over the
-    /// pane or keyboard focus is in it, as in Windows Explorer. Off by
-    /// default, so they always show; stored only when on.
+    /// pane or keyboard focus is in it. Off by default: they then hide so
+    /// only in Compact view, as in Windows Explorer; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_expand_arrows: bool,
     /// The navigation pane adds the app's own rows to Windows 11's: a
