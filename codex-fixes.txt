@@ -1,5 +1,57 @@
-STATUS: RUNNING - round 8 (two findings and a wording); rounds 1 to 7 below are done and pushed
+STATUS: DONE
 
+ROUND 8 (two findings and a wording). Both were right. Pushed with the owner's approval for the Codex fixes on this branch. One commit, no force push, no new PR. The other branches were left alone.
+
+New head:
+- transfer-honest  38aef62e
+
+NEW TEXT, word for word (one new message in the template, no .po edits)
+  Undo left “{name}” in “{folder}”, because it was changed or replaced since.
+It replaces "The system cannot find the file specified." where a file is there. It is true for moves and copies, and for a file that was only edited (on USB sticks and shares that cannot be told from another file). If nothing is at the place, the old text stays, as it is true then.
+
+1. A Replace that left a backup, as on a phone (P1)
+   Fix: once a job is to replace one of its own items, Undo checks every item of the job, whatever came of the Replace. If a file was left for the user to look at, Undo leaves the job's item there alone, and a folder of the job around it too. The message with the name of the backup is unchanged.
+2. Two spellings with the "overwrite" setting (P2)
+   Fix: the mark goes on to the last item at the place, however it is spelled. Undo warns and leaves the file, as for any copy that overwrote one.
+
+EVERY WAY OUT OF THE REPLACE PATH, and what it leaves recorded
+"Own" is an item this job put there before. In every line with an own item, Undo checks all items of the job.
+
+A. Overwriting (the setting, or no Recycle Bin there)
+ 1. Done over a file that was there before: the new item, marked "overwritten". Undo of a copy leaves it, Undo of a move takes it back; both warn first.
+ 2. Done over an own item: the new item. The own one is out of Undo; a move warns that it cannot come back. An "overwritten" mark goes on to the new item.
+ 3. The name was free by then: the new item, as any item. The own one is out of Undo.
+ 4. Failed, a file left for the user (backup not removed, old file not put back, first rename unclear, copy not written to its drive, temporary folder left): the own item and a folder of the job around it are out of Undo, a move warns. The new item is not recorded, so Undo does not touch it. The message says where the files are.
+ 5. A move by copying whose original could not be removed: the new item is recorded, as before, and the own one is handled as in 4. Undo finds the original in its place and leaves the copy.
+ 6. Failed or skipped or cancelled, nothing left behind: the own item stays in Undo only if it is certainly still there, else it is out.
+ 7. Refused before it began (write protection, a file and a folder of one name): as 6.
+B. Only into a free name (two folders, or the item cannot be read)
+ 8. Arrived: the new item. The own one is out of Undo.
+ 9. Name taken, or failed: as 6, or as 4 if a file was left for the user.
+C. Through the Recycle Bin
+ 10. Refused, or the old file could not go to the bin: nothing new. An own item as in 6.
+ 11. Arrived over a file that was there before: the new item, and the old file to come back from the bin.
+ 12. Arrived over an own item: a move also records the own item's place in the bin. A copy does not need it. If the bin item cannot be told apart, the own one is out of Undo, with the warning.
+ 13. Did not arrive, the old file is back: nothing new. An own item as in 6.
+ 14. Did not arrive, the old file could not come back: a file that was there before is not recorded, the message says it is in the bin. For an own item of a move the bin item is recorded; Undo brings it back only if the place is free.
+D. Another program put its file over the own item before the Replace began
+ 15. Its file is treated as one that was there before (1, 4, 11, 14). The own item stays listed, but the check finds it changed and leaves the place alone.
+Restore from the Recycle Bin uses C too. There, 14 still counted the earlier item as restored, so Undo could have moved another program's file to the bin. Fixed in the same commit; found by reading, no test of its own.
+In A and B, if the own item came inside a folder of the job, lines 3, 6 and 8 keep the folder in Undo: it goes back with what is in it.
+
+FOR THE NEXT COMBINED BUILD: the same conflict with error-code-wording and the same two edits as in round 6. Tested together again: tests pass, the app compiles. The other four branches merge cleanly.
+
+TESTS
+- New: an_undo_leaves_a_replace_alone_that_left_a_backup (a simulated phone; move and copy, alone and in a folder) and what_overwrote_a_file_is_known_in_any_spelling. Both failed on the old logic. The round 7 test now checks the new text.
+- 16,569 random jobs on the simulated phone, where any rename or delete could fail; in 4,228 of them a file was left for the user. Undo never put a wrong file at a source, never moved a backup, and lost nothing.
+- 475 random jobs with another program interfering: no wrong file.
+- The case of finding 2 on a small test drive that really ignores case, copy and move, both settings: right in all 8.
+- All 13 ops_* files, 266 unit tests and tests/transfer (170) pass. fmt, clippy, parity, i18n clean.
+- Correction to round 7: discard_staging_keeps_a_folder_that_replaced_the_staging passed this time without a change to it. So it does not always fail here; whether it does probably depends on the number the disk gives the new folder.
+Not tested: a real phone, a real share, a FAT or exFAT stick, the app window.
+Seen on the way: an NTFS drive mounted with lowntfs-3g and ignore_case can still answer with the old file under another spelling just after a Replace. The job then does not know its own item. Undo leaves the earlier one in the Recycle Bin and says so.
+
+----------------------------------------------------------------
 ROUND 7 (one finding, and its class). It was right. Pushed with the owner's approval for the Codex fixes on this branch. One commit, no force push, no new PR. The other branches were left alone.
 
 New head:
