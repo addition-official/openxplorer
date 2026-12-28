@@ -11,6 +11,7 @@
 pub(crate) mod accent;
 mod appearance_button;
 pub(crate) mod contrast;
+mod cursor_theme;
 pub(crate) mod desktop_text;
 mod fonts;
 mod providers;
@@ -22,7 +23,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 pub(crate) use appearance_button::{tooltip, AppearanceExt};
-use ox_core::settings::{Appearance, Theme};
+use ox_core::settings::{Appearance, IconSpacing, Theme};
 
 use crate::icons;
 use crate::text_size::TextSize;
@@ -43,6 +44,7 @@ const TEXT_SIZE_CHANGED: &str = "text-size-changed";
 struct DrawnText {
     size: TextSize,
     family: Option<String>,
+    icon_spacing: IconSpacing,
 }
 
 mod imp {
@@ -53,7 +55,9 @@ mod imp {
     use gtk::glib::subclass::Signal;
     use gtk::subclass::prelude::*;
 
-    use super::{Accent, Appearance, Contrast, DesktopText, DrawnText, Providers, TextSize, Theme};
+    use super::{
+        Accent, Appearance, Contrast, DesktopText, DrawnText, IconSpacing, Providers, TextSize, Theme,
+    };
     use super::{APPEARANCE_CHANGED, TEXT_SIZE_CHANGED};
 
     /// Private state of [`super::Skin`].
@@ -65,20 +69,30 @@ mod imp {
         pub(super) appearance: Cell<Appearance>,
         /// The desktop's accent drawn over the palette.
         pub(super) accent: Cell<Accent>,
+        /// Whether hover and selection keep Windows' colors whatever the
+        /// accent ("Neutral selection colors (like Windows)").
+        pub(super) neutral_items: Cell<bool>,
         /// Whether the high-contrast rules are loaded.
         pub(super) contrast: Cell<Contrast>,
         /// The text size the user chose.
         pub(super) text_size: Cell<TextSize>,
+        /// The icon grid spacing the user chose.
+        pub(super) icon_spacing: Cell<IconSpacing>,
         /// The text size and desktop font family drawn, once drawn.
         pub(super) drawn_text: RefCell<Option<DrawnText>>,
         /// What the desktop asks of text.
         pub(super) desktop_text: RefCell<DesktopText>,
         /// Whether text uses the desktop's font instead of the Windows one.
         pub(super) uses_desktop_font: Cell<bool>,
+        /// Whether text is hinted to whole pixels ("Sharper text").
+        pub(super) sharp_text: Cell<bool>,
         /// The user's theme choice.
         pub(super) theme: Cell<Theme>,
         /// The desktop's colour scheme, which [`Theme::System`] follows.
         pub(super) desktop_appearance: Cell<Appearance>,
+        /// What the user's GTK theme asked for before the skin put GTK's
+        /// default theme under itself.
+        pub(super) theme_contrast: Cell<Contrast>,
     }
 
     #[glib::object_subclass]
@@ -110,11 +124,30 @@ glib::wrapper! {
 }
 
 impl Skin {
-    /// Forces GTK's built-in theme and installs the skin on `display`: its
-    /// stylesheets and the app's bundled icons.
-    pub(crate) fn install(display: &gdk::Display) -> Self {
+    /// Forces GTK's built-in theme and installs the skin on `display`,
+    /// drawing `theme` on a desktop whose colour scheme is `desktop`: its
+    /// stylesheets and the app's bundled icons. It also keeps the pointer's
+    /// cursors drawable when the desktop names a missing cursor theme
+    /// ([`cursor_theme`]).
+    pub(crate) fn install(display: &gdk::Display, theme: Theme, desktop: Appearance) -> Self {
+        let appearance = theme.appearance(desktop);
         icons::register(display);
-        Self::with_providers(Providers::install(display))
+        cursor_theme::follow(display);
+        // Read before the providers force GTK's default theme.
+        let theme_contrast = contrast::theme_contrast(display);
+        let skin = Self::with_providers(Providers::install(display, appearance));
+        skin.imp().theme_contrast.set(theme_contrast);
+        skin.imp().theme.set(theme);
+        skin.imp().desktop_appearance.set(desktop);
+        skin.imp().appearance.set(appearance);
+        skin.draw_explorer_icons();
+        skin
+    }
+
+    /// What the user's GTK theme asked for when the skin was installed: a
+    /// `HighContrast` theme asks for more contrast.
+    pub(crate) fn theme_contrast(&self) -> Contrast {
+        self.imp().theme_contrast.get()
     }
 
     /// A skin on no display, for tests that watch what windows connect to
@@ -185,8 +218,18 @@ impl Skin {
             return;
         }
         self.providers().draw_palette(appearance);
-        self.providers().draw_accent(self.accent(), appearance);
+        self.providers()
+            .draw_accent(self.accent(), appearance, self.imp().neutral_items.get());
+        self.draw_explorer_icons();
         self.emit_by_name::<()>(APPEARANCE_CHANGED, &[]);
+    }
+
+    /// Has Windows Explorer's own pictures drawn in the copy for the
+    /// appearance and contrast drawn now (LOOK-034).
+    fn draw_explorer_icons(&self) {
+        let high_contrast = self.imp().contrast.get() == Contrast::High;
+        crate::icons::explorer_icons::set_look(self.appearance() == Appearance::Dark, high_contrast);
+        crate::icons::set_high_contrast(high_contrast);
     }
 
     /// The text size the user chose, which Ctrl+plus steps from and
@@ -223,8 +266,40 @@ impl Skin {
     }
 
     /// Uses the desktop's font, or the Windows font stack, and redraws text.
+    /// Whether text uses the desktop's font, for tests.
+    #[cfg(test)]
+    pub(crate) fn uses_desktop_font(&self) -> bool {
+        self.imp().uses_desktop_font.get()
+    }
+
     pub(crate) fn set_uses_desktop_font(&self, uses_desktop_font: bool) {
         if self.imp().uses_desktop_font.replace(uses_desktop_font) != uses_desktop_font {
+            self.draw_text();
+        }
+    }
+
+    /// Hints text to whole pixels with the desktop's font settings
+    /// (`sharp`), or leaves font rendering to GTK.
+    pub(crate) fn set_sharp_text(&self, sharp: bool) {
+        if self.imp().sharp_text.replace(sharp) != sharp {
+            self.providers().draw_sharp_text(sharp);
+        }
+    }
+
+    /// Whether text is hinted to whole pixels, for tests.
+    #[cfg(test)]
+    pub(crate) fn sharp_text(&self) -> bool {
+        self.imp().sharp_text.get()
+    }
+
+    /// The icon grid spacing the user chose.
+    pub(crate) fn icon_spacing(&self) -> IconSpacing {
+        self.imp().icon_spacing.get()
+    }
+
+    /// Chooses `spacing` for icon views and redraws tile CSS when changed.
+    pub(crate) fn set_icon_spacing(&self, spacing: IconSpacing) {
+        if self.imp().icon_spacing.replace(spacing) != spacing {
             self.draw_text();
         }
     }
@@ -235,14 +310,17 @@ impl Skin {
         let imp = self.imp();
         let uses_desktop_font = imp.uses_desktop_font.get();
         let desktop = imp.desktop_text.borrow().clone();
+        let icon_spacing = imp.icon_spacing.get();
         let text = DrawnText {
             size: drawn_text_size(imp.text_size.get(), desktop.factor(uses_desktop_font)),
             family: desktop.family.filter(|_| uses_desktop_font),
+            icon_spacing,
         };
         if imp.drawn_text.borrow().as_ref() == Some(&text) {
             return false;
         }
-        self.providers().draw_text_size(text.size, text.family.as_deref());
+        self.providers()
+            .draw_text_size(text.size, text.family.as_deref(), text.icon_spacing);
         imp.drawn_text.replace(Some(text));
         self.emit_by_name::<()>(TEXT_SIZE_CHANGED, &[]);
         true
@@ -258,7 +336,18 @@ impl Skin {
         if self.imp().accent.replace(accent) == accent {
             return;
         }
-        self.providers().draw_accent(accent, self.appearance());
+        self.providers()
+            .draw_accent(accent, self.appearance(), self.imp().neutral_items.get());
+    }
+
+    /// Keeps hover and selection in Windows' colors whatever the accent
+    /// (`neutral`), or lets the accent tint them.
+    pub(crate) fn set_neutral_selection_colors(&self, neutral: bool) {
+        if self.imp().neutral_items.replace(neutral) == neutral {
+            return;
+        }
+        self.providers()
+            .draw_accent(self.accent(), self.appearance(), neutral);
     }
 
     /// The contrast drawn now, for tests that follow the desktop setting.
@@ -274,6 +363,7 @@ impl Skin {
             return;
         }
         self.providers().draw_contrast(contrast);
+        self.draw_explorer_icons();
     }
 
     /// Calls `callback` whenever the palette or the theme choice changed;
@@ -316,6 +406,12 @@ pub(crate) const INTERFACE_SCHEMA: &str = "org.gnome.desktop.interface";
 /// The host desktop's settings under `schema_id`, when that schema is
 /// installed with `key`. `None` inside Flatpak, where the schema holds only
 /// the runtime's defaults, not the desktop's.
+/// The skin's rules, for the stylesheet that draws its chevrons from the
+/// Windows symbol font ([`crate::icons::user_glyphs`]).
+pub(crate) fn skin_rules() -> &'static str {
+    stylesheets::RULES
+}
+
 pub(crate) fn host_desktop_key(schema_id: &str, key: &str) -> Option<gio::Settings> {
     if ox_core::integration::Sandbox::detect().is_flatpak() {
         return None;

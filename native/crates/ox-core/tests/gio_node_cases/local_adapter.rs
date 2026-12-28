@@ -75,6 +75,75 @@ fn copy_file_writes_the_complete_content_and_keeps_the_source() {
     assert!(progress.iter().all(|(current, total)| current <= total));
 }
 
+/// A large file's copy reports how far it is while it is copied, not
+/// only once it is done, so the progress window moves (OPS-021); the copy
+/// gets what a small file's copy gets from GIO: the content, the
+/// permissions and the modification time.
+///
+/// parity: OPS-021
+#[test]
+fn a_large_files_copy_reports_its_progress_and_keeps_what_a_small_ones_does() {
+    let root = temporary_folder();
+    // More than two of the adapter's 16 MiB steps.
+    let large: Vec<u8> = (0..40 * 1024 * 1024 + 7_u32)
+        .map(|index| u8::try_from(index % 251).unwrap())
+        .collect();
+    let modified = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let mut copies = Vec::new();
+    for (name, contents) in [("small", &b"small content"[..]), ("large", &large)] {
+        let source = root.path().join(name);
+        fs::write(&source, contents).expect("the fixture file is written");
+        set_mode(&source, 0o640);
+        fs::File::options()
+            .write(true)
+            .open(&source)
+            .and_then(|file| file.set_modified(modified))
+            .expect("the fixture's time is set");
+        let target = root.path().join(format!("{name} copy"));
+        let mut progress = Vec::new();
+
+        let copied = node(&source).copy_file(&node(&target), &Cancellation::new(), &mut |current, total| {
+            progress.push((current, total));
+        });
+
+        assert_eq!(copied, Ok(()), "{name}");
+        assert_eq!(
+            fs::read(&target).expect("the copy can be read"),
+            contents,
+            "{name}"
+        );
+        copies.push((target, progress));
+    }
+
+    let large_progress = &copies[1].1;
+    let size = large.len() as u64;
+    assert_eq!(large_progress.last(), Some(&(size, size)));
+    let partway = large_progress
+        .iter()
+        .filter(|(current, _)| *current < size)
+        .count();
+    // A file system that clones files copies one at once, with no part way.
+    assert!(clones_files(root.path()) || partway >= 2, "{large_progress:?}");
+    for (copy, _) in &copies {
+        let metadata = fs::metadata(copy).expect("the copy exists");
+        assert_eq!(mode_of(copy), 0o640, "{copy:?}");
+        assert_eq!(metadata.modified().ok(), Some(modified), "{copy:?}");
+    }
+}
+
+/// True when the file system of `folder` clones a file at once (btrfs,
+/// XFS), which leaves a copy no steps to report.
+fn clones_files(folder: &Path) -> bool {
+    let original = folder.join("clone test");
+    let clone = folder.join("clone test copy");
+    fs::write(&original, vec![0_u8; 64 * 1024]).expect("the fixture file is written");
+    let cloned = fs::File::open(&original)
+        .and_then(|source| Ok((source, fs::File::create(&clone)?)))
+        .is_ok_and(|(source, target)| rustix::fs::ioctl_ficlone(&target, &source).is_ok());
+    let _ = (fs::remove_file(&original), fs::remove_file(&clone));
+    cloned
+}
+
 /// parity: XFER-015, XFER-017
 #[test]
 fn copying_a_link_copies_the_link_not_its_target() {
@@ -332,4 +401,30 @@ fn cross_filesystem_move_is_refused_without_copying_or_removing_the_source() {
     );
     assert_eq!(fs::read(source).expect("the file can be read"), b"original");
     assert!(!target.exists());
+}
+
+/// An item in a folder that cannot be searched is reported as unreadable,
+/// not as an item of no kind: GIO answers such a lookup with an info that
+/// holds no attributes, and reading its type would be a `GLib` critical.
+/// Skipped as root, which searches any folder.
+///
+/// parity: XFER-017
+#[test]
+fn an_item_in_a_folder_that_cannot_be_searched_is_reported_unreadable() {
+    let root = temporary_folder();
+    let folder = root.path().join("locked");
+    fs::create_dir(&folder).expect("the fixture folder is created");
+    fs::write(folder.join("notes.txt"), b"fictional notes").expect("the fixture file is written");
+    let _restore = RestoreOwnerAccess::new(&folder);
+    set_mode(&folder, 0o000);
+    if fs::read_dir(&folder).is_ok() {
+        return;
+    }
+
+    let result = node(&folder.join("notes.txt")).info(None);
+
+    set_mode(&folder, 0o755);
+    let error = result.expect_err("nothing is known about the item");
+    assert!(!error.is_not_found(), "{error}");
+    assert!(error.to_string().contains("notes.txt"), "{error}");
 }

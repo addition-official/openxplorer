@@ -48,6 +48,9 @@ pub(crate) enum StagingPlace {
     /// staging "folder".
     #[default]
     LocalOrNetwork,
+    /// A file staged beside its final name on a share: one cleanup
+    /// attempt; a leftover is a staging "item".
+    BesideOnShare,
     /// A device (MTP): cleanup is retried; a leftover is a staging "item".
     Device,
 }
@@ -65,7 +68,7 @@ impl StagingPlace {
     /// The waits before each cleanup attempt.
     fn cleanup_delays(self) -> &'static [Duration] {
         match self {
-            StagingPlace::LocalOrNetwork => &LOCAL_CLEANUP_DELAYS,
+            StagingPlace::LocalOrNetwork | StagingPlace::BesideOnShare => &LOCAL_CLEANUP_DELAYS,
             StagingPlace::Device => &DEVICE_CLEANUP_DELAYS,
         }
     }
@@ -78,7 +81,7 @@ pub(crate) fn leftover_report(stage: &dyn Node, place: StagingPlace, problem: &T
         StagingPlace::LocalOrNetwork => crate::i18n::message_id(
             "Incomplete staging folder left at {uri}. Inspect it before removing it. {problem}",
         ),
-        StagingPlace::Device => crate::i18n::message_id(
+        StagingPlace::BesideOnShare | StagingPlace::Device => crate::i18n::message_id(
             "Incomplete staging item left at {uri}. Inspect it before removing it. {problem}",
         ),
     };
@@ -161,6 +164,9 @@ fn remove_stage(
 ) -> Result<(), TransferError> {
     match stage.info(None) {
         Ok(_) => stage.delete_staging(created),
+        // The share refused to create the file, so there is none: its server
+        // says for certain what is not there.
+        Err(error) if place == StagingPlace::BesideOnShare && error.is_not_found() => Ok(()),
         Err(error) if is_discarded_device_stage(stage, place, &error) => Ok(()),
         Err(error) => Err(error),
     }
@@ -170,7 +176,24 @@ fn remove_stage(
 /// upload): the query answered "not found" and a listing of its folder
 /// confirms it.
 fn is_discarded_device_stage(stage: &dyn Node, place: StagingPlace, query_error: &TransferError) -> bool {
-    place == StagingPlace::Device && query_error.is_not_found() && confirmed_absent(stage)
+    place == StagingPlace::Device && already_removed(stage, query_error)
+}
+
+/// True when removing `stage` failed with `error` but the stage is gone
+/// anyway, so nothing was left behind. The "not found" can name an item
+/// inside a staging folder that another program removed first, so the
+/// stage itself must be missing: locally or on a network, a query of it
+/// says so. On a device (XFER-022) that answer can be false, so a listing
+/// of the stage's folder must confirm it, as for the engine's own staging.
+pub(crate) fn already_removed(stage: &dyn Node, error: &TransferError) -> bool {
+    if !error.is_not_found() {
+        return false;
+    }
+    if stage.parent().is_some_and(|folder| folder.has_sibling_staging()) {
+        confirmed_absent(stage)
+    } else {
+        stage.info(None).is_err_and(|query| query.is_not_found())
+    }
 }
 
 /// XFER-022: `GVfs` MTP answers "not found" for an uncached path it failed

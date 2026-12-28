@@ -9,12 +9,15 @@
 
 use std::borrow::Cow;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use gio::prelude::FileExt;
 use percent_encoding::percent_encode;
 
+mod cloud;
 mod remote;
 
+use cloud::normalise_cloud_url;
 use remote::normalise_remote_url;
 pub use remote::without_user;
 
@@ -55,6 +58,9 @@ const MAX_DEVICE_AUTHORITY_CHARS: usize = 512;
 /// relative path, an invalid SMB server name or port, or a malformed device
 /// address.
 pub fn normalise_location(address: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
+    if is_canonical_file_uri(address) {
+        return Ok(address.to_owned());
+    }
     let address = python_strip(address);
     if address.is_empty() {
         return Err(LocationError::new(crate::i18n::gettext(
@@ -84,8 +90,54 @@ pub fn normalise_location(address: &str, base: Option<&str>, home: &Path) -> Res
     match LocationKind::from_scheme(&scheme) {
         LocationKind::Device => normalise_device_location(&address, &scheme),
         LocationKind::Remote => normalise_remote_url(&address),
+        LocationKind::Cloud => normalise_cloud_url(&address),
         LocationKind::Local | LocationKind::Smb | LocationKind::Other => normalise_url(&address),
     }
+}
+
+/// Whether `address` is a `file:` URI in its canonical form already, which
+/// [`normalise_location`] returns as it is: an absolute path without empty,
+/// `.` or `..` components, escaped exactly as Python's `quote` escapes it.
+/// Walks and scans normalise the address of every item, and nearly all of
+/// them are canonical, so this only looks at the bytes. When unsure it says
+/// no.
+fn is_canonical_file_uri(address: &str) -> bool {
+    let Some(path) = address.strip_prefix("file:///") else {
+        return false;
+    };
+    path.is_empty()
+        || path.split('/').all(is_canonical_component)
+            && (!path.contains('%') || percent_encoding::percent_decode_str(path).decode_utf8().is_ok())
+}
+
+/// Whether `component` is a path component as `quote` writes it. An escape
+/// must stand for a byte that needs one and is no control character; whether
+/// the bytes are UTF-8 is not checked.
+fn is_canonical_component(component: &str) -> bool {
+    if matches!(component, "" | "." | "..") {
+        return false;
+    }
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b'~');
+    let digit = |byte: Option<u8>| match byte? {
+        digit @ b'0'..=b'9' => Some(digit - b'0'),
+        digit @ b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    };
+    let mut bytes = component.bytes();
+    while let Some(byte) = bytes.next() {
+        if is_plain(byte) {
+            continue;
+        }
+        let escaped = (byte == b'%')
+            .then(|| Some(digit(bytes.next())? * 16 + digit(bytes.next())?))
+            .flatten();
+        let needs_escape =
+            escaped.is_some_and(|byte| byte > 0x1f && !matches!(byte, 0x7f | b'/') && !is_plain(byte));
+        if !needs_escape {
+            return false;
+        }
+    }
+    true
 }
 
 /// [`normalise_location`] without a base, relative to the user's home
@@ -107,7 +159,7 @@ pub fn file_uri(path: &Path) -> String {
     format!("file://{escaped}")
 }
 
-/// Normalises a network folder for Map network location: an SMB shared
+/// Normalises a network folder for Map network drive: an SMB shared
 /// folder (not a bare server such as `smb://nas/`), a folder on an SFTP,
 /// FTP or WebDAV server (its root included) or an NFS export.
 ///
@@ -121,7 +173,7 @@ pub fn require_share(address: &str) -> Result<String, LocationError> {
     let is_folder = match parts.kind() {
         LocationKind::Smb => parts.path_depth() > 0,
         LocationKind::Remote => parts.scheme != "nfs" || parts.path_depth() > 0,
-        LocationKind::Local | LocationKind::Device | LocationKind::Other => false,
+        LocationKind::Local | LocationKind::Device | LocationKind::Cloud | LocationKind::Other => false,
     };
     if !is_folder {
         return Err(LocationError::new(crate::i18n::gettext(
@@ -141,7 +193,7 @@ pub fn require_share(address: &str) -> Result<String, LocationError> {
 /// the device storage first for a whole SMB server or share or a device
 /// root.
 pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
-    let uri = normalise(uri)?;
+    let uri = normalise_item(uri)?;
     let parts = split_location(&uri)?;
     // Safety rule (`core.py::require_item_uri`): a whole server, share or
     // device is never renamed, moved, copied or trashed as if it were a
@@ -158,6 +210,13 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
              cannot be renamed, moved, copied or trashed here.",
         )));
     }
+    // A drive's root is the account, not an item on it.
+    if parts.is_cloud() && parts.path_depth() == 0 {
+        return Err(LocationError::new(crate::i18n::gettext(
+            "Open a folder on the drive first, then select files or folders inside it. The drive itself \
+             cannot be renamed, moved, copied or trashed here.",
+        )));
+    }
     if parts.is_device() && parts.path_depth() == 0 {
         return Err(LocationError::new(crate::i18n::gettext(
             "Open the device storage first, then select files or folders inside it. The device itself \
@@ -165,6 +224,127 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
         )));
     }
     Ok(uri)
+}
+
+/// [`normalise`] for the URI of an item that exists or is about to, as a
+/// listing or a copy names it, not as the user typed it: a name with a
+/// control character or bytes that are not UTF-8 keeps them
+/// ([`listed_item_uri`]). Every other address is normalised as typed.
+///
+/// # Errors
+///
+/// As [`normalise`].
+pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
+    if let Some(canonical) = plain_file_uri(uri) {
+        return Ok(canonical);
+    }
+    normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
+}
+
+/// [`normalise`] for the URI of a listed item that is to be kept, such as a
+/// pin: settings hold only addresses a user could have typed, so an item
+/// only [`normalise_item`] accepts is refused in words about its name
+/// rather than about its address.
+///
+/// # Errors
+///
+/// As [`normalise`], and that the name has characters that can't be read.
+pub fn normalise_kept(uri: &str) -> Result<String, LocationError> {
+    normalise(uri).map_err(|refusal| match listed_item_uri(uri) {
+        Some(_) => LocationError::new(crate::i18n::gettext(
+            "This name contains characters that can't be read. Rename it, then try again.",
+        )),
+        None => refusal,
+    })
+}
+
+/// [`normalise`] for the `file:` URI of an ordinary item, which only needs
+/// its escapes made canonical: every operation asks for each item it
+/// touches. `None` leaves every URI that needs more to [`normalise`]: one
+/// with a host, a query, a segment that is empty, `.` or `..`, or
+/// an escape of anything but a printable ASCII character.
+fn plain_file_uri(uri: &str) -> Option<String> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let path = uri.strip_prefix("file://")?.as_bytes();
+    if path.first() != Some(&b'/') {
+        return None;
+    }
+    let mut canonical = String::with_capacity(uri.len() + 16);
+    canonical.push_str("file://");
+    // The bytes of the segment so far, and whether all of them are dots.
+    let (mut length, mut only_dots) = (1, false);
+    let mut bytes = path.iter();
+    while let Some(&byte) = bytes.next() {
+        let byte = match byte {
+            b'/' => {
+                if length == 0 || (only_dots && length <= 2) {
+                    return None;
+                }
+                (length, only_dots) = (0, true);
+                canonical.push('/');
+                continue;
+            }
+            b'%' => {
+                let mut digit = || char::from(*bytes.next()?).to_digit(16);
+                let value = u8::try_from(digit()? * 16 + digit()?).ok()?;
+                // A slash or a dot changes what the segments are.
+                if !matches!(value, b' '..=b'~') || matches!(value, b'/' | b'.') {
+                    return None;
+                }
+                value
+            }
+            b'!'..=b'~' if !matches!(byte, b'?' | b'#') => byte,
+            _ => return None,
+        };
+        length += 1;
+        only_dots &= byte == b'.';
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b'~') {
+            canonical.push(char::from(byte));
+        } else {
+            canonical.push('%');
+            canonical.push(char::from(HEX[usize::from(byte >> 4)]));
+            canonical.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+    (length > 0 && !(only_dots && length <= 2)).then_some(canonical)
+}
+
+/// The canonical URI of an item another program named with a control
+/// character (a line break) or with bytes that are not UTF-8, which Linux
+/// allows in any name but `/` and NUL; `None` for any other URI.
+///
+/// [`normalise`] refuses such a name, as it must for an address the user
+/// types (`core.py`: `CONTROL.search(decoded)`), but an item already listed
+/// is no typed address: its URI comes from GIO, and Windows Explorer
+/// renames, copies and deletes every item it lists. The server, share or
+/// device part still goes through [`normalise`], and the path must be the
+/// absolute, already normal path GIO lists an item with (no `.` or `..`,
+/// no empty segment, no query or fragment), so nothing here can reach
+/// outside the item. No name holds a NUL or a slash, so an escaped one
+/// (`%00`, `%2F`) is refused too. The name keeps its exact bytes, escaped
+/// as [`normalise`] escapes every path.
+fn listed_item_uri(uri: &str) -> Option<String> {
+    let (scheme, rest) = uri.split_once("://")?;
+    let (authority, escaped_path) = rest.split_at(rest.find('/')?);
+    if escaped_path.contains(['?', '#']) || escaped_path.to_ascii_lowercase().contains("%2f") {
+        return None;
+    }
+    let path: Vec<u8> = percent_encoding::percent_decode_str(escaped_path).collect();
+    if path.contains(&0) {
+        return None;
+    }
+    let typed_would_be_refused = std::str::from_utf8(&path).map_or(true, has_control_character);
+    let segments = path[1..].split(|byte| *byte == b'/');
+    let is_listed_path = segments
+        .into_iter()
+        .all(|segment| !matches!(segment, b"" | b"." | b".."))
+        && !(scheme.eq_ignore_ascii_case("smb") && path.contains(&b'\\'));
+    if !typed_would_be_refused || !is_listed_path {
+        return None;
+    }
+    let root = normalise(&format!("{scheme}://{authority}/")).ok()?;
+    let root = root.strip_suffix('/')?;
+    Some(format!("{root}{}", percent_encode(&path, PYTHON_PATH_SAFE)))
 }
 
 /// True for an SMB server listing (`smb://host/`): it holds shares, not
@@ -209,9 +389,14 @@ fn is_windows_drive_path(address: &str) -> bool {
 /// An address without a scheme: `~`, an absolute path, or a path relative
 /// to `base` (SMB, device or local) or to `home`.
 fn normalise_plain_path(address: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
-    let expanded = expand_home(address, home);
+    let expanded = expand_home(address, home).map_or(Cow::Borrowed(address), |path| {
+        Cow::Owned(path.to_string_lossy().into_owned())
+    });
     if expanded.starts_with('/') {
         return local_path_uri(&expanded);
+    }
+    if let Some(joined) = base.and_then(|base| below_unreadable(base, &expanded)) {
+        return normalise_item(&joined);
     }
     if let Some(base) = base.filter(|base| is_remote_base(base)) {
         // Append the escaped relative path and validate the whole URI again.
@@ -228,22 +413,100 @@ fn normalise_plain_path(address: &str, base: Option<&str>, home: &Path) -> Resul
     local_path_uri(&join_path(&base_path, &expanded))
 }
 
-/// Expands `~` and `~/rest` like `str(home)` and `str(home / rest)`.
-fn expand_home(address: &str, home: &Path) -> String {
-    if address == "~" {
-        return home.to_string_lossy().into_owned();
+/// The address `typed`, a relative path, has below `base` when only a
+/// listing can name `base`, as one whose path is not UTF-8 or holds a line
+/// break: joined in the escaped form, which keeps the bytes of the folders
+/// around it. `None` for any other `base`.
+fn below_unreadable(base: &str, typed: &str) -> Option<String> {
+    let (scheme, rest) = base.split_once("://")?;
+    // Relative paths do not start in the Recycle Bin and other pages.
+    if scheme != "file" && !is_remote_base(base) {
+        return None;
     }
-    match address.strip_prefix("~/") {
-        Some(rest) => join_path(&home.to_string_lossy(), rest),
-        None => address.to_string(),
+    let (authority, path) = rest.split_at(rest.find('/')?);
+    if normalise(base).is_ok() || normalise_item(base).is_err() {
+        return None;
     }
+    let mut segments: Vec<Cow<'_, str>> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(Cow::Borrowed)
+        .collect();
+    for segment in typed.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            name => segments.push(Cow::Owned(quote_path(name))),
+        }
+    }
+    Some(format!("{scheme}://{authority}/{}", segments.join("/")))
+}
+
+/// What a field shows for the location `uri`, to be edited and read back
+/// with [`normalise_shown`]: a local path, else the address. A path that
+/// cannot be typed, as one that is not UTF-8 or holds a line break, shows as
+/// its escaped address, which names nothing else.
+pub fn field_text(uri: &str) -> String {
+    let path = normalise(uri)
+        .ok()
+        .and_then(|uri| gio::File::for_uri(&uri).path());
+    match path.as_deref().and_then(Path::to_str) {
+        Some(path) => path.to_owned(),
+        None => uri.to_owned(),
+    }
+}
+
+/// [`normalise_location`] for a field or an address bar that may hold the
+/// address of a listed item ([`field_text`]), which is taken as
+/// [`normalise_item`] takes it.
+///
+/// # Errors
+///
+/// As [`normalise_location`].
+pub fn normalise_shown(typed: &str, base: Option<&str>, home: &Path) -> Result<String, LocationError> {
+    normalise_location(typed, base, home).or_else(|refusal| {
+        let is_uri = typed.contains("://");
+        is_uri
+            .then(|| normalise_item(python_strip(typed)).ok())
+            .flatten()
+            .ok_or(refusal)
+    })
+}
+
+/// The path `~` or `~/rest` stands for, `home` or `home/rest`, like
+/// Python's `str(home)` and `str(home / rest)`; `None` for other text.
+fn expand_home(typed: &str, home: &Path) -> Option<PathBuf> {
+    if typed == "~" {
+        return Some(home.to_path_buf());
+    }
+    typed.strip_prefix("~/").map(|rest| home.join(rest))
+}
+
+/// The local path typed or pasted text names: a `file:` URI's path, `~`
+/// and `~/…` below the home folder, else the text itself, relative or
+/// absolute. `None` for a URI of another scheme, or a `file:` URI with no
+/// local path.
+pub fn typed_local_path(typed: &str) -> Option<PathBuf> {
+    if typed.starts_with("file:") {
+        return gio::File::for_uri(typed).path();
+    }
+    if typed.contains("://") {
+        return None;
+    }
+    Some(expand_home(typed, &gio::glib::home_dir()).unwrap_or_else(|| PathBuf::from(typed)))
 }
 
 /// True when relative paths should be appended to `base` as a URL: SMB
 /// and connected-device folders.
 fn is_remote_base(base: &str) -> bool {
     split_location(base).is_ok_and(|parts| {
-        parts.is_smb() || parts.is_remote() || parts.is_device() || parts.scheme == "admin"
+        parts.is_smb()
+            || parts.is_remote()
+            || parts.is_cloud()
+            || parts.is_device()
+            || parts.scheme == "admin"
     })
 }
 
@@ -391,12 +654,16 @@ fn normalise_device_location(address: &str, scheme: &str) -> Result<String, Loca
     Ok(format!("{scheme}://{}{}", device.authority, quote_path(&path)))
 }
 
-/// Rejects over-long identifiers, credentials, escapes, whitespace,
-/// controls and brackets other than one enclosing pair.
+/// Rejects over-long identifiers, credentials, whitespace, controls,
+/// brackets other than one enclosing pair, and escapes other than those
+/// `GVfs` writes for the punctuation in a device's serial number, such as
+/// `%3A` for the colons of a phone that has none and is named after its USB
+/// port.
 fn check_device_authority(authority: &str) -> Result<(), LocationError> {
     let is_too_long = authority.chars().count() > MAX_DEVICE_AUTHORITY_CHARS;
     // `@` would carry credentials (SAFE-010).
-    let has_forbidden_character = authority.contains(['@', '%'])
+    let has_forbidden_character = authority.contains('@')
+        || !has_only_serial_escapes(authority)
         || contains_python_space(authority)
         || has_control_character(authority);
     let has_stray_bracket = authority.contains(['[', ']']) && !is_one_bracketed_identifier(authority);
@@ -406,6 +673,16 @@ fn check_device_authority(authority: &str) -> Result<(), LocationError> {
         )));
     }
     Ok(())
+}
+
+/// Whether every `%` of `authority` starts an escape for punctuation that a
+/// serial number may hold and an address has no use for (`udev` allows
+/// `#+-.:=@_` there).
+fn has_only_serial_escapes(authority: &str) -> bool {
+    authority.split('%').skip(1).all(|after| {
+        let escape = after.get(..2).map(str::to_ascii_uppercase);
+        matches!(escape.as_deref(), Some("23" | "2B" | "3A" | "3D"))
+    })
 }
 
 /// `[usb:001,002]`: one `[` at the start, one `]` at the end, none inside.
@@ -427,6 +704,41 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    /// The short way to a canonical item URI gives what the full rules give,
+    /// for every escape and character in every place, or leaves it to them.
+    #[test]
+    fn a_plain_file_uri_is_what_the_full_rules_make_of_it() {
+        let mut pieces: Vec<String> = (0..=255_u8).map(|byte| format!("%{byte:02x}")).collect();
+        pieces.extend((0..=255_u8).map(|byte| format!("%{byte:02X}")));
+        pieces.extend((1..=127_u8).map(|byte| char::from(byte).to_string()));
+        pieces.extend(
+            [
+                "", ".", "..", "...", ".a", "a.", "%", "%z", "%4", "é", "//", "a/../b",
+            ]
+            .map(String::from),
+        );
+        let mut taken = 0;
+        for piece in &pieces {
+            for uri in [
+                format!("file:///home/a{piece}b/c"),
+                format!("file:///home/{piece}/c"),
+                format!("file:///home/{piece}"),
+                format!("file:///{piece}"),
+                format!("file://{piece}/home"),
+            ] {
+                if let Some(plain) = plain_file_uri(&uri) {
+                    assert_eq!(normalise(&uri), Ok(plain), "{uri}");
+                    taken += 1;
+                }
+            }
+        }
+        assert!(taken > 1000, "most are ordinary: {taken}");
+        assert_eq!(
+            plain_file_uri("file:///home/a%20(b)").as_deref(),
+            Some("file:///home/a%20%28b%29")
+        );
+    }
 
     fn home() -> PathBuf {
         PathBuf::from("/home/test")
@@ -472,6 +784,80 @@ mod tests {
         assert_eq!(canonical("~user").as_deref(), Ok("file:///home/test/~user"));
     }
 
+    /// A relative path typed in a folder whose name is not UTF-8 keeps the
+    /// folder's bytes, on this computer and on a share, and leads out of it
+    /// again.
+    ///
+    /// parity: NAV-037
+    #[test]
+    fn a_relative_path_keeps_the_bytes_of_an_unreadable_base() {
+        let home = Path::new("/home/test");
+        for (base, typed, expected) in [
+            ("file:///tmp/Fold%E9r", "child", "file:///tmp/Fold%E9r/child"),
+            (
+                "file:///tmp/Fold%E9r",
+                "./a b/caf\u{e9}%/",
+                "file:///tmp/Fold%E9r/a%20b/caf%C3%A9%25",
+            ),
+            ("file:///tmp/Fold%E9r/in", "../x", "file:///tmp/Fold%E9r/x"),
+            ("file:///tmp/Fold%E9r", "..", "file:///tmp"),
+            ("file:///Fold%E9r", "../..", "file:///"),
+            ("file:///tmp/Fold%E9r", "/etc", "file:///etc"),
+            ("file:///tmp/Fold%E9r", "~/x", "file:///home/test/x"),
+            (
+                "smb://nas/work/Fold%E9r",
+                "child",
+                "smb://nas/work/Fold%E9r/child",
+            ),
+            ("smb://nas/work/Fold%E9r", "../plans", "smb://nas/work/plans"),
+            ("trash:///Fold%E9r", "Docs", "file:///home/test/Docs"),
+            (
+                "smb://nas/work/two%0Alines",
+                "child",
+                "smb://nas/work/two%0Alines/child",
+            ),
+            ("smb://nas/work/two%0Alines", "..", "smb://nas/work"),
+            (
+                "file:///tmp/two%0Alines",
+                "child",
+                "file:///tmp/two%0Alines/child",
+            ),
+            (
+                "sftp://build/srv/Fold%E9r",
+                "a b",
+                "sftp://build/srv/Fold%E9r/a%20b",
+            ),
+        ] {
+            let resolved = normalise_location(typed, Some(base), home);
+            assert_eq!(resolved.as_deref(), Ok(expected), "{typed} in {base}");
+        }
+        let refused = normalise_location("a\nb", Some("file:///tmp/Fold%E9r"), home);
+        assert!(refused.is_err(), "a typed control character is still refused");
+    }
+
+    /// What a field shows for a folder reads back as that very folder, also
+    /// beside one really named with the replacement character, and with a
+    /// name added to it.
+    ///
+    /// parity: NAV-037
+    #[test]
+    fn a_field_reads_back_as_the_location_it_shows() {
+        let resolve = |text: &str| normalise_shown(text, None, Path::new("/home/test"));
+        for (uri, shown) in [
+            ("file:///tmp/a%20b", "/tmp/a b"),
+            ("file:///tmp/Fold%E9r", "file:///tmp/Fold%E9r"),
+            ("file:///tmp/Fold%EF%BF%BDr", "/tmp/Fold\u{fffd}r"),
+            ("file:///tmp/two%0Alines", "file:///tmp/two%0Alines"),
+            ("smb://nas/work/two%0Alines", "smb://nas/work/two%0Alines"),
+        ] {
+            assert_eq!(field_text(uri), shown);
+            assert_eq!(resolve(shown).as_deref(), Ok(uri));
+            let added = resolve(&format!("{shown}/New name.zip"));
+            assert_eq!(added, Ok(format!("{uri}/New%20name.zip")));
+        }
+        assert!(resolve("/tmp/two\nlines").is_err(), "typed text stays strict");
+    }
+
     /// parity: NAV-034
     #[test]
     fn relative_paths_join_the_right_base() {
@@ -502,6 +888,24 @@ mod tests {
             Ok("file:///home/test/Docs")
         );
         assert_eq!(resolve("Docs", "ox:pc").as_deref(), Ok("file:///home/test/Docs"));
+    }
+
+    /// Typed or pasted text names a local path: a `file:` URI's, `~/…`
+    /// below the home folder, or the text itself; another URI names none.
+    #[test]
+    fn typed_text_names_a_local_path() {
+        assert_eq!(expand_home("~", &home()), Some(home()));
+        assert_eq!(expand_home("~/Docs", &home()), Some(home().join("Docs")));
+        assert_eq!(expand_home("~user", &home()), None);
+        assert_eq!(
+            typed_local_path("file:///tmp/a%20b.txt"),
+            Some(PathBuf::from("/tmp/a b.txt"))
+        );
+        assert_eq!(
+            typed_local_path("Drafts/plan.txt"),
+            Some(PathBuf::from("Drafts/plan.txt"))
+        );
+        assert_eq!(typed_local_path("smb://nas/share"), None);
     }
 
     /// parity: NAV-034
@@ -722,5 +1126,47 @@ mod tests {
         ] {
             assert!(canonical(bad).is_err(), "{bad}");
         }
+    }
+
+    /// An item already listed keeps a name with a line break or bytes
+    /// that are not UTF-8, as another program made it: only a typed
+    /// address is refused for them. Its URI stays exactly as GIO wrote it,
+    /// a whole share is still no item, and a typed address with an escaped
+    /// control character is still refused.
+    ///
+    /// parity: OPS-035
+    #[test]
+    fn a_listed_item_keeps_a_name_with_a_line_break_or_bytes_that_are_not_utf8() {
+        for uri in [
+            "file:///tmp/ox-test/Line%0Abreak.txt",
+            "file:///tmp/ox-test/Caf%E9%20menu.txt",
+            "file:///tmp/ox-test/Tab%09folder/inner.txt",
+            "smb://nas/projects/Line%0Abreak.txt",
+            "sftp://build/srv/Caf%E9.txt",
+            "mtp://[usb:001,002]/Internal/Line%0Abreak.txt",
+        ] {
+            assert_eq!(require_item_uri(uri).as_deref(), Ok(uri), "{uri}");
+        }
+        assert_eq!(
+            require_item_uri("file:///tmp/ox-test/a%0ab").as_deref(),
+            Ok("file:///tmp/ox-test/a%0Ab"),
+            "escaped as Python escapes"
+        );
+        assert!(require_item_uri("smb://nas/a%0Ab").is_err(), "a whole share");
+        assert!(
+            require_item_uri("file:///tmp/../a%0Ab").is_err(),
+            "not a listed item's URI"
+        );
+        assert!(require_item_uri("file:///tmp/a%0Ab?x").is_err());
+        assert!(
+            require_item_uri("file:///tmp/ox-test/a%00b").is_err(),
+            "no name holds a NUL"
+        );
+        assert!(
+            require_item_uri("file:///tmp/ox-test/a%2F..%2Fb%0A").is_err(),
+            "no name holds a slash"
+        );
+        assert!(canonical("smb://nas/a%00b").is_err(), "a typed address");
+        assert!(canonical("file:///tmp/a%0Ab").is_err(), "a typed address");
     }
 }

@@ -6,7 +6,7 @@
 //! Tests run on GTK's test thread (`#[gtk::test]`), which owns the default
 //! main context, so waiting means iterating that context here.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, gio, glib, gsk};
 use ox_core::location::file_uri;
 use ox_core::places::FolderLocations;
 use ox_core::settings::{Settings, Theme};
@@ -25,8 +25,10 @@ use crate::application::AppAction;
 use crate::theme::Skin;
 use crate::window::BrowserWindow;
 
-/// How long a test waits for the window to settle before it fails.
-pub(crate) const WAIT_LIMIT: Duration = Duration::from_secs(8);
+/// How long a test waits for the window to settle before it fails. Only a
+/// failing test waits this long; a copy or a save flushed to the disk of a
+/// busy machine can take longer than ten seconds.
+pub(crate) const WAIT_LIMIT: Duration = Duration::from_secs(30);
 
 /// How often a waiting test checks its condition again.
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -60,7 +62,11 @@ impl TestProcess {
         super::test_opener::install();
         let display = gdk::Display::default()
             .expect("window tests run on a private display: use native/tools/check.py");
-        let skin = Skin::install(&display);
+        let skin = Skin::install(
+            &display,
+            ox_core::settings::Theme::default(),
+            ox_core::settings::Appearance::Light,
+        );
         Self { app, skin }
     }
 }
@@ -128,6 +134,23 @@ pub(crate) fn wait_for(duration: Duration) {
 
 pub(crate) use crate::window::widget_tree::descendants;
 
+/// The texts `widget` shows in labels and inscriptions, each with the
+/// widget that shows it, in tree order: a Details row's Name is a label,
+/// its date, type and size are inscriptions.
+pub(crate) fn shown_texts(widget: &impl IsA<gtk::Widget>) -> Vec<(gtk::Widget, String)> {
+    descendants::<gtk::Widget>(widget)
+        .into_iter()
+        .filter_map(|shown| {
+            let text = if let Some(label) = shown.downcast_ref::<gtk::Label>() {
+                label.text().to_string()
+            } else {
+                shown.downcast_ref::<gtk::Inscription>()?.text()?.to_string()
+            };
+            Some((shown, text))
+        })
+        .collect()
+}
+
 /// A folder tree in a temporary directory, deleted when dropped.
 #[derive(Debug)]
 pub(crate) struct Fixture {
@@ -157,6 +180,36 @@ impl Fixture {
         for name in ["Notes 10.txt", "Notes 2.txt", "Résumé.txt", ".private"] {
             fixture.write(name);
         }
+        fixture
+    }
+
+    /// "Example projects" as a person's folder looks: a Documents folder,
+    /// an MP3, an MP4, a PDF, a JPEG, an ODT, a ZIP and a 7z archive
+    /// (valid, if tiny, with their real signatures), names with spaces,
+    /// brackets, an accent, an emoji and a leading dash, and a 5 GB sparse
+    /// disk image that takes no room on the disk.
+    pub(crate) fn real_world() -> Self {
+        let fixture = Self::empty();
+        fs::create_dir(fixture.path("Documents")).expect("fixture subfolder");
+        let files: [(&str, &[u8]); 9] = [
+            ("Holiday song.mp3", b"ID3\x04\x00\x00\x00\x00\x00\x00synthetic"),
+            ("Beach clip.mp4", b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"),
+            ("Quarterly report.pdf", b"%PDF-1.4\n%%EOF\n"),
+            ("Sunset (2).jpg", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"),
+            ("Meeting notes.odt", b"PK\x03\x04synthetic"),
+            ("Résumé [final] 🙂.txt", b"Synthetic test data\n"),
+            ("-dash first.txt", b"Synthetic test data\n"),
+            // An empty 7z archive: its signature, version and header CRC.
+            ("Archive.7z", b"7z\xbc\xaf\x27\x1c\x00\x04\x8d\x9b\xd5\x0f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
+            // An empty ZIP archive: its end of central directory alone.
+            ("Photos.zip", b"PK\x05\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
+        ];
+        for (name, contents) in files {
+            fs::write(fixture.path(name), contents).expect("fixture file");
+        }
+        let big = fs::File::create(fixture.path("Backup disk.img")).expect("fixture file");
+        big.set_len(5 * 1024 * 1024 * 1024)
+            .expect("a sparse fixture file");
         fixture
     }
 
@@ -341,6 +394,18 @@ impl TestWindow {
             .expect("the window has the action");
     }
 
+    /// Opens the details pane, which a new window has closed, as Windows
+    /// 11 Explorer's; does nothing while it is switched on.
+    pub(crate) fn open_details_pane(&self) {
+        let state = self
+            .window
+            .lookup_action("details-pane")
+            .and_then(|action| action.state());
+        if state.and_then(|state| state.get::<bool>()) != Some(true) {
+            self.activate("details-pane", None);
+        }
+    }
+
     /// The string state of the window action `name`.
     pub(crate) fn action_state(&self, name: &str) -> Option<String> {
         let state = self.window.lookup_action(name)?.state()?;
@@ -352,10 +417,155 @@ impl TestWindow {
         wait_until(what, || !self.window.is_loading());
     }
 
+    /// Waits until every change of the settings is saved and the windows
+    /// have heard of it, which they do only after the file holds it. They
+    /// then show the settings as saved, so a choice a test makes before
+    /// that is shown as it was for a moment.
+    pub(crate) fn wait_for_saves(&self) {
+        wait_until("the settings to be saved", || !self.context.is_saving_settings());
+    }
+
     /// The directory of the window's settings file, for tests that change
     /// it as another process would.
     pub(crate) fn settings_directory(&self) -> &Path {
         self.settings_directory.path()
+    }
+
+    /// Turns Folder Options' "Remember each folder's view settings" off,
+    /// so every folder shares one view, saved in the keys the Python app
+    /// reads too, for tests of that mode.
+    pub(crate) fn share_one_view(&self) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                per_folder_views: Some(false),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("one view for every folder", || {
+            !self.context.settings_data().preferences.per_folder_views
+        });
+    }
+
+    /// Turns Settings' "Paste pictures as new files" on or off, as another
+    /// process would, and waits until the window reads it, for tests of that
+    /// switch (CLIP-015).
+    pub(crate) fn set_paste_pictures_as_files(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                paste_pictures_as_files: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("picture paste to follow the setting", || {
+            self.context.settings_data().preferences.paste_pictures_as_files == on
+        });
+    }
+
+    /// Turns Settings' "Press Space to quick-preview files" on or off, as
+    /// another process would, and waits until the window reads it.
+    pub(crate) fn set_space_quick_preview(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                space_quick_preview: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("Space to follow the setting", || {
+            self.context.settings_data().preferences.space_quick_preview == on
+        });
+    }
+
+    /// Turns Settings' "Show more items in the navigation pane" on or off,
+    /// as another process would, and waits until the window reads it
+    /// (SIDE-034).
+    pub(crate) fn set_more_navigation_pane_items(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                more_navigation_pane_items: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the navigation pane to follow the setting", || {
+            self.context
+                .settings_data()
+                .preferences
+                .more_navigation_pane_items
+                == on
+        });
+        settle();
+    }
+
+    /// Saves `update` to the settings file, as another process would, and
+    /// waits until the window follows it.
+    pub(crate) fn change_preferences(&self, update: &ox_core::settings::PreferencesUpdate) {
+        // Whatever is still being saved is part of what the window follows.
+        self.wait_for_saves();
+        let mut wanted = self.context.settings_data().preferences;
+        wanted.apply(update);
+        Settings::open(self.settings_directory())
+            .update_preferences(update)
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the window to follow the settings", || {
+            self.context.settings_data().preferences == wanted
+        });
+        settle();
+    }
+
+    /// Turns Settings' "Show more items in the tab menu" on or off, as
+    /// another process would, and waits until the window reads it
+    /// (TAB-060).
+    pub(crate) fn set_more_tab_menu_items(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                more_tab_menu_items: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the tab menu to follow the setting", || {
+            self.context.settings_data().preferences.more_tab_menu_items == on
+        });
+    }
+
+    /// Turns Settings' "Commands from other Linux file managers" on or
+    /// off, as another process would, and waits until the window reads it
+    /// (OPS-052, CMD-024).
+    pub(crate) fn set_linux_file_manager_commands(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                linux_file_manager_commands: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("the window to follow the setting", || {
+            self.context
+                .settings_data()
+                .preferences
+                .linux_file_manager_commands
+                == on
+        });
+    }
+
+    /// Turns Settings' "Also copy paths as text" on or off, as another process
+    /// would, and waits until the window reads it, for tests of that switch
+    /// (CLIP-004).
+    pub(crate) fn set_copy_paths_as_text(&self, on: bool) {
+        Settings::open(self.settings_directory())
+            .update_preferences(&ox_core::settings::PreferencesUpdate {
+                copy_paths_as_text: Some(on),
+                ..ox_core::settings::PreferencesUpdate::default()
+            })
+            .expect("the settings file takes the change");
+        self.context.reload_settings();
+        wait_until("paths as text to follow the setting", || {
+            self.context.settings_data().preferences.copy_paths_as_text == on
+        });
     }
 }
 
@@ -371,6 +581,18 @@ impl Drop for TestWindow {
             settle();
             thread::sleep(POLL_INTERVAL);
         }
+        // A dialog still shown over the window, as a failed test leaves
+        // its question, would outlive it and stay on the screen.
+        let dialogs: Vec<gtk::Window> = gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+            .filter(|dialog| {
+                dialog.is_visible() && dialog.transient_for().as_ref() == Some(self.window.upcast_ref())
+            })
+            .collect();
+        for dialog in &dialogs {
+            put_away(dialog);
+        }
         // `close()` does nothing for an unpresented window and can ask a
         // question for a presented one. Tests exercise those user-facing
         // requests explicitly; fixture teardown must always unregister it.
@@ -379,6 +601,19 @@ impl Drop for TestWindow {
         // directory that is about to be deleted.
         self.context.search_cache().shut_down();
         settle();
+    }
+}
+
+/// Takes `window`, left shown by a test, off the screen. The app's own
+/// dialogs and browser windows are destroyed, as their code does; any
+/// other window is only hidden, as its owner may destroy it or answer for
+/// it later: GTK's `AlertDialog` does both with its window, so destroying
+/// or closing it here would do either twice.
+pub(crate) fn put_away(window: &gtk::Window) {
+    if window.is::<crate::dialog::Dialog>() || window.is::<BrowserWindow>() {
+        window.destroy();
+    } else {
+        window.set_visible(false);
     }
 }
 
@@ -451,6 +686,17 @@ fn capture_directory() -> Option<PathBuf> {
     Some(directory)
 }
 
+/// The themes a test draws only for its pictures: both while pictures are
+/// taken, and otherwise only the light one, as the second would repeat the
+/// test without checking anything more.
+pub(crate) fn captured_themes() -> &'static [&'static str] {
+    if std::env::var_os("OX_NATIVE_CAPTURE_DIR").is_some() {
+        &["light", "dark"]
+    } else {
+        &["light"]
+    }
+}
+
 /// Saves a PNG of `window` into `$OX_NATIVE_CAPTURE_DIR`, when set, for
 /// visual review of the layout.
 pub(crate) fn capture(window: &BrowserWindow, filename: &str) {
@@ -465,6 +711,21 @@ pub(crate) fn capture(window: &BrowserWindow, filename: &str) {
     });
 }
 
+/// Saves a PNG of `window` with its open menus drawn over it into
+/// `$OX_NATIVE_CAPTURE_DIR`, when set, as the snapshot hook draws them.
+pub(crate) fn capture_with_menus(window: &BrowserWindow, filename: &str) {
+    let Some(directory) = capture_directory() else {
+        return;
+    };
+    // A menu fades and slides in as it opens.
+    wait_for(crate::window::MENU_OPENING_MOTION);
+    wait_for_frames(window, CAPTURE_SETTLE_FRAMES);
+    let path = directory.join(filename);
+    wait_until("the window to be saved", || {
+        crate::snapshot::save_png_with_menus(window.upcast_ref(), &path).is_ok()
+    });
+}
+
 /// Saves a PNG of the open `popover` into `$OX_NATIVE_CAPTURE_DIR`, when
 /// set. A popover is a surface of its own, which a window capture leaves
 /// out.
@@ -472,6 +733,8 @@ pub(crate) fn capture_popover(window: &BrowserWindow, popover: &gtk::Popover, fi
     let Some(directory) = capture_directory() else {
         return;
     };
+    // A menu fades and slides in as it opens.
+    wait_for(crate::window::MENU_OPENING_MOTION);
     wait_for_frames(window, CAPTURE_SETTLE_FRAMES);
     crate::snapshot::render_png(popover, None, &directory.join(filename))
         .expect("an open popover is drawn and the capture directory is writable");
@@ -493,6 +756,23 @@ pub(crate) fn capture_dialog(dialog: &impl IsA<gtk::Window>, filename: &str) {
     });
 }
 
+/// Saves `window` in the light and then the dark theme, as
+/// `<stem>-light.png` and `<stem>-dark.png`, into
+/// `$OX_NATIVE_CAPTURE_DIR`, when set, for review of both palettes; the
+/// theme chosen before is kept.
+pub(crate) fn capture_in_both_themes(window: &impl IsA<gtk::Window>, stem: &str) {
+    if capture_directory().is_none() {
+        return;
+    }
+    let _theme = ThemeGuard::keep();
+    for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        skin().set_theme(theme);
+        // Buttons fade to the new palette's colours.
+        wait_for(Duration::from_millis(600));
+        capture_dialog(window, &format!("{stem}-{name}.png"));
+    }
+}
+
 /// Waits until `window` has drawn `count` frames, so a capture shows the
 /// finished layout.
 pub(crate) fn wait_for_frames(window: &impl IsA<gtk::Widget>, count: u32) {
@@ -507,6 +787,43 @@ pub(crate) fn wait_for_frames(window: &impl IsA<gtk::Widget>, count: u32) {
         }
     });
     wait_until("the window to draw", || frames.get() >= count);
+}
+
+/// What `window` draws now, from its outer edge, at the `size` asked for its
+/// paintable. A window asked to resize has nothing to draw until its next
+/// frame lays it out, so that frame is waited for: measure widgets after
+/// this, not before.
+pub(crate) fn drawn_window(
+    window: &impl IsA<gtk::Widget>,
+    size: impl Fn(&gtk::WidgetPaintable) -> (f64, f64),
+) -> gsk::RenderNode {
+    let paintable = gtk::WidgetPaintable::new(Some(window));
+    let drawn = RefCell::new(None);
+    wait_until("the window to be drawable", || {
+        let snapshot = gtk::Snapshot::new();
+        let (width, height) = size(&paintable);
+        paintable.snapshot(&snapshot, width, height);
+        drawn.replace(snapshot.to_node());
+        drawn.borrow().is_some()
+    });
+    drawn.take().expect("the window was drawn")
+}
+
+/// `label` as it reads, without the underscore that marks a control's
+/// access key (`_Read-only` reads "Read-only"; `__` is one underscore).
+pub(crate) fn without_mnemonic(label: &str) -> String {
+    let mut text = String::with_capacity(label.len());
+    let mut characters = label.chars();
+    while let Some(character) = characters.next() {
+        if character == '_' {
+            if let Some(next) = characters.next() {
+                text.push(next);
+            }
+        } else {
+            text.push(character);
+        }
+    }
+    text
 }
 
 #[cfg(test)]

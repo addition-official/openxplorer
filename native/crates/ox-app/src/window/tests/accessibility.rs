@@ -20,11 +20,12 @@ use crate::folder_view::column_widths;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::resizer_control::ResizerControl;
 use crate::test_support::harness::{
-    application, descendants, skin, wait_for_frames, wait_until, Fixture, TestWindow,
+    application, descendants, skin, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
 };
 use crate::text_size::TextSize;
 use crate::theme::desktop_text::{DesktopText, DesktopTextWatch};
 use crate::window::focus_regions::Region;
+use crate::window::window_action::WindowAction;
 use crate::window::ButtonStyle;
 
 /// Emits `key` with `modifiers` on the key controller of `widget`;
@@ -88,12 +89,12 @@ fn the_file_list_its_items_and_every_icon_button_are_named() {
         gtk::AccessibleRole::Status,
         "a live region"
     );
+    // Buttons that sort: GTK's column-header role reaches no screen
+    // reader as one (tests/screen_reader.rs).
     let titles = crate::folder_view::column_titles::title_buttons(&details);
     let roles: Vec<gtk::AccessibleRole> = titles.iter().map(AccessibleExt::accessible_role).collect();
     assert!(
-        roles
-            .iter()
-            .all(|role| *role == gtk::AccessibleRole::ColumnHeader),
+        roles.iter().all(|role| *role == gtk::AccessibleRole::Button),
         "{roles:?}"
     );
     let resizers = descendants::<ResizerControl>(&details);
@@ -152,12 +153,13 @@ fn the_file_list_is_one_tab_stop_that_focuses_the_item_itself() {
 fn f6_moves_focus_round_the_regions_and_back_to_the_same_item() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    test.open_details_pane();
     test.window.folder_pane().focus_view();
     let item = test.window.folder_pane().focused_position();
     let selected = test.window.folder_pane().model().selected_items().len();
 
     let mut visited = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..8 {
         visited.push(
             test.window
                 .focus_next_region(false)
@@ -169,6 +171,7 @@ fn f6_moves_focus_round_the_regions_and_back_to_the_same_item() {
         visited,
         [
             Region::Details,
+            Region::StatusBar,
             Region::Tabs,
             Region::Address,
             Region::Search,
@@ -184,6 +187,212 @@ fn f6_moves_focus_round_the_regions_and_back_to_the_same_item() {
     );
     assert_eq!(test.window.focus_next_region(true), Some(Region::Sidebar));
     assert_eq!(test.window.folder_pane().model().selected_items().len(), selected);
+}
+
+/// Saves "F6 moves like Windows" `on` and waits for the window to read it.
+fn choose_f6_like_windows(test: &TestWindow, on: bool) {
+    let update = ox_core::settings::PreferencesUpdate {
+        f6_like_windows: Some(on),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the choice");
+    test.context.reload_settings();
+    wait_until("the window to read the choice", || {
+        test.context.settings_data().preferences.f6_like_windows == on
+    });
+}
+
+/// A window with the Details pane shown and the keyboard on its file
+/// list, with the real pointer resting on its edge (the keyboard follows
+/// the pointer on the private display), split in two when `split`.
+fn window_for_real_f6(fixture: &Fixture, split: bool) -> (TestWindow, crate::test_support::pointer::Pointer) {
+    use crate::test_support::pointer::{screen_point, Pointer};
+    // Before the window opens, which a new pointer would put away.
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    test.open_details_pane();
+    if split {
+        test.activate("split-view", None);
+    }
+    test.window.present();
+    wait_for_frames(&test.window, 3);
+    let (x, y) = screen_point(&mut pointer, &test.window, (4.0, 4.0), (8, 8));
+    pointer.move_to(x, y);
+    wait_until("the window to have the keyboard", || test.window.is_active());
+    test.window
+        .pane_on(crate::window::session::PaneSide::Start)
+        .focus_view();
+    wait_until("the keyboard on the file list", || {
+        test.window.focused_region() == Some(Region::Files)
+    });
+    (test, pointer)
+}
+
+/// The regions `presses` real F6 presses visit, one after the other
+/// (Shift+F6 when `backward`).
+fn regions_after_real_f6(
+    test: &TestWindow,
+    pointer: &mut crate::test_support::pointer::Pointer,
+    presses: usize,
+    backward: bool,
+) -> Vec<Region> {
+    let mut visited = Vec::new();
+    for _ in 0..presses {
+        let before = test.window.focused_region();
+        if backward {
+            pointer.hold_key(gdk::Key::Shift_L);
+        }
+        pointer.tap_key(gdk::Key::F6);
+        if backward {
+            pointer.let_go_key(gdk::Key::Shift_L);
+        }
+        wait_until("F6 to move the keyboard", || {
+            test.window.focused_region().is_some() && test.window.focused_region() != before
+        });
+        visited.push(test.window.focused_region().expect("a region has the keyboard"));
+    }
+    visited
+}
+
+/// As it comes ("F6 moves like Windows" off), real F6 presses keep the
+/// app's own cycle (ACC-015): the address bar, search box and command bar
+/// are F6 stops between the tabs and the navigation pane.
+///
+/// parity: ACC-015
+#[gtk::test]
+fn real_f6_visits_the_address_bar_search_and_command_bar_as_it_comes() {
+    let fixture = Fixture::standard();
+    let (test, mut pointer) = window_for_real_f6(&fixture, false);
+    assert!(!test.context.settings_data().preferences.f6_like_windows);
+    assert_eq!(
+        regions_after_real_f6(&test, &mut pointer, 8, false),
+        [
+            Region::Details,
+            Region::StatusBar,
+            Region::Tabs,
+            Region::Address,
+            Region::Search,
+            Region::Commands,
+            Region::Sidebar,
+            Region::Files
+        ]
+    );
+}
+
+/// With "F6 moves like Windows" on, real F6 presses visit only the
+/// regions Microsoft lists for Windows 11's F6 ("Tabs", "Navigation
+/// pane", "Content pane", "Details pane (if shown)", "Status bar"; "Use a
+/// screen reader to explore and navigate File Explorer in Windows"), each
+/// pane of a split tab, and Shift+F6 goes back the same way. Tab from the
+/// tabs still reaches the address bar, search box and command bar, and
+/// F6 from the address bar goes on to the navigation pane.
+///
+/// parity: ACC-015
+#[gtk::test]
+fn real_f6_like_windows_leaves_the_address_bar_search_and_command_bar_to_tab() {
+    let fixture = Fixture::standard();
+    let (test, mut pointer) = window_for_real_f6(&fixture, true);
+    choose_f6_like_windows(&test, true);
+    assert_eq!(
+        regions_after_real_f6(&test, &mut pointer, 6, false),
+        [
+            Region::EndPane,
+            Region::Details,
+            Region::StatusBar,
+            Region::Tabs,
+            Region::Sidebar,
+            Region::Files
+        ]
+    );
+    assert_eq!(
+        regions_after_real_f6(&test, &mut pointer, 5, true),
+        [
+            Region::Sidebar,
+            Region::Tabs,
+            Region::StatusBar,
+            Region::Details,
+            Region::EndPane
+        ]
+    );
+
+    // Tab from the tab in front goes on, past the tab's buttons, to the
+    // address bar, the search box and the command bar.
+    regions_after_real_f6(&test, &mut pointer, 3, false);
+    assert_eq!(test.window.focused_region(), Some(Region::Tabs));
+    let mut reached = Vec::new();
+    for _ in 0..30 {
+        pointer.tap_key(gdk::Key::Tab);
+        wait_for(std::time::Duration::from_millis(50));
+        let region = test.window.focused_region();
+        if let Some(region) = region.filter(|region| reached.last() != Some(region)) {
+            reached.push(region);
+        }
+        if region == Some(Region::Commands) {
+            break;
+        }
+    }
+    assert_eq!(
+        reached
+            .iter()
+            .filter(|region| matches!(region, Region::Address | Region::Search | Region::Commands))
+            .copied()
+            .collect::<Vec<_>>(),
+        [Region::Address, Region::Search, Region::Commands],
+        "Tab reaches them in order: {reached:?}"
+    );
+
+    // From the address bar, F6 goes on to the navigation pane.
+    pointer.hold_key(gdk::Key::Alt_L);
+    pointer.tap_key(gdk::Key::d);
+    pointer.let_go_key(gdk::Key::Alt_L);
+    wait_until("Alt+D to edit the address", || {
+        test.window.focused_region() == Some(Region::Address)
+    });
+    assert_eq!(
+        regions_after_real_f6(&test, &mut pointer, 1, false),
+        [Region::Sidebar]
+    );
+
+    // Turned off again, F6 takes the address bar back into its cycle.
+    choose_f6_like_windows(&test, false);
+    assert_eq!(
+        regions_after_real_f6(&test, &mut pointer, 1, true),
+        [Region::Commands]
+    );
+}
+
+/// F6 into the tab row puts the keyboard on the tab in front, not on the
+/// first tab's close button, so the Menu key and Shift+F10 open the menu
+/// of the tab shown. Windows 11 includes the tab row in F6's cycle and
+/// moves along it with the arrow keys (blogs.windows.com, Windows 11
+/// Insider Preview Build 22621.290).
+///
+/// parity: ACC-015, TAB-012
+#[gtk::test]
+fn f6_into_the_tab_row_focuses_the_tab_in_front() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window
+        .add_tab(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("the second tab");
+    wait_for_frames(&test.window, 3);
+    test.window.folder_pane().focus_view();
+
+    let mut region = None;
+    for _ in 0..8 {
+        region = test.window.focus_next_region(false);
+        if region == Some(Region::Tabs) {
+            break;
+        }
+    }
+    let focus = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a tab has focus");
+    let front = test.window.tab_strip().tab_list().last_child().expect("two tabs");
+
+    assert_eq!(region, Some(Region::Tabs));
+    assert_eq!(focus, front, "the tab in front, not a close button");
 }
 
 /// parity: ACC-004
@@ -330,7 +539,8 @@ fn column_titles_sort_and_resize_from_the_keyboard() {
     let test = TestWindow::open(&fixture.uri());
     let details = test.window.folder_pane().details();
     let titles = crate::folder_view::column_titles::title_buttons(details.column_view());
-    let type_index = SortColumn::ALL
+    let type_index = details
+        .column_order()
         .iter()
         .position(|column| *column == SortColumn::Type);
     let type_title = &titles[type_index.expect("a Type title")];
@@ -360,9 +570,78 @@ fn column_titles_sort_and_resize_from_the_keyboard() {
     assert_eq!(details.sort_order().direction, SortDirection::Descending);
 }
 
+/// What a screen reader hears matches what the window shows: the Details
+/// button is named, the search box is named "Search <folder>" as it reads,
+/// a tab is described by its location (not its close button's "Close
+/// tab"), the row of column titles is named once, the title that shows
+/// "Date modified" sorts by Date modified, and the rows are named as the
+/// list shows them, without a hidden extension.
+///
+/// parity: ACC-001, ACC-002
+#[gtk::test]
+fn screen_readers_hear_what_the_window_shows() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let details_button = descendants::<gtk::ToggleButton>(&test.window)
+        .into_iter()
+        .find(|button| button.has_css_class("details-toggle"))
+        .expect("the Details button");
+    assert!(
+        gtk::test_accessible_has_property(&details_button, gtk::AccessibleProperty::Label),
+        "the Details button has a name"
+    );
+    let placeholder = test
+        .window
+        .search_box()
+        .entry()
+        .placeholder_text()
+        .unwrap_or_default();
+    assert!(placeholder.starts_with("Search "), "{placeholder}");
+    assert_eq!(test.window.search_box().accessible_name(), placeholder);
+
+    let tabs: Vec<gtk::Widget> = descendants::<gtk::Widget>(&test.window)
+        .into_iter()
+        .filter(|widget| widget.accessible_role() == gtk::AccessibleRole::Tab)
+        .collect();
+    assert!(!tabs.is_empty(), "a tab is drawn");
+    for tab in &tabs {
+        assert!(
+            gtk::test_accessible_has_property(tab, gtk::AccessibleProperty::Description),
+            "a tab is described by its location"
+        );
+    }
+
+    let details = test.window.folder_pane().details();
+    let header = details.header().expect("the column titles");
+    assert!(gtk::test_accessible_has_property(
+        &header,
+        gtk::AccessibleProperty::Label
+    ));
+    let titles = crate::folder_view::column_titles::title_buttons(details.column_view());
+    let modified = titles
+        .iter()
+        .find(|title| {
+            title.is_visible()
+                && descendants::<gtk::Label>(*title)
+                    .iter()
+                    .any(|label| label.text() == "Date modified")
+        })
+        .expect("a title that shows Date modified");
+    assert!(press_on(modified, gdk::Key::Return, gdk::ModifierType::empty()));
+    assert_eq!(details.sort_order().column, SortColumn::Modified);
+
+    let owners = test.window.folder_pane().owners();
+    wait_until("the rows are named", || {
+        let names = owners.detail_row_names();
+        names.iter().any(|name| name == "Résumé") && !names.iter().any(|name| name == "Résumé.txt")
+    });
+}
+
 /// Every motion in the skin is a CSS transition or animation, which GTK
-/// skips while the desktop turns animations off; the app never turns them
-/// back on.
+/// skips while the desktop turns animations off, and the only motion drawn
+/// frame by frame, tabs sliding aside for a dragged tab, reads the same
+/// setting and puts the tabs in place at once; the app never turns
+/// animations back on.
 ///
 /// parity: ACC-010
 #[gtk::test]
@@ -380,13 +659,16 @@ fn animations_stay_off_when_the_desktop_turns_them_off() {
     assert_eq!(
         frame_driven_motion(),
         Vec::<String>::new(),
-        "only the snapshot hook and the tests draw frame by frame"
+        "only motion that follows the desktop's animation setting draws frame by frame"
     );
 }
 
-/// The app's source files, outside the snapshot hook and the test
-/// support, that move something frame by frame, which GTK's animation
-/// setting would not stop.
+/// The app's source files that move something frame by frame without
+/// reading GTK's animation setting (`gtk-enable-animations`), which would
+/// then not stop them. The snapshot hook, the test support, the ⓘ bubble
+/// of Settings, which waits for the page to stop scrolling, and the folder
+/// pane, which waits for its list to be laid out, follow the frames
+/// without moving anything.
 fn frame_driven_motion() -> Vec<String> {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut folders = vec![source];
@@ -395,7 +677,8 @@ fn frame_driven_motion() -> Vec<String> {
         for entry in std::fs::read_dir(&folder).expect("the source folder").flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if !path.ends_with("test_support") {
+                // Tests may watch frames: they draw nothing.
+                if !path.ends_with("test_support") && !path.ends_with("tests") {
                     folders.push(path);
                 }
                 continue;
@@ -406,7 +689,14 @@ fn frame_driven_motion() -> Vec<String> {
             let moves = ["add_tick_callback", "TimedAnimation", "SpringAnimation"]
                 .iter()
                 .any(|call| text.contains(call));
-            if moves && !path.ends_with("snapshot.rs") && !path.ends_with("accessibility.rs") {
+            let follows_the_setting = text.contains("is_gtk_enable_animations");
+            if moves
+                && !follows_the_setting
+                && !path.ends_with("snapshot.rs")
+                && !path.ends_with("settings_page/info_bubble.rs")
+                && !path.ends_with("window/folder_pane.rs")
+                && !path.ends_with("accessibility.rs")
+            {
                 found.push(path.display().to_string());
             }
         }
@@ -457,6 +747,162 @@ fn large_text_grows_rows_and_dialogs_still_fit_800_by_600() {
     assert!(dialog_height <= 600, "{dialog_height} pixels high");
 }
 
+/// At 200% text, the columns nobody resized and the navigation pane at
+/// its default width grow with the text, so dates, types and folder names
+/// are not cut short; back at 100% they return to their default widths.
+/// A width the user dragged grows with the text too, as Windows grows it.
+///
+/// parity: ACC-012, VIEW-028
+#[gtk::test]
+fn large_text_widens_default_columns_and_the_navigation_pane() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1800, 900);
+    wait_for_frames(&test.window, 3);
+    let skin = skin();
+    let before = skin.text_size();
+    let details = test.window.folder_pane().details();
+    let width_of = |column: SortColumn| details.column(column).expect("a column").fixed_width();
+    let widths = || {
+        (
+            width_of(SortColumn::Modified),
+            width_of(SortColumn::Type),
+            test.window.workspace().position(),
+        )
+    };
+    assert_eq!(widths(), (176, 135, 210), "the 100% defaults");
+
+    skin.set_text_size(TextSize::from_percent(200));
+    wait_for_frames(&test.window, 3);
+    let large = widths();
+    // Name, which fills the rest, keeps room for names: the list scrolls
+    // sideways instead.
+    let header = details.header().expect("the column titles");
+    let name_title = header.first_child().expect("Name's title");
+    let name_room = name_title.width_request();
+    let header_width = header.width();
+    skin.set_text_size(TextSize::from_percent(100));
+    wait_for_frames(&test.window, 3);
+    let back = widths();
+    details
+        .column(SortColumn::Type)
+        .expect("Type")
+        .set_fixed_width(150);
+    // Size widened to 250 pixels, and its 14-pixel end gutter.
+    details
+        .column(SortColumn::Size)
+        .expect("Size")
+        .set_fixed_width(264);
+    skin.set_text_size(TextSize::from_percent(200));
+    wait_for_frames(&test.window, 3);
+    let dragged = width_of(SortColumn::Type);
+    let size_dragged = width_of(SortColumn::Size);
+    skin.set_text_size(before);
+
+    assert_eq!(large, (282, 270, 420), "twice the text, wider columns and pane");
+    assert_eq!(name_room, 280, "Name keeps room for names");
+    assert!(
+        header_width >= 280 + 282 + 270,
+        "the list scrolls sideways: {header_width}"
+    );
+    assert_eq!(back, (176, 135, 210));
+    assert_eq!(
+        dragged, 300,
+        "a width the user chose grows with the text, as in Windows"
+    );
+    assert_eq!(
+        size_dragged,
+        500 + 14,
+        "Size's too, as when a window opens at that text size"
+    );
+}
+
+/// A folder opened at 200% text starts with the wide defaults; Ctrl+0
+/// then brings every column nobody resized, Size included, back to its
+/// 100% default, not only those that were already open when the text
+/// grew.
+///
+/// parity: ACC-012, VIEW-028
+#[gtk::test]
+fn columns_of_a_folder_opened_at_large_text_shrink_after_ctrl_0() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1800, 900);
+    wait_for_frames(&test.window, 3);
+    let skin = skin();
+    let before = skin.text_size();
+    let details = test.window.folder_pane().details();
+    let width_of = |column: SortColumn| details.column(column).expect("a column").fixed_width();
+    let widths = || [SortColumn::Modified, SortColumn::Type, SortColumn::Size].map(width_of);
+    let normal = widths();
+
+    skin.set_text_size(TextSize::from_percent(200));
+    wait_for_frames(&test.window, 3);
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("Documents");
+    test.wait_for_listing("Documents");
+    wait_for_frames(&test.window, 3);
+    let large = widths();
+    test.activate(WindowAction::TextSize(crate::text_size::Step::Reset).name(), None);
+    wait_for_frames(&test.window, 3);
+    let back = widths();
+    skin.set_text_size(before);
+
+    assert!(
+        large[0] > normal[0] && large[1] > normal[1],
+        "{large:?} after {normal:?}"
+    );
+    assert!(
+        large[2] > normal[2],
+        "Size holds its larger text: {large:?} after {normal:?}"
+    );
+    assert_eq!(back, normal, "back at the 100% defaults");
+}
+
+/// A window that opens with 200% text already chosen starts with the
+/// navigation pane and the columns nobody resized at their widths for
+/// that text, not at the 100% defaults until the text size next changes.
+///
+/// parity: ACC-012, VIEW-028
+#[gtk::test]
+fn a_window_opened_at_large_text_starts_with_wide_defaults() {
+    let skin = crate::theme::Skin::detached();
+    skin.set_text_size(TextSize::from_percent(200));
+    let fixture = Fixture::standard();
+    let test = TestWindow::open_with_skin(&fixture.uri(), &skin);
+    wait_for_frames(&test.window, 3);
+    let details = test.window.folder_pane().details();
+    let width_of = |column: SortColumn| details.column(column).expect("a column").fixed_width();
+
+    assert_eq!(test.window.workspace().position(), 420, "the navigation pane");
+    assert_eq!(width_of(SortColumn::Modified), 282);
+    assert_eq!(width_of(SortColumn::Type), 270);
+}
+
+/// In a window too narrow for the navigation pane's 200% default, the pane
+/// stops where the folder pane keeps its room, and still returns to 210
+/// pixels at 100% text: it was at its default, cut short.
+///
+/// parity: ACC-012
+#[gtk::test]
+fn a_navigation_pane_cut_short_at_large_text_returns_to_210() {
+    let skin = crate::theme::Skin::detached();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open_with_skin(&fixture.uri(), &skin);
+    test.window.set_default_size(640, 700);
+    wait_for_frames(&test.window, 3);
+
+    skin.set_text_size(TextSize::from_percent(200));
+    wait_for_frames(&test.window, 3);
+    let large = test.window.workspace().position();
+    skin.set_text_size(TextSize::from_percent(100));
+    wait_for_frames(&test.window, 3);
+
+    assert!((211..420).contains(&large), "cut short at 200%: {large}");
+    assert_eq!(test.window.workspace().position(), 210);
+}
+
 /// The desktop's text scaling (GTK's font resolution) grows the rows on
 /// top of the app's own text size. The test follows the display's
 /// settings as the application does at startup.
@@ -502,8 +948,120 @@ fn menus_open_their_items_from_the_keyboard() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let sort = super::support::menu_button_with_class(&test, "sort-command");
-    let menu = app_menu(&sort);
-    let rows = descendants::<gtk::ListBoxRow>(&menu);
+    let rows = app_menu(&sort).rows();
     assert!(!rows.is_empty());
     assert!(rows.iter().all(gtk::ListBoxRow::is_activatable));
+}
+
+/// Alt pressed and released alone moves the keyboard to the command bar's
+/// first button with its focus ring showing, as Windows' "Alt moves
+/// focus to the app bar" (Microsoft's "Use a screen reader to explore and
+/// navigate File Explorer"); Escape gives it back to the item it left.
+/// Alt with another key is that shortcut alone: Alt+D still edits the
+/// address and leaves the command bar alone. Real keys, on the private
+/// display.
+///
+/// parity: ACC-015
+#[gtk::test]
+fn alt_alone_moves_the_keyboard_to_the_command_bar_and_escape_brings_it_back() {
+    use crate::test_support::pointer::{screen_point, Pointer};
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.present();
+    test.window.folder_pane().focus_view();
+    let item = test.window.folder_pane().focused_position();
+    let mut pointer = Pointer::connect();
+    // Without a window manager the keyboard follows the pointer.
+    let (x, y) = screen_point(&mut pointer, &test.window, (300.0, 300.0), (300, 300));
+    pointer.move_to(x, y);
+    wait_until("the window to have the keyboard", || test.window.is_active());
+
+    pointer.tap_key(gdk::Key::Alt_L);
+    wait_until("the command bar to take the keyboard", || {
+        test.window.focused_region() == Some(Region::Commands)
+    });
+    let focused = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a focused control");
+    let first = descendants::<gtk::Widget>(test.window.command_bar())
+        .into_iter()
+        .find(|widget| widget.is_focusable() && widget.is_mapped() && widget.is_sensitive())
+        .expect("the command bar has a control");
+    assert!(
+        focused == first || focused.is_ancestor(&first),
+        "the first control, {first:?}, has the keyboard, not {focused:?}"
+    );
+    assert!(
+        gtk::prelude::GtkWindowExt::gets_focus_visible(&test.window),
+        "the focus ring shows"
+    );
+
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("the file list to take the keyboard back", || {
+        test.window.focused_region() == Some(Region::Files)
+    });
+    assert_eq!(
+        test.window.folder_pane().focused_position(),
+        item,
+        "the same item"
+    );
+
+    pointer.hold_key(gdk::Key::Alt_L);
+    pointer.tap_key(gdk::Key::d);
+    pointer.let_go_key(gdk::Key::Alt_L);
+    wait_until("Alt+D to edit the address", || {
+        test.window.focused_region() == Some(Region::Address)
+    });
+    wait_for(std::time::Duration::from_millis(200));
+    assert_eq!(
+        test.window.focused_region(),
+        Some(Region::Address),
+        "Alt with another key does not move the keyboard to the command bar"
+    );
+
+    // Once the keyboard has left the command bar Alt moved it to, Escape
+    // there no longer jumps back to the address bar Alt took it from.
+    pointer.tap_key(gdk::Key::Alt_L);
+    wait_until("Alt to move the keyboard to the command bar again", || {
+        test.window.focused_region() == Some(Region::Commands)
+    });
+    pointer.tap_key(gdk::Key::F6);
+    wait_until("F6 to leave the command bar", || {
+        test.window.focused_region() != Some(Region::Commands)
+    });
+    pointer.hold_key(gdk::Key::Shift_L);
+    pointer.tap_key(gdk::Key::F6);
+    pointer.let_go_key(gdk::Key::Shift_L);
+    wait_until("Shift+F6 to come back to the command bar", || {
+        test.window.focused_region() == Some(Region::Commands)
+    });
+    pointer.tap_key(gdk::Key::Escape);
+    wait_for(std::time::Duration::from_millis(200));
+    assert_ne!(
+        test.window.focused_region(),
+        Some(Region::Address),
+        "Escape gives the keyboard back only straight after Alt"
+    );
+    // Back to the screen's middle, as the other real-pointer tests end.
+    pointer.move_to(720, 500);
+}
+
+/// The file list is named "Items View", as Windows names Explorer's list,
+/// not with the typing hint, which only describes it.
+#[gtk::test]
+fn the_file_list_is_named_items_view_and_described_by_the_hint() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the fixture folder");
+    let view = test.window.folder_pane().view_widget();
+
+    assert_eq!(crate::folder_view::cells::ITEMS_VIEW_NAME, "Items View");
+    assert_eq!(
+        crate::folder_view::cells::ITEMS_VIEW_HINT,
+        "Folder contents — type a filename prefix to select"
+    );
+    for property in [
+        gtk::AccessibleProperty::Label,
+        gtk::AccessibleProperty::Description,
+    ] {
+        assert!(gtk::test_accessible_has_property(&view, property), "{property:?}");
+    }
 }

@@ -54,13 +54,14 @@ and how the release that replaces the Python app moves existing users over.
 
 ## Build and run
 
-Needs Rust 1.92+ (the minimum required by the locked GTK/GIO crates), GTK
-4.14, SQLite and libsoup 3 development files (libsoup is the updater's HTTPS
-client), and Python 3.11+ for the parity checks and the compatibility
+Needs Rust 1.95+ (`rust-version` in `Cargo.toml`), GTK 4.14, SQLite,
+libsoup 3 and GStreamer development files (libsoup is the
+updater's HTTPS client, GStreamer's discoverer reads videos and audio files
+for the Details tab of Properties), and Python 3.11+ for the parity checks and the compatibility
 tests:
 
 ```sh
-sudo apt install libgtk-4-dev libsqlite3-dev libsoup-3.0-dev
+sudo apt install libgtk-4-dev libsqlite3-dev libsoup-3.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 cargo build --release --locked --manifest-path native/Cargo.toml
 ./native/target/release/openxplorer-native
 ```
@@ -73,12 +74,30 @@ Interface text goes through gettext. After changing a translatable string,
 run `python3 native/tools/i18n.py extract` to update `po/openxplorer.pot`;
 the check driver fails while the template is out of date.
 
+### Window decorations
+
+Settings > Appearance > Window and layout > **Use system window decorations** opts in to
+the desktop's standard title bar, with tabs below it and no duplicate app
+caption buttons. The default remains the integrated Explorer-style title bar.
+A right-click on the empty part of the title bar, or Alt+Space, opens Windows'
+window menu (Restore, Move, Size, Minimize, Maximize, Close), drawn in the
+classic menu's Win32 look, with **Use system title bar and borders** under it, which toggles the same saved
+`systemWindowDecorations` preference. Every open browsing window follows the
+choice at once: GTK asks the desktop for a frame only as it makes a window's
+surface, so a shown window is hidden, gets a new surface in the new layout and
+is shown again, maximized as it was; its tabs and file operations go on. A
+file dialog keeps the frame it opened with. On Wayland compositors without
+server-side decorations GTK supplies its standard header instead. No
+process-wide `GTK_CSD` override or window-manager rule is used. Window titles
+read `Documents - OpenXplorer`, with a hyphen, as Windows writes `Documents -
+File Explorer`.
+
 ## Checks
 
 Run the check driver from the repository root:
 
 ```sh
-sudo apt install libgtk-4-dev libsqlite3-dev libsoup-3.0-dev xvfb xauth dbus-x11 gvfs gvfs-backends python3-gi gir1.2-glib-2.0 gnome-keyring gir1.2-secret-1
+sudo apt install libgtk-4-dev libsqlite3-dev libsoup-3.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base xvfb xauth dbus-x11 gvfs gvfs-backends python3-gi gir1.2-glib-2.0 gnome-keyring gir1.2-secret-1
 python3 native/tools/check.py
 ```
 
@@ -99,7 +118,7 @@ test binary, and the doctests, on its own Xvfb display with a private D-Bus
 session and disposable home, config, cache and runtime directories, so tests
 never see the user's display, session bus, settings or remote volume monitors.
 Each run starts in a new process session. When it finishes, fails or exceeds
-`--test-timeout` (600 seconds by default), every process it started, including
+`--test-timeout` (900 seconds by default), every process it started, including
 Xvfb and the bus daemon, is stopped before its temporary directories are
 deleted.
 
@@ -123,6 +142,17 @@ manual acceptance work that local tests cannot cover.
 
 The [browsing milestone validation record](VALIDATION.md) lists the local checks
 actually run and their limitations.
+
+To see where a start spends its time, run the app with `OX_STARTUP_TRACE=1`:
+it writes `ox-startup <step> <microseconds>` to standard error for `main`,
+`startup`, `state`, `built`, `presented`, `painted` (the first frame),
+`listed` (the first tab's files), `list-painted` and `idle`, and
+`window-built`, `window-painted` and `window-listed` for later windows, and
+`executable-digest` when a process reads the digest of its whole executable. The
+times are GLib's monotonic clock (`CLOCK_MONOTONIC`), so a launcher that reads
+the same clock before it starts the process can subtract them.
+`crates/ox-app/tests/startup.rs` holds the first window and another window to
+time budgets this way, and checks that a later launch reads no digest.
 
 ## Icons
 

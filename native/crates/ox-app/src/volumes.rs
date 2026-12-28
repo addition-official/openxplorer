@@ -25,6 +25,22 @@ use ox_core::integration::DiskTool;
 use ox_core::location;
 use ox_core::network::volume_id_from;
 
+use crate::icons::{Art, Icon, Medium};
+
+/// The file system attributes a drive's space is read from.
+pub(crate) const SPACE_ATTRIBUTES: &str = "filesystem::free,filesystem::size";
+
+/// The free space and size, in bytes, of the file system GIO described in
+/// `filesystem`, with the free space at most the size; `None` when GIO
+/// could not tell or the size is zero. This PC's drive tiles and a
+/// drive's Properties both read it here, so they show one capacity.
+pub(crate) fn space_of(filesystem: &gio::FileInfo) -> Option<(u64, u64)> {
+    let known = filesystem.has_attribute("filesystem::free") && filesystem.has_attribute("filesystem::size");
+    let size = filesystem.attribute_uint64("filesystem::size");
+    let free = filesystem.attribute_uint64("filesystem::free").min(size);
+    (known && size > 0).then_some((free, size))
+}
+
 /// What a row represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VolumeKind {
@@ -32,14 +48,20 @@ pub(crate) enum VolumeKind {
     Drive,
     /// A phone, camera or iOS device.
     Device,
+    /// A Google Drive or `OneDrive` account from GNOME Online Accounts
+    /// (DEV-013).
+    Cloud,
 }
 
 impl VolumeKind {
     /// The kind of a location at the canonical `root`: a device for the
-    /// `mtp:`, `gphoto2:` and `afc:` schemes, a drive otherwise.
+    /// `mtp:`, `gphoto2:` and `afc:` schemes, an online-account drive for
+    /// `google-drive:` and `onedrive:`, a drive otherwise.
     fn of_root(root: &str) -> Self {
         if location::is_device_location(root) {
             VolumeKind::Device
+        } else if location::is_cloud_location(root) {
+            VolumeKind::Cloud
         } else {
             VolumeKind::Drive
         }
@@ -64,8 +86,14 @@ pub(crate) struct MountControls {
     /// (`g_drive_can_stop`).
     pub can_stop: bool,
     /// A removable drive with a block device, and GNOME Disks is
-    /// installed: Open in Disks and Format… (DEV-012).
+    /// installed: Open in Disks (DEV-012).
     pub can_open_in_disks: bool,
+    /// A removable drive with a block device: Format…, the app's own
+    /// dialog (DEV-012).
+    pub can_format: bool,
+    /// Not a command: the medium is an optical disc (a `/dev/sr` device),
+    /// which a Windows icon file draws as an optical drive (LOOK-030).
+    pub is_optical: bool,
 }
 
 impl MountControls {
@@ -75,6 +103,8 @@ impl MountControls {
         can_eject: false,
         can_stop: false,
         can_open_in_disks: false,
+        can_format: false,
+        is_optical: false,
     };
 
     /// A mount that can only be unmounted, such as an internal partition
@@ -85,6 +115,8 @@ impl MountControls {
         can_eject: false,
         can_stop: false,
         can_open_in_disks: false,
+        can_format: false,
+        is_optical: false,
     };
 
     /// Reads what `mount` and its drive allow.
@@ -103,8 +135,21 @@ impl MountControls {
             can_open_in_disks: is_removable
                 && has_block_device
                 && crate::window::is_disk_tool_installed(DiskTool::OpenInDisks),
+            can_format: is_removable && has_block_device,
+            is_optical: is_optical_disc(mount),
         }
     }
+}
+
+/// Whether `mount` is an optical disc: its volume's or drive's device is
+/// a SCSI CD-ROM (`/dev/sr0`), as the Linux kernel names every optical
+/// drive.
+fn is_optical_disc(mount: &gio::Mount) -> bool {
+    let volume_device = mount.volume().and_then(|volume| volume.identifier("unix-device"));
+    let drive_device = mount.drive().and_then(|drive| drive.identifier("unix-device"));
+    volume_device
+        .or(drive_device)
+        .is_some_and(|device| device.starts_with("/dev/sr"))
 }
 
 /// Whether a location can be browsed now.
@@ -136,6 +181,30 @@ pub(crate) struct VolumeRow {
 }
 
 impl VolumeRow {
+    /// The icon of the row's drive or device, in the navigation pane and on
+    /// This PC: a phone for a device; for a drive, the drive glyph, which a
+    /// Windows icon file draws as a removable or optical drive when the
+    /// mount can be ejected or stopped (LOOK-030).
+    pub(crate) fn art(&self) -> Art {
+        if self.kind == VolumeKind::Device {
+            return Art::Glyph(Icon::Phone);
+        }
+        if self.kind == VolumeKind::Cloud {
+            return Art::Glyph(Icon::Cloud);
+        }
+        match &self.state {
+            VolumeState::Mounted { controls, .. } if controls.is_optical => {
+                Art::RemovableDrive(Medium::Optical)
+            }
+            VolumeState::Mounted { controls, .. } if controls.can_eject || controls.can_stop => {
+                Art::RemovableDrive(Medium::Disk)
+            }
+            // The root, Local Disk, is the system's own drive.
+            VolumeState::Mounted { uri, .. } if location::same_location(uri, "file:///") => Art::SystemDrive,
+            VolumeState::Mounted { .. } | VolumeState::Mountable { .. } => Art::Glyph(Icon::HardDrive),
+        }
+    }
+
     /// The mounted root, or `None` while the volume still has to be mounted.
     pub(crate) fn uri(&self) -> Option<&str> {
         match &self.state {
@@ -146,9 +215,11 @@ impl VolumeRow {
 
     /// True for a mounted SMB share or other server (SFTP, FTP, WebDAV,
     /// NFS). It belongs under Network, never among
-    /// the drives (`!m.uri?.startsWith('smb:')` in app.js).
+    /// the drives (`!m.uri?.startsWith('smb:')` in app.js). A Google Drive
+    /// or `OneDrive` account stays among the drives, mounted or not, as
+    /// GNOME Files lists it with them.
     pub(crate) fn is_network(&self) -> bool {
-        self.uri().is_some_and(location::is_server_location)
+        self.kind != VolumeKind::Cloud && self.uri().is_some_and(location::is_server_location)
     }
 }
 
@@ -231,7 +302,7 @@ fn mounted_row(mount: &MountFacts) -> Option<VolumeRow> {
     // Data safety (SAFE-010): normalisation is the scheme allowlist and
     // refuses user names, so a root it rejects is hidden instead of shown
     // or opened.
-    let uri = location::normalise(&mount.root_uri).ok()?;
+    let uri = location::normalise_item(&mount.root_uri).ok()?;
     Some(VolumeRow {
         label: mount.name.clone(),
         kind: VolumeKind::of_root(&uri),
@@ -254,7 +325,7 @@ fn mountable_row(volume: &VolumeFacts) -> Option<VolumeRow> {
             // Like the Python module, a volume whose activation root
             // normalisation refuses is skipped: once mounted, its root
             // would be hidden anyway.
-            let root = location::normalise(activation_uri).ok()?;
+            let root = location::normalise_item(activation_uri).ok()?;
             VolumeKind::of_root(&root)
         }
     };
@@ -429,6 +500,47 @@ mod tests {
             ..VolumeFacts::default()
         };
         assert!(locations(&[], &[web]).is_empty());
+    }
+
+    /// A Google Drive or `OneDrive` account is a cloud drive among the
+    /// drives, waiting to connect or connected, named by its account, as
+    /// GNOME Online Accounts and `GVfs` offer it.
+    ///
+    /// parity: DEV-013
+    #[test]
+    fn online_account_drives_are_listed_among_the_drives() {
+        let google = VolumeFacts {
+            name: "alice@example.com".into(),
+            can_mount: true,
+            uuid: Some("google-drive://alice@example.com/".into()),
+            activation_uri: Some("google-drive://alice@example.com/".into()),
+            ..VolumeFacts::default()
+        };
+        let rows = locations(
+            &[mount("bob@example.com", "onedrive://bob@example.com/")],
+            std::slice::from_ref(&google),
+        );
+        assert_eq!(
+            rows,
+            [
+                VolumeRow {
+                    label: "bob@example.com".into(),
+                    kind: VolumeKind::Cloud,
+                    state: VolumeState::Mounted {
+                        uri: "onedrive://bob@example.com/".into(),
+                        controls: MountControls::UNMOUNTABLE,
+                    },
+                },
+                VolumeRow {
+                    label: "alice@example.com".into(),
+                    kind: VolumeKind::Cloud,
+                    state: VolumeState::Mountable {
+                        id: "google-drive://alice@example.com/".into()
+                    },
+                },
+            ]
+        );
+        assert!(rows.iter().all(|row| !row.is_network()));
     }
 
     /// parity: NET-018

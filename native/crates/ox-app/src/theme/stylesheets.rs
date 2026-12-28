@@ -32,6 +32,9 @@ pub(super) const RULES: &str = concat!(
     include_str!("../../resources/skin/settings.css"),
     include_str!("../../resources/skin/network-dialogs.css"),
     include_str!("../../resources/skin/in-window-dialogs.css"),
+    include_str!("../../resources/skin/quick-preview.css"),
+    include_str!("../../resources/skin/properties.css"),
+    include_str!("../../resources/skin/disk-usage.css"),
     include_str!("../../resources/skin/breakpoints.css"),
 );
 
@@ -131,6 +134,106 @@ mod tests {
         }
     }
 
+    /// The "…" menu's blue is Windows 11's: the accent blue #0078d4 in the
+    /// light theme and its dark-theme accent fill #60cdff in the dark one,
+    /// as Windows draws its command glyphs (CMD-007).
+    ///
+    /// parity: CMD-007
+    #[test]
+    fn the_command_blue_is_windows_in_each_theme() {
+        let defined = |appearance| {
+            palette(appearance)
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("@define-color ox_command_blue "))
+                .map(|value| value.trim_end_matches(';').trim().to_lowercase())
+        };
+        assert_eq!(defined(Appearance::Light).as_deref(), Some("#0078d4"));
+        assert_eq!(defined(Appearance::Dark).as_deref(), Some("#60cdff"));
+    }
+
+    /// The compact (Windows 11) menu's edge is Windows': in the dark theme
+    /// a light 1-pixel line, #3b3b3b (luminance 59) around the #2c2c2c
+    /// fill, measured on Windows 11 at 1x (reference/ref-04 and ref-06);
+    /// in the light theme the flyouts' faint line as before. Only the
+    /// compact menus take it: Windows draws the command bar's and the
+    /// classic menu's edges otherwise (ref-05, ref-08, ref-10).
+    ///
+    /// parity: CMD-008
+    #[test]
+    fn the_compact_menus_edge_is_windows_in_each_theme() {
+        let defined = |appearance, token: &str| {
+            palette(appearance)
+                .lines()
+                .find_map(|line| {
+                    line.trim()
+                        .strip_prefix(&format!("@define-color {token} "))
+                        .map(str::to_owned)
+                })
+                .map(|value| {
+                    let value = value.split("/*").next().unwrap_or_default();
+                    value.trim().trim_end_matches(';').trim().to_lowercase()
+                })
+        };
+        assert_eq!(defined(Appearance::Dark, "ox_flyout").as_deref(), Some("#2c2c2c"));
+        assert_eq!(
+            defined(Appearance::Dark, "ox_compact_menu_stroke").as_deref(),
+            Some("#3b3b3b")
+        );
+        assert_eq!(
+            defined(Appearance::Light, "ox_compact_menu_stroke"),
+            defined(Appearance::Light, "ox_flyout_stroke")
+        );
+        let rules = without_comments(RULES);
+        assert!(
+            rules.contains("popover.ox-menu.compact > contents { border-color: @ox_compact_menu_stroke; }"),
+            "the compact menus draw it"
+        );
+    }
+
+    /// Home's Quick access tiles fill as Windows 11's do in the dark theme
+    /// (ref-39 and ref-40, measured by script): a #272727 box with a
+    /// 2-pixel #343434 edge under the pointer, and the same box with a
+    /// 2-pixel #4cc2ff edge when selected. The light theme keeps the item
+    /// colours, as no light reference was measured.
+    ///
+    /// parity: HOME-013
+    #[test]
+    fn homes_tiles_fill_as_windows_in_the_dark_theme() {
+        let defined = |appearance, token: &str| {
+            palette(appearance)
+                .lines()
+                .find_map(|line| {
+                    line.trim()
+                        .strip_prefix(&format!("@define-color {token} "))
+                        .map(str::to_owned)
+                })
+                .map(|value| {
+                    let value = value.split("/*").next().unwrap_or_default();
+                    value.trim().trim_end_matches(';').trim().to_lowercase()
+                })
+        };
+        let dark: Vec<Option<String>> = [
+            "ox_home_tile_hover",
+            "ox_home_tile_hover_stroke",
+            "ox_home_tile_selected",
+            "ox_home_tile_selected_stroke",
+        ]
+        .iter()
+        .map(|token| defined(Appearance::Dark, token))
+        .collect();
+        assert_eq!(
+            dark,
+            ["#272727", "#343434", "#272727", "#4cc2ff"].map(|value| Some(value.to_owned()))
+        );
+        let rules = without_comments(RULES);
+        for rule in [
+            "flowbox.home-tiles > flowboxchild:hover { background-color: @ox_home_tile_hover; border-color: @ox_home_tile_hover_stroke; }",
+            "flowbox.home-tiles > flowboxchild:selected { background-color: @ox_home_tile_selected; border-color: @ox_home_tile_selected_stroke; }",
+        ] {
+            assert!(rules.contains(rule), "the skin has {rule}");
+        }
+    }
+
     /// A colour written into a rule would not follow the appearance.
     #[test]
     fn the_rules_name_colours_only_by_token() {
@@ -183,11 +286,11 @@ mod tests {
     }
 
     #[test]
-    fn the_palettes_keep_the_current_apps_surfaces() {
+    fn the_palettes_keep_the_content_and_tint_the_strip_as_mica_alt() {
         assert!(palette(Appearance::Light).contains("@define-color ox_bg #ffffff;"));
-        assert!(palette(Appearance::Dark).contains("@define-color ox_bg #202020;"));
-        assert!(palette(Appearance::Light).contains("@define-color ox_title #eff1f4;"));
-        assert!(palette(Appearance::Dark).contains("@define-color ox_title #191919;"));
+        assert!(palette(Appearance::Dark).contains("@define-color ox_bg #191919;"));
+        assert!(palette(Appearance::Light).contains("@define-color ox_title #f3f3f3;"));
+        assert!(palette(Appearance::Dark).contains("@define-color ox_title #202020;"));
     }
 
     /// Loads `css` into a provider and returns GTK's parsing errors.
@@ -203,22 +306,42 @@ mod tests {
     }
 
     /// Focused controls draw a 2px ring inside them; the file list draws
-    /// none around itself, only a 1px ring on the focused row or tile,
-    /// apart from the selection's fill.
+    /// none around itself. The focused row, tile or navigation pane entry
+    /// draws Windows 11's two-tone ring instead, 2px dark outside 1px
+    /// light, apart from the selection's fill, and the file list's focused
+    /// row or tile a 1px outline after a click, as Windows 11's Details
+    /// view does while the list has the keyboard.
     ///
     /// parity: ACC-009
     #[test]
     fn focus_rings_sit_on_controls_and_items_not_around_the_file_list() {
         let code = without_comments(RULES);
-        for rule in [
+        let item_ring = "{\n  outline: 2px solid @ox_item_focus_outer;\n  outline-offset: -2px;\n  \
+                         box-shadow: inset 0 0 0 3px @ox_item_focus_inner;\n}";
+        // A row or tile being renamed draws no ring or outline round its
+        // name field (OPS-012), so the file list's rules leave it out.
+        let item_rings = [
+            "columnview.files > listview > row:focus-visible:not(.renaming)",
+            "gridview.files > child:focus-visible:not(.renaming)",
+            ".sidebar list.places > row:focus-visible",
+            ".folder-tree listview > row:focus-visible",
+        ]
+        .map(|item| format!("{item} {item_ring}"));
+        let item_outlines = [
+            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
+            "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
+        ]
+        .map(|item| {
+            format!("{item} {{ outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }}")
+        });
+        let control_rings = [
             "window.ox button:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }",
             ".tab:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }",
-            "columnview.files > listview > row:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }",
-            "gridview.files > child:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }",
-            ".sidebar list > row:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }",
             "paned.workspace > separator.keyboard-focus",
-        ] {
-            assert!(code.contains(rule), "{rule}");
+        ]
+        .map(str::to_owned);
+        for rule in item_rings.iter().chain(&item_outlines).chain(&control_rings) {
+            assert!(code.contains(rule.as_str()), "{rule}");
         }
         assert!(
             !code.contains("columnview.files:focus"),
@@ -232,13 +355,59 @@ mod tests {
     fn higher_contrast_thickens_drop_outlines_and_outlines_the_open_place() {
         let code = without_comments(HIGH_CONTRAST_RULES);
         for rule in [
-            ".sidebar list > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }",
-            ".sidebar list > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }",
-            ".sidebar list > row.drop-before { box-shadow: inset 0 3px @ox_accent; }",
+            ".sidebar list.places > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }",
+            ".sidebar list.places > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }",
+            ".sidebar list.places > row.drop-before { box-shadow: inset 0 3px @ox_accent; }",
             ".tab.file-drop-active { outline-width: 3px; outline-offset: -3px; }",
-            "box-shadow: inset 0 0 0 2px @ox_focus_outer;",
+            "box-shadow: inset 0 0 0 2px @ox_focus_outer; }",
+            "outline: 2px solid @ox_text;\n  outline-offset: -2px;\n  box-shadow: inset 0 0 0 3px @ox_bg;",
+            "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }",
         ] {
             assert!(code.contains(rule), "{rule}");
+        }
+    }
+
+    /// High contrast rings a focused tile, Content row or icon once, on
+    /// its cell or box: the high-contrast provider outranks the base rule
+    /// that clears the ring of the grid's slot around it, so it clears it
+    /// too, after the ring it gives every slot.
+    ///
+    /// parity: ACC-011, VIEW-071
+    #[test]
+    fn high_contrast_rings_a_tile_or_content_row_once() {
+        let code = without_comments(HIGH_CONTRAST_RULES);
+        let generic = code
+            .find("gridview.files > child:focus-visible,")
+            .expect("every slot gets the high-contrast ring");
+        let cleared = code
+            .find("gridview.files.tiles > child:focus-visible,\ngridview.files.content > child:focus-visible,\ngridview.files.icon-groups > child:focus-visible { outline: none; box-shadow: none; }")
+            .expect("Tiles, Content and the icon sizes clear the slot's ring");
+        assert!(cleared > generic, "the clearing rule comes after the ring");
+        assert!(code.contains("gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot)"));
+    }
+
+    /// File Explorer draws nothing at a scrolled edge, so the skin clears
+    /// GTK's overshoot (a dark band with a soft glow on the edge of a list
+    /// scrolled past its end, which lingered beside the Details pane) and
+    /// undershoot in every scrolling area, and no other rule, the
+    /// high-contrast ones included, draws them again (#573).
+    #[test]
+    fn scrolled_edges_draw_no_glow() {
+        let code = without_comments(RULES);
+        let cleared = rule_starting(
+            &code,
+            "scrolledwindow > overshoot,\nscrolledwindow > undershoot {",
+        );
+        for declaration in ["background: none;", "border: none;", "box-shadow: none;"] {
+            assert!(cleared.contains(declaration), "{declaration}");
+        }
+        for edge in ["overshoot", "undershoot"] {
+            assert_eq!(
+                code.matches(edge).count(),
+                1,
+                "only the clearing rule names {edge}"
+            );
+            assert!(!without_comments(HIGH_CONTRAST_RULES).contains(edge), "{edge}");
         }
     }
 
@@ -253,5 +422,75 @@ mod tests {
             let errors = parsing_errors(&sheet);
             assert!(errors.is_empty(), "{errors:#?}");
         }
+    }
+
+    /// The rule in `code` that starts with `selector`, up to its closing
+    /// brace.
+    fn rule_starting<'a>(code: &'a str, selector: &str) -> &'a str {
+        let start = code
+            .find(selector)
+            .unwrap_or_else(|| panic!("a rule for {selector}"));
+        let end = code[start..].find('}').expect("the rule ends");
+        &code[start..start + end]
+    }
+
+    /// The status bar's text and its "|" dividers are in the theme's text
+    /// color, as Windows 11 draws "328 items |" (measured, dark: text
+    /// (222,222,222), divider (247,247,247)), not dimmed; the high-contrast
+    /// palette's text color follows from the same token.
+    ///
+    /// parity: VIEW-050
+    #[test]
+    fn the_status_bar_text_and_dividers_use_the_text_color() {
+        let code = without_comments(RULES);
+        let bar = rule_starting(&code, ".statusbar {");
+        assert!(bar.contains("color: @ox_text;"), "{bar}");
+        let divider = rule_starting(&code, ".statusbar separator.selection-divider {");
+        assert!(divider.contains("background-color: @ox_text;"), "{divider}");
+    }
+
+    /// "Hide expand arrows" (SIDE-032) hides the navigation pane's arrows,
+    /// the chevrons of This PC and Network and the folder tree's, until
+    /// the pointer is over the pane or keyboard focus is in it, as Windows
+    /// does. The file list's arrows are the Expandable folders switch's.
+    ///
+    /// parity: SIDE-032
+    #[test]
+    fn the_skin_hides_the_navigation_panes_expand_arrows() {
+        let code = without_comments(RULES);
+        let hidden = rule_starting(&code, "window.hide-expand-arrows .sidebar .side-expander,");
+        assert!(hidden.contains("window.hide-expand-arrows .sidebar .folder-tree treeexpander expander {"));
+        assert!(hidden.contains("opacity: 0;"));
+        // The pointer is tracked by the pane's motion controller, not by
+        // GTK's :hover state on the pane, whose spread to a hovered row's
+        // ancestors changed across GTK 4 versions.
+        assert!(!code.contains(".sidebar:hover"), "no :hover on the pane");
+        let revealed = rule_starting(
+            &code,
+            "window.hide-expand-arrows .sidebar.pointer-over .side-expander,",
+        );
+        for selector in [
+            "window.hide-expand-arrows .sidebar.pointer-over .folder-tree treeexpander expander,",
+            "window.hide-expand-arrows .sidebar:focus-within .side-expander,",
+            "window.hide-expand-arrows .sidebar:focus-within .folder-tree treeexpander expander {",
+        ] {
+            assert!(revealed.contains(selector), "{selector}");
+        }
+        assert!(revealed.contains("opacity: 1;"));
+        assert!(
+            !code.contains("window.hide-expand-arrows columnview"),
+            "the file list keeps its arrows"
+        );
+    }
+
+    /// The chevrons of This PC and Network have their own highlight, a
+    /// step past the row's (SIDE-033).
+    ///
+    /// parity: SIDE-033
+    #[test]
+    fn the_section_chevrons_have_their_own_highlight() {
+        let code = without_comments(RULES);
+        let hover = rule_starting(&code, "window.ox .sidebar button.side-expander:hover {");
+        assert!(hover.contains("background-color: @ox_pressed;"));
     }
 }

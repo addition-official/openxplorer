@@ -13,9 +13,10 @@ use std::future::Future;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::clipboard::ClipboardMode;
-use ox_core::ops::{BuiltinTemplate, JournalDirection, TemplateId};
+use ox_core::ops::{JournalDirection, NewDocument, TemplateId};
 
-use super::new_items::NewFileKind;
+use super::new_items::NewFile;
+use super::opendocuments::is_offered;
 use crate::window::actions::{plain_action, text_action};
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
@@ -47,12 +48,15 @@ where
     })
 }
 
-/// A New menu item that opens the template dialog for `kind`.
-fn new_file_action(window_action: WindowAction, kind: NewFileKind) -> gio::ActionEntry<BrowserWindow> {
-    task_action(window_action, move |window| {
-        let kind = kind.clone();
-        async move {
-            window.create_file(kind).await;
+/// A New menu item that makes `document` in place.
+fn new_document_action(
+    window_action: WindowAction,
+    document: NewDocument,
+) -> gio::ActionEntry<BrowserWindow> {
+    task_action(window_action, move |window| async move {
+        // Rich Text Document only while an application opens RTF files.
+        if is_offered(document) {
+            window.create_new_file(NewFile::Document(document)).await;
         }
     })
 }
@@ -70,19 +74,17 @@ impl BrowserWindow {
         let journal = self.context().connect_journal_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move || {
-                window.withdraw_toast_undo();
-                window.update_file_commands();
-            }
+            move || window.update_file_commands()
         ));
         let clipboard = self.follow_file_clipboard();
         self.update_file_commands();
         [journal, clipboard]
     }
 
-    /// New ▸ Folder, the New menu's files and templates, and New ▸ Link.
+    /// New ▸ Folder, Shortcut, the documents and the user's templates.
     /// The templates are read now and whenever the New menu opens.
     fn install_new_actions(&self) {
+        self.watch_input();
         self.refresh_template_menu();
         if let Some(menu) = self.command_bar().new_menu_popover() {
             menu.connect_show(glib::clone!(
@@ -91,33 +93,42 @@ impl BrowserWindow {
                 move |_| window.refresh_template_menu()
             ));
         }
-        let starter = NewFileKind::Starter;
         self.add_action_entries([
             task_action(WindowAction::NewFolder, |window| async move {
                 window.create_folder().await;
             }),
-            new_file_action(WindowAction::NewTextDocument, starter(BuiltinTemplate::Text)),
-            new_file_action(WindowAction::NewFile, NewFileKind::Empty),
-            new_file_action(
-                WindowAction::NewMarkdownDocument,
-                starter(BuiltinTemplate::Markdown),
-            ),
-            new_file_action(WindowAction::NewCsvFile, starter(BuiltinTemplate::Csv)),
-            new_file_action(WindowAction::NewJsonFile, starter(BuiltinTemplate::Json)),
-            new_file_action(WindowAction::NewHtmlDocument, starter(BuiltinTemplate::Html)),
-            new_file_action(WindowAction::NewFromTemplate, NewFileKind::AnyTemplate),
-            text_action(WindowAction::NewFromUserTemplate, |window, id| {
-                let Ok(id) = id.parse::<TemplateId>() else {
+            task_action(WindowAction::NewFolderWithSelection, |window| async move {
+                window.create_folder_with_selection().await;
+            }),
+            task_action(WindowAction::NewLink, |window| async move {
+                window.create_link().await;
+            }),
+            new_document_action(WindowAction::NewBitmapImage, NewDocument::BitmapImage),
+            new_document_action(WindowAction::NewRichTextDocument, NewDocument::RichTextDocument),
+            new_document_action(WindowAction::NewTextDocument, NewDocument::TextDocument),
+            new_document_action(WindowAction::NewCompressedFolder, NewDocument::CompressedFolder),
+            // Only a type New offers now, while an application opens it.
+            text_action(WindowAction::NewOpenDocument, |window, extension| {
+                let document =
+                    NewDocument::from_extension(extension).filter(|document| is_offered(*document));
+                let Some(document) = document else {
                     return;
                 };
                 glib::spawn_future_local(glib::clone!(
                     #[weak]
                     window,
-                    async move { window.create_file(NewFileKind::Template(id)).await }
+                    async move { window.create_new_file(NewFile::Document(document)).await }
                 ));
             }),
-            task_action(WindowAction::NewLink, |window| async move {
-                window.create_link().await;
+            text_action(WindowAction::NewFromUserTemplate, |window, id| {
+                let Ok(TemplateId::User(path)) = id.parse::<TemplateId>() else {
+                    return;
+                };
+                glib::spawn_future_local(glib::clone!(
+                    #[weak]
+                    window,
+                    async move { window.create_new_file(NewFile::Template(path)).await }
+                ));
             }),
         ]);
     }
@@ -146,8 +157,22 @@ impl BrowserWindow {
             task_action(WindowAction::Rename, |window| async move {
                 window.rename_selection().await;
             }),
-            task_action(WindowAction::Trash, |window| async move {
-                window.delete_selection().await;
+            task_action(WindowAction::RenameItems, |window| async move {
+                window.rename_items_selection().await;
+            }),
+            plain_action(WindowAction::BulkRename, BrowserWindow::bulk_rename_selection),
+            // Shift held while Delete is clicked, in the command bar or a
+            // menu, deletes permanently, as Shift+Delete does (OPS-016).
+            // Shift is read on the click, not once the task runs.
+            task_action(WindowAction::Trash, |window| {
+                let permanently = window.shift_is_held();
+                async move {
+                    if permanently {
+                        window.delete_selection_permanently().await;
+                    } else {
+                        window.delete_selection().await;
+                    }
+                }
             }),
             task_action(WindowAction::DeletePermanently, |window| async move {
                 window.delete_selection_permanently().await;
@@ -175,8 +200,15 @@ impl BrowserWindow {
             location_task_action(WindowAction::RenameFolder, |window, uri| async move {
                 window.rename_folder_at(&uri).await;
             }),
-            location_task_action(WindowAction::TrashFolder, |window, uri| async move {
-                window.trash_dropped(vec![uri]).await;
+            location_task_action(WindowAction::TrashFolder, |window, uri| {
+                let permanently = window.shift_is_held();
+                async move {
+                    if permanently {
+                        window.delete_permanently_at(&uri).await;
+                    } else {
+                        window.trash_dropped(vec![uri]).await;
+                    }
+                }
             }),
             location_task_action(WindowAction::DeleteFolder, |window, uri| async move {
                 window.delete_permanently_at(&uri).await;
@@ -196,6 +228,9 @@ impl BrowserWindow {
             plain_action(WindowAction::CancelOperation, BrowserWindow::cancel_operation),
             task_action(WindowAction::Restore, |window| async move {
                 window.restore_selected_items().await;
+            }),
+            task_action(WindowAction::RestoreAllItems, |window| async move {
+                window.restore_all_items().await;
             }),
             task_action(WindowAction::EmptyRecycleBin, |window| async move {
                 window.empty_recycle_bin().await;

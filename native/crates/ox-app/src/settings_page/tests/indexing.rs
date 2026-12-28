@@ -20,7 +20,7 @@ use crate::test_support::harness::{descendants, wait_for, wait_until};
 
 impl SettingsTest {
     /// Settings on the standard fixture, with the search cache running.
-    fn with_search_cache() -> Self {
+    pub(super) fn with_search_cache() -> Self {
         let settings = Self::open();
         settings.test.start_search_cache();
         settings
@@ -29,15 +29,13 @@ impl SettingsTest {
     /// The lists of the Indexed folders page.
     fn indexed_folders(&self) -> &IndexedFolders {
         self.page
-            .imp()
-            .indexed_folders
-            .get()
-            .expect("the page is built when Settings opens")
+            .build_page(SettingsView::Subpage(Subpage::IndexedFolders));
+        self.page.imp().indexed_folders.get().expect("the page is built")
     }
 
     /// The Indexed folders page.
     fn indexed_folders_page(&self) -> SettingsSection {
-        self.page.imp().subpages.borrow()[&Subpage::IndexedFolders].clone()
+        self.page.subpage_section(Subpage::IndexedFolders)
     }
 
     /// The row of the indexed folder labelled `label`.
@@ -95,27 +93,31 @@ fn an_indexed_folder_shows_its_state_and_leaves_the_suggestions() {
 
     settings.test.index_folder(&folder);
 
+    // The standard Quick access folders are indexed too, as pins.
     wait_until("the page to list the folder", || {
         settings
             .indexed_folders()
             .shown_labels()
-            .first()
-            .map(String::as_str)
-            == Some("Indexed")
+            .contains(&"Indexed".to_owned())
     });
     let row = settings.indexed_row("Indexed");
     assert_eq!(label_with_class(&row, "status-chip"), "Ready");
-    assert_eq!(
-        label_with_class(&row, "setting-value"),
-        "4 names · Live local events"
-    );
+    // The scan is Ready before its watches are recorded, so the row says
+    // Not watching for a moment first.
+    wait_until("the row to show its watches", || {
+        label_with_class(&settings.indexed_row("Indexed"), "setting-value") == "4 names · Live local events"
+    });
     let suggested = settings.indexed_folders().suggestions().listed_labels();
     assert!(
         !suggested.contains(&"Example projects".to_owned()),
         "{suggested:?}"
     );
-    let card = descendants::<StatusCard>(&settings.page.category_section(Category::SearchAndIndexing));
-    assert_eq!(card[0].title(), "Instant search is on for 1 folder");
+    let card = descendants::<StatusCard>(&settings.page.category_section(Category::Search));
+    assert!(
+        card[0].title().starts_with("Instant search is on for "),
+        "{}",
+        card[0].title()
+    );
     settings
         .page
         .show_view(SettingsView::Subpage(Subpage::IndexedFolders));
@@ -211,7 +213,7 @@ fn refresh_all_rescans_while_watching_is_off() {
     let settings = SettingsTest::with_search_cache();
     let folder = settings.fixture.uri();
     settings.test.index_folder(&folder);
-    switch_of(&settings.row("Watch folders for live changes")).set_active(false);
+    switch_of(&settings.row("Watch folders for changes")).set_active(false);
     wait_until("the service to pause", || {
         settings
             .test
@@ -223,7 +225,7 @@ fn refresh_all_rescans_while_watching_is_off() {
     wait_for(Duration::from_millis(1500));
     let before = settings.test.find_root(&folder).map(|root| root.entry_count);
     assert_eq!(before, Some(4), "a paused index does not watch");
-    let card = descendants::<StatusCard>(&settings.page.category_section(Category::SearchAndIndexing));
+    let card = descendants::<StatusCard>(&settings.page.category_section(Category::Search));
     let refresh_all = descendants::<gtk::Button>(&card[0])
         .into_iter()
         .next()

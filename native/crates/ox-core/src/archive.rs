@@ -5,7 +5,8 @@
 //!
 //! Ports `v2.0.0:desktop/archives.py`, `v2.0.0:desktop/zip_extraction.py`, the archive
 //! reader of `v2.0.0:desktop/native_opening.py` and the archive branches of
-//! `dispatch` in `v2.0.0:desktop/winspace.py`. The archive is never changed, and:
+//! `dispatch` in `v2.0.0:desktop/winspace.py`. Browsing, previewing and
+//! extracting never change the archive, and:
 //!
 //! - ARC-003: a listing reads the central directory only; nothing is
 //!   decompressed or written.
@@ -14,13 +15,24 @@
 //! - ARC-005: a central directory over 32 MiB or more than 100,000 members
 //!   is left to an archive manager.
 //! - ARC-006: only the one chosen document, image or media member is ever
-//!   decompressed for viewing, into a private read-only copy.
+//!   decompressed for viewing, into a private read-only copy, or for a
+//!   picture the app shows itself, into memory.
 //! - ARC-007: archives on shares are read in place through seekable GIO
 //!   streams.
 //! - ARC-012 to ARC-020: an extraction creates a new folder, checks every
 //!   member first, builds it privately and publishes it all or nothing.
-//! - ARC-023: compressing writes a new ZIP privately and publishes it
-//!   without replacing anything; links are never followed.
+//! - ARC-006, ARC-016: a member encrypted with the traditional ZIP
+//!   method is listed like any other and decrypted with the password the
+//!   user gives ([`ArchivePassword`]); without it, or with a wrong one,
+//!   nothing is written. AES and strong encryption are left to an
+//!   archive manager.
+//! - ARC-030: an edit (adding, renaming, removing members, a new folder)
+//!   writes the whole archive again beside it under a private staging
+//!   name and replaces it in one atomic rename, only while it is still
+//!   the file the edit read; see `edit`.
+//! - ARC-023: compressing creates a new ZIP without replacing anything,
+//!   under its final name in local folders and privately staged elsewhere,
+//!   and removes it when it stops; links are never followed.
 //!
 //! Every operation blocks on I/O; each has an `…_in_background` variant
 //! that runs it on a GIO worker thread for the main loop to await. All of
@@ -31,38 +43,66 @@
 //! |---|---|---|
 //! | `browse` | Listing an archive folder | `archives.py` |
 //! | `preview` | Opening one member as a private copy | `archives.py` |
+//! | `copies` | Copies of members taken out of a ZIP browsed as a folder | new (Explorer) |
 //! | `extract` | Checking and extracting a whole archive | `zip_extraction.py`, `winspace.py` |
 //! | `create` | Compressing items into a new ZIP | new (Dolphin, Explorer) |
+//! | `edit` | Adding, renaming and removing members in place | new (Explorer) |
 //! | `member_names` | Safe member names, previewable types, suggested folder names | `archives.py`, `zip_extraction.py` |
 //! | `source` | Opening archives: [`ArchiveOpener`] | `archives.py`, `native_opening.py` |
 //! | `gio_reader` | Reading archives on shares in place | `native_opening.py` |
+//! | `password` | The password of a password-protected ZIP | new (Explorer) |
 //! | `zip` | The ZIP format, as Python's `zipfile` reads it | `zipfile` |
+//! | `seven_zip`, `tar` | The 7z and TAR formats, read into ZIP member records | new (Explorer) |
+//! | `rar` | RAR, read by the system's `bsdtar` or `unar` in a sandbox | new (Explorer) |
+//! | `iso` | ISO 9660 disc images with Joliet and Rock Ridge | new (Explorer) |
+//! | `progress` | Progress reports in the terms of a copy | new (Explorer) |
 //! | `worker` | Running operations on a worker thread | `winspace.py` |
 //! | `error` | [`ArchiveError`] with the app's messages | all of them |
 
 mod browse;
+mod copies;
 mod create;
+mod edit;
 mod error;
 mod extract;
 mod gio_reader;
+mod iso;
 mod member_names;
+mod password;
+mod pool;
 mod preview;
+mod progress;
+mod rar;
+mod seven_zip;
 mod source;
 mod tar;
 mod worker;
 mod zip;
 
+/// Maximum requested decoder memory or history window in KiB. Allows the 64 MiB dictionary
+/// of XZ's highest ordinary preset, including its decoder overhead, but
+/// prevents a tiny compressed header from requesting gigabytes.
+const MAX_DECODER_MEMORY_KIB: u32 = 128 * 1024;
+
 pub use browse::{
     default_preview_root, ArchiveBrowser, ArchiveEntry, ArchiveEntryKind, ArchiveListing, MAX_LISTED_ENTRIES,
 };
-pub use create::{CompressionRequest, CreatedArchive, ZipCompressor};
+pub use copies::{
+    copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies, COPY_LIFETIME,
+};
+pub use create::{CompressionRequest, CreatedArchive, LeftOutItem, LeftOutReason, ZipCompressor};
+pub use edit::{can_edit_archive, ArchiveEdit, ArchiveEditor, EditedArchive};
 pub use error::ArchiveError;
 pub use extract::{
-    lift_single_folder, ExtractedFolder, ExtractionLimits, ExtractionOutput, ExtractionRequest,
-    ExtractionSummary, GioExtractionOutput, OutputFile, ZipExtractor,
+    lift_same_named_folder, lift_single_folder, private_extraction_name, ExtractedFolder, ExtractionLimits,
+    ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, OutputFile, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
-pub use member_names::{is_supported_archive, suggested_folder_name};
-pub use preview::{PreviewCopy, PREVIEW_NOTICE};
+pub use member_names::{
+    is_safe_member as is_safe_member_name, is_supported_archive, reads_members_directly,
+    suggested_folder_name,
+};
+pub use password::ArchivePassword;
+pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
 pub use zip::{Zip64Field, ZipFormatError};

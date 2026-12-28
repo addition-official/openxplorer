@@ -6,8 +6,10 @@
 //! `error_payload` in `v2.0.0:desktop/gio_backend.py` that transfers rely on.
 
 use crate::location::LocationError;
+use crate::system_error::{describe, describe_io};
 
-/// A transfer failure. `Display` is the user-facing message.
+/// A transfer failure. `Display` is the user-facing message: a backend's
+/// error in Windows' words ([`SystemError`](crate::system_error::SystemError)), never GIO's message.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TransferError {
     /// The user cancelled: returned by [`Cancellation::check`]. The engine
@@ -38,6 +40,21 @@ pub enum TransferError {
     /// when cancellation arrived during the commit.
     #[error("{0}")]
     RecoveryRequired(String),
+    /// The item, or the folder it goes into, may not be read or written
+    /// (`G_IO_ERROR_PERMISSION_DENIED`, `EACCES`, `EPERM`).
+    #[error("{0}")]
+    PermissionDenied(String),
+    /// The destination's drive is full (`G_IO_ERROR_NO_SPACE`, `ENOSPC`).
+    #[error("{0}")]
+    NoSpace(String),
+    /// Something else holds the item (`G_IO_ERROR_BUSY`, `EBUSY`,
+    /// `ETXTBSY`).
+    #[error("{0}")]
+    Busy(String),
+    /// A folder would go into itself or a folder inside it (XFER-016):
+    /// refused before anything changes, and never worth trying again.
+    #[error("{0}")]
+    InsideSource(String),
     /// Any other backend or validation failure.
     #[error("{0}")]
     Failed(String),
@@ -64,7 +81,8 @@ impl TransferError {
 /// `v2.0.0:desktop/operations.py` interpret them: `NOT_FOUND` is a definite absence
 /// (see `is_not_found` in `operations.py`), `EXISTS` a taken name,
 /// `NOT_MOUNTED` a location to mount first and `NOT_SUPPORTED` an
-/// unsupported operation. Operation-specific meanings (for example
+/// unsupported operation. `PERMISSION_DENIED`, `NO_SPACE` and `BUSY` keep
+/// their meaning for the questions about a failed item (OPS-047). Operation-specific meanings (for example
 /// `WOULD_RECURSE` on a move) are mapped by the caller before falling back
 /// to this conversion.
 ///
@@ -75,25 +93,34 @@ impl TransferError {
 /// [`Cancellation`](super::Cancellation) is cancelled.
 impl From<glib::Error> for TransferError {
     fn from(error: glib::Error) -> Self {
-        let message = error.message().to_owned();
+        let message = describe(&error);
         match error.kind::<gio::IOErrorEnum>() {
             Some(gio::IOErrorEnum::NotFound) => Self::NotFound(message),
             Some(gio::IOErrorEnum::Exists) => Self::Exists(message),
             Some(gio::IOErrorEnum::NotMounted) => Self::NotMounted(message),
             Some(gio::IOErrorEnum::NotSupported) => Self::NotSupported(message),
+            Some(gio::IOErrorEnum::PermissionDenied) => Self::PermissionDenied(message),
+            Some(gio::IOErrorEnum::NoSpace) => Self::NoSpace(message),
+            Some(gio::IOErrorEnum::Busy) => Self::Busy(message),
             _ => Self::Failed(message),
         }
     }
 }
 
 /// Maps local I/O errors: `ENOENT` is a definite absence and `EEXIST` a
-/// taken name, exactly like `FileNotFoundError`/`FileExistsError` in Python.
+/// taken name, exactly like `FileNotFoundError`/`FileExistsError` in Python;
+/// a denied permission, a full drive or quota and a busy item keep their
+/// meaning as GIO's do.
 impl From<std::io::Error> for TransferError {
     fn from(error: std::io::Error) -> Self {
-        let message = error.to_string();
+        let message = describe_io(&error);
         match error.kind() {
             std::io::ErrorKind::NotFound => Self::NotFound(message),
             std::io::ErrorKind::AlreadyExists => Self::Exists(message),
+            std::io::ErrorKind::PermissionDenied => Self::PermissionDenied(message),
+            // GIO reads a full quota as no space too (`EDQUOT`).
+            std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => Self::NoSpace(message),
+            std::io::ErrorKind::ResourceBusy | std::io::ErrorKind::ExecutableFileBusy => Self::Busy(message),
             _ => Self::Failed(message),
         }
     }
@@ -150,12 +177,30 @@ mod tests {
             },
             GlibCase {
                 code: gio::IOErrorEnum::PermissionDenied,
+                expected: TransferError::PermissionDenied("m".into()),
+            },
+            GlibCase {
+                code: gio::IOErrorEnum::NoSpace,
+                expected: TransferError::NoSpace("m".into()),
+            },
+            GlibCase {
+                code: gio::IOErrorEnum::Busy,
+                expected: TransferError::Busy("m".into()),
+            },
+            GlibCase {
+                code: gio::IOErrorEnum::Failed,
                 expected: TransferError::Failed("m".into()),
             },
         ];
         for case in cases {
-            let error = glib::Error::new(case.code, "m");
-            assert_eq!(TransferError::from(error), case.expected);
+            let error = TransferError::from(glib::Error::new(case.code, "m"));
+            assert_eq!(
+                std::mem::discriminant(&error),
+                std::mem::discriminant(&case.expected),
+                "{:?}",
+                case.code
+            );
+            assert_ne!(error.to_string(), "m", "{:?}", case.code);
         }
     }
 
@@ -167,7 +212,16 @@ mod tests {
         let taken = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
         assert!(matches!(TransferError::from(taken), TransferError::Exists(_)));
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        assert!(matches!(TransferError::from(denied), TransferError::Failed(_)));
+        assert!(matches!(
+            TransferError::from(denied),
+            TransferError::PermissionDenied(_)
+        ));
+        let full = std::io::Error::from_raw_os_error(28);
+        assert!(matches!(TransferError::from(full), TransferError::NoSpace(_)));
+        let quota = std::io::Error::from_raw_os_error(122);
+        assert!(matches!(TransferError::from(quota), TransferError::NoSpace(_)));
+        let busy = std::io::Error::from_raw_os_error(16);
+        assert!(matches!(TransferError::from(busy), TransferError::Busy(_)));
     }
 
     #[test]
@@ -177,5 +231,21 @@ mod tests {
             TransferError::from(error),
             TransferError::failed("Invalid location.")
         );
+    }
+
+    /// A write to a drive mounted read-only shows the system's own error,
+    /// from GIO and from local I/O alike, in Windows' words, as Windows
+    /// Explorer does.
+    ///
+    /// parity: DEV-015
+    #[test]
+    fn a_read_only_file_system_shows_the_system_error() {
+        let from_gio = TransferError::from(glib::Error::new(
+            gio::IOErrorEnum::ReadOnly,
+            "Read-only file system",
+        ));
+        let from_io = TransferError::from(std::io::Error::from_raw_os_error(30));
+        assert_eq!(from_gio.to_string(), "The media is write protected.");
+        assert_eq!(from_io.to_string(), "The media is write protected.");
     }
 }

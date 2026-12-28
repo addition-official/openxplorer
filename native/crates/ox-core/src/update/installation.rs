@@ -4,7 +4,7 @@
 //! Flatpak and other-package cases are new.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustix::fs::Access;
 
@@ -38,6 +38,12 @@ const LOCAL_PREFIX: &str = "usr/local";
 /// `/opt/openxplorer/bin/openxplorer`.
 const PROGRAM_FOLDER: &str = "bin";
 
+/// The processor the release workflow builds the stable package for, as
+/// Rust names it: GitHub's `ubuntu-24.04` runners are x86-64. The package
+/// is labelled `all`, so a release reaches every computer, but its preinst
+/// refuses any other processor.
+pub const RELEASE_PROCESSOR: &str = "x86_64";
+
 /// How this build was installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Installation {
@@ -47,6 +53,10 @@ pub enum Installation {
     /// The Debian package's folder, but a program the installation needs
     /// is missing or not executable.
     DebianPackageWithoutTools,
+    /// The Debian package, built on this computer for a processor the
+    /// releases are not built for (see [`RELEASE_PROCESSOR`]), such as
+    /// arm64: a release's preinst would refuse it, so it is never offered.
+    DebianPackageOnOtherProcessor,
     /// A Flatpak. Flatpak updates it (GNOME Software or `flatpak update`),
     /// never the app itself.
     Flatpak,
@@ -103,9 +113,39 @@ impl Installation {
         Self::detect(installation_folder(executable), filesystem_root)
     }
 
+    /// This installation on a computer with `processor`, as Rust names it
+    /// ([`std::env::consts::ARCH`]): the Debian package on a processor
+    /// other than [`RELEASE_PROCESSOR`] becomes
+    /// [`Installation::DebianPackageOnOtherProcessor`]; anything else is
+    /// unchanged.
+    #[must_use]
+    pub fn on_processor(self, processor: &str) -> Self {
+        if self == Self::DebianPackage && processor != RELEASE_PROCESSOR {
+            Self::DebianPackageOnOtherProcessor
+        } else {
+            self
+        }
+    }
+
     /// Whether the app may download and install updates itself.
     pub fn can_install(self) -> bool {
         self == Self::DebianPackage
+    }
+
+    /// The update helper the Debian package installed beside the app,
+    /// `/opt/openxplorer/libexec/openxplorer-install-update`, if this build
+    /// may install updates and the helper is an executable file. An older
+    /// package has none, and the app then runs `pkexec apt-get` itself.
+    ///
+    /// The path is built from the fixed package folder, never from the
+    /// running program's path or the environment, and without a `..`: it
+    /// is what pkexec compares with the polkit action's `exec.path`.
+    pub fn install_helper(self, filesystem_root: &Path) -> Option<PathBuf> {
+        if !self.can_install() {
+            return None;
+        }
+        let helper = super::install_helper::helper_beside(&filesystem_root.join(PACKAGE_ROOT));
+        is_executable_file(&helper).then_some(helper)
     }
 
     /// Why this build cannot install updates itself, and what to use
@@ -120,6 +160,11 @@ impl Installation {
             }
             Self::Flatpak => crate::i18n::gettext_static(
                 "This build is a Flatpak. Update OpenXplorer with GNOME Software or flatpak update.",
+            ),
+            Self::DebianPackageOnOtherProcessor => crate::i18n::gettext_static(
+                "OpenXplorer's releases are built for x86-64 computers, so this computer can't install \
+                 them. Build the new version on this computer instead, as native/packaging/README.md \
+                 in its source explains.",
             ),
             Self::OtherPackage => crate::i18n::gettext_static(
                 "This build was installed by a system package manager. Update OpenXplorer with it, \
@@ -182,6 +227,40 @@ mod tests {
         assert!(installations
             .iter()
             .all(|installation| !installation.can_install()));
+        assert!(!Installation::DebianPackageOnOtherProcessor.can_install());
+    }
+
+    /// The app hands the installation to the helper only where the Debian
+    /// package put an executable one; any other build, or an older package
+    /// without it, keeps today's path.
+    #[test]
+    fn the_update_helper_is_used_only_where_the_debian_package_installed_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let helper = root
+            .path()
+            .join("opt/openxplorer/libexec/openxplorer-install-update");
+
+        assert_eq!(Installation::DebianPackage.install_helper(root.path()), None);
+        std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
+        std::fs::write(&helper, b"fixture").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(Installation::DebianPackage.install_helper(root.path()), None);
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(
+            Installation::DebianPackage.install_helper(root.path()),
+            Some(helper)
+        );
+        let others = [
+            Installation::DebianPackageWithoutTools,
+            Installation::Flatpak,
+            Installation::OtherPackage,
+            Installation::Unpackaged,
+        ];
+        for installation in others {
+            assert_eq!(installation.install_helper(root.path()), None, "{installation:?}");
+        }
     }
 
     #[test]
@@ -224,6 +303,33 @@ mod tests {
             let folder = installation_folder(Path::new(case.executable));
 
             assert_eq!(folder, Path::new(case.folder), "{}", case.executable);
+        }
+    }
+
+    /// The Debian package built on an arm64 computer cannot install a
+    /// release, which is built for x86-64 and refused by its preinst; it
+    /// says to build the new version instead. Nothing else changes with
+    /// the processor.
+    ///
+    /// parity: UPD-004
+    #[test]
+    fn a_package_built_for_another_processor_does_not_install_releases() {
+        assert_eq!(
+            Installation::DebianPackage.on_processor(RELEASE_PROCESSOR),
+            Installation::DebianPackage
+        );
+        let arm = Installation::DebianPackage.on_processor("aarch64");
+        assert_eq!(arm, Installation::DebianPackageOnOtherProcessor);
+        assert!(!arm.can_install());
+        assert!(arm.install_helper(Path::new("/")).is_none());
+        assert!(arm.install_refusal().contains("Build the new version"));
+        for other in [
+            Installation::DebianPackageWithoutTools,
+            Installation::Flatpak,
+            Installation::OtherPackage,
+            Installation::Unpackaged,
+        ] {
+            assert_eq!(other.on_processor("aarch64"), other);
         }
     }
 }

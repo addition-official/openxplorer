@@ -8,11 +8,11 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gio::prelude::VfsExt;
 use ox_core::gio_node::GioNode;
-use ox_core::transfer::{Cancellation, Node, Operation, TransferError};
+use ox_core::transfer::{Cancellation, ItemCount, Node, Operation, TransferError};
 
 use super::shared::{gio_engine, temporary_folder};
 use super::{node, LinkedFolder};
@@ -170,6 +170,54 @@ fn an_ancestor_swapped_for_a_symlink_cannot_redirect_recursive_deletion() {
     }
 }
 
+/// A folder deleted permanently is counted first and its items counted
+/// down as they go, as Windows' progress window does, instead of standing
+/// at 0% until the whole tree is gone: a folder of thousands of files on a
+/// share is one selected item.
+///
+/// parity: OPS-021, XFER-015
+#[test]
+fn a_deleted_folder_counts_down_the_items_inside_it() {
+    let root = temporary_folder();
+    let source = root.path().join("source");
+    fs::create_dir_all(source.join("nested")).expect("the fixture folders are created");
+    for file in ["nested/a", "nested/b", "c"] {
+        fs::write(source.join(file), b"delete me").expect("the fixture file is written");
+    }
+    let counts = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&counts);
+    let mut engine = gio_engine().with_progress(move |progress| {
+        if let Some(items) = progress.items {
+            seen.lock().expect("the counts").push(items);
+        }
+    });
+
+    let result = engine
+        .run(Operation::Delete, &[node(&source).uri()], &Cancellation::new())
+        .expect("the engine accepts the request");
+
+    assert_eq!(result.done.len(), 1);
+    assert!(!source.exists());
+    let items: Vec<ItemCount> = counts.lock().expect("the counts").clone();
+    let count = |done, total| ItemCount { done, total };
+    assert_eq!(
+        items.first(),
+        Some(&count(0, 1)),
+        "the selected folder is announced"
+    );
+    assert_eq!(
+        items.get(1),
+        Some(&count(0, 5)),
+        "the folder and the four items inside it are counted before any goes"
+    );
+    let (last, before) = items.split_last().expect("reports");
+    assert_eq!(*last, count(5, 5), "every item is done at the end");
+    assert!(
+        before[1..].iter().all(|items| items.total == 5 && items.done < 5),
+        "no report says every item is gone before the deletion ended: {items:?}"
+    );
+}
+
 /// parity: XFER-015, XFER-020
 #[test]
 fn protected_descendants_are_preflighted_before_gio_permanent_deletion() {
@@ -244,6 +292,87 @@ fn trash_support_reports_an_unmounted_share_instead_of_denying_trash() {
         "{unmounted:?}"
     );
     assert_eq!(local_missing, Ok(false));
+}
+
+/// Whether the test runs in check.py's isolated session, whose home, data
+/// folder and Trash are disposable.
+fn isolated() -> bool {
+    let temporary = std::env::temp_dir();
+    std::env::var_os("OX_ISOLATED_SESSION").is_some_and(|marker| marker == "1")
+        && temporary != Path::new("/tmp")
+        && ["HOME", "XDG_DATA_HOME"].into_iter().all(|name| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .is_some_and(|path| path.starts_with(&temporary))
+        })
+}
+
+/// `GLib` cannot trash a name of more than 238 bytes: it writes the
+/// description through a temporary `NAME.trashinfo.XXXXXX`, past the
+/// 255-byte limit. Browsers save downloads with such names, so Delete
+/// failed with `ERROR_FILENAME_EXCED_RANGE` on every package. Up to 245
+/// bytes only the temporary file is too long, which `GLib` reports as a
+/// file error; past that `NAME.trashinfo` is too, an I/O error.
+///
+/// parity: XFER-014
+#[test]
+fn an_item_with_a_name_too_long_for_glib_still_goes_to_the_trash() {
+    if !isolated() {
+        eprintln!("skipped: moves a file to the Trash, so it runs only through native/tools/check.py");
+        return;
+    }
+    for length in [239, 245, 250] {
+        trash_an_item_named_with(length);
+    }
+}
+
+/// Trashes an item whose name is `length` bytes long and checks that the
+/// Trash holds it with its full original name in its description.
+fn trash_an_item_named_with(length: usize) {
+    // Under the isolated home, on the same mount as its Trash.
+    let root = tempfile::tempdir_in(glib::home_dir()).expect("temporary folder in the isolated home");
+    let marker = format!("Quarterly totals {length} ");
+    let suffix = ", Monthly and weekly report a.xlsx";
+    let filler = "2026-Q1 ".repeat(40);
+    let name = format!(
+        "{marker}{}{suffix}",
+        &filler[..length - marker.len() - suffix.len()]
+    );
+    assert_eq!(name.len(), length);
+    let item = root.path().join(&name);
+    fs::write(&item, b"demo").unwrap();
+    // GLib may shorten a long stored name, 2.84 from its end and newer
+    // releases from its front, so the new entry is told by what was there
+    // before rather than by its name.
+    let trash = glib::user_data_dir().join("Trash");
+    let entries = || -> Vec<std::ffi::OsString> {
+        fs::read_dir(trash.join("files"))
+            .map(|entries| entries.map(|entry| entry.unwrap().file_name()).collect())
+            .unwrap_or_default()
+    };
+    let before = entries();
+
+    node(&item)
+        .trash(&Cancellation::new())
+        .unwrap_or_else(|error| panic!("{length}-byte name moved to the Trash: {error:?}"));
+
+    assert!(!item.exists());
+    let stored: Vec<_> = entries()
+        .into_iter()
+        .filter(|stored| !before.contains(stored))
+        .collect();
+    let [stored] = stored.as_slice() else {
+        panic!("one {length}-byte item in the Trash, found {stored:?}");
+    };
+    assert_eq!(fs::read(trash.join("files").join(stored)).unwrap(), b"demo");
+    let mut info_name = stored.clone();
+    info_name.push(".trashinfo");
+    let info = fs::read_to_string(trash.join("info").join(info_name)).unwrap();
+    assert!(
+        info.contains(&marker.replace(' ', "%20"))
+            && info.contains("Monthly%20and%20weekly%20report%20a.xlsx\n"),
+        "the full original name in {info}"
+    );
 }
 
 /// parity: OPS-035, XFER-019

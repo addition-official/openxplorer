@@ -56,6 +56,15 @@ pub enum SearchError {
         )
     )]
     EntryLimit,
+    /// A folder that frequent use added holds more entries than it may
+    /// index (see [`super::frequent`]).
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This folder is too large to index automatically. Add it yourself to index it."
+        )
+    )]
+    FrequentFolderTooLarge,
     /// One folder holds more than a million entries.
     #[error(
         "{}",
@@ -82,7 +91,7 @@ pub enum SearchError {
     },
     /// The file system refused an operation on `path`, for example because
     /// `search.sqlite3` is a symlink.
-    #[error("{error}: {}", path.display())]
+    #[error("{}: {}", path.display(), crate::system_error::describe_io(error))]
     Io {
         /// The file or directory the operation was on.
         path: PathBuf,

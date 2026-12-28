@@ -36,7 +36,44 @@ impl AppContext {
     /// snapshot, is no longer a regular file, has no application or needs
     /// a local path, or the application did not start.
     pub(crate) async fn open_file(&self, entry: &Entry, window: &gtk::Window) -> Result<(), String> {
-        let uri = entry.navigation_uri().to_owned();
+        let uri = entry.opened_uri().to_owned();
+        let Some(prepared) = self.launch_in_application(uri, window).await? else {
+            return Ok(());
+        };
+        let content_type = prepared.entry.content_type.as_deref();
+        self.record_opened(
+            recent_entry(&prepared.entry),
+            content_type.unwrap_or(UNKNOWN_CONTENT_TYPE),
+        );
+        Ok(())
+    }
+
+    /// Opens the file at `uri` in its default application, never
+    /// `OpenXplorer`, without recording it among the recent files: a ZIP
+    /// from its browser's "Open in archive manager", where the desktop's
+    /// default for ZIPs may be `OpenXplorer` itself (ARC-021), or a
+    /// member's private copy.
+    ///
+    /// # Errors
+    ///
+    /// The messages of [`AppContext::open_file`].
+    pub(crate) async fn open_uri_in_application(
+        &self,
+        uri: String,
+        window: &gtk::Window,
+    ) -> Result<(), String> {
+        self.launch_in_application(uri, window).await.map(|_| ())
+    }
+
+    /// Prepares and launches `uri` as [`AppContext::open_file`] does;
+    /// returns what was opened, or `None` when a test recorded the launch
+    /// or the user closed the desktop's app chooser without choosing,
+    /// which opened nothing to record among the recent files.
+    async fn launch_in_application(
+        &self,
+        uri: String,
+        window: &gtk::Window,
+    ) -> Result<Option<PreparedOpen>, String> {
         self.previous_versions()
             .check_writable(&uri)
             .map_err(|refusal| refusal.to_string())?;
@@ -53,15 +90,10 @@ impl AppContext {
                 OpenTarget::LocalPath(path) => ox_core::location::file_uri(path),
                 OpenTarget::Uri(uri) => uri.clone(),
             });
-            return Ok(());
+            return Ok(None);
         }
-        launch(&prepared, window).await?;
-        let content_type = prepared.entry.content_type.as_deref();
-        self.record_opened(
-            recent_entry(&prepared.entry),
-            content_type.unwrap_or(UNKNOWN_CONTENT_TYPE),
-        );
-        Ok(())
+        let launched = launch(&prepared, window).await?;
+        Ok(launched.then_some(prepared))
     }
 }
 
@@ -83,10 +115,13 @@ pub(crate) fn add_to_desktop_history(uri: &str, content_type: &str) {
 }
 
 /// Starts the application `prepared` names on its file, with the
-/// window's launch context for startup notification and focus (INT-023).
-async fn launch(prepared: &PreparedOpen, window: &gtk::Window) -> Result<(), String> {
+/// window's launch context for startup notification and focus (INT-023):
+/// true once it started, false when the user closed the desktop's app
+/// chooser without choosing one.
+async fn launch(prepared: &PreparedOpen, window: &gtk::Window) -> Result<bool, String> {
     let file = match &prepared.target {
-        OpenTarget::LocalPath(path) => gio::File::for_path(path),
+        // The default VFS can translate a GVfs FUSE path back to smb://.
+        OpenTarget::LocalPath(path) => gio::Vfs::local().file_for_path(path),
         OpenTarget::Uri(uri) => gio::File::for_uri(uri),
     };
     match &prepared.launcher {
@@ -96,12 +131,20 @@ async fn launch(prepared: &PreparedOpen, window: &gtk::Window) -> Result<(), Str
             let context = WidgetExt::display(window).app_launch_context();
             application
                 .launch(&[file], Some(&context))
+                .map(|()| true)
                 .map_err(|_| ox_core::i18n::gettext_static(NOT_ACCEPTED).to_owned())
         }
-        Launcher::DesktopPortal => gtk::FileLauncher::new(Some(&file))
+        // Closing the desktop's app chooser is the user's answer, not a
+        // failure to report; nothing was opened.
+        Launcher::DesktopPortal => match gtk::FileLauncher::new(Some(&file))
             .launch_future(Some(window))
             .await
-            .map_err(|error| error.to_string()),
+        {
+            Err(error) if error.matches(gtk::DialogError::Dismissed) => Ok(false),
+            launched => launched
+                .map(|()| true)
+                .map_err(|error| ox_core::system_error::message_of(&error)),
+        },
     }
 }
 

@@ -21,20 +21,20 @@ const MAX_NAME_TRIES: u32 = 100;
 /// and existing files were not touched.
 pub(crate) fn extraction_failure_text(error: &ArchiveError) -> String {
     ox_core::i18n::format_message(
-        "{error}\n\nThe ZIP is unchanged. Existing files were not overwritten.",
+        "{error}\n\nThe archive is unchanged. Existing files were not overwritten.",
         &[("error", &error.to_string())],
     )
 }
 
 /// The toast after an extraction: `Extracted 3 files into Assets.`
 pub(crate) fn extraction_success_text(folder: &ExtractedFolder) -> String {
-    ox_core::i18n::format_message(
-        "Extracted {file_count} files into {name}.",
-        &[
-            ("file_count", &folder.summary.file_count.to_string()),
-            ("name", &folder.name),
-        ],
-    )
+    let count = u64::try_from(folder.summary.file_count).unwrap_or(u64::MAX);
+    let pattern = ox_core::i18n::ngettext(
+        "Extracted {count} file into {name}.",
+        "Extracted {count} files into {name}.",
+        count,
+    );
+    ox_core::i18n::format_message(&pattern, &[("count", &count.to_string()), ("name", &folder.name)])
 }
 
 /// The folder names Extract here tries, in order: `name`, `name (2)`, …
@@ -62,7 +62,7 @@ mod tests {
         let text = extraction_failure_text(&ArchiveError::DestinationExists);
 
         assert!(
-            text.ends_with("\n\nThe ZIP is unchanged. Existing files were not overwritten."),
+            text.ends_with("\n\nThe archive is unchanged. Existing files were not overwritten."),
             "{text}"
         );
     }

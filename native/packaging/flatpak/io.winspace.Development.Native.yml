@@ -23,7 +23,9 @@ finish-args:
   - --device=dri
   # A file manager shows, copies and changes the user's files wherever they
   # are: the home folder, other disks under /media, /run/media and /mnt, and
-  # /opt and /srv. System folders stay the sandbox's own (/usr, /etc).
+  # /opt and /srv. System folders stay the sandbox's own (/usr, /etc). It
+  # also lets the app move an item to the host's Trash itself when the
+  # Trash portal refuses it, as some portal releases do.
   - --filesystem=host
   # GVfs: the sandbox's GIO asks the host's GVfs daemons for smb://, mtp://,
   # trash:/// and the drive and phone list (org.gtk.vfs.*), reaches their
@@ -36,9 +38,6 @@ finish-args:
   # Service under the Python app's schema io.winspace.SmbCredentials, so both
   # apps find each other's saved sign-ins.
   - --talk-name=org.freedesktop.secrets
-  # Quick Look (Space): asks GNOME Sushi on the host to preview the selected
-  # file and follows its window.
-  - --talk-name=org.gnome.NautilusPreviewer
   # "Show in folder" (opt-in): lets the running app answer
   # org.freedesktop.FileManager1 after the user turns the integration on in
   # Settings. Flatpak only permits owning the name; it never claims it itself.
@@ -48,8 +47,21 @@ finish-args:
   # runs the host's xdg-mime. Files open in host applications through the
   # OpenURI portal instead.
   - --talk-name=org.freedesktop.Flatpak
+  # Format… on a removable drive asks the host's UDisks to unmount, format
+  # and mount it again; UDisks checks with polkit, which may ask for the
+  # user's password.
+  - --system-talk-name=org.freedesktop.UDisks2
+  # Send to ▸ a phone asks KDE Connect's or GSConnect's session service,
+  # when it runs, for the paired phones and hands it the files to send.
+  - --talk-name=org.kde.kdeconnect
+  - --talk-name=org.gnome.Shell.Extensions.GSConnect
+  # Opening a phone that KDE's MTP service, kmtpd, has open: the app asks it
+  # which phones it holds and to let go, so GVfs can read the phone.
+  - --talk-name=org.kde.kmtpd5
   # "Check for updates" asks GitHub whether a newer release exists; Flatpak
-  # installs it. SMB and phone traffic goes through GVfs on the host.
+  # installs it. Previous Versions asks an SMB server for its snapshots over
+  # a connection of the app's own, since GVfs cannot. All other SMB and phone
+  # traffic goes through GVfs on the host.
   - --share=network
   # Not granted, because the desktop portals, which every Flatpak may use,
   # cover them: opening files with other applications (OpenURI), moving files

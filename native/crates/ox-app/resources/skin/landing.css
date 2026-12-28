@@ -1,85 +1,163 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* The This PC and Network pages (ui-spec.md §4.16; style.css .landing,
-   .quick-card, .drive-card, renderNetwork). */
+/* The This PC page (ui-spec.md §4.16), drawn as Windows 11 draws it: an
+   item view of tiles under collapsible group headers. Network is listed
+   like a folder. */
 
-/* Web margins collapse: the subtitle's 27px and the first heading's 24px
-   give 27px, so the subtitle keeps only the 3px beyond the heading's.
-   Chromium's line boxes are fractional (32.7px for the 24px title, 16.3px
-   for the 12px subtitle); Pango's are whole pixels a little shorter, so
-   the title and subtitle keep one pixel more below them. */
 .landing { background-color: @ox_bg; }
 .landing .page { padding: 25px 28px; }
-/* The web title's -.4px tracking stays: the spec's 0 (T11) would widen
-   "This PC" by 2px, off the current app's pixels. */
-.landing .page-title { font-weight: 600; letter-spacing: -.4px; margin-bottom: 8px; }
-.landing .page-subtitle { color: @ox_muted; margin-bottom: 4px; }
-.landing .section-title { font-weight: 600; margin: 24px 0 15px 0; }
-window.ox .landing .section-title button { color: @ox_accent; padding: 4px 8px; font-weight: normal; }
-window.ox .landing .section-title button:disabled { color: @ox_text_disabled; }
+/* As the icon view's padding (gridview.files). */
+.landing .page.this-pc { padding: 4px 12px 8px 2px; }
 
-/* ---- Cards (R08: 4px quick cards) ---- */
-window.ox .landing button.quick-card {
-  border: 1px solid transparent;
-  min-height: 52px;
-  padding: 12px;
+/* ---- Group headers (the details view's, with a chevron) ---- */
+window.ox .landing button.group-header {
+  padding: 5px 8px 0 1px;
+  margin: 2px 0 0 0;
+  min-height: 0;
+  border: none;
   border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  color: @ox_text;
 }
-window.ox .landing button.quick-card:hover { background-color: @ox_hover; border-color: @ox_border; }
-window.ox .landing button.drive-card {
-  border: 1px solid @ox_border;
-  background-color: @ox_card;
-  border-radius: 7px;
-  padding: 18px;
-  min-height: 65px;
+window.ox .landing button.group-header:hover { background-color: @ox_item_hover; }
+window.ox .landing button.group-header:focus-visible {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
 }
-window.ox .landing button.drive-card:hover { background-color: @ox_hover; }
-.landing .drive-card .card-name { font-weight: 500; }
+.landing .group-header .group-title { font-weight: normal; color: @ox_text; }
+.landing .group-header separator { background-color: @ox_border; min-height: 1px; }
+.landing .group-header image { color: @ox_muted; }
+
+/* ---- Tiles (the Tiles view's, VIEW-071) ---- */
+flowbox.drive-tiles { background: none; padding: 0 4px 6px 3px; }
+flowbox.drive-tiles > flowboxchild {
+  border-radius: 4px;
+  padding: 8px;
+  margin: 1px 2px;
+  outline: none;
+  background: none;
+  transition: background-color 83ms linear;
+}
+flowbox.drive-tiles > flowboxchild:hover { background-color: @ox_item_hover; }
+flowbox.drive-tiles > flowboxchild:active { background-color: @ox_item_selected; }
+flowbox.drive-tiles > flowboxchild:selected { background-color: @ox_item_selected; color: @ox_text; }
+flowbox.drive-tiles > flowboxchild:selected:hover { background-color: @ox_item_selected_hover; }
+flowbox.drive-tiles > flowboxchild:focus-visible {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
+.landing .drive-tiles .tile-name { color: @ox_text; }
+/* Windows sets the name and its free line 2 pixels in from the bar. */
+.landing .drive-tiles .tile-bar-fixed > label { margin-left: 1px; }
+/* "42.0 GB free of 62.8 GB" in Windows' lighter gray, (222,222,222) on
+   its dark page. */
+.landing .drive-tiles .card-sub { color: alpha(@ox_text, 0.91); }
+/* This PC in the other views (this_pc_views.rs): Details and Small icons
+   or List rows have no tile padding, so they stand as far apart as a
+   folder's rows; Content rows are a line apart; the icon sizes keep a
+   tile's padding around the icon and its name. */
+flowbox.drive-tiles.pc-details > flowboxchild { padding: 0 0 0 12px; margin: 0; }
+/* Windows sets a tile's name 26 pixels below the header's text (ref-25):
+   the tile's lines sit 6 pixels higher in its box, which keeps its
+   height (TILE_CHROME) and stays clear of the header. */
+flowbox.drive-tiles.pc-tiles > flowboxchild { padding: 2px 8px 14px 8px; }
+flowbox.drive-tiles.pc-list > flowboxchild { padding: 2px; margin: 0; }
+flowbox.drive-tiles.pc-content > flowboxchild { margin: 0; border-radius: 0; border-bottom: 1px solid @ox_border; }
+flowbox.drive-tiles.pc-icons > flowboxchild { padding: 6px; }
+.landing .pc-details .pc-cell { padding: 0 9px 0 0; }
+.landing .pc-details .pc-cell-text { color: @ox_muted; }
+/* Details' titles: as a folder's column titles. */
+.landing .pc-details-titles { margin: 0 0 4px 0; border-bottom: 1px solid @ox_border; }
+window.ox .landing button.pc-title {
+  padding: 4px 9px 4px 12px;
+  min-height: 0;
+  border: none;
+  border-right: 1px solid alpha(@ox_text, 0.32);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: @ox_muted;
+}
+window.ox .landing button.pc-title:hover { background-color: @ox_hover; }
 .landing .card-sub { color: @ox_muted; }
-.landing .connected { color: @ox_muted; margin-top: 4px; }
-.landing .status-dot { min-width: 5px; min-height: 5px; border-radius: 100px; background-color: @ox_success; }
-.landing .status-dot.offline { background-color: @ox_text_tertiary; }
-/* A 4px bar (.capacity), 10px above, 5px below (C47). */
-.landing .capacity { min-height: 4px; margin: 6px 0 1px 0; }
-.landing .capacity > trough { min-height: 4px; background-color: @ox_hover; border-radius: 2px; border: none; }
-.landing .capacity > trough > progress { min-height: 4px; background-color: @ox_accent; border-radius: 2px; border: none; }
-/* Windows 11 turns a nearly full drive's bar red. */
-.landing .capacity.full > trough > progress { background-color: @ox_critical_fill; }
+
+/* A drive's capacity bar, as Windows 11's This PC draws it in both
+   themes (measured on its dark capture; colors in light.css and
+   dark.css): 13px tall with a 1px border, a light track, the used part
+   Windows' blue, red once the drive is 90% full, square corners; 14px
+   under the name's ink, 5px above the free space's. */
+.landing .capacity { min-height: 13px; margin: 1px 0 1px 0; }
+.landing .capacity > trough {
+  min-height: 11px;
+  background-color: @ox_capacity_track;
+  border: 1px solid @ox_capacity_border;
+  box-shadow: none;
+  border-radius: 0;
+}
+.landing .capacity > trough > progress {
+  min-height: 11px;
+  background-color: @ox_capacity_used;
+  border: none;
+  border-radius: 0;
+}
+/* Windows' red for a nearly full drive: not yet measured on a capture
+   (NEED VM REF). */
+.landing .capacity.full > trough > progress { background-color: @ox_capacity_full; }
 .landing .quiet { color: @ox_muted; }
 /* Line heights: GTK multiplies the font's own line height (16px for Noto
    Sans at 11px, 17px at 12px), so `line-height:1.7` at 12px is 1.2 and
    1.65 at 11px is 1.13 (as in the details pane's note). R10: 4px corners. */
 .landing .notice { color: @ox_muted; border: 1px solid @ox_border; border-radius: 4px; padding: 15px; line-height: 1.2; }
 
-/* ---- The Network page (renderNetwork): banner, address field, notes ---- */
-.landing .network-banner {
-  background-color: @ox_chrome;
-  border: 1px solid @ox_border;
-  border-radius: 7px;
-  padding: 20px;
-  margin: 22px 0;
-}
-.landing .banner-glyph { color: @ox_accent; }
-.landing .banner-hint { color: @ox_muted; margin: 4px 0; }
-window.ox .landing button.accent, window.ox .landing button.bordered {
-  min-height: 21px;
-  min-width: 56px;
-  padding: 5px 17px;
-}
-window.ox .landing .network-manual button { padding: 5px 12px; min-width: 0; }
-.landing .network-manual { margin-bottom: 1px; }
-/* A dialog-style text input (§4.11, C28). */
-.landing .network-manual entry {
-  min-height: 32px;
-  padding: 0 10px;
-  background-color: @ox_chrome;
-  border: 1px solid @ox_border;
-  border-bottom-color: @ox_input_bottom;
-  border-radius: 4px;
+/* ---- Home (HOME-012 to HOME-016), while its option is on ---- */
+.landing .page.home-page { padding: 4px 12px 8px 8px; }
+.landing .home-switcher { margin: 0; }
+window.ox .landing .home-switcher button.group-header { padding: 4px 6px; margin: 0; }
+/* Quick access's heading: a pill around the chevron and the title, as
+   Windows 11's hover draws it (about 130 by 34 pixels), with the title
+   where the uneven padding of the group headers put it. */
+window.ox .landing button.group-header.home-heading { padding: 9px 8px; margin: 3px 0 0 0; }
+/* The switcher's pills, as Windows 11's Home draws them: a glyph and the
+   title on a rounded fill, the shown one in the accent colour. */
+window.ox .landing button.home-tab {
+  padding: 4px 14px;
+  min-height: 0;
+  border: none;
+  border-radius: 999px;
+  background-color: @ox_hover;
   box-shadow: none;
-  outline: none;
+  color: @ox_text;
 }
-.landing .network-manual entry:focus-within { border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent; }
-.landing .network-count { color: @ox_muted; font-weight: normal; }
-/* "SMB · Discovered" under a discovered server's address. */
-.landing .network-protocol { color: @ox_accent; margin-top: 4px; }
-.landing .discovery-note { color: @ox_muted; margin: 15px 0 0 0; line-height: 1.13; }
+window.ox .landing button.home-tab:hover { background-color: @ox_item_hover; }
+window.ox .landing button.home-tab:checked { background-color: @ox_accent; color: @ox_on_accent; }
+window.ox .landing button.home-tab:checked image { color: @ox_on_accent; }
+window.ox .landing button.home-tab:focus-visible {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: 1px;
+}
+/* Quick access: Windows 11's heading (bold, about 14 px) and its tiles
+   about 284 px apart across and 60 down: a 48 px folder and three lines. */
+.landing .home-quick-fold .group-title { font-size: 14px; }
+window.ox .landing flowbox.home-tiles { padding: 0; }
+window.ox .landing flowbox.home-tiles > flowboxchild { padding: 0; margin: 0; border: 2px solid transparent; border-radius: 5px; }
+/* A tile's box under the pointer and selected, as Windows 11's Home
+   fills it (ref-39 and ref-40): a 264 by 58 px box with 5 px corners and
+   a 2 px edge, grey under the pointer and accent blue when selected. */
+window.ox .landing flowbox.home-tiles > flowboxchild:hover { background-color: @ox_home_tile_hover; border-color: @ox_home_tile_hover_stroke; }
+window.ox .landing flowbox.home-tiles > flowboxchild:selected { background-color: @ox_home_tile_selected; border-color: @ox_home_tile_selected_stroke; }
+window.ox .landing flowbox.home-tiles > flowboxchild:selected:hover { background-color: @ox_home_tile_selected; border-color: @ox_home_tile_selected_stroke; }
+window.ox .landing flowbox.home-tiles > flowboxchild:active { background-color: @ox_home_tile_selected; }
+.landing .home-tiles .home-tile-location { color: @ox_muted; }
+.landing .home-tiles .home-pin { color: @ox_muted; }
+/* The list's column headers, as the Details view's. */
+.landing .home-list-header { padding: 0; }
+.landing .home-list-header .home-column { color: @ox_muted; }
+.landing .home-rows .home-row-detail { color: @ox_muted; }
+/* A row of Recent and Favorites: Windows 11's Home puts them 36 px apart;
+   the row's own height sets that (home_page.rs), not padding. */
+window.ox .landing flowbox.home-rows { padding: 0; }
+window.ox .landing flowbox.home-rows > flowboxchild { padding: 0; margin: 0; }
+.landing .home-rows .home-row-name { color: @ox_text; }
+.landing .home-empty { padding: 8px 12px; }
+/* Compact view draws the rows and tiles closer, as it does in folders. */

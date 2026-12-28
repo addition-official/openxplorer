@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Bounded concurrent transfers. Conflicting source/destination trees stay exclusive.
-use crate::window::transfer_panel::{TransferKind, TransferPanel};
+//! Each job is an action of the application's progress window.
+use crate::window::transfer_panel::{Action, TransferKind, TransferPanel, Verb};
 use crate::window::BrowserWindow;
+use gtk::gio;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gio, glib};
 use ox_core::ops::OperationContext;
-use ox_core::transfer::Cancellation;
+use ox_core::transfer::{Cancellation, TransferMode};
 
-pub(super) const MAX_JOBS: usize = 4;
+pub(in crate::window) const MAX_JOBS: usize = 4;
 
 #[derive(Debug)]
 pub(super) struct Job {
@@ -23,6 +24,38 @@ fn overlaps(left: &str, right: &str) -> bool {
     left == right || left.has_prefix(&right) || right.has_prefix(&left)
 }
 
+/// The files a transfer of `uris` into `destination` in `mode` may change:
+/// the sources unless they are copied, and the namesakes in the
+/// destination that a Replace overwrites. An item already in the
+/// destination changes nothing: copied, it is kept as "name - Copy";
+/// moved, it stays where it is.
+pub(super) fn changed_locations(
+    mode: TransferMode,
+    uris: &[String],
+    destination: Option<&str>,
+) -> Vec<String> {
+    let elsewhere = |uri: &&String| {
+        destination.is_none_or(|destination| {
+            ox_core::location::parent_location(uri)
+                .is_none_or(|parent| !ox_core::location::same_location(&parent, destination))
+        })
+    };
+    let sources = uris
+        .iter()
+        .filter(elsewhere)
+        .filter(|_| mode != TransferMode::Copy)
+        .cloned();
+    let namesakes = destination.into_iter().flat_map(move |destination| {
+        let folder = gio::File::for_uri(destination);
+        uris.iter().filter(elsewhere).filter_map(move |uri| {
+            gio::File::for_uri(uri)
+                .basename()
+                .map(|name| folder.child(name).uri().to_string())
+        })
+    });
+    sources.chain(namesakes).collect()
+}
+
 impl BrowserWindow {
     /// Admits a transfer with its own panel and cancellation token, up to
     /// `MAX_JOBS`. Exclusive writes, update locks and overlapping source or
@@ -33,7 +66,7 @@ impl BrowserWindow {
         uris: &[String],
         destination: Option<&str>,
     ) -> Option<OperationContext> {
-        if self.refuses_writes_during_update() {
+        if self.refuses_writes() {
             return None;
         }
         let mut operations = self.imp().file_operations.borrow_mut();
@@ -62,11 +95,11 @@ impl BrowserWindow {
         let mut context = OperationContext::new(self.context().write_protection());
         context.unstorable = Some(self.unstorable_asker());
         context.move_by_copying = Some(self.move_by_copying_asker());
-        context.item_failure = Some(self.failure_asker());
+        context.item_failure = Some(self.failure_asker(&context.cancel));
+        context.replaced_files = self.replaced_files();
+        context.copy_options = self.copy_options();
         let panel = if self.transfer_panel().is_busy() {
-            let panel: TransferPanel = glib::Object::new();
-            self.imp().transfer_panels.append(&panel);
-            panel
+            TransferPanel::for_window(self)
         } else {
             self.transfer_panel().clone()
         };
@@ -100,18 +133,89 @@ impl BrowserWindow {
         {
             let job = operations.jobs.remove(index);
             job.panel.finish();
-            if &job.panel != self.transfer_panel() {
-                self.imp().transfer_panels.remove(&job.panel);
-            }
         }
         drop(operations);
         self.update_file_commands();
+    }
+
+    /// Says what the operation that `cancel` stops does, in its action.
+    pub(in crate::window) fn describe_operation(&self, cancel: &Cancellation, action: Option<Action>) {
+        if let Some(action) = action {
+            self.panel_for_operation(cancel).describe(action);
+        }
+    }
+
+    /// Says that the operation `cancel` stops extracts `request`'s
+    /// archive into its folder.
+    pub(in crate::window) fn describe_extraction(
+        &self,
+        cancel: &Cancellation,
+        request: &ox_core::archive::ExtractionRequest,
+    ) {
+        let archive = [request.archive_uri.clone()];
+        let action = Action::of(Verb::Extracting, &archive, Some(&request.destination_uri));
+        self.describe_operation(cancel, action);
+    }
+
+    /// Says that the operation `cancel` stops compresses `request`'s
+    /// items.
+    pub(in crate::window) fn describe_compression(
+        &self,
+        cancel: &Cancellation,
+        request: &ox_core::archive::CompressionRequest,
+    ) {
+        let action = Action::of(Verb::Compressing, &request.uris, Some(&request.destination_uri));
+        self.describe_operation(cancel, action);
+    }
+
+    /// Ends the window's actions in the progress window when it goes:
+    /// their operations are cancelled, and closing asked first while they
+    /// ran (TAB-049).
+    pub(in crate::window) fn end_progress_actions(&self) {
+        let jobs: Vec<TransferPanel> = self
+            .imp()
+            .file_operations
+            .borrow()
+            .jobs
+            .iter()
+            .map(|job| job.panel.clone())
+            .collect();
+        let primary = self.imp().transfer_panel.get().cloned();
+        for panel in jobs.into_iter().chain(primary) {
+            panel.cancel();
+            panel.finish();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::changed_locations;
     use crate::test_support::harness::TestWindow;
+    use ox_core::transfer::TransferMode;
+
+    #[test]
+    fn a_transfer_changes_its_moved_sources_and_their_namesakes_only() {
+        let uris = [
+            "file:///work/Clip.ogv".to_owned(),
+            "file:///other/Song.ogg".to_owned(),
+        ];
+        assert_eq!(
+            changed_locations(TransferMode::Copy, &uris, Some("file:///work")),
+            ["file:///work/Song.ogg"],
+            "a copy into its own folder makes a new name and changes nothing"
+        );
+        assert_eq!(
+            changed_locations(TransferMode::Move, &uris, Some("file:///work")),
+            ["file:///other/Song.ogg", "file:///work/Song.ogg"],
+            "an item moved into its own folder stays as it is"
+        );
+        assert_eq!(
+            changed_locations(TransferMode::Trash, &uris, None),
+            ["file:///work/Clip.ogv", "file:///other/Song.ogg"]
+        );
+    }
+
     /// parity: OPS-025, OPS-033
     #[gtk::test]
     fn separate_jobs_have_independent_cancel_and_release_their_slots() {

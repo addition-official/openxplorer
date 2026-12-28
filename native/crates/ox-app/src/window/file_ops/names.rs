@@ -15,8 +15,15 @@
 )]
 pub(super) struct InvalidName;
 
-/// `name`, when it is not empty, `.` or `..`, and has no slash,
-/// backslash or control character (`[\/\\\x00-\x1f]` in app.js).
+/// `name` without the periods and spaces at its end, when it is not
+/// empty, `.` or `..`, and has no slash, backslash or control character
+/// (`[\/\\\x00-\x1f]` in app.js).
+///
+/// The Windows shell trims a typed name's trailing periods and spaces, as
+/// Microsoft's Naming Files, Paths, and Namespaces says it does not
+/// support a name ending in either, so "Archive." names an item
+/// "Archive". A name of nothing else ("...") is kept as typed, as the
+/// Python app took it.
 ///
 /// # Errors
 ///
@@ -28,32 +35,15 @@ pub(super) fn check_typed_name(name: &str) -> Result<&str, InvalidName> {
     if name.is_empty() || name == "." || name == ".." || has_forbidden_character {
         return Err(InvalidName);
     }
-    Ok(name)
+    let trimmed = name.trim_end_matches(['.', ' ']);
+    Ok(if trimmed.is_empty() { name } else { trimmed })
 }
 
-/// The folder names of `path`, a New folder name whose slashes make
-/// folders inside folders (`Photos/2026`, OPS-007), each checked as
-/// [`check_typed_name`] checks a name.
-///
-/// # Errors
-///
-/// [`InvalidName`] when any part is refused, including an empty part
-/// (`a//b`, a leading or trailing slash).
-pub(super) fn check_folder_path(path: &str) -> Result<Vec<&str>, InvalidName> {
-    path.split('/').map(check_typed_name).collect()
-}
-
-/// What New folder says, while the user types, about a name with
-/// slashes: the folders it will make, each inside the one before.
-pub(super) fn folder_path_preview(names: &[&str]) -> Option<String> {
-    if names.len() < 2 {
-        return None;
-    }
-    let quoted: Vec<String> = names.iter().map(|name| format!("“{name}”")).collect();
-    Some(ox_core::i18n::format_message(
-        "Creates {join}, each inside the one before.",
-        &[("join", &quoted.join(" › "))],
-    ))
+/// `name` as a typed name is taken: without the periods and spaces at its
+/// end ([`check_typed_name`]); a name it refuses comes back as it is, for
+/// the rename to refuse with its message.
+pub(crate) fn trim_typed_name(name: &str) -> &str {
+    check_typed_name(name).unwrap_or(name)
 }
 
 /// What the name dialogs say, while the user types, about a valid `name`
@@ -97,6 +87,24 @@ mod tests {
         assert!(name_warning(" Notes", false).is_some_and(|warning| warning.contains("space")));
         assert!(name_warning("~Notes", false).is_some_and(|warning| warning.contains("tilde")));
         assert_eq!(name_warning("Notes", false), None);
+    }
+
+    /// A typed name loses the periods and spaces at its end, as the
+    /// Windows shell trims them; one that is nothing else ("...") keeps
+    /// them, as the Python app took it, and a space or period inside the
+    /// name stays ("Notes .txt").
+    ///
+    /// parity: OPS-010
+    #[test]
+    fn periods_and_spaces_at_the_end_of_a_typed_name_are_trimmed() {
+        assert_eq!(check_typed_name("Archive."), Ok("Archive"));
+        assert_eq!(check_typed_name("Archive. "), Ok("Archive"));
+        assert_eq!(check_typed_name("Archive . ."), Ok("Archive"));
+        assert_eq!(check_typed_name("Notes .txt"), Ok("Notes .txt"));
+        assert_eq!(check_typed_name(" Notes"), Ok(" Notes"));
+        assert_eq!(check_typed_name(".config."), Ok(".config"));
+        assert_eq!(check_typed_name("..."), Ok("..."));
+        assert_eq!(check_typed_name(". ."), Ok(". ."));
     }
 
     /// Ported from the name rules of `v2.0.0:desktop/tests/test_core.py::CoreTests::test_names`,

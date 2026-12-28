@@ -4,10 +4,12 @@
 //! Ports `renderNavigation`, `editAddress` and `finishAddress` in
 //! `v2.0.0:desktop/ui/app.js`: the location's icon, then crumbs divided by `/`
 //! (`\` on SMB, none after the `/` root) as the current app draws them.
-//! The crumbs scroll sideways (a plain mouse wheel scrolls them) and stay
-//! scrolled to the current folder, so a deep path never widens the
-//! window. Clicking blank space or pressing Ctrl+L edits the address;
-//! leaving the entry returns to the breadcrumbs.
+//! As in Windows 11 File Explorer, a chevron after the icon lists the
+//! top-level places, and crumbs that do not fit collapse into a « button
+//! in its place, so the current folder always shows and a deep path never
+//! widens the window ([`crumb_strip`]). Clicking the icon or blank space,
+//! or pressing Ctrl+L, edits the address; leaving the entry returns to
+//! the breadcrumbs.
 //!
 //! Each crumb activates `win.go-to`, names itself "Go to …" for screen
 //! readers, shows its full address as a tooltip and opens in a background
@@ -23,6 +25,7 @@
 //! [`AddressBar::connect_cancelled`], never through the entry itself.
 
 mod crumb_input;
+mod crumb_strip;
 mod suggestions;
 
 use gtk::prelude::*;
@@ -31,11 +34,13 @@ use gtk::{gdk, gio, glib};
 use ox_core::location::Crumb;
 
 use crate::icons::{self, Icon};
+use ox_core::windows_icons::IconRole;
 
 use super::crumb_menus;
 use super::gestures;
-use super::widget_tree::remove_children;
 use super::window_action::WindowAction;
+use super::BrowserWindow;
+use crumb_strip::{CrumbStrip, CRUMB_CLASS, DIVIDER_CLASS};
 
 /// The location icon: 16 pixels (ui-spec.md §4.2; the web app's was 17).
 const ICON_SIZE: i32 = 16;
@@ -43,8 +48,9 @@ const ICON_SIZE: i32 = 16;
 /// The glyph of the edit chevron.
 const CHEVRON_GLYPH: i32 = 12;
 
-/// The CSS class of a crumb button.
-const CRUMB_CLASS: &str = "crumb";
+/// The X's glyph while the address is edited: Windows draws a thin X of
+/// about 10 pixels (ref-28-address-edit).
+const CLEAR_GLYPH: i32 = 12;
 
 /// The CSS class of the crumb a drop would go into (DND-011).
 const CRUMB_DROP_CLASS: &str = "file-drop-active";
@@ -78,6 +84,9 @@ pub(super) struct CrumbButton {
     /// The `/` or `\\` drawn before the crumb, if any
     /// ([`ox_core::location::crumb_divider`]).
     pub divider_before: Option<&'static str>,
+    /// The crumb of search results, which runs the search again rather
+    /// than opening its folder.
+    pub refreshes: bool,
 }
 
 mod imp {
@@ -97,18 +106,17 @@ mod imp {
         /// The breadcrumbs or the entry ([`super::AddressMode`]).
         #[template_child]
         pub(super) stack: TemplateChild<gtk::Stack>,
-        /// Scrolls the crumbs sideways.
+        /// The chevron or «, the crumb buttons and their dividers.
         #[template_child]
-        pub(super) crumb_scroll: TemplateChild<gtk::ScrolledWindow>,
-        /// The crumb buttons and their dividers.
-        #[template_child]
-        pub(super) crumbs: TemplateChild<gtk::Box>,
+        pub(super) crumbs: TemplateChild<super::CrumbStrip>,
         /// The editable address.
         #[template_child]
         pub(super) entry: TemplateChild<gtk::Entry>,
         /// The chevron that edits the address.
         #[template_child]
         pub(super) edit_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) clear_button: TemplateChild<gtk::Button>,
         /// The address stays editable text instead of crumbs (NAV-029).
         pub(super) always_editable: Cell<bool>,
         /// The typed history and completions under the entry
@@ -116,10 +124,15 @@ mod imp {
         pub(super) suggestion_popover: OnceCell<gtk::Popover>,
         /// The rows of the list.
         pub(super) suggestion_list: OnceCell<gtk::ListBox>,
-        /// Addresses applied with Enter, most recent first (NAV-043).
-        pub(super) typed_history: RefCell<Vec<String>>,
         /// The entry's text is being set from the list, not typed.
         pub(super) quiet_change: Cell<bool>,
+        /// The entry's text as last typed or set, not taken from the
+        /// list, which the entry shows again when the selection moves off
+        /// the list or Escape closes it.
+        pub(super) text_typed: RefCell<String>,
+        /// Escape closed the list, and no edit has come since: completions
+        /// that arrive late, for the text as it was, stay closed.
+        pub(super) list_dismissed: Cell<bool>,
         /// The protocols offered under the empty entry (NET-029).
         pub(super) protocols: OnceCell<gtk::Popover>,
     }
@@ -131,6 +144,7 @@ mod imp {
         type ParentType = gtk::Box;
 
         fn class_init(klass: &mut Self::Class) {
+            super::CrumbStrip::ensure_type();
             klass.bind_template();
         }
 
@@ -169,16 +183,24 @@ glib::wrapper! {
 }
 
 impl AddressBar {
-    /// Adds what the template cannot express: the glyphs, the chevron's
-    /// action, and the crumbs' scrolling and click handling.
+    /// Adds what the template cannot express: the glyphs, the chevrons'
+    /// actions, and the crumbs' click handling.
     fn finish_template(&self) {
         let imp = self.imp();
-        icons::set_icon(&imp.icon, Icon::FileFolder, ICON_SIZE);
+        // Windows Explorer's own picture of the root, from the folder the
+        // user chose, when there is one (LOOK-034).
+        icons::set_icon_at(
+            &imp.icon,
+            Icon::FileFolder,
+            ICON_SIZE,
+            icons::explorer_icons::Spot::AddressRoot,
+        );
         let chevron = icons::image(Icon::ChevronDown16, CHEVRON_GLYPH);
         imp.edit_button.set_child(Some(&chevron));
         WindowAction::AddressHistory.assign_to(&*imp.edit_button);
-        self.keep_current_folder_visible();
-        gestures::scroll_sideways_with_wheel(&imp.crumb_scroll);
+        self.add_clear_button();
+        self.show_editing_as_windows();
+        self.add_strip_menus();
         self.edit_on_blank_click();
         self.show_crumbs_when_focus_leaves();
         self.move_between_crumbs_with_arrows();
@@ -191,20 +213,44 @@ impl AddressBar {
             .expect("the template is finished once");
     }
 
-    /// Scrolls to the last crumb whenever the crumbs or the width change,
-    /// as `crumbs.scrollLeft = crumbs.scrollWidth` in app.js. `changed`
-    /// fires for new bounds only, so the user can still scroll back.
-    fn keep_current_folder_visible(&self) {
-        self.imp()
-            .crumb_scroll
-            .hadjustment()
-            .connect_changed(|adjustment| {
-                adjustment.set_value(adjustment.upper() - adjustment.page_size());
-            });
+    /// The chevron after the icon lists the top-level places, and the «
+    /// in its place the crumbs it hides, then those places, as Windows 11
+    /// File Explorer's address bar does.
+    fn add_strip_menus(&self) {
+        let strip = &*self.imp().crumbs;
+        strip
+            .root_button()
+            .update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
+                "Show locations",
+            ))]);
+        strip.root_button().connect_clicked(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |button| {
+                if let Some(window) = bar.root().and_downcast::<BrowserWindow>() {
+                    window.show_places_menu(button.upcast_ref());
+                }
+            }
+        ));
+        strip
+            .overflow_button()
+            .update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
+                "Show earlier folders",
+            ))]);
+        strip.overflow_button().connect_clicked(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |button| {
+                if let Some(window) = bar.root().and_downcast::<BrowserWindow>() {
+                    window.show_hidden_crumbs_menu(button.upcast_ref(), &bar.hidden_crumbs());
+                }
+            }
+        ));
     }
 
-    /// A click on blank space around the crumbs starts editing. Crumb
-    /// buttons claim their own clicks, so only blank space gets here.
+    /// A click on the location icon or on blank space around the crumbs
+    /// starts editing. Crumb buttons and dividers claim their own clicks,
+    /// so only the icon and blank space get here.
     fn edit_on_blank_click(&self) {
         let click = gtk::GestureClick::new();
         click.set_button(gdk::BUTTON_PRIMARY);
@@ -219,7 +265,44 @@ impl AddressBar {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
             }
         ));
-        self.imp().crumb_scroll.add_controller(click);
+        self.add_controller(click);
+    }
+
+    /// The X that empties the address while it is edited: a monochrome
+    /// glyph in the secondary text color, as Windows 11's text-box clear
+    /// (ref-28), the symbol font's Cancel (E711) when the user chose the
+    /// font, else the bundled dismiss glyph. Never Windows Explorer's
+    /// accent-blue Close command picture. The keyboard stays in the
+    /// address.
+    fn add_clear_button(&self) {
+        let imp = self.imp();
+        let image = icons::image(Icon::Dismiss16, CLEAR_GLYPH);
+        imp.clear_button.set_child(Some(&image));
+        imp.clear_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |_| {
+                let entry = &*bar.imp().entry;
+                entry.set_text("");
+                entry.grab_focus_without_selecting();
+            }
+        ));
+    }
+
+    /// While the address is edited, Windows 11 shows no icon at its left
+    /// (the text starts 11 pixels in) and an X at its right end
+    /// (ref-28-address-edit); the crumbs bring the icon back.
+    fn show_editing_as_windows(&self) {
+        self.imp().stack.connect_visible_child_name_notify(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |_| {
+                let editing = bar.mode() == AddressMode::Entry;
+                let imp = bar.imp();
+                imp.icon.set_visible(!editing);
+                imp.clear_button.set_visible(editing);
+            }
+        ));
     }
 
     /// Leaving the entry, for another widget or another window, returns to
@@ -273,13 +356,18 @@ impl AddressBar {
 
     /// Shows the location's crumbs, address text and icon. Text the user
     /// is typing is left alone.
-    pub(super) fn show_location(&self, crumbs: &[CrumbButton], address: &str, icon: Icon) {
+    pub(super) fn show_location(
+        &self,
+        crumbs: &[CrumbButton],
+        address: &str,
+        icon: Icon,
+        role: Option<IconRole>,
+    ) {
         let imp = self.imp();
-        icons::set_icon(&imp.icon, icon, ICON_SIZE);
-        self.set_tooltip_text(Some(&ox_core::i18n::format_message(
-            "{address} · Click blank space or press Ctrl+L to edit",
-            &[("address", address)],
-        )));
+        // The location's picture from the user's Windows icon files, when
+        // they chose some (LOOK-030), else the app's glyph.
+        icons::user_icons::show_icon(&imp.icon, role, icon, ICON_SIZE);
+        // No tooltip, as Windows 11 File Explorer's address bar has none.
         let typing = self.mode() == AddressMode::Entry && imp.entry.focus_child().is_some();
         if !typing {
             imp.entry.set_text(address);
@@ -291,25 +379,37 @@ impl AddressBar {
     /// location (`aria-current` in app.js).
     fn show_crumb_buttons(&self, crumbs: &[CrumbButton]) {
         let crumb_box = &*self.imp().crumbs;
-        remove_children(crumb_box);
+        crumb_box.clear();
         let last = crumbs.len().saturating_sub(1);
         for (index, crumb) in crumbs.iter().enumerate() {
             let next = crumbs.get(index + 1).map(|next| next.crumb.uri.as_str());
-            if let Some(divider) = crumb.divider_before {
-                let label = divider_label(divider);
+            if crumb.divider_before.is_some() {
+                let label = divider_label();
                 if let Some(previous) = index.checked_sub(1).and_then(|previous| crumbs.get(previous)) {
                     crumb_menus::open_subfolders_on_click(&label, &previous.crumb.uri, &crumb.crumb.uri);
                 }
                 crumb_box.append(&label);
             }
             let button = crumb_button(crumb);
-            self.add_crumb_menu_and_wheel(&button, &crumb.crumb.uri, next);
+            if !crumb.refreshes {
+                crumb_menus::open_subfolders_on_down(&button, &crumb.crumb.uri, next);
+            }
             if index == last {
                 button.update_property(&[gtk::accessible::Property::Description(&ox_core::i18n::gettext(
                     "Current location",
                 ))]);
             }
             crumb_box.append(&button);
+        }
+        // Windows 11 ends the crumbs with a chevron that lists the
+        // folder's subfolders ("Downloads >").
+        if let Some(current) = crumbs.last().filter(|crumb| !crumb.refreshes) {
+            let label = divider_label();
+            // Narrower than the dividers between crumbs, so blank space
+            // that edits the address starts close after it.
+            label.add_css_class(TRAILING_DIVIDER_CLASS);
+            crumb_menus::open_subfolders_on_click(&label, &current.crumb.uri, "");
+            crumb_box.append(&label);
         }
     }
 
@@ -349,14 +449,18 @@ impl AddressBar {
         imp.entry.select_region(0, -1);
     }
 
-    /// Whether the entry has keyboard focus with its whole text selected,
-    /// as Ctrl+L leaves it: a second Ctrl+L then returns to the crumbs, as
-    /// in Dolphin (NAV-028).
-    pub(super) fn edits_whole_address(&self) -> bool {
+    /// Gives the entry the keyboard with its whole text selected, keeping
+    /// what was typed: Ctrl+L or Alt+D while the address is being edited.
+    pub(super) fn select_whole_text(&self) {
         let entry = &*self.imp().entry;
-        let focused = entry.has_focus() || entry.focus_child().is_some();
-        let length = i32::try_from(entry.text().chars().count()).unwrap_or(i32::MAX);
-        self.mode() == AddressMode::Entry && focused && entry.selection_bounds() == Some((0, length))
+        entry.grab_focus();
+        entry.select_region(0, -1);
+    }
+
+    /// The location's icon, for tests.
+    #[cfg(test)]
+    pub(super) fn location_icon(&self) -> gtk::Image {
+        self.imp().icon.get()
     }
 
     /// The editable address, for tests.
@@ -401,9 +505,7 @@ impl AddressBar {
     /// Highlights the crumb of `folder` as where a drop would go, or none
     /// (DND-011).
     pub(super) fn highlight_crumb(&self, folder: Option<&str>) {
-        let buttons = super::widget_tree::children(&*self.imp().crumbs)
-            .filter_map(|widget| widget.downcast::<gtk::Button>().ok());
-        for button in buttons {
+        for button in self.crumb_buttons() {
             let target = button.action_target_value();
             let is_target = folder.is_some() && target.as_ref().and_then(glib::Variant::str) == folder;
             if is_target {
@@ -414,24 +516,39 @@ impl AddressBar {
         }
     }
 
-    /// The crumb buttons shown, first to last.
+    /// Every crumb button, first to last, those the « hides included.
     pub(super) fn crumb_buttons(&self) -> Vec<gtk::Button> {
-        super::widget_tree::children(&*self.imp().crumbs)
-            .filter_map(|child| child.downcast::<gtk::Button>().ok())
+        self.imp()
+            .crumbs
+            .items()
+            .into_iter()
+            .filter(|item| item.has_css_class(CRUMB_CLASS))
+            .filter_map(|item| item.downcast::<gtk::Button>().ok())
             .collect()
     }
 
-    /// Whether the crumbs are wider than the bar, so the wheel scrolls
-    /// them rather than switching folders (NAV-022).
-    pub(super) fn crumbs_overflow(&self) -> bool {
-        let adjustment = self.imp().crumb_scroll.hadjustment();
-        adjustment.upper() > adjustment.page_size() + 0.5
+    /// The crumbs the « hides because the bar is too narrow for them,
+    /// first to last.
+    pub(super) fn hidden_crumbs(&self) -> Vec<gtk::Button> {
+        self.imp().crumbs.hidden_crumbs()
     }
 
-    /// The crumbs' horizontal scroll position, for tests.
+    /// Shows or hides the history button at the bar's right end.
+    pub(super) fn show_history_button(&self, shown: bool) {
+        self.imp().edit_button.set_visible(shown);
+    }
+
+    /// The name of the icon at the bar's left end, for tests.
     #[cfg(test)]
-    pub(super) fn crumb_adjustment(&self) -> gtk::Adjustment {
-        self.imp().crumb_scroll.hadjustment()
+    pub(super) fn shown_icon_name(&self) -> Option<String> {
+        self.imp().icon.icon_name().map(String::from)
+    }
+
+    /// The chevron after the icon and the « shown in its place, for tests.
+    #[cfg(test)]
+    pub(super) fn strip_buttons(&self) -> (gtk::Button, gtk::Button) {
+        let strip = &*self.imp().crumbs;
+        (strip.root_button().clone(), strip.overflow_button().clone())
     }
 }
 
@@ -440,27 +557,42 @@ impl AddressBar {
 fn address_options_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let editable = WindowAction::EditableLocation.detailed_name();
-    menu.append(Some("Keep address editable"), Some(&editable));
     menu.append(
-        Some("Show full path"),
+        Some(&ox_core::i18n::gettext("Keep address editable")),
+        Some(&editable),
+    );
+    menu.append(
+        Some(&ox_core::i18n::gettext("Show full path")),
         Some(&WindowAction::ShowFullPath.detailed_name()),
     );
     menu
 }
 
-/// The `/` or `\\` between crumbs, hidden from screen readers as
-/// `aria-hidden` hides it in app.js.
-fn divider_label(text: &str) -> gtk::Label {
+/// The CSS class of the chevron after the last crumb.
+const TRAILING_DIVIDER_CLASS: &str = "crumb-divider-end";
+
+/// The divider between crumbs: Windows 11 Explorer's chevron, drawn by
+/// the skin (`.crumb-divider`), where app.js wrote the path's `/` or `\\`.
+/// Hidden from screen readers as `aria-hidden` hides it in app.js.
+fn divider_label() -> gtk::Label {
     gtk::Label::builder()
-        .label(text)
         .accessible_role(gtk::AccessibleRole::Presentation)
-        .css_classes(["crumb-divider"])
+        .css_classes([DIVIDER_CLASS])
         .build()
 }
 
-/// A crumb that opens its folder, named "Go to …" for screen readers.
+/// A crumb that opens its folder, named "Go to …" for screen readers; the
+/// crumb of search results runs the search again.
 fn crumb_button(crumb: &CrumbButton) -> gtk::Button {
     let uri = crumb.crumb.uri.as_str();
+    if crumb.refreshes {
+        return gtk::Button::builder()
+            .label(&crumb.crumb.label)
+            .tooltip_text(&crumb.address)
+            .action_name(WindowAction::Refresh.detailed_name())
+            .css_classes([CRUMB_CLASS])
+            .build();
+    }
     let button = gtk::Button::builder()
         .label(&crumb.crumb.label)
         .tooltip_text(&crumb.address)
@@ -468,6 +600,11 @@ fn crumb_button(crumb: &CrumbButton) -> gtk::Button {
         .action_target(&uri.to_variant())
         .css_classes([CRUMB_CLASS])
         .build();
+    // A folder name wider than the bar ends in "…" before the chevron
+    // after it.
+    if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    }
     button.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
         "Go to {label}",
         &[("label", &crumb.crumb.label)],

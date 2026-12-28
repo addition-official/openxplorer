@@ -19,7 +19,7 @@ use gio::prelude::*;
 
 use super::challenge::{Challenge, ChallengeId, ChallengeKind, QuestionChallenge, SignInError};
 use super::operation::{send_reply, MountReply, PasswordRequest, QuestionSource};
-use super::{MountOutcome, SignInPrompter, KEYRING_SAVE_NOTICE};
+use super::{CredentialChoice, MountOutcome, SignInPrompter, KEYRING_SAVE_NOTICE};
 use crate::network::credential::Credential;
 use crate::network::credential_store::CredentialGeneration;
 use crate::network::server::{host_name, smb_host};
@@ -84,8 +84,30 @@ pub(super) struct OperationRecord {
     generation: CredentialGeneration,
     /// The latest password request.
     pub(super) request: Option<PasswordRequest>,
+    /// Whether the first password request shows the dialog or a known
+    /// account answers it.
+    pub(super) choice: CredentialChoice,
     /// The account given to `GVfs`, kept if the mount succeeds.
     candidate: Option<Candidate>,
+}
+
+impl OperationRecord {
+    /// After `GVfs` asked again, which means it refused the account
+    /// given last, that account's user name, so the dialog keeps what
+    /// was typed (NET-014): `DOMAIN\user` when its domain is not the
+    /// server's `default_domain`. `None` before any account was given.
+    pub(super) fn rejected_username(&self, default_domain: &str) -> Option<String> {
+        if self.attempts < 2 {
+            return None;
+        }
+        let credential = &self.candidate.as_ref()?.credential;
+        let domain = credential.domain.as_str();
+        if domain.is_empty() || domain.eq_ignore_ascii_case(default_domain) {
+            Some(credential.username.clone())
+        } else {
+            Some(format!("{domain}\\{}", credential.username))
+        }
+    }
 }
 
 /// An account given to `GVfs`.
@@ -141,12 +163,14 @@ impl Inner {
     }
 
     /// Starts tracking `operation`, which mounts the canonical `uri`.
-    pub(super) fn track(&self, operation: &gio::MountOperation, uri: String) {
+    /// The first password request is answered as `choice` says.
+    pub(super) fn track(&self, operation: &gio::MountOperation, uri: String, choice: CredentialChoice) {
         let record = OperationRecord {
             generation: self.credentials.generation(&uri),
             uri,
             attempts: 0,
             request: None,
+            choice,
             candidate: None,
         };
         self.state
@@ -346,7 +370,7 @@ impl Inner {
             let saved = gio::spawn_blocking(move || credentials.persist(&uri, &credential, generation)).await;
             let is_saved = matches!(saved, Ok(Ok(())));
             if let Some(prompter) = prompter.upgrade().filter(|_| !is_saved) {
-                prompter.show_notice(KEYRING_SAVE_NOTICE);
+                prompter.show_notice(crate::i18n::gettext_static(KEYRING_SAVE_NOTICE));
             }
         });
     }

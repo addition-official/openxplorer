@@ -22,6 +22,7 @@ use ox_core::sizes::{scan_folder_size_in_background, FolderSize, ScanStatus, Siz
 use ox_core::transfer::Cancellation;
 
 use crate::folder_view::item::FileItem;
+use crate::folder_view::sorting::SortColumn;
 use crate::properties::{
     progress_text, size_key, FolderSizeState, FolderSizes, RunEnd, RunPosition, SizeScanStrip,
 };
@@ -339,13 +340,32 @@ impl BrowserWindow {
         self.size_strip().show_cancelling();
     }
 
-    /// What this window measured for the folder at `uri`.
+    /// Ends the window's folder-size run as its window closes: the folder
+    /// being measured stops at its next entry and the folders still
+    /// waiting are not measured, so a closed window leaves nothing walking
+    /// the disk or a share (PROP-029).
+    pub(super) fn end_size_scans(&self) {
+        if let Some(run) = self.size_scans().run.borrow_mut().as_mut() {
+            run.is_cancelled = true;
+            run.cancel.cancel();
+        }
+    }
+
+    /// The cancellation of the run in progress, for tests.
+    #[cfg(test)]
+    pub(super) fn size_run_cancellation(&self) -> Option<Cancellation> {
+        let run = self.size_scans().run.borrow();
+        run.as_ref().map(|run| run.cancel.clone())
+    }
+
+    /// What this window measured for the folder at `uri`, for tests.
+    #[cfg(test)]
     pub(super) fn measured_folder_size(&self, uri: &str) -> Option<FolderSizeState> {
         self.size_scans().measured.borrow().get(uri).cloned()
     }
 
     /// Records `state` for the folder at `uri` and shows it wherever the
-    /// folder is: the rows of every tab, the details pane and Properties.
+    /// folder is: the rows of every tab and the details pane.
     fn receive_folder_size(&self, uri: &str, state: &FolderSizeState) {
         self.size_scans().measured.borrow_mut().set(uri, state.clone());
         let stores: Vec<gtk::gio::ListStore> = {
@@ -355,10 +375,14 @@ impl BrowserWindow {
         for store in stores {
             update_rows_of(&store, uri, state);
         }
-        for view in self.properties_views() {
-            view.show_folder_size(uri, state);
+        // GTK keeps a row's cells bound when its item is reported changed
+        // but is the same object: the Size cells on screen are bound again,
+        // so a folder measured while its row shows says its size at once.
+        for pane in self.folder_panes() {
+            pane.details().redraw_column(SortColumn::Size);
         }
         self.update_details_pane();
+        self.update_status();
     }
 
     /// Forgets the folder at `uri` again, as if it had never been
@@ -375,6 +399,9 @@ impl BrowserWindow {
             return;
         };
         let measured = self.size_scans().measured.borrow();
+        if measured.is_empty() {
+            return;
+        }
         for position in 0..store.n_items() {
             let Some(item) = store.item(position).and_downcast::<FileItem>() else {
                 continue;
@@ -423,6 +450,7 @@ fn zero_size(uri: &str) -> FolderSize {
     FolderSize {
         uri: uri.to_owned(),
         bytes: 0,
+        allocated: Some(0),
         files: 0,
         folders: 0,
         entries: 0,

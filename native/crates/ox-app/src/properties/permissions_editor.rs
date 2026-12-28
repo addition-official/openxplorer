@@ -10,8 +10,12 @@
 //! has it (PROP-002).
 
 mod advanced;
-mod choices;
+pub(super) mod choices;
 
+use std::cell::{Cell, RefCell};
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gtk::glib;
@@ -23,14 +27,13 @@ use ox_core::permissions::{
 use ox_core::transfer::Cancellation;
 use ox_core::versions::PreviousVersions;
 
-use super::general_panel::glyph_button;
-use crate::dialog::{check_row, DialogFrame, PropertyGrid};
+use super::window::glyph_button;
+use super::window::{ApplyFuture, Pending, PropertiesWindow};
+use crate::dialog::{check_row, PropertyGrid};
 use crate::icons::Icon;
 use advanced::AdvancedBits;
+pub(super) use choices::AccountChoice as SharedAccountChoice;
 use choices::{AccessChoice, AccountChoice, StateCheck};
-
-/// The toast after the permissions were changed.
-const CHANGED: &str = crate::i18n::message_id("Permissions changed.");
 
 /// An item the editor changes.
 #[derive(Debug, Clone)]
@@ -133,7 +136,9 @@ impl Controls {
         let mode_changes = match (request.mode, self.open_advanced()) {
             (ModeChange::Advanced(bits), Some((_, mode))) => bits != mode || request.recursive,
             (ModeChange::Simple(change), _) => !change.is_empty(),
-            (ModeChange::Advanced(_), None) => true,
+            (ModeChange::Advanced(_), None) | (ModeChange::ReadOnlyFiles(_) | ModeChange::Bits { .. }, _) => {
+                true
+            }
         };
         mode_changes || request.owner.is_some() || request.group.is_some()
     }
@@ -183,8 +188,11 @@ fn add_control_row(grid: &PropertyGrid, name: &str, control: &impl IsA<gtk::Widg
     grid.widget().attach(control, column, line, 1, 1);
 }
 
-/// The editor for `items`.
-pub(super) fn permissions_editor(items: EditedItems, versions: Arc<PreviousVersions>) -> gtk::Box {
+/// The editor for `items`, and its change for the window's OK and Apply.
+pub(super) fn permissions_editor(
+    items: EditedItems,
+    versions: Arc<PreviousVersions>,
+) -> (gtk::Box, Rc<EditorChange>) {
     let editor = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let has_files = items.items.iter().any(|item| !item.is_folder);
     let has_folders = items.items.iter().any(|item| item.is_folder);
@@ -204,7 +212,7 @@ pub(super) fn permissions_editor(items: EditedItems, versions: Arc<PreviousVersi
             items.owner.as_ref(),
             user_choices(),
         );
-        add_control_row(&grid, "Owner", &choice.choice);
+        add_control_row(&grid, &ox_core::i18n::gettext("Owner"), &choice.choice);
         choice
     });
     let group_account = AccountChoice::new(
@@ -212,7 +220,7 @@ pub(super) fn permissions_editor(items: EditedItems, versions: Arc<PreviousVersi
         items.group.as_ref(),
         group_choices(),
     );
-    add_control_row(&grid, "Group", &group_account.choice);
+    add_control_row(&grid, &ox_core::i18n::gettext("Group"), &group_account.choice);
     editor.append(grid.widget());
     let executable = has_files.then(|| {
         let is_executable = items.common(|item| (!item.is_folder).then_some(item.mode & 0o100 != 0));
@@ -268,65 +276,156 @@ pub(super) fn permissions_editor(items: EditedItems, versions: Arc<PreviousVersi
             }
         });
     }
+    let uris = items.items.into_iter().map(|item| item.uri).collect();
+    let (apply, change) = apply_button(&controls, uris, versions);
+    editor.append(&apply);
+    (editor, change)
+}
+
+/// Apply permissions, greyed until the user changes something, and the
+/// change it makes, which the window's OK and Apply make too.
+fn apply_button(
+    controls: &Controls,
+    uris: Vec<String>,
+    versions: Arc<PreviousVersions>,
+) -> (gtk::Button, Rc<EditorChange>) {
     let apply = glyph_button(
         ox_core::i18n::gettext_static("Apply permissions"),
         Icon::ShieldLock,
     );
     apply.set_halign(gtk::Align::Start);
-    // Nothing is applied until the user changes something.
     apply.set_sensitive(false);
-    let watched = controls.clone();
-    let button = apply.downgrade();
-    controls.connect_changed(move || {
-        if let Some(button) = button.upgrade() {
-            button.set_sensitive(watched.has_changes());
-        }
+    let change = Rc::new(EditorChange {
+        controls: controls.clone(),
+        uris: RefCell::new(uris),
+        applied: Cell::new(None),
+        rereads: RefCell::new(Vec::new()),
+        versions,
+        button: apply.downgrade(),
     });
-    let uris: Vec<String> = items.items.into_iter().map(|item| item.uri).collect();
+    let watched = Rc::clone(&change);
+    controls.connect_changed(move || watched.changed());
+    let pressed = Rc::clone(&change);
     apply.connect_clicked(move |button| {
-        start_change(button, &uris, controls.request(), &versions);
+        let change = Rc::clone(&pressed);
+        let window = PropertiesWindow::of(button);
+        glib::spawn_future_local(async move {
+            if let (Err(message), Some(window)) = (change.apply_now().await, window) {
+                window.show_error(&message);
+            }
+        });
     });
-    editor.append(&apply);
-    editor
+    (apply, change)
 }
 
-/// Applies `request` to every item in the background and says how it
-/// went: a toast, or the first error in the dialog.
-fn start_change(
-    button: &gtk::Button,
-    uris: &[String],
-    request: PermissionRequest,
-    versions: &PreviousVersions,
-) {
-    let frame = button
-        .ancestor(DialogFrame::static_type())
-        .and_downcast::<DialogFrame>();
-    let window = button.root().and_downcast::<crate::window::BrowserWindow>();
-    // Safety rule PROP-024: a previous version is never changed in place.
-    if let Some(refusal) = uris.iter().find_map(|uri| versions.check_writable(uri).err()) {
-        if let Some(frame) = frame {
-            frame.show_error(&refusal.to_string());
-        }
-        return;
+/// Reads the items again after the editor changed them.
+type Reread = Box<dyn Fn() -> Pin<Box<dyn Future<Output = ()>>>>;
+
+/// The editor's change, which Apply permissions and the window's OK and
+/// Apply make (PROP-002).
+pub(super) struct EditorChange {
+    controls: Controls,
+    /// The items' locations, which Hidden on General changes.
+    uris: RefCell<Vec<String>>,
+    /// The request last made, which the window's next OK or Apply does not
+    /// make again over a Read-only applied after it.
+    applied: Cell<Option<PermissionRequest>>,
+    /// Run once each change is made, before the window's next one.
+    rereads: RefCell<Vec<Reread>>,
+    versions: Arc<PreviousVersions>,
+    /// Apply permissions, greyed while there is nothing to apply.
+    button: glib::WeakRef<gtk::Button>,
+}
+
+impl EditorChange {
+    /// Whether the controls hold a change not made yet.
+    fn has_changes(&self) -> bool {
+        self.controls.has_changes() && self.applied.get() != Some(self.controls.request())
     }
-    button.set_sensitive(false);
-    let uris = uris.to_vec();
-    let button = button.downgrade();
-    glib::spawn_future_local(async move {
+
+    /// Greys Apply permissions, and the window's Apply, or not.
+    fn changed(&self) {
+        let has_changes = self.has_changes();
+        if let Some(button) = self.button.upgrade() {
+            button.set_sensitive(has_changes);
+            if let Some(window) = PropertiesWindow::of(&button) {
+                window.changed();
+            }
+        }
+    }
+
+    /// Points the change at `to` for the item that was at `from`, once the
+    /// General tab renamed it.
+    pub(super) fn follow_rename(&self, from: &str, to: &str) {
+        for uri in self.uris.borrow_mut().iter_mut().filter(|uri| *uri == from) {
+            to.clone_into(uri);
+        }
+    }
+
+    /// Runs `reread` each time the editor changed the items, even when it
+    /// stopped at an error, and waits for it before Apply permissions
+    /// comes back or the window's next change is made.
+    pub(super) fn connect_applied<F: Future<Output = ()> + 'static>(&self, reread: impl Fn() -> F + 'static) {
+        self.rereads
+            .borrow_mut()
+            .push(Box::new(move || Box::pin(reread())));
+    }
+
+    /// Applies the controls' change to every item in the background.
+    ///
+    /// # Errors
+    ///
+    /// The refusal or the first error, to show in a message.
+    async fn apply_now(&self) -> Result<(), String> {
+        // Safety rule PROP-024: a previous version is never changed in place.
+        let uris = self.uris.borrow().clone();
+        if let Some(refusal) = uris
+            .iter()
+            .find_map(|uri| self.versions.check_writable(uri).err())
+        {
+            return Err(refusal.to_string());
+        }
+        let button = self.button.upgrade();
+        let opener = button
+            .as_ref()
+            .and_then(PropertiesWindow::of)
+            .and_then(|window| window.opener());
+        // No drive is formatted while the items change, nor are they
+        // changed while one is (DEV-012).
+        let _writing = match &opener {
+            Some(opener) => Some(opener.hold_write()?),
+            None => None,
+        };
+        if let Some(button) = &button {
+            button.set_sensitive(false);
+        }
+        let request = self.controls.request();
         let mut result = Ok(());
+        self.applied.set(None);
         for uri in uris {
             result = apply_in_background(uri, request, Cancellation::new()).await;
             if result.is_err() {
                 break;
             }
         }
-        if let Some(button) = button.upgrade() {
-            button.set_sensitive(true);
+        if result.is_ok() {
+            self.applied.set(Some(request));
         }
-        match (result, frame, window) {
-            (Ok(()), _, Some(window)) => window.show_message(ox_core::i18n::gettext_static(CHANGED)),
-            (Err(error), Some(frame), _) => frame.show_error(&error.to_string()),
-            _ => {}
+        let rereads: Vec<_> = self.rereads.borrow().iter().map(|reread| reread()).collect();
+        for reread in rereads {
+            reread.await;
         }
-    });
+        self.changed();
+        result.map_err(|error| error.to_string())
+    }
+}
+
+impl Pending for EditorChange {
+    fn has_changes(&self) -> bool {
+        EditorChange::has_changes(self)
+    }
+
+    fn apply(self: Rc<Self>) -> ApplyFuture {
+        Box::pin(async move { self.apply_now().await })
+    }
 }

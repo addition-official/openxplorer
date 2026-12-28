@@ -1,54 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Properties, previous versions and the window's in-window dialogs.
 //!
-//! Ports the tab ownership of `propertiesDialog` in `v2.0.0:desktop/ui/app.js`
-//! (`attachTabDialog`, `suspendTabDialog`, `restoreTabDialog`,
-//! `discardTabDialog`) and `showModal` for the window's other dialogs.
-//! Browse and the snapshot banner are in [`super::snapshot_tabs`],
-//! Restore a copy in [`super::version_restore`].
+//! Ports `propertiesDialog` in `v2.0.0:desktop/ui/app.js` and `showModal`
+//! for the window's other dialogs. Browse and the snapshot banner are in
+//! [`super::snapshot_tabs`], Restore a copy in [`super::version_restore`].
 //!
-//! PROP-008: a Properties dialog belongs to the tab that opened it.
-//! Showing another tab withdraws it; showing its tab again brings it back
-//! as it was; closing its tab discards it. Its tab's tooltip says
-//! `· Properties open`. Other dialogs (Restore a copy, the archive
-//! dialogs, result messages) belong to the window and stay in front
-//! across tab switches.
+//! PROP-008, a deliberate change from the Python app: Properties are
+//! top-level windows of their own, as in Windows 11, not dialogs of the
+//! tab that opened them. Several can be open at once, none blocks the
+//! browser window, and asking again for an item whose Properties are open
+//! brings that window to the front. They close with the browser window
+//! that opened them, which they run actions through. Other dialogs
+//! (Restore a copy, the archive dialogs, result messages) are shown over
+//! the browser window's content.
 
 use std::cell::{OnceCell, RefCell};
+
+use crate::properties::PropertiesWindow;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::location::{same_location, ItemKind};
+use ox_core::settings::{template_for, FolderTemplate, SettingsError};
 use ox_core::versions::SnapshotLocation;
 
 use crate::dialog::{quiet_text, DialogFrame, DialogLayer, DialogWidth};
 use crate::folder_view::item::FileItem;
+use crate::folder_view::shown_name::{shown_name, shows_whole};
 use crate::locations::Page;
 use crate::properties::{
-    PropertiesContext, PropertiesTab, PropertiesTarget, PropertiesView, RestoreRequest, SelectionProperties,
-    SnapshotBanner, SnapshotTarget,
+    open_item_properties, open_selection_properties, PropertiesContext, PropertiesTab, PropertiesTarget,
+    RestoreRequest, SnapshotBanner, SnapshotTarget,
 };
 
 use super::actions::{plain_action, text_action};
 use super::session::TabId;
 use super::window_action::WindowAction;
 use super::{BrowserWindow, ButtonStyle};
-
-/// What a Properties dialog describes: one item, or several (PROP-002).
-#[derive(Debug)]
-enum PropertiesBody {
-    Item(PropertiesView),
-    Selection(SelectionProperties),
-}
-
-/// A Properties dialog and the tab it belongs to.
-#[derive(Debug)]
-struct TabProperties {
-    tab: TabId,
-    frame: DialogFrame,
-    body: PropertiesBody,
-}
 
 /// The window's dialogs and the tabs browsing snapshots.
 #[derive(Debug, Default)]
@@ -57,8 +46,14 @@ pub(super) struct ItemDialogs {
     layer: OnceCell<DialogLayer>,
     /// The banner under the command bar; set by `install_item_dialogs`.
     banner: OnceCell<SnapshotBanner>,
-    /// The Properties dialogs, one per tab at most.
-    properties: RefCell<Vec<TabProperties>>,
+    /// The Properties windows this window opened and are still open.
+    properties: RefCell<Vec<PropertiesWindow>>,
+    /// A caller's activation token for the next Properties window
+    /// (`ShowItemProperties`, INT-023).
+    startup_id: RefCell<Option<String>>,
+    /// The tokens Properties windows took, for tests.
+    #[cfg(test)]
+    used_startup_ids: RefCell<Vec<String>>,
     /// The tabs Browse opened, with the snapshot each shows
     /// (`snapshot_tabs`).
     pub(super) snapshot_tabs: RefCell<Vec<(TabId, SnapshotLocation)>>,
@@ -70,7 +65,7 @@ impl BrowserWindow {
     }
 
     /// The layer the window's dialogs are shown on.
-    pub(super) fn dialog_layer(&self) -> &DialogLayer {
+    pub(crate) fn dialog_layer(&self) -> &DialogLayer {
         self.item_dialogs()
             .layer
             .get()
@@ -98,7 +93,12 @@ impl BrowserWindow {
         dialogs.layer.set(layer).expect("installed once");
         self.add_action_entries([
             plain_action(WindowAction::Properties, |window| {
-                window.open_properties(PropertiesTab::General);
+                // Alt+Enter is an application accelerator, which reaches
+                // the window from a dialog in front too; only the items
+                // behind it have Properties.
+                if !window.dialog_in_front() {
+                    window.open_properties(PropertiesTab::General);
+                }
             }),
             plain_action(WindowAction::PreviousVersions, |window| {
                 window.open_properties(PropertiesTab::PreviousVersions);
@@ -127,8 +127,19 @@ impl BrowserWindow {
     pub(super) fn update_properties_actions(&self) {
         let selected = self.folder_pane().model().summary().count;
         let on_page = self.current_uri().as_deref().and_then(Page::from_uri).is_some();
-        let one_item = selected == 1 || (selected == 0 && !on_page);
-        self.set_action_enabled(WindowAction::Properties, one_item || selected > 1);
+        // Items inside a ZIP opened like a folder have no file of their
+        // own to describe or to find versions of (ARC-026).
+        let in_zip = self
+            .current_uri()
+            .is_some_and(|uri| ox_core::location::is_archive_location(&uri));
+        let one_item = !in_zip && (selected == 1 || (selected == 0 && !on_page));
+        // On Home, a selected Recent or Favorites row has Properties, and
+        // nothing selected has none, as in Windows 11 (HOME-012).
+        let home_file = self.selected_home_file().is_some();
+        self.set_action_enabled(
+            WindowAction::Properties,
+            home_file || one_item || (!in_zip && selected > 1),
+        );
         self.set_action_enabled(WindowAction::PreviousVersions, one_item);
     }
 
@@ -141,7 +152,25 @@ impl BrowserWindow {
         }
         let uri = self.current_uri().filter(|uri| Page::from_uri(uri).is_none())?;
         let title = self.imp().locations.borrow().title_for(&uri);
-        Some(self.named_target(uri, title, ItemKind::Folder))
+        let as_drive = self.lists_as_drive(&uri);
+        Some(PropertiesTarget {
+            as_drive,
+            ..self.named_target(uri, title, ItemKind::Folder)
+        })
+    }
+
+    /// Whether `uri` is a drive This PC lists, or the root (Local Disk):
+    /// only those show as a drive in Properties. A folder that is a mount
+    /// point, such as a `tmpfs` at `/tmp`, shows as the folder it is.
+    fn lists_as_drive(&self, uri: &str) -> bool {
+        same_location(uri, "file:///")
+            || self
+                .imp()
+                .volumes
+                .borrow()
+                .iter()
+                .filter_map(|row| row.uri())
+                .any(|drive| same_location(drive, uri))
     }
 
     fn target_of_item(&self, item: &FileItem) -> PropertiesTarget {
@@ -151,7 +180,19 @@ impl BrowserWindow {
         } else {
             ItemKind::File
         };
-        self.named_target(entry.navigation_uri().to_owned(), entry.name.clone(), kind)
+        // Named as the view names it: without a known type's extension
+        // while extensions are hidden, as Windows 11 titles Properties.
+        let name = shown_name(&entry.name, shows_whole(entry), self.file_name_extensions());
+        self.named_target(entry.opened_uri().to_owned(), name.to_owned(), kind)
+    }
+
+    /// Whether `uri` is a standard folder (Documents, Downloads and the
+    /// others), which keeps its name.
+    pub(crate) fn is_standard_folder(&self, uri: &str) -> bool {
+        self.context()
+            .known_folders()
+            .into_iter()
+            .any(|place| place.known_folder.is_some() && same_location(&place.uri, uri))
     }
 
     /// A target titled with the standard folder's label when `uri` is one
@@ -164,20 +205,38 @@ impl BrowserWindow {
             .find(|place| place.known_folder.is_some() && same_location(&place.uri, &uri));
         let known_folder = known.as_ref().and_then(|place| place.known_folder);
         let title = known.map_or(name, |place| place.label);
+        // An item of a folder's listing shows as the item it is; the
+        // callers that open a drive say so.
         PropertiesTarget {
             uri,
             title,
             kind,
             known_folder,
+            as_drive: false,
         }
     }
 
     /// Opens Properties of the selection or the folder on `tab`.
     pub(super) fn open_properties(&self, tab: PropertiesTab) {
+        if let Some(uri) = self.selected_home_file() {
+            self.open_properties_of(&uri, tab);
+            return;
+        }
         let selected = self.folder_pane().model().selected_items();
+        // A computer Network lists has no Properties, as in Windows: it is
+        // not a folder, and its menu lists none (B4).
+        if !selected.is_empty() && selected.iter().all(|item| item.entry().is_network_computer()) {
+            return;
+        }
         if selected.len() > 1 && tab != PropertiesTab::PreviousVersions {
-            let entries = selected.iter().map(|item| item.entry().clone()).collect();
-            self.show_selection_properties(entries, tab);
+            // Rows of Recent files are described as the files they stand
+            // for, whose shares are mounted first, as one item's are.
+            let entries: Vec<ox_core::entry::Entry> =
+                selected.iter().map(|item| item.entry().as_item()).collect();
+            let uris = entries.iter().map(|entry| entry.uri.clone()).collect();
+            self.after_mounting_each(uris, move |window| {
+                window.show_selection_properties(entries, tab);
+            });
             return;
         }
         if let Some(target) = self.properties_target() {
@@ -202,27 +261,71 @@ impl BrowserWindow {
                         glib::Priority::DEFAULT,
                     )
                     .await;
+                // A link to a folder is named whole, as a folder is and as
+                // the General tab names it (`links_to_folder`).
+                let links_to_folder = match &queried {
+                    Ok(info) if info.file_type() == gio::FileType::SymbolicLink => file
+                        .query_info_future(
+                            "standard::type",
+                            gio::FileQueryInfoFlags::NONE,
+                            glib::Priority::DEFAULT,
+                        )
+                        .await
+                        .is_ok_and(|target| target.file_type() == gio::FileType::Directory),
+                    _ => false,
+                };
                 let (name, kind) = match queried {
-                    Ok(info) => (info.display_name().to_string(), item_kind(&info)),
+                    // The root is Local Disk, as the sidebar names it.
+                    Ok(info) if info.display_name() == "/" => {
+                        (window.imp().locations.borrow().base_name(&uri), item_kind(&info))
+                    }
+                    Ok(info) => {
+                        let kind = item_kind(&info);
+                        let name = info.display_name();
+                        let extensions = window.file_name_extensions();
+                        let whole = kind == ItemKind::Folder || links_to_folder;
+                        let shown = shown_name(&name, whole, extensions);
+                        (shown.to_owned(), kind)
+                    }
                     // The General tab says why the item cannot be read.
                     Err(_) => (window.imp().locations.borrow().base_name(&uri), ItemKind::File),
                 };
-                let target = window.named_target(uri, name, kind);
+                // From This PC, the navigation pane or another app: a
+                // drive This PC lists shows as a drive.
+                let as_drive = window.lists_as_drive(&uri);
+                let target = PropertiesTarget {
+                    as_drive,
+                    ..window.named_target(uri, name, kind)
+                };
                 window.show_properties(target, tab);
             }
         ));
     }
 
-    /// What a Properties dialog needs from the window; `uri` is the item
-    /// whose measured size it shows.
-    fn properties_context(&self, uri: &str) -> PropertiesContext {
+    /// Opens Properties of the drive mounted at the folder `uri`, titled
+    /// with the volume's name `volume`, as a Mounted Volume's Properties
+    /// button does.
+    pub(crate) fn open_drive_properties(&self, uri: &str, volume: &str) {
+        // The volume's window, even where a standard folder is mounted.
+        let target = PropertiesTarget {
+            uri: uri.to_owned(),
+            title: volume.to_owned(),
+            kind: ItemKind::Folder,
+            known_folder: None,
+            as_drive: true,
+        };
+        self.show_properties(target, PropertiesTab::General);
+    }
+
+    /// What a Properties window needs from this window.
+    fn properties_context(&self) -> PropertiesContext {
         PropertiesContext {
             versions: self.context().previous_versions().clone(),
             locations: self.imp().locations.borrow().clone(),
-            folder_size: self.measured_folder_size(uri),
             usershares: crate::properties::system_usershares(self.context().desktop_integration().sandbox()),
             relocation: self.context().folder_relocation(),
             brave: self.context().desktop_integration().brave(),
+            extensions: self.file_name_extensions(),
         }
     }
 
@@ -233,192 +336,168 @@ impl BrowserWindow {
         self.after_mounting(&uri, move |window| window.show_mounted_properties(target, tab));
     }
 
-    /// Shows Properties of `target` on `tab`, owned by the active tab; a
-    /// dialog the tab had is replaced.
+    /// Opens the Properties window of `target` on `tab`, or brings the
+    /// one open for it to the front on that tab, as Windows does; a
+    /// Mounted Volume and its drive each have their own.
     fn show_mounted_properties(&self, target: PropertiesTarget, tab: PropertiesTab) {
-        let context = self.properties_context(&target.uri);
-        let title = target.dialog_title();
-        let view = PropertiesView::new(target, context, tab);
-        let frame = DialogFrame::new(&title, view.dialog_width());
-        frame.body().append(&view);
-        self.present_properties(&frame, PropertiesBody::Item(view));
-    }
-
-    /// Shows Properties of several selected items (PROP-002).
-    fn show_selection_properties(&self, entries: Vec<ox_core::entry::Entry>, tab: PropertiesTab) {
-        let title = SelectionProperties::dialog_title(entries.len());
-        let context = self.properties_context("");
-        let selection = SelectionProperties::new(entries, &context, tab);
-        let frame = DialogFrame::new(&title, DialogWidth::Properties);
-        frame.body().append(selection.widget());
-        self.present_properties(&frame, PropertiesBody::Selection(selection));
-    }
-
-    /// Shows the Properties dialog `frame`, owned by the active tab; a
-    /// dialog the tab had is replaced.
-    fn present_properties(&self, frame: &DialogFrame, body: PropertiesBody) {
-        let Some(owner) = self.imp().session.borrow().active_id() else {
+        let open = self.properties_windows().into_iter().find(|window| {
+            window.widget_name() == target.uri.as_str() && window.shows_drive() == target.as_drive
+        });
+        if let Some(window) = open {
+            window.select_tab(tab.page_name());
+            self.hand_over_startup_id(&window);
+            window.present();
             return;
-        };
-        self.discard_dialog_of_tab(owner);
-        frame.add_css_class("properties-dialog");
-        frame.add_closing_button(&ox_core::i18n::gettext("Close"), ButtonStyle::Accent, || {});
-        frame.connect_closed(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |frame| window.properties_closed(frame)
-        ));
-        let entry = TabProperties {
-            tab: owner,
-            frame: frame.clone(),
-            body,
-        };
-        self.item_dialogs().properties.borrow_mut().push(entry);
-        self.dialog_layer().present(frame);
-        self.render_tabs();
+        }
+        let window = open_item_properties(self, target, self.properties_context(), tab);
+        self.present_properties(&window);
     }
 
-    /// Forgets a Properties dialog that was closed, stops its work and
-    /// gives keyboard focus back to the folder.
-    fn properties_closed(&self, frame: &DialogFrame) {
-        let closed = {
-            let mut properties = self.item_dialogs().properties.borrow_mut();
-            let position = properties.iter().position(|entry| &entry.frame == frame);
-            position.map(|position| properties.remove(position))
-        };
-        if let Some(closed) = closed {
-            match &closed.body {
-                PropertiesBody::Item(view) => view.cancel_work(),
-                PropertiesBody::Selection(selection) => selection.cancel_work(),
-            }
+    /// Opens Properties of several selected items (PROP-002).
+    fn show_selection_properties(&self, entries: Vec<ox_core::entry::Entry>, tab: PropertiesTab) {
+        let window = open_selection_properties(self, entries, &self.properties_context(), tab);
+        self.present_properties(&window);
+    }
+
+    /// Shows the Properties window `window` and keeps it until it closes.
+    /// Opened from another application's file dialog, it belongs to the
+    /// dialog, as in Windows: see [`Self::own_in_dialog`].
+    fn present_properties(&self, window: &PropertiesWindow) {
+        self.keep_properties(window);
+        if self.is_picking() {
+            self.own_in_dialog(window.upcast_ref());
         }
+        self.hand_over_startup_id(window);
+        window.present();
+    }
+
+    /// Makes `window`, opened from inside this file dialog, the dialog's
+    /// child, as Windows' common dialog owns the windows opened from it.
+    /// The desktop then keeps it above the dialog. Without a parent, `KWin`
+    /// counted it among the windows the modal dialog blocks: it could be
+    /// neither clicked nor closed. It stays modeless, so the dialog stays
+    /// usable beside it, and closes with the dialog (PROP-029).
+    pub(super) fn own_in_dialog(&self, window: &gtk::Window) {
+        window.set_transient_for(Some(self));
+    }
+
+    /// Gives `window` the caller's activation token kept for it, if any,
+    /// so the desktop lets it come to the front.
+    fn hand_over_startup_id(&self, window: &PropertiesWindow) {
+        if let Some(startup_id) = self.item_dialogs().startup_id.take() {
+            window.set_startup_id(&startup_id);
+            #[cfg(test)]
+            self.item_dialogs().used_startup_ids.borrow_mut().push(startup_id);
+        }
+    }
+
+    /// Keeps a caller's activation token for the next Properties window.
+    pub(crate) fn hand_startup_id_to_properties(&self, startup_id: &str) {
+        self.item_dialogs()
+            .startup_id
+            .replace(Some(startup_id.to_owned()));
+    }
+
+    /// The activation tokens Properties windows took, for tests.
+    #[cfg(test)]
+    pub(crate) fn properties_startup_ids(&self) -> Vec<String> {
+        self.item_dialogs().used_startup_ids.borrow().clone()
+    }
+
+    /// Keeps `window` among this window's Properties until it closes.
+    fn keep_properties(&self, window: &PropertiesWindow) {
+        window.connect_closed_once(glib::clone!(
+            #[weak(rename_to = browser)]
+            self,
+            #[weak]
+            window,
+            move || browser.properties_closed(&window)
+        ));
+        self.item_dialogs().properties.borrow_mut().push(window.clone());
+    }
+
+    /// Takes over the Properties windows `previous` opened, as its last tab
+    /// moves here and it closes: they stay open, with the changes they
+    /// hold, and act through this window from now on.
+    pub(super) fn adopt_properties_windows(&self, previous: &BrowserWindow) {
+        let windows = previous.item_dialogs().properties.take();
+        for window in windows {
+            window.set_opener(self);
+            self.keep_properties(&window);
+        }
+    }
+
+    /// Forgets a Properties window that closed.
+    fn properties_closed(&self, window: &PropertiesWindow) {
+        self.item_dialogs()
+            .properties
+            .borrow_mut()
+            .retain(|open| open != window);
         // A lookup may have found snapshot collections, which are
         // read-only from now on and mark the tabs inside them.
         self.refresh_snapshot_roots();
         self.render_tabs();
-        self.folder_pane().focus_view();
     }
 
-    /// Shows a dialog that belongs to the window rather than to a tab.
+    /// The Properties windows this window opened that are open.
+    pub(crate) fn properties_windows(&self) -> Vec<PropertiesWindow> {
+        self.item_dialogs().properties.borrow().clone()
+    }
+
+    /// Shows a dialog that belongs to the window.
     pub(super) fn present_window_dialog(&self, frame: &DialogFrame) {
-        self.withdraw_tab_dialog();
+        // The control that had the keyboard, to have it back once the
+        // dialog closes (ACC-005); a menu's row, gone with its menu, is
+        // none.
+        let opener = gtk::prelude::GtkWindowExt::focus(self)
+            .filter(|focus| focus.ancestor(gtk::Popover::static_type()).is_none())
+            .map(|focus| focus.downgrade());
         frame.connect_closed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_| window.dialog_closed()
+            move |_| window.dialog_closed(opener.as_ref().and_then(glib::WeakRef::upgrade))
         ));
         self.dialog_layer().present(frame);
     }
 
-    /// After a window dialog closed: the active tab's Properties come
-    /// back, else the folder takes focus again.
-    fn dialog_closed(&self) {
-        let active = self.imp().session.borrow().active_id();
-        if let Some(active) = active {
-            self.show_dialog_of_tab(active);
+    /// After a window dialog closed: in an Open or Save dialog File name,
+    /// where the choice asked about was typed, has the keyboard again;
+    /// else the control that had it when the dialog opened, `opener`
+    /// (ACC-005); else the folder takes it.
+    fn dialog_closed(&self, opener: Option<gtk::Widget>) {
+        if self.dialog_layer().shown().is_some() || self.give_keyboard_back_to_name() {
+            return;
         }
-        if self.dialog_layer().shown().is_none() {
+        let back = opener
+            .filter(|opener| opener.is_drawable() && opener.is_sensitive())
+            .is_some_and(|opener| opener.grab_focus());
+        if !back {
             self.folder_pane().focus_view();
         }
     }
 
-    /// Withdraws the tab dialog shown, keeping it for its tab.
-    fn withdraw_tab_dialog(&self) {
-        let layer = self.dialog_layer();
-        let Some(shown) = layer.shown() else {
-            return;
-        };
-        let is_tab_dialog = self
-            .item_dialogs()
-            .properties
-            .borrow()
-            .iter()
-            .any(|entry| entry.frame == shown);
-        if is_tab_dialog {
-            layer.withdraw();
-        }
-    }
-
-    /// Shows tab `id`'s Properties when it comes to the front, and
-    /// withdraws another tab's (`restoreTabDialog`, `suspendTabDialog`).
-    /// A window dialog stays in front.
-    pub(super) fn show_dialog_of_tab(&self, id: TabId) {
-        let layer = self.dialog_layer();
-        let tab_frame = self
-            .item_dialogs()
-            .properties
-            .borrow()
-            .iter()
-            .find(|entry| entry.tab == id)
-            .map(|entry| entry.frame.clone());
-        let shown = layer.shown();
-        let is_window_dialog = shown.as_ref().is_some_and(|frame| {
-            !self
-                .item_dialogs()
-                .properties
-                .borrow()
-                .iter()
-                .any(|entry| &entry.frame == frame)
-        });
-        if is_window_dialog || shown == tab_frame {
-            return;
-        }
-        layer.withdraw();
-        if let Some(frame) = tab_frame {
-            layer.present(&frame);
-        }
-    }
-
-    /// Discards tab `id`'s Properties when the tab closes
-    /// (`discardTabDialog`), and forgets which snapshot it browsed.
-    pub(super) fn discard_dialog_of_tab(&self, id: TabId) {
-        let frame = self
-            .item_dialogs()
-            .properties
-            .borrow()
-            .iter()
-            .find(|entry| entry.tab == id)
-            .map(|entry| entry.frame.clone());
-        if let Some(frame) = frame {
-            frame.close();
-        }
+    /// Forgets which snapshot tab `id` browsed, as the tab closes.
+    pub(super) fn forget_snapshot_tab(&self, id: TabId) {
         self.item_dialogs()
             .snapshot_tabs
             .borrow_mut()
             .retain(|(tab, _)| *tab != id);
     }
 
-    /// True when tab `id` has a Properties dialog, open or withdrawn.
-    pub(super) fn has_properties(&self, id: TabId) -> bool {
-        let properties = self.item_dialogs().properties.borrow();
-        properties.iter().any(|entry| entry.tab == id)
+    /// True while a dialog is in front of the items: one on the dialog
+    /// layer, or a dialog window of its own over this window.
+    pub(super) fn dialog_in_front(&self) -> bool {
+        self.dialog_layer().shown().is_some() || self.has_open_dialog() || self.shows_quick_preview()
     }
 
-    /// True while the dialog on screen is the active tab's Properties,
-    /// which Ctrl+Tab suspends with its tab (`state.modalOwner`).
-    pub(super) fn shows_dialog_of_active_tab(&self) -> bool {
-        let Some(shown) = self.dialog_layer().shown() else {
-            return false;
-        };
-        let Some(active) = self.imp().session.borrow().active_id() else {
-            return false;
-        };
-        let properties = self.item_dialogs().properties.borrow();
-        properties
-            .iter()
-            .any(|entry| entry.tab == active && entry.frame == shown)
-    }
-
-    /// Every open Properties view, for updates such as a measured size.
-    pub(super) fn properties_views(&self) -> Vec<PropertiesView> {
-        let properties = self.item_dialogs().properties.borrow();
-        properties
-            .iter()
-            .filter_map(|entry| match &entry.body {
-                PropertiesBody::Item(view) => Some(view.clone()),
-                PropertiesBody::Selection(_) => None,
-            })
-            .collect()
+    /// Closes every Properties window this window opened, as it closes,
+    /// which stops their work: folders being counted and previous versions
+    /// being looked up.
+    pub(super) fn close_properties_windows(&self) {
+        let windows = self.item_dialogs().properties.take();
+        for window in windows {
+            window.close();
+        }
     }
 
     /// A dialog titled `title` showing `text`, with OK (`showMessage`).
@@ -429,11 +508,87 @@ impl BrowserWindow {
         self.present_window_dialog(&frame);
     }
 
-    /// Shows the new icon of the item at `uri` in the folder view
-    /// (PROP-016).
+    /// The template the folder at `uri` is optimized for, if it was
+    /// customized (PROP-036).
+    pub(crate) fn folder_template(&self, uri: &str) -> Option<FolderTemplate> {
+        template_for(&self.context().settings_data().preferences.folder_views, uri)
+    }
+
+    /// Optimizes the folder at `uri` for `template`, and its sub-folders
+    /// with `subfolders` (PROP-036); `reply` hears the outcome.
+    pub(crate) fn customize_folder(
+        &self,
+        uri: &str,
+        template: FolderTemplate,
+        subfolders: bool,
+        reply: impl FnOnce(Result<(), SettingsError>) + 'static,
+    ) {
+        let downloads = self.downloads_location();
+        self.context()
+            .customize_folder(uri.to_owned(), downloads, template, subfolders, reply);
+    }
+
+    /// Shows the new icon or folder picture of the item at `uri` in every
+    /// browser window of the application at once, as OK or Apply on the
+    /// Customize tab does in Windows (PROP-016, PROP-037).
+    pub(crate) fn announce_item_icon(&self, uri: &str) {
+        let windows = self.application().map(|app| app.windows()).unwrap_or_default();
+        let mut reached_self = false;
+        for window in windows
+            .iter()
+            .filter_map(|window| window.downcast_ref::<BrowserWindow>())
+        {
+            reached_self |= window == self;
+            window.refresh_item_icon(uri);
+        }
+        if !reached_self {
+            self.refresh_item_icon(uri);
+        }
+    }
+
+    /// Shows the new icon of the item at `uri` in the folder view and in
+    /// the details pane (PROP-016).
     pub(crate) fn refresh_item_icon(&self, uri: &str) {
         for pane in self.folder_panes() {
             pane.owners().refresh_custom_icon(uri);
+        }
+        // The details pane shows the item's picture too, when it shows it.
+        self.details_pane().reread_picture_of(uri);
+    }
+
+    /// Lists `folder` again in every browser window.
+    fn relist_everywhere(&self, folder: &str) {
+        let windows = self.application().map(|app| app.windows()).unwrap_or_default();
+        let mut reached_self = false;
+        for window in windows
+            .iter()
+            .filter_map(|window| window.downcast_ref::<BrowserWindow>())
+        {
+            reached_self |= window == self;
+            window.reload_tabs_showing(folder);
+        }
+        if !reached_self {
+            self.reload_tabs_showing(folder);
+        }
+    }
+
+    /// Lists `folder` again in every browser window after Properties
+    /// changed what its `.hidden` list hides (PROP-002, PROP-005): at once,
+    /// and again once `GLib` has dropped the list it read, which it keeps
+    /// for some seconds per folder ([`HIDDEN_CACHE_SECONDS`]), so the change shows also where the
+    /// folder was listed just before.
+    pub(crate) fn announce_hidden_changed(&self, folder: &str) {
+        self.relist_everywhere(folder);
+        for seconds in HIDDEN_CACHE_SECONDS {
+            let folder = folder.to_owned();
+            glib::timeout_add_seconds_local_once(
+                seconds,
+                glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move || window.relist_everywhere(&folder)
+                ),
+            );
         }
     }
 
@@ -453,6 +608,12 @@ impl BrowserWindow {
         }
     }
 }
+
+/// When to list a folder again after its `.hidden` list changed: `GLib`
+/// keeps the list it read for five seconds by its source, measured at 7 to
+/// 8 seconds on `GLib` 2.80 as its timer runs on its worker thread, and
+/// later still on a busy machine, whose worker thread runs it late.
+const HIDDEN_CACHE_SECONDS: [u32; 3] = [6, 11, 16];
 
 /// A folder or a file, as `info` says without following a link.
 fn item_kind(info: &gio::FileInfo) -> ItemKind {

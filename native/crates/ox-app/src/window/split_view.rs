@@ -2,7 +2,7 @@
 //! Split view (VIEW-059, INT-005): a tab that shows two folders side by
 //! side.
 //!
-//! Ports Dolphin's Split (F3, `DolphinMainWindow::toggleSplitView` and
+//! Ports Dolphin's Split (`DolphinMainWindow::toggleSplitView` and
 //! `DolphinTabPage`). The window has two folder panes; a tab that is not
 //! split shows in the left one. Each pane of a split tab is a tab of the
 //! session of its own ([`super::session`]), so it keeps its own location,
@@ -12,7 +12,8 @@
 //! A click, a drag or keyboard focus entering the other pane makes it
 //! active. The active pane's caption carries the accent line, as the
 //! selected item of a Windows 11 navigation view does, and the other pane
-//! is dimmed, as Dolphin dims it. F3 again closes the active pane.
+//! is dimmed, as Dolphin dims it. View > Split view again closes the
+//! active pane. F3 is Windows Explorer's search key, so it has no key.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -21,6 +22,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::location::LocationError;
+use ox_core::search::SearchFacets;
 
 use crate::locations::Page;
 
@@ -50,21 +52,25 @@ struct BesideView {
 }
 
 impl BrowserWindow {
-    /// The folder pane on `side`.
+    /// The folder pane shown on `side`.
     pub(super) fn pane_on(&self, side: PaneSide) -> &FolderPane {
-        match side {
-            PaneSide::Start => &self.imp().folder_pane,
-            PaneSide::End => &self.imp().split_pane,
-        }
+        self.shown_pane(side)
     }
 
-    /// Both folder panes, the left one first.
-    pub(super) fn folder_panes(&self) -> [&FolderPane; 2] {
+    /// Every folder pane, shown or kept out of sight with a tab's items
+    /// ([`super::pane_pool`]), the left side's first: what a setting
+    /// reaches.
+    pub(super) fn folder_panes(&self) -> Vec<&FolderPane> {
+        self.all_panes()
+    }
+
+    /// The two folder panes shown, the left one first.
+    pub(super) fn panes_on_screen(&self) -> [&FolderPane; 2] {
         [self.pane_on(PaneSide::Start), self.pane_on(PaneSide::End)]
     }
 
     /// The column that holds the folder pane on `side` and its caption.
-    fn pane_column(&self, side: PaneSide) -> &gtk::Box {
+    pub(super) fn pane_column(&self, side: PaneSide) -> &gtk::Box {
         match side {
             PaneSide::Start => &self.imp().start_pane_column,
             PaneSide::End => &self.imp().end_pane_column,
@@ -96,7 +102,7 @@ impl BrowserWindow {
         pane == self.folder_pane()
     }
 
-    /// Adds `win.split-view` (F3) and makes a click, a key or a drag in
+    /// Adds `win.split-view` (View > Split view) and makes a click, a key or a drag in
     /// either pane of a split tab make that pane active.
     pub(super) fn install_split_view(&self) {
         self.add_action_entries([toggle_action(WindowAction::SplitView, false, |window, _| {
@@ -117,22 +123,72 @@ impl BrowserWindow {
         press.connect_pressed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, _, _, _| window.activate_pane(side)
+            move |_, _, _, _| {
+                window.activate_pane(side);
+            }
         ));
         column.add_controller(press);
         let focus = gtk::EventControllerFocus::new();
         focus.connect_enter(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_| window.activate_pane(side)
+            move |_| {
+                // The keyboard moved along by a pane coming into sight
+                // (pane_pool.rs) is not the user choosing that pane.
+                if window.imp().flipping_panes.get() {
+                    return;
+                }
+                if !window.activate_pane(side) {
+                    // Focus goes back where the drag holds the tab, once
+                    // GTK has finished moving it here.
+                    glib::idle_add_local_once(glib::clone!(
+                        #[weak]
+                        window,
+                        move || window.folder_pane().focus_view()
+                    ));
+                }
+            }
         ));
         column.add_controller(focus);
     }
 
-    /// F3: splits the tab, or closes its active pane.
+    /// Whether Settings' "Offer split view" lets tabs split (on by
+    /// default). Off, as in Windows 11, no tab splits: View > Split view
+    /// is gone, new windows and `--split` open one pane per tab, and each
+    /// tab split before becomes two tabs.
+    pub(crate) fn offers_split_view(&self) -> bool {
+        self.context().settings_data().preferences.offer_split_view
+    }
+
+    /// Turns each split tab into two tabs next to each other, the left
+    /// pane's then the right pane's, each with its own location, view and
+    /// history, while Settings' "Offer split view" is off; whenever
+    /// Settings changes and when a session is restored.
+    pub(super) fn follow_split_view_preference(&self) {
+        if self.offers_split_view() {
+            return;
+        }
+        let front_was_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
+        if front_was_split {
+            self.leave_pane();
+            self.save_beside_view();
+        }
+        let side = self.active_side();
+        if !self.imp().session.borrow_mut().split_tabs_apart() {
+            return;
+        }
+        let active = self.imp().session.borrow().active_id();
+        if let Some(id) = active.filter(|_| front_was_split) {
+            self.copy_pane_view(side, PaneSide::Start);
+            self.show_tab(id);
+        }
+        self.render_tabs();
+    }
+
+    /// View > Split view: splits the tab, or closes its active pane.
     pub(super) fn toggle_split_view(&self) {
         let is_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
-        if self.refuse_while_active_tab_moves() {
+        if self.refuse_while_tabs_move() || !(is_split || self.offers_split_view()) {
             self.show_split_state();
         } else if is_split {
             self.close_active_pane();
@@ -148,6 +204,11 @@ impl BrowserWindow {
     ///
     /// The address is not a location the app can open; nothing changes.
     pub(crate) fn split_tab(&self, address: Option<&str>) -> Result<(), LocationError> {
+        // Without split view, as in Windows 11, the tab stays as it is
+        // (and a window that begins split opens with one pane).
+        if !self.offers_split_view() {
+            return Ok(());
+        }
         let uri = match address {
             Some(address) => Some(self.resolve_address(address)?),
             None => self.current_uri(),
@@ -156,6 +217,9 @@ impl BrowserWindow {
         let Some(uri) = uri.filter(|uri| Page::from_uri(uri) != Some(Page::Settings)) else {
             return Ok(());
         };
+        if self.refuse_while_tabs_move() {
+            return Ok(());
+        }
         self.leave_pane();
         let split = self.imp().session.borrow_mut().split_active(&uri);
         if let Some(id) = split {
@@ -167,40 +231,73 @@ impl BrowserWindow {
         Ok(())
     }
 
+    /// Splits the tab in front of a window that opens split (VIEW-059)
+    /// for another application's request, keeping the request's own pane
+    /// in front, so what it selects stays where the user looks.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::split_tab`].
+    pub(crate) fn begin_split_keeping_front(&self) -> Result<(), LocationError> {
+        let side = self.active_side();
+        self.split_tab(None)?;
+        self.activate_pane(side);
+        // The new pane shows the request's location too, so it leaves a
+        // share unmounted until the user asks, as the request's pane does.
+        let beside = self.imp().session.borrow().beside_active();
+        if let Some(id) = beside {
+            self.wait_to_mount(id);
+        }
+        Ok(())
+    }
+
     /// Closes the active pane of a split tab; the other pane stays, on
     /// its own, in the left folder pane, with its view and order.
     fn close_active_pane(&self) {
         self.leave_pane();
         let remaining_side = self.active_side().other();
+        let closed = self.imp().session.borrow().active_id();
         let remaining = self.imp().session.borrow_mut().close_active_pane();
         if let Some(id) = remaining {
             self.copy_pane_view(remaining_side, PaneSide::Start);
             self.show_tab(id);
         }
+        if let Some(closed) = closed {
+            self.release_pane_of(closed);
+        }
     }
 
     /// Shows the folder pane on `to` in the view and order of the one on
     /// `from`.
-    fn copy_pane_view(&self, from: PaneSide, to: PaneSide) {
+    pub(super) fn copy_pane_view(&self, from: PaneSide, to: PaneSide) {
         if from == to {
             return;
         }
         let (from, to) = (self.pane_on(from), self.pane_on(to));
+        to.set_gallery(from.shows_gallery());
         self.apply_style_to(to, &Self::style_of_pane(from));
+        to.copy_styled_for(from);
     }
 
     /// Makes the pane on `side` active, when the tab in front is split and
     /// that pane is not active yet. Keyboard focus stays where it goes.
-    pub(super) fn activate_pane(&self, side: PaneSide) {
+    /// A tab let go a moment ago lands at once first; while a tab is still
+    /// dragged the tabs keep their active panes, by which the drag holds
+    /// them (TAB-032): false then, as the pane on `side` stays inactive.
+    pub(super) fn activate_pane(&self, side: PaneSide) -> bool {
         let is_split = self.imp().session.borrow().active().is_some_and(Tab::is_split);
         if !is_split || side == self.imp().active_side.get() {
-            return;
+            return true;
+        }
+        if self.refuse_while_tabs_move() {
+            return false;
         }
         self.leave_pane();
         let active = self.imp().session.borrow_mut().activate_beside();
         if let Some(id) = active {
             self.show_tab_with(id, FocusOnShow::Keep);
         }
+        true
     }
 
     /// Tab in a folder view of a split tab, when the settings ask for it:
@@ -267,18 +364,41 @@ impl BrowserWindow {
         };
         self.show_split_layout(beside.is_some());
         let Some(beside) = beside else { return };
-        let pane = self.pane_on(self.imp().active_side.get().other());
+        let side = self.imp().active_side.get().other();
+        let hidden = self.show_pane_of(beside.id, side);
+        let pane = self.pane_on(side);
+        if let (Some(hidden), Some(uri)) = (hidden, self.beside_location()) {
+            self.sync_flipped_pane_style(pane, hidden, &beside.store, &uri);
+        }
+        // A pane that shows this tab at its location already, as the one
+        // just left when the other pane becomes active or the pane a split
+        // opened from, keeps the style it shows: a choice made there a
+        // moment ago may not be saved yet, and the saved style would undo
+        // it.
+        let location = self.beside_location();
+        let shows_it_already = location
+            .as_deref()
+            .is_some_and(|uri| pane.is_styled_for(&beside.store, uri));
         self.change_model(|| {
             let model = pane.model();
+            // A pane that showed another tab's items (pane_pool.rs) lets go
+            // of them first, so clearing its search does not list them again.
+            if !model.shows_store(&beside.store) {
+                model.set_store(None::<&gtk::gio::ListStore>);
+            }
             model.set_query("");
+            // A pane may come from a tab that searched with options
+            // (pane_pool.rs); a tab's own search comes back after.
+            model.set_facets(SearchFacets::default(), SearchFacets::default());
             model.set_store(Some(&beside.store));
             model.select_uris(&beside.selected);
         });
         pane.restore_scroll_position(beside.scroll);
-        let preferences = self.context().settings_data().preferences;
-        if preferences.per_folder_views {
-            if let Some(uri) = self.beside_location() {
-                self.apply_style_to(pane, &preferences.view_for(&uri));
+        // Another tab's pane shows its folder's style, with the groups of
+        // Downloads (VIEW-022).
+        if !shows_it_already {
+            if let Some(uri) = location {
+                self.follow_folder_style_in(pane, &beside.store, &uri);
             }
         }
         self.update_beside_pane();
@@ -329,9 +449,10 @@ impl BrowserWindow {
             session
                 .active()
                 .and_then(Tab::beside)
-                .map(|tab| (PaneState::of(tab), tab.uri().to_owned()))
+                .map(|tab| (tab.id, PaneState::of(tab), tab.uri().to_owned()))
         };
-        let Some((state, uri)) = beside else { return };
+        let Some((id, state, uri)) = beside else { return };
+        self.redraw_when_slow(id, state.slow);
         let side = self.imp().active_side.get().other();
         // The toast speaks for the active pane only.
         let listing = if ox_core::location::same_location(&uri, ox_core::location::TRASH_URI) {
@@ -342,10 +463,11 @@ impl BrowserWindow {
         self.pane_on(side).details().show_listing(listing);
         let _ = show_pane_state(self.pane_on(side), state, || None);
         self.apply_view_options();
-        if Page::from_uri(&uri).is_some() {
+        if Page::drawn_at(&uri).is_some() {
             self.render_landing_in(side, &uri, &self.places());
         }
         self.show_pane_captions();
+        self.show_git_state();
     }
 
     /// Writes where each pane of a split tab is above it.
@@ -412,8 +534,20 @@ impl BrowserWindow {
     /// Opens `uris` paired into split tabs (`--split`, INT-005): the first
     /// pair in the active tab when `first_is_shown` says it shows the
     /// first location already, every other pair in a new tab. A location
-    /// left without a partner is split with itself.
+    /// left without a partner is split with itself. Without split view,
+    /// each location opens in a tab of its own instead.
     pub(crate) fn open_split_tabs(&self, uris: &[String], first_is_shown: bool) {
+        if !self.offers_split_view() {
+            for (index, uri) in uris.iter().enumerate() {
+                if index == 0 && first_is_shown {
+                    continue;
+                }
+                if let Err(error) = self.add_tab(uri) {
+                    self.show_message(&error.to_string());
+                }
+            }
+            return;
+        }
         for (index, pair) in uris.chunks(2).enumerate() {
             let (left, right) = match pair {
                 [left, right] => (left, right),
@@ -448,10 +582,14 @@ impl BrowserWindow {
     pub(super) fn show_pane_view_state(&self) {
         let view = self.folder_pane().view();
         self.status_bar().show_view(view);
+        self.command_bar().show_view(view);
         self.set_action_state(WindowAction::View, &view.as_str().to_variant());
         self.show_sort_state();
         let model = self.folder_pane().model();
-        self.set_action_state(WindowAction::Groups, &model.grouping().is_some().to_variant());
+        let group_by = model
+            .grouping()
+            .map_or(ox_core::grouping::GroupBy::None, |grouping| grouping.by);
+        self.set_action_state(WindowAction::GroupBy, &group_by.as_str().to_variant());
         self.set_action_state(WindowAction::FoldersFirst, &model.folders_first().to_variant());
         self.set_action_state(WindowAction::Hidden, &model.shows_hidden().to_variant());
     }

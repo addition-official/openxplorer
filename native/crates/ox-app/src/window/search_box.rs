@@ -7,8 +7,8 @@
 //! delayed `search-changed`, Escape handling and clear button stay; only
 //! its own magnifier, which GTK always draws first, is hidden in favour of
 //! the trailing one, and its clear button shows the bundled close glyph
-//! instead of the desktop theme's `edit-clear-symbolic`. The settings
-//! search shows the bundled glyphs the same way.
+//! instead of the desktop theme's `edit-clear-symbolic`. While Settings
+//! is shown the box searches the settings ([`SearchBox::search_settings`]).
 //!
 //! [`SearchBox`] is a `GtkBox` subclass laid out by the template
 //! `resources/ui/search-box.ui`. The window hears every edit through
@@ -47,6 +47,8 @@ mod imp {
         /// The magnifier at the right end.
         #[template_child]
         pub(super) magnifier: TemplateChild<gtk::Image>,
+        /// What a screen reader calls the field: what it shows.
+        pub(super) accessible_name: std::cell::RefCell<String>,
     }
 
     #[glib::object_subclass]
@@ -168,10 +170,33 @@ impl SearchBox {
         entry.select_region(0, -1);
     }
 
-    /// Names the folder the box searches: "Search Documents".
+    /// Moves keyboard focus into the box and adds `text` at the end of
+    /// what it holds, as text typed in the file list goes there with
+    /// Folder Options' "Automatically type into the Search Box".
+    pub(super) fn type_text(&self, text: &str) {
+        let entry = &self.imp().entry;
+        entry.grab_focus();
+        entry.set_position(-1);
+        let mut end = entry.position();
+        entry.insert_text(text, &mut end);
+        entry.set_position(end);
+    }
+
+    /// Names the folder the box searches: "Search Documents", which a
+    /// screen reader reads as the field's name too.
     pub(super) fn set_folder_title(&self, title: &str) {
         let placeholder = ox_core::i18n::format_message("Search {title}", &[("title", title)]);
-        self.imp().entry.set_placeholder_text(Some(&placeholder));
+        let imp = self.imp();
+        imp.entry.set_placeholder_text(Some(&placeholder));
+        imp.entry
+            .update_property(&[gtk::accessible::Property::Label(&placeholder)]);
+        imp.accessible_name.replace(placeholder);
+    }
+
+    /// What a screen reader calls the field, for tests.
+    #[cfg(test)]
+    pub(super) fn accessible_name(&self) -> String {
+        self.imp().accessible_name.borrow().clone()
     }
 
     /// Enables the box in folders and disables it on landing pages.
@@ -189,8 +214,30 @@ impl SearchBox {
         self.imp().entry.set_text(text);
     }
 
-    /// The field the user types in, for tests.
+    /// The clear button's image and the magnifier, for tests.
     #[cfg(test)]
+    pub(super) fn clear_and_magnifier(&self) -> (gtk::Widget, gtk::Widget) {
+        let imp = self.imp();
+        let clear = imp.entry.last_child().expect("the entry's clear icon");
+        (clear, imp.magnifier.get().upcast())
+    }
+
+    /// Names the box for screen readers by what it searches: on Settings
+    /// its placeholder, "Search Settings", which names Settings as it
+    /// names a folder ([`Self::set_folder_title`]); in a folder, file
+    /// names and paths.
+    pub(super) fn search_settings(&self, settings: bool) {
+        let entry = &self.imp().entry;
+        let placeholder = entry.placeholder_text().filter(|_| settings);
+        let label = placeholder.map_or_else(
+            || ox_core::i18n::gettext("Search filenames and paths"),
+            |placeholder| placeholder.to_string(),
+        );
+        entry.update_property(&[gtk::accessible::Property::Label(&label)]);
+    }
+
+    /// The field the user types in: the settings search is typed here
+    /// too, while Settings is shown.
     pub(super) fn entry(&self) -> gtk::SearchEntry {
         self.imp().entry.get()
     }
@@ -238,19 +285,10 @@ fn hide_leading_magnifier(entry: &gtk::SearchEntry) {
     }
 }
 
-/// Shows the bundled magnifier before the text of `entry`, in place of the
-/// desktop theme's: the entry's first child image in GTK 4.
-pub(crate) fn show_bundled_magnifier(entry: &gtk::SearchEntry) {
-    let leading = entry.first_child().and_downcast::<gtk::Image>();
-    if let Some(image) = leading {
-        icons::set_icon(&image, Icon::Search, ENTRY_GLYPH);
-    }
-}
-
 /// Shows the bundled close glyph in the button that empties the entry: its
 /// last child image in GTK 4, which GTK names once and then only shows
 /// while there is text.
-pub(crate) fn show_bundled_clear_icon(entry: &gtk::SearchEntry) {
+fn show_bundled_clear_icon(entry: &gtk::SearchEntry) {
     let clear = entry.last_child().and_downcast::<gtk::Image>();
     if let Some(image) = clear {
         icons::set_icon(&image, Icon::Dismiss16, ENTRY_GLYPH);

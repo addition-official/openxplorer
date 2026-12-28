@@ -15,8 +15,8 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::location::{file_uri, location_kind, LocationKind, VirtualPlace};
-use ox_core::session::SavedSession;
-use ox_core::settings::{Appearance, Settings};
+use ox_core::session::SavedWindows;
+use ox_core::settings::Settings;
 
 use super::clock_format::ClockSetting;
 use crate::app_context::AppContext;
@@ -26,7 +26,7 @@ use crate::text_size::TextSize;
 use crate::theme::accent::AccentSetting;
 use crate::theme::contrast::ContrastSetting;
 use crate::theme::desktop_text::DesktopTextWatch;
-use crate::theme::system::{self, SystemScheme};
+use crate::theme::system::{GtkDesktop, SystemScheme};
 use crate::theme::Skin;
 use crate::window::BrowserWindow;
 
@@ -61,33 +61,113 @@ pub(super) struct AppState {
     _clock_setting: ClockSetting,
 }
 
+/// How long after startup the daily update check waits, so it never
+/// competes with opening the first window.
+const UPDATE_CHECK_DELAY: u32 = 10;
+
+/// How long after startup Super+E is tidied up after removed apps, so it
+/// never competes with opening the first window.
+const SHORTCUT_TIDY_DELAY: u32 = 2;
+
+/// Set to 1, the daily update check never runs: the test runner sets it,
+/// so launched builds never ask GitHub.
+const NO_UPDATE_CHECK: &str = "OX_NO_UPDATE_CHECK";
+
 impl AppState {
+    /// Looks for a newer release shortly after startup, at most once a
+    /// day ([`AppContext::check_for_updates_if_due`]).
+    pub(super) fn check_for_updates_soon(&self) {
+        if std::env::var(NO_UPDATE_CHECK).is_ok_and(|value| value == "1") {
+            return;
+        }
+        let context = self.context.downgrade();
+        glib::timeout_add_seconds_local_once(UPDATE_CHECK_DELAY, move || {
+            let Some(context) = context.upgrade() else {
+                return;
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            context.check_for_updates_if_due(now);
+        });
+    }
+
+    /// Counts this start of the app for the GitHub star prompt (UPD-023).
+    pub(super) fn count_launch_for_star_prompt(&self) {
+        // First, while a new profile still has no settings file.
+        self.context.skip_search_hint_in_a_new_profile();
+        self.context.count_launch_for_star_prompt();
+    }
+
+    /// Saves the settings this release added to Pure Windows mode, if it
+    /// is on and gained any when the settings were read.
+    pub(super) fn save_late_windows_settings(&self) {
+        self.context
+            .remember_change(Box::new(Settings::save_late_windows_settings));
+    }
+
+    /// Lets the first window of this start ask to make the app the
+    /// default file explorer (`window/default_prompt.rs`).
+    pub(super) fn arm_default_prompt(&self) {
+        self.context.arm_default_prompt();
+    }
+
+    /// Shortly after startup, tidies up Super+E after an uninstalled
+    /// package of `OpenXplorer` or app (INT-033), and replaces GTK 3
+    /// apps' environment file an earlier version wrote with the opt-in
+    /// mark the packages' generator reads (INT-032).
+    pub(super) fn forget_removed_shortcut_apps_soon(&self) {
+        let context = self.context.downgrade();
+        glib::timeout_add_seconds_local_once(SHORTCUT_TIDY_DELAY, move || {
+            if let Some(context) = context.upgrade() {
+                let integration = context.desktop_integration();
+                integration.forget_removed_launch_shortcut_apps();
+                integration.replace_old_gtk_env_file();
+            }
+        });
+    }
+
     /// Installs the skin on the default display and starts watching the
     /// desktop's colour scheme. `None` without a display.
     pub(super) fn new(app: &gtk::Application, settings: Settings) -> Option<Self> {
         let display = gtk::gdk::Display::default()?;
-        // Installing the skin forces GTK's dark preference off, so it is
-        // read first.
-        let gtk_preference = system::gtk_preference(&display);
-        let skin = Skin::install(&display);
-        Some(Self::with_skin(app, skin, gtk_preference, settings))
+        // GIO's volume monitor can take many seconds to make after a boot;
+        // it is made on a thread of its own, so the first window or Open
+        // dialog never waits for it (`volume_monitor.rs`).
+        crate::volume_monitor::start();
+        crate::tooltip_guard::let_the_pointer_through_tooltips();
+        // Installing the skin forces GTK's own theme and its dark
+        // preference off, so what GTK says of the desktop is read first.
+        let gtk_desktop = GtkDesktop::read(&display);
+        // The skin starts in the appearance it is about to be given, so
+        // neither its stylesheets nor GTK's are read once for the light one
+        // and again for the dark.
+        let desktop = SystemScheme::starting_appearance(&gtk_desktop);
+        let skin = Skin::install(&display, settings.data().preferences.theme, desktop);
+        Some(Self::with_skin(app, skin, &gtk_desktop, settings))
     }
 
-    /// The application state around an installed `skin`. `gtk_preference`
-    /// is GTK's dark preference from before the skin was installed, which
-    /// the desktop's appearance falls back to.
-    fn with_skin(app: &gtk::Application, skin: Skin, gtk_preference: Appearance, settings: Settings) -> Self {
+    /// The application state around an installed `skin`. `gtk_desktop` is
+    /// what GTK said of the desktop's style before the skin was installed,
+    /// which the desktop's appearance falls back to.
+    fn with_skin(app: &gtk::Application, skin: Skin, gtk_desktop: &GtkDesktop, settings: Settings) -> Self {
         let preferences = &settings.data().preferences;
         skin.set_theme(preferences.theme);
         skin.set_uses_desktop_font(preferences.desktop_font);
+        skin.set_sharp_text(preferences.sharp_text);
+        skin.set_neutral_selection_colors(preferences.neutral_selection_colors);
         skin.set_text_size(TextSize::from_percent(preferences.text_size));
+        skin.set_icon_spacing(preferences.icon_spacing);
         let desktop_text = follow_desktop_text(&skin);
-        let system_scheme = follow_system_scheme(&skin, gtk_preference);
+        let system_scheme = follow_system_scheme(&skin, gtk_desktop);
         let contrast_setting = follow_contrast(&skin);
         let accent_setting = follow_accent(&skin);
         let clock_setting = ClockSetting::follow();
         crate::window::install_accelerators(app);
         let context = AppContext::new(skin, settings);
+        follow_text_size_keys(app, &context);
+        follow_extra_keys(app, &context);
+        follow_custom_shortcuts(app, &context);
         context.start_search_cache(CacheLocation::UserCache);
         // Tests mirror pins into temporary lists only, never the user's.
         #[cfg(not(test))]
@@ -136,6 +216,9 @@ impl AppState {
             self.context.skin().set_theme(theme);
         }
         let window = self.build_window(app, request.start.as_deref());
+        if request.save_dialog {
+            window.begin_picking(snapshot_save_call(app, request.start.as_deref()));
+        }
         if let Some(size) = request.size {
             window.set_default_size(size.width, size.height);
         }
@@ -171,31 +254,50 @@ impl AppState {
         }
     }
 
-    /// Opens the first window of a start without locations: the tabs the
-    /// last window had when the settings ask to restore them and they were
-    /// saved, else a window at the startup folder.
+    /// Opens the first windows of a start without locations: the windows
+    /// and tabs saved last when the settings ask to restore them and they
+    /// were saved, else a window at the startup folder.
     fn open_first_window(&self, app: &gtk::Application) {
         let preferences = self.context.settings_data().preferences;
-        let saved = preferences
-            .restore_session
-            .then(|| SavedSession::load(&self.context.settings_directory()))
+        // Not after a crash loop: a saved tab that takes the app down
+        // would otherwise take it down at every start.
+        let restore = preferences.restore_session && crate::crash_guard::previous_run().may_restore_tabs();
+        let saved = restore
+            .then(|| SavedWindows::load(&self.context.settings_directory()))
             .flatten();
         let Some(saved) = saved else {
             self.open_window(app, None);
             return;
         };
-        let window = BrowserWindow::new(app, &self.context);
-        window.restore_session(&saved);
-        if window.tab_count() == 0 {
-            // A window never opens empty.
-            window.destroy();
+        // Every saved window reopens, as Windows 11 reopens every folder
+        // window; a window none of whose tabs could be opened is left out,
+        // as a window never opens empty.
+        let windows: Vec<BrowserWindow> = saved
+            .windows
+            .iter()
+            .filter_map(|session| {
+                let window = BrowserWindow::new(app, &self.context);
+                window.restore_session(session);
+                if window.tab_count() == 0 {
+                    window.destroy();
+                    return None;
+                }
+                Some(window)
+            })
+            .collect();
+        let Some((front, others)) = windows.split_first() else {
             self.open_window(app, None);
             return;
-        }
+        };
         if let Some(warning) = self.context.settings_warning() {
-            window.show_message(&warning);
+            front.show_message(&warning);
         }
-        window.present_as_new_window();
+        // The window that was in front is shown last, so it comes out on
+        // top with the keyboard.
+        for window in others.iter().rev() {
+            window.present_as_new_window();
+        }
+        front.present_as_new_window();
     }
 
     /// `--split`: the locations paired into split tabs, in a new window
@@ -234,7 +336,11 @@ impl AppState {
     /// Opens `files` from `GApplication` open (xdg-open) as the command
     /// line opens its locations.
     pub(super) fn open(&self, app: &gtk::Application, files: &[gio::File]) {
-        let uris = files.iter().map(|file| file.uri().to_string()).collect();
+        // A path inside the user's GVfs FUSE export opens at its share.
+        let uris = files
+            .iter()
+            .map(|file| ox_core::network::outside_location(file.uri().to_string()))
+            .collect();
         self.open_in_active_window(app, uris);
     }
 
@@ -242,6 +348,16 @@ impl AppState {
     /// folder, else at home (app.js `newWindow`). New windows are refused
     /// while an update installs and until its restart (TAB-043).
     pub(super) fn new_window(&self, app: &gtk::Application) {
+        // Ctrl+N in a file dialog opens nothing. Only the
+        // dialog the user is in counts: the launcher's New window quick
+        // action runs this from outside.
+        let from_dialog = app
+            .active_window()
+            .and_downcast::<BrowserWindow>()
+            .is_some_and(|window| window.is_picking() && window.is_active());
+        if from_dialog {
+            return;
+        }
         if let Some(refusal) = self.context.updates().new_window_refusal() {
             if let Some(window) = active_window(app) {
                 window.show_message(&refusal);
@@ -254,13 +370,13 @@ impl AppState {
     }
 }
 
-/// Whether a new window may start in `uri`: a folder on this computer or
-/// on a network server, rather than a landing page, a device or another
+/// Whether a new window may start in `uri`: a folder on this computer, on
+/// a network server or on an online-account drive, rather than a landing page, a device or another
 /// virtual place (`newWindow` in app.js).
 fn can_start_a_new_window_in(uri: &str) -> bool {
     matches!(
         location_kind(uri),
-        LocationKind::Local | LocationKind::Smb | LocationKind::Remote
+        LocationKind::Local | LocationKind::Smb | LocationKind::Remote | LocationKind::Cloud
     )
 }
 
@@ -282,6 +398,39 @@ pub(super) fn browser_windows_of(app: &gtk::Application) -> impl Iterator<Item =
         .into_iter()
         .filter_map(|window| window.downcast::<BrowserWindow>().ok())
         .filter(|window| !window.is_picking())
+}
+
+/// The Save dialog the snapshot hook pictures (`OPENXPLORER_SAVE_DIALOG`):
+/// `Untitled.txt` in the local folder `start` names (the request refuses
+/// any other start), else the home folder, as
+/// the desktop portal asks for it, answering nobody.
+fn snapshot_save_call(app: &gtk::Application, start: Option<&str>) -> ox_core::integration::ChooserCall {
+    use ox_core::integration::{
+        options_from_entries, path_variant, ChooserCall, ChooserReply, ChooserRequest,
+    };
+    let folder = match start {
+        Some(start) => {
+            crate::snapshot::save_dialog_folder(start).expect("the snapshot request checked its start")
+        }
+        None => glib::home_dir(),
+    };
+    let options = options_from_entries(&[
+        ("current_folder", path_variant(&folder.to_string_lossy())),
+        ("current_name", "Untitled.txt".to_variant()),
+    ]);
+    let request = ChooserRequest::from_call("SaveFile", &ox_core::i18n::gettext("Save File"), &options)
+        .expect("a Save call for a plain name is valid");
+    let connection = app
+        .dbus_connection()
+        .or_else(|| gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok())
+        .expect("the snapshot hook runs on a session bus");
+    ChooserCall {
+        reply: ChooserReply::unattended(request.clone(), connection),
+        request,
+        app_id: String::new(),
+        parent_window: String::new(),
+        caller: None,
+    }
 }
 
 /// Shows another application's Open or Save dialog in a new window
@@ -306,17 +455,30 @@ pub(super) fn open_window(
 /// Where a new window opens without a location: the startup folder of the
 /// settings while it is a folder that exists, else the home folder
 /// (TAB-055).
-fn startup_location(context: &AppContext) -> String {
+pub(crate) fn startup_location(context: &AppContext) -> String {
     let chosen = context.settings_data().preferences.startup_folder;
     let exists = |uri: &String| {
         let file = gio::File::for_uri(uri);
         // Only a local folder is checked: a share may need a sign-in, which
-        // its listing asks for.
-        file.path().is_none_or(|path| path.is_dir())
+        // its listing asks for. A path may still be a mount of a share, so
+        // it is looked at on a worker thread for a moment; one that does
+        // not answer is opened, and its listing says what is wrong.
+        file.path().is_none_or(|path| {
+            crate::bounded_io::wait_for(uri, crate::bounded_io::MAIN_THREAD_WAIT, move || path.is_dir())
+                .unwrap_or(true)
+        })
     };
-    chosen
-        .filter(exists)
-        .unwrap_or_else(|| file_uri(&glib::home_dir()))
+    // An unset startup folder opens Home: the home folder (NAV-038), or,
+    // while "Open Quick access on Home" is on, the Home page, as "Open
+    // File Explorer to: Home" does (HOME-012).
+    let home = || {
+        if context.settings_data().preferences.home_quick_access {
+            VirtualPlace::Home.uri().to_owned()
+        } else {
+            file_uri(&glib::home_dir())
+        }
+    };
+    chosen.filter(exists).unwrap_or_else(home)
 }
 
 /// A window whose first tab shows `start`, or the startup folder, not
@@ -336,6 +498,14 @@ fn build_window(app: &gtk::Application, context: &AppContext, start: Option<&str
 /// yet.
 fn window_with_first_tab(app: &gtk::Application, context: &AppContext, start: Option<&str>) -> BrowserWindow {
     let window = BrowserWindow::new(app, context);
+    open_first_tab(&window, context, start);
+    window
+}
+
+/// Gives `window`, which has no tab yet, a first tab at `start`, or the
+/// startup folder, falling back to Home, and says in it when the settings
+/// file could not be read.
+pub(super) fn open_first_tab(window: &BrowserWindow, context: &AppContext, start: Option<&str>) {
     let startup = startup_location(context);
     let start = start.unwrap_or(startup.as_str());
     if let Err(error) = window.add_tab(start) {
@@ -350,12 +520,11 @@ fn window_with_first_tab(app: &gtk::Application, context: &AppContext, start: Op
     if let Some(warning) = context.settings_warning() {
         window.show_message(&warning);
     }
-    window
 }
 
 /// Attaches the desktop integration to `app`: `FileManager1` requests
-/// open in its active window, and the Show in folder service starts when
-/// it is enabled.
+/// open in its active window, or a new one when Settings asks, and the
+/// Show in folder service starts when it is enabled.
 fn attach_desktop_integration(app: &gtk::Application, context: &AppContext) {
     let show = glib::clone!(
         #[weak]
@@ -388,25 +557,28 @@ fn attach_desktop_integration(app: &gtk::Application, context: &AppContext) {
 }
 
 /// Applies the desktop's light or dark scheme to `skin` now and on every
-/// change; `gtk_preference` decides when the desktop's keys do not.
-fn follow_system_scheme(skin: &Skin, gtk_preference: Appearance) -> Rc<SystemScheme> {
+/// change; `gtk_desktop` decides when the desktop's settings do not.
+fn follow_system_scheme(skin: &Skin, gtk_desktop: &GtkDesktop) -> Rc<SystemScheme> {
     let on_change = glib::clone!(
         #[weak]
         skin,
         move |appearance| skin.set_desktop_appearance(appearance)
     );
-    let scheme = SystemScheme::new(gtk_preference, on_change);
+    let scheme = SystemScheme::new(gtk_desktop, on_change);
     skin.set_desktop_appearance(scheme.appearance());
     scheme
 }
 
 /// Applies the desktop's contrast to `skin` now and on every change.
 fn follow_contrast(skin: &Skin) -> ContrastSetting {
-    let setting = ContrastSetting::watch(glib::clone!(
-        #[weak]
-        skin,
-        move |contrast| skin.set_contrast(contrast)
-    ));
+    let setting = ContrastSetting::watch(
+        skin.theme_contrast(),
+        glib::clone!(
+            #[weak]
+            skin,
+            move |contrast| skin.set_contrast(contrast)
+        ),
+    );
     skin.set_contrast(setting.contrast());
     setting
 }
@@ -436,14 +608,83 @@ fn follow_accent(skin: &Skin) -> AccentSetting {
     setting
 }
 
+/// Gives Ctrl+plus and Ctrl+minus on the main keyboard to the text size
+/// while Settings > Appearance > "Ctrl+plus and Ctrl+minus change text
+/// size" is on, now and whenever the preferences change.
+fn follow_text_size_keys(app: &gtk::Application, context: &AppContext) {
+    let apply = glib::clone!(
+        #[weak]
+        app,
+        #[weak]
+        context,
+        move || {
+            let on = context.settings_data().preferences.ctrl_plus_minus_text_size;
+            crate::window::set_text_size_keys(&app, on);
+        }
+    );
+    apply();
+    context.connect_places_changed(apply);
+}
+
+/// Keeps the app's extra keys working while Settings > Menus & shortcuts >
+/// "Keep … extra keyboard shortcuts" (`extraKeyboardShortcuts`) is on, and
+/// the command palette's Ctrl+Shift+P while "Command palette"
+/// (`commandPalette`) is on too, now and whenever the preferences change;
+/// the accelerators are set again only when a setting did change.
+fn follow_extra_keys(app: &gtk::Application, context: &AppContext) {
+    let applied = std::cell::Cell::new(None);
+    let apply = glib::clone!(
+        #[weak]
+        app,
+        #[weak]
+        context,
+        move || {
+            let preferences = context.settings_data().preferences;
+            let on = (preferences.extra_keyboard_shortcuts, preferences.command_palette);
+            if applied.replace(Some(on)) != Some(on) {
+                crate::window::set_command_palette(&app, on.1);
+                crate::window::set_extra_keys(&app, on.0);
+            }
+        }
+    );
+    apply();
+    context.connect_places_changed(apply);
+}
+
+/// Gives the commands the keys the user chose in Settings > Menus &
+/// shortcuts > "Customize keyboard shortcuts" (`customShortcuts`) while
+/// "Use custom keyboard shortcuts" (`useCustomShortcuts`) is on, now and
+/// whenever the preferences change; the keys are set again only when the
+/// choice did change (`src/window/shortcut_registry.rs`).
+fn follow_custom_shortcuts(app: &gtk::Application, context: &AppContext) {
+    let apply = glib::clone!(
+        #[weak]
+        app,
+        #[weak]
+        context,
+        move || {
+            let preferences = context.settings_data().preferences;
+            crate::window::set_custom_shortcuts(
+                &app,
+                preferences.use_custom_shortcuts,
+                &preferences.custom_shortcuts,
+            );
+        }
+    );
+    apply();
+    context.connect_places_changed(apply);
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
     use std::fs;
     use std::path::Path;
 
-    use ox_core::location::SETTINGS_URI;
-    use ox_core::settings::{PreferencesUpdate, Theme};
+    use ox_core::integration::{FileManagerMethod, FileManagerRequest};
+    /// Where Settings opens: General, its first category.
+    const SETTINGS_URI: &str = "ox:settings/general";
+    use ox_core::settings::{Appearance, PreferencesUpdate, Theme};
     use tempfile::TempDir;
 
     use super::super::command_line::CommandRequest;
@@ -480,11 +721,11 @@ mod tests {
         /// until it is dropped.
         fn with_settings_folder(settings: TempDir) -> Self {
             // The private test display's GTK settings do not prefer dark.
-            let gtk_preference = Appearance::Light;
+            let gtk_desktop = GtkDesktop::preferring(Appearance::Light);
             let state = AppState::with_skin(
                 &application(),
                 skin(),
-                gtk_preference,
+                &gtk_desktop,
                 Settings::open(settings.path()),
             );
             state.context.record_launches();
@@ -538,6 +779,70 @@ mod tests {
         wait_until("the high-contrast rules", || skin().contrast() == Contrast::High);
         high_contrast.set_boolean(false);
         wait_until("the normal rules", || skin().contrast() == Contrast::Normal);
+    }
+
+    /// With "Reopen my tabs" on, a start without locations reopens every
+    /// saved window with its tabs, as Windows 11 reopens every folder
+    /// window.
+    ///
+    /// parity: TAB-053
+    #[gtk::test]
+    fn a_start_reopens_every_saved_window() {
+        use ox_core::session::{SavedSession, SavedTab, SavedWindows, TabSnapshot};
+
+        let fixture = Fixture::standard();
+        let app = TestApp::new();
+        let update = PreferencesUpdate {
+            restore_session: Some(true),
+            ..PreferencesUpdate::default()
+        };
+        app.state
+            .context
+            .update_preferences(update, |result| result.expect("saved"));
+        wait_until("the saved option", || {
+            app.state.context.settings_data().preferences.restore_session
+        });
+        let window = |uris: &[String]| SavedSession {
+            tabs: uris
+                .iter()
+                .map(|uri| SavedTab {
+                    panes: vec![TabSnapshot::from_json(
+                        &serde_json::json!({ "uri": uri, "history": [uri], "index": 0 }),
+                    )
+                    .expect("a valid tab")],
+                    active_pane: 0,
+                })
+                .collect(),
+            active_tab: 0,
+        };
+        let saved = SavedWindows {
+            windows: vec![
+                window(&[fixture.uri(), fixture.uri_of("Documents")]),
+                window(&[fixture.uri_of("Documents")]),
+            ],
+        };
+        saved
+            .save(&app.state.context.settings_directory())
+            .expect("the session is saved");
+
+        app.state.activate(&application());
+
+        let mut opened: Vec<Vec<String>> = browser_windows().iter().map(BrowserWindow::tab_uris).collect();
+        opened.sort();
+        let mut expected = vec![
+            vec![fixture.uri(), fixture.uri_of("Documents")],
+            vec![fixture.uri_of("Documents")],
+        ];
+        expected.sort();
+        assert_eq!(opened, expected);
+        let front = browser_windows()
+            .into_iter()
+            .find(|window| window.tab_count() == 2)
+            .expect("the front window is open");
+        assert!(
+            front.remembers_session(),
+            "a restored window saves its tabs again"
+        );
     }
 
     #[gtk::test]
@@ -781,6 +1086,16 @@ mod tests {
         assert_eq!(window.current_uri(), Some(fixture.uri()));
         WidgetExt::activate_action(window, "win.previous-tab", None).expect("the action");
         assert_eq!(window.current_uri(), first);
+        ask_for_new_windows(&app);
+        let locations = vec![fixture.uri_of("Documents")];
+        app.state
+            .run_command(&application(), CommandRequest::Open(locations));
+        assert_eq!(browser_windows().len(), 2);
+        assert_eq!(window.tab_count(), 2);
+    }
+
+    /// Turns on "Folders from other apps open in a new window".
+    fn ask_for_new_windows(app: &TestApp) {
         let update = PreferencesUpdate {
             external_folders_in_new_window: Some(true),
             ..PreferencesUpdate::default()
@@ -795,11 +1110,165 @@ mod tests {
                 .preferences
                 .external_folders_in_new_window
         });
-        let locations = vec![fixture.uri_of("Documents")];
+    }
+
+    /// Sends `method` for `uris` as another application's `FileManager1`
+    /// call would.
+    fn show_in_folder(app: &TestApp, method: FileManagerMethod, uris: &[String]) {
+        let request = FileManagerRequest::new(method, uris).expect("valid locations");
+        super::super::requests::show_file_manager_request(&application(), &app.state.context, &request, "");
+    }
+
+    /// The window opened besides `known`.
+    fn window_besides(known: &[&BrowserWindow]) -> BrowserWindow {
+        let mut opened: Vec<BrowserWindow> = browser_windows()
+            .into_iter()
+            .filter(|window| !known.contains(&window))
+            .collect();
+        assert_eq!(opened.len(), 1, "one window opens");
+        opened.remove(0)
+    }
+
+    /// With "Open new windows in split view" on as well, a Show in folder
+    /// window begins split like any new window, the requested file
+    /// selected in the pane in front.
+    ///
+    /// parity: INT-014, NAV-042, VIEW-059
+    #[gtk::test]
+    fn show_in_folder_windows_begin_split_when_settings_ask() {
+        let fixture = Fixture::standard();
+        fixture.write("Documents/report.txt");
+        let app = TestApp::new();
+        app.state.activate(&application());
+        let [window] = &browser_windows()[..] else {
+            panic!("one window opens");
+        };
+        ask_for_new_windows(&app);
+        let update = PreferencesUpdate {
+            begin_in_split_view: Some(true),
+            ..PreferencesUpdate::default()
+        };
         app.state
-            .run_command(&application(), CommandRequest::Open(locations));
-        assert_eq!(browser_windows().len(), 2);
-        assert_eq!(window.tab_count(), 2);
+            .context
+            .update_preferences(update, |result| result.expect("saved"));
+        wait_until("the saved option", || {
+            app.state.context.settings_data().preferences.begin_in_split_view
+        });
+
+        show_in_folder(
+            &app,
+            FileManagerMethod::ShowItems,
+            &[fixture.uri_of("Documents/report.txt")],
+        );
+
+        let opened = window_besides(&[window]);
+        assert_eq!(opened.tab_count(), 1);
+        assert_eq!(opened.beside_uri(), Some(fixture.uri_of("Documents")));
+        assert_eq!(opened.current_uri(), Some(fixture.uri_of("Documents")));
+        wait_until("the selection", || selected_names(&opened) == ["report.txt"]);
+    }
+
+    /// The names selected in `window`'s current folder.
+    fn selected_names(window: &BrowserWindow) -> Vec<String> {
+        let items = window.folder_model().selected_items();
+        items.iter().map(|item| item.entry().name.clone()).collect()
+    }
+
+    /// Show in folder from another app opens a tab in the active window
+    /// while Settings leaves "Folders from other apps open in a new
+    /// window" off.
+    ///
+    /// parity: INT-014, NAV-042
+    #[gtk::test]
+    fn show_in_folder_uses_the_active_window_by_default() {
+        let fixture = Fixture::standard();
+        fixture.write("Documents/report.txt");
+        let app = TestApp::new();
+        app.state.activate(&application());
+        let [window] = &browser_windows()[..] else {
+            panic!("one window opens");
+        };
+
+        show_in_folder(
+            &app,
+            FileManagerMethod::ShowItems,
+            &[fixture.uri_of("Documents/report.txt")],
+        );
+        show_in_folder(&app, FileManagerMethod::ShowFolders, &[fixture.uri()]);
+
+        assert_eq!(browser_windows().len(), 1);
+        assert_eq!(window.tab_count(), 3);
+        assert_eq!(window.current_uri(), Some(fixture.uri()));
+    }
+
+    /// With "Folders from other apps open in a new window" on, each Show
+    /// in folder request opens a window of its own: `ShowItems` with the
+    /// file selected, `ShowFolders` at the folder and `ShowItemProperties`
+    /// at the file's folder, with the file's Properties window, which takes
+    /// the caller's token. The window in use keeps its tabs.
+    ///
+    /// parity: INT-014, NAV-042
+    #[gtk::test]
+    fn show_in_folder_opens_a_new_window_when_settings_ask() {
+        let fixture = Fixture::standard();
+        fixture.write("Documents/report.txt");
+        let app = TestApp::new();
+        app.state.activate(&application());
+        let [window] = &browser_windows()[..] else {
+            panic!("one window opens");
+        };
+        ask_for_new_windows(&app);
+
+        show_in_folder(
+            &app,
+            FileManagerMethod::ShowItems,
+            &[fixture.uri_of("Documents/report.txt")],
+        );
+
+        let items = window_besides(&[window]);
+        assert_eq!(window.tab_count(), 1);
+        assert_eq!(items.tab_count(), 1);
+        assert_eq!(items.current_uri(), Some(fixture.uri_of("Documents")));
+        wait_until("the selection", || selected_names(&items) == ["report.txt"]);
+
+        show_in_folder(
+            &app,
+            FileManagerMethod::ShowFolders,
+            &[fixture.uri_of("Documents")],
+        );
+
+        let folders = window_besides(&[window, &items]);
+        assert_eq!(folders.tab_count(), 1);
+        assert_eq!(folders.current_uri(), Some(fixture.uri_of("Documents")));
+
+        let request = FileManagerRequest::new(
+            FileManagerMethod::ShowItemProperties,
+            &[fixture.uri_of("Documents/report.txt")],
+        )
+        .expect("a valid location");
+        super::super::requests::show_file_manager_request(
+            &application(),
+            &app.state.context,
+            &request,
+            "caller-token",
+        );
+
+        let properties = window_besides(&[window, &items, &folders]);
+        assert_eq!(properties.tab_count(), 1);
+        assert_eq!(properties.current_uri(), Some(fixture.uri_of("Documents")));
+        wait_until("the Properties window", || {
+            properties
+                .properties_windows()
+                .iter()
+                .any(|window| window.title_text() == "report Properties")
+        });
+        assert_eq!(
+            properties.properties_startup_ids(),
+            ["caller-token"],
+            "the Properties window takes the caller's token"
+        );
+        wait_until("the selection", || selected_names(&properties) == ["report.txt"]);
+        assert_eq!(window.tab_count(), 1);
     }
 
     /// `--settings` and the launcher's Settings action open Settings in the
@@ -910,6 +1379,40 @@ mod tests {
         assert!(browser_windows().is_empty());
     }
 
+    /// While a drive is formatted, Quit and closing the last window wait,
+    /// since the format cannot be cancelled and would be cut off with the
+    /// application; another window still closes.
+    ///
+    /// parity: DEV-012
+    #[gtk::test]
+    fn quit_and_the_last_window_wait_for_a_format() {
+        let app = TestApp::new();
+        let other = app.state.open_window(&application(), None);
+        let last = app.state.open_window(&application(), None);
+        let formatting = app.state.context.hold_writes_for_formatting();
+
+        let quit = app.state.quit_safely(&application());
+        let quit_refusal = last.shown_message_text();
+        other.close();
+        let after_other = browser_windows().len();
+        last.close();
+        let after_last = browser_windows().len();
+        let close_refusal = last.shown_message_text();
+        drop(formatting);
+        close_all_windows();
+
+        let waiting = "Wait until the drive is formatted before closing OpenXplorer.";
+        assert!(!quit);
+        assert_eq!(quit_refusal, waiting);
+        assert_eq!(after_other, 1, "another window closes");
+        assert_eq!(after_last, 1, "the last window stays open");
+        assert_eq!(close_refusal, waiting);
+        assert!(
+            browser_windows().is_empty(),
+            "it closes once the drive is formatted"
+        );
+    }
+
     /// With "Ask before closing a window with several tabs" on, Quit asks
     /// one question for every window with several tabs, however often it
     /// is asked, and Cancel keeps every window open.
@@ -1014,13 +1517,12 @@ mod tests {
         let app = TestApp::new();
         let first = app.state.open_window(&application(), None).downgrade();
         let second = app.state.open_window(&application(), None).downgrade();
+        // A window that still reads its folder is kept until that ends.
         first.upgrade().expect("the first window is open").close();
-        settle();
-        assert!(first.upgrade().is_none(), "a closed window is released");
+        wait_until("the closed window to be released", || first.upgrade().is_none());
         assert!(second.upgrade().is_some());
         second.upgrade().expect("the second window is open").close();
-        settle();
-        assert!(second.upgrade().is_none());
+        wait_until("the last window to be released", || second.upgrade().is_none());
         assert!(browser_windows().is_empty());
     }
 }

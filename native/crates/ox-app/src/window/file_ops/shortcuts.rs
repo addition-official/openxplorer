@@ -5,10 +5,11 @@
 //! Ports the file keys, Ctrl+A and Escape of `onKey` in `v2.0.0:desktop/ui/app.js`:
 //! Ctrl+A selects every shown item and Escape clears the selection wherever
 //! focus is outside a text field, not only in the folder view. It adds
-//! Undo, Redo, Shift+Delete and Copy path's keys (Explorer's Ctrl+Shift+C
+//! Undo, Redo, Shift+Delete and Copy as path's keys (Explorer's Ctrl+Shift+C
 //! for "Copy as path", and Dolphin's Ctrl+Alt+C for "Copy Location",
-//! CLIP-013). They are not application accelerators: a text field keeps
-//! its own Ctrl+C, Ctrl+V, Delete and F2, and on the Settings page or in
+//! CLIP-013), and Explorer's Ctrl+D for Delete (CMD-036). They are not
+//! application accelerators: a text field keeps its own Ctrl+C, Ctrl+V,
+//! Delete, Ctrl+D and F2, and on the Settings page or in
 //! the address bar they do nothing, as in app.js. The window handles them
 //! in the bubble phase, after the focused widget had its turn, and only
 //! when focus is elsewhere; menus and dialogs take their own Escape first.
@@ -16,6 +17,10 @@
 //! would otherwise take it for its own rows. A disabled command ignores its
 //! key, except Cut, Copy and Paste, which `onKey` runs directly so that
 //! they can say why nothing happens.
+//!
+//! While a dialog is in front, on the window's dialog layer (Properties)
+//! or in a window of its own, the keys do nothing to the items behind it,
+//! as in Windows Explorer; the dialog's own fields and buttons keep them.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -26,16 +31,23 @@ use crate::window::BrowserWindow;
 
 /// Each file command and its keys, as GTK parses them, handled after the
 /// focused widget.
-const FILE_SHORTCUTS: [(WindowAction, &str); 11] = [
+const FILE_SHORTCUTS: [(WindowAction, &str); 13] = [
     (WindowAction::SelectNone, "Escape"),
     (WindowAction::Cut, "<Primary>x"),
-    (WindowAction::Copy, "<Primary>c"),
-    (WindowAction::Paste, "<Primary>v"),
+    // Ctrl+Insert and Shift+Insert are Windows' other Copy and Paste keys
+    // (CMD-039).
+    (WindowAction::Copy, "<Primary>c|<Primary>Insert"),
+    (WindowAction::Paste, "<Primary>v|<Shift>Insert"),
     (WindowAction::CopyPath, "<Primary><Shift>c|<Primary><Alt>c"),
     (WindowAction::Rename, "F2"),
-    (WindowAction::Trash, "Delete|KP_Delete"),
+    // Bulk rename, a power tool Windows lacks (OPS-053); F2 stays
+    // Windows' numbered rename.
+    (WindowAction::BulkRename, "<Primary><Shift>F2"),
+    // Ctrl+D is Explorer's other Delete key (CMD-036).
+    (WindowAction::Trash, "Delete|KP_Delete|<Primary>d"),
     (WindowAction::DeletePermanently, "<Shift>Delete|<Shift>KP_Delete"),
     (WindowAction::NewFolder, "<Primary><Shift>n"),
+    (WindowAction::NewFolderWithSelection, "<Primary><Alt>n"),
     (WindowAction::Undo, "<Primary>z"),
     (WindowAction::Redo, "<Primary><Shift>z|<Primary>y"),
 ];
@@ -55,9 +67,16 @@ pub(in crate::window) fn file_key_bindings() -> impl Iterator<Item = (String, &'
 impl BrowserWindow {
     /// Adds the file commands' keys to the window.
     pub(super) fn install_file_shortcuts(&self) {
-        let shortcuts = file_shortcuts(gtk::PropagationPhase::Bubble, &FILE_SHORTCUTS);
-        self.add_controller(shortcuts);
-        self.add_controller(file_shortcuts(gtk::PropagationPhase::Capture, &SELECT_ALL));
+        let bubble = gtk::ShortcutController::new();
+        bubble.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        self.add_shortcut_table(&bubble, |controller| {
+            fill_file_shortcuts(controller, &FILE_SHORTCUTS);
+        });
+        let capture = gtk::ShortcutController::new();
+        capture.set_propagation_phase(gtk::PropagationPhase::Capture);
+        self.add_shortcut_table(&capture, |controller| {
+            fill_file_shortcuts(controller, &SELECT_ALL);
+        });
     }
 
     /// Runs `action` for its key, unless focus is where the key means
@@ -66,6 +85,19 @@ impl BrowserWindow {
         if !self.file_keys_apply() {
             return glib::Propagation::Proceed;
         }
+        // Ctrl+Alt+N is no key at all while the setting leaves New folder
+        // with selection out (OPS-052).
+        if action == WindowAction::NewFolderWithSelection && !self.linux_file_manager_commands() {
+            return glib::Propagation::Proceed;
+        }
+        // Ctrl+Shift+F2 likewise while Settings does not offer Bulk
+        // rename, as in Pure Windows mode (OPS-053).
+        if action == WindowAction::BulkRename && !self.offers_bulk_rename() {
+            return glib::Propagation::Proceed;
+        }
+        // Any file key cancels a rename a slow click scheduled, also those
+        // that run their command directly rather than as an action.
+        self.cancel_slow_click_rename();
         match action {
             WindowAction::Cut => self.copy_selection(ClipboardMode::Cut),
             WindowAction::Copy => self.copy_selection(ClipboardMode::Copy),
@@ -88,10 +120,11 @@ impl BrowserWindow {
     }
 
     /// False on the Settings page, in a text field, in the address bar,
-    /// where the keys edit text or move between crumbs, and on the pane
-    /// splitter's handle, whose keys move it.
+    /// where the keys edit text or move between crumbs, on the pane
+    /// splitter's handle, whose keys move it, and while a dialog is in
+    /// front of the items.
     pub(in crate::window) fn file_keys_apply(&self) -> bool {
-        if self.shows_settings() || self.focus_is_in_text_field() {
+        if self.shows_settings() || self.focus_is_in_text_field() || self.dialog_in_front() {
             return false;
         }
         let Some(focus) = GtkWindowExt::focus(self) else {
@@ -107,23 +140,23 @@ impl BrowserWindow {
     }
 }
 
-/// A controller that runs each of `shortcuts`' commands for its keys in
-/// `phase`, where [`BrowserWindow::run_file_shortcut`] lets it.
-fn file_shortcuts(
-    phase: gtk::PropagationPhase,
-    shortcuts: &[(WindowAction, &str)],
-) -> gtk::ShortcutController {
-    let controller = gtk::ShortcutController::new();
-    controller.set_propagation_phase(phase);
-    for &(action, keys) in shortcuts {
-        let trigger = gtk::ShortcutTrigger::parse_string(keys);
-        let run = gtk::CallbackAction::new(move |widget, _| {
+/// Fills `controller` to run each of `shortcuts`' commands for its keys,
+/// where [`BrowserWindow::run_file_shortcut`] lets it; Ctrl+Shift+Z,
+/// Ctrl+Alt+C, Ctrl+Alt+N and Ctrl+Shift+F2 only while Settings keeps the
+/// extra keys ([`crate::window::extra_keys`]). The keys are those the
+/// registry gives each command now, the user's where they gave it some
+/// ([`crate::window::shortcut_registry`]).
+fn fill_file_shortcuts(controller: &gtk::ShortcutController, shortcuts: &[(WindowAction, &str)]) {
+    let entries = shortcuts
+        .iter()
+        .map(|&(action, keys)| (action, action.detailed_name(), keys.to_owned()));
+    for bound in crate::window::shortcut_registry::table_keys(entries) {
+        let action = bound.entry;
+        crate::window::extra_keys::add_shortcuts(controller, &bound.keys, bound.custom, move |widget| {
             let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
                 return glib::Propagation::Proceed;
             };
             window.run_file_shortcut(action)
         });
-        controller.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
     }
-    controller
 }

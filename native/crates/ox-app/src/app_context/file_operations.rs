@@ -11,12 +11,12 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::ops::{JournalDirection, JournalEntry, UndoRecord};
+use ox_core::ops::{JournalDirection, JournalEntry, Operation, UndoRecord};
 
 use super::{AppContext, JOURNAL_CHANGED};
 
 impl AppContext {
-    /// The label of the Undo or Redo command, such as `Undo: Rename`;
+    /// The label of the Undo or Redo command, such as `Undo Rename`;
     /// `None` while it has nothing to do.
     pub(crate) fn journal_label(&self, direction: JournalDirection) -> Option<String> {
         self.imp().undo_journal.borrow().label(direction)
@@ -24,6 +24,7 @@ impl AppContext {
 
     /// Remembers a finished operation for Undo.
     pub(crate) fn record_operation(&self, record: UndoRecord) {
+        crate::thumbnails::follow_moves(record.moved_items());
         self.imp().undo_journal.borrow_mut().record(record);
         self.notify_journal_changed();
     }
@@ -47,11 +48,15 @@ impl AppContext {
     pub(crate) fn record_reversal(
         &self,
         direction: JournalDirection,
-        title: &'static str,
+        operation: Operation,
         inverse: Option<UndoRecord>,
     ) {
+        // What the reversal did is what its inverse would undo.
+        if let Some(inverse) = &inverse {
+            crate::thumbnails::follow_moves(inverse.moved_items());
+        }
         let mut journal = self.imp().undo_journal.borrow_mut();
-        journal.record_reversal(direction, title, inverse);
+        journal.record_reversal(direction, operation, inverse);
         drop(journal);
         self.notify_journal_changed();
     }

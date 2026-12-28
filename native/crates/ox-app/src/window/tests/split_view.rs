@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Split view and how folders open into tabs: F3, the two panes, a folder
+//! Split view and how folders open into tabs: View > Split view, the two
+//! panes, a folder
 //! opened with modifiers held, and folders dropped beside the tabs.
 
 use gtk::prelude::*;
@@ -10,9 +11,13 @@ use crate::test_support::harness::{capture, settle, wait_until, Fixture, TestWin
 use crate::window::session::{PaneSide, TabId};
 use crate::window::WindowAction;
 
-/// F3 opens a second pane at the same folder, in front; each pane keeps
-/// its own folder, the address follows the active one, and F3 again
-/// closes the active pane.
+/// Split view opens a second pane at the same folder, in front; each
+/// pane keeps its own folder, the address follows the active one, and
+/// Split view again closes the active pane. With Settings' "Offer split
+/// view" off, as in Windows 11, Split view no longer splits, and a split
+/// tab, also one a saved session brings back, becomes two tabs next to
+/// each other, the left pane's first, each with its own folder and Back
+/// history, which the session saves.
 ///
 /// parity: VIEW-059
 #[gtk::test]
@@ -43,6 +48,174 @@ fn each_pane_keeps_its_folder_and_the_window_follows_the_active_one() {
     assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
     assert!(!test.window.imp().end_pane_column.is_visible());
     assert_eq!(test.window.active_side(), PaneSide::Start);
+
+    test.activate("split-view", None);
+    test.window.navigate_or_report(&fixture.uri());
+    test.wait_for_listing("the folder in the new pane");
+    let saved_split = test.window.saved_session().expect("tabs to save");
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&ox_core::settings::PreferencesUpdate {
+            offer_split_view: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        })
+        .expect("the settings file takes the change");
+    test.context.reload_settings();
+    wait_until("the split tab to become two tabs", || {
+        test.window.tab_count() == 2
+    });
+
+    assert_eq!(test.window.beside_uri(), None);
+    assert_eq!(
+        test.window.current_uri(),
+        Some(fixture.uri()),
+        "the active pane stays in front"
+    );
+    assert!(!test.window.imp().end_pane_column.is_visible());
+    assert_eq!(test.window.active_side(), PaneSide::Start);
+    assert!(!test.window.menu_extras().split_view, "View > Split view is gone");
+    let documents = fixture.uri_of("Documents");
+    let saved = test.window.saved_session().expect("tabs to save");
+    let saved_panes: Vec<Vec<(&str, &[String])>> = saved
+        .tabs
+        .iter()
+        .map(|tab| {
+            tab.panes
+                .iter()
+                .map(|pane| (pane.uri.as_str(), pane.history.as_slice()))
+                .collect()
+        })
+        .collect();
+    let left_history = [fixture.uri(), documents.clone()];
+    let right_history = [documents.clone(), fixture.uri()];
+    assert_eq!(
+        saved_panes,
+        [
+            vec![(documents.as_str(), &left_history[..])],
+            vec![(fixture.uri().as_str(), &right_history[..])],
+        ],
+        "the left pane's tab, then the right pane's, each with its Back history"
+    );
+    assert_eq!(saved.active_tab, 1);
+    let restored = crate::window::BrowserWindow::new(
+        &crate::test_support::harness::application(),
+        test.window.context(),
+    );
+    restored.restore_session(&saved_split);
+    assert_eq!(restored.tab_count(), 2, "a restored split tab is two tabs");
+    assert_eq!(restored.beside_uri(), None);
+    assert_eq!(restored.current_uri(), Some(fixture.uri()));
+    restored.destroy();
+    test.activate("split-view", None);
+    settle();
+    assert_eq!(test.window.beside_uri(), None, "Split view no longer splits");
+    let split_state = test.window.window_action_state(WindowAction::SplitView);
+    assert_eq!(split_state.and_then(|state| state.get::<bool>()), Some(false));
+}
+
+/// A split tab moved to a new window, or into another window, takes both
+/// panes along, each with its folder and Back history, and the pane that
+/// was active stays active: moving a tab never loses one of its folders.
+///
+/// parity: VIEW-059, TAB-029, TAB-030
+#[gtk::test]
+fn a_split_tab_moves_to_another_window_with_both_panes() {
+    use crate::test_support::harness::OpenedWindows;
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.add_tab(&fixture.uri()).expect("a folder");
+    test.wait_for_listing("the second tab");
+    test.activate("split-view", None);
+    test.window.navigate_or_report(&fixture.uri_of("Documents"));
+    test.wait_for_listing("Documents in the right pane");
+    test.window.activate_pane(PaneSide::Start);
+    settle();
+    let moved = test.active_tab().expect("the split tab");
+
+    test.window.move_tab_to_new_window(moved);
+    let opened = OpenedWindows::only(&[&test.window]);
+    let window = opened.window();
+    wait_until("the moved tab to be listed", || window.is_listed());
+
+    let panes = |window: &crate::window::BrowserWindow| {
+        let session = window.imp().session.borrow();
+        let front = session.active().expect("a tab in front");
+        let beside = front
+            .beside()
+            .map(|pane| (pane.side, pane.uri().to_owned(), pane.history.can_go_back()));
+        ((front.side, front.uri().to_owned()), beside)
+    };
+    let in_new_window = panes(window);
+    assert_eq!(window.tab_count(), 1);
+    assert_eq!(
+        in_new_window,
+        (
+            (PaneSide::Start, fixture.uri()),
+            Some((PaneSide::End, fixture.uri_of("Documents"), true))
+        ),
+        "both panes came along, the left one still active, the right one with its history"
+    );
+    assert!(
+        window.imp().end_pane_column.is_visible(),
+        "the window shows the split"
+    );
+
+    // And back into the first window, with the right pane active.
+    window.activate_pane(PaneSide::End);
+    settle();
+    let id = window.imp().session.borrow().active_id().expect("a tab");
+    window.move_tab_into_window(id, test.window.id());
+    wait_until("the tab to arrive", || test.window.tab_count() == 2);
+    assert_eq!(
+        panes(&test.window),
+        (
+            (PaneSide::End, fixture.uri_of("Documents")),
+            Some((PaneSide::Start, fixture.uri(), false))
+        )
+    );
+}
+
+/// A split measures the same height whatever width it is given, also
+/// just after it opens. Until its first layout with both panes, `GtkPaned`
+/// measures the start pane at the divider's own width, however wide the
+/// split is asked to be, so a pane taller when narrow (the empty page's
+/// message wrapping, counted even while files show) made the split taller
+/// for a great width than free of one. GTK's box layout then warned
+/// "Expect overlapping widgets", a critical that aborted the dialog tests
+/// where only the `DejaVu` fonts are installed.
+///
+/// parity: VIEW-059
+#[gtk::test]
+fn a_split_measures_the_same_height_whatever_width_it_is_given() {
+    let fixture = Fixture::standard();
+    // An empty folder, so the start pane's empty page holds its message.
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    test.wait_for_listing("Documents, which is empty");
+    settle();
+    let split = test.window.imp().pane_split.get();
+    let consistent = |when: &str| {
+        let (free, ..) = split.measure(gtk::Orientation::Vertical, -1);
+        let (wide, ..) = split.measure(gtk::Orientation::Vertical, 1 << 20);
+        assert!(
+            wide <= free,
+            "{when}, divider at {}: the split needs {wide} px at a great width but reports {free} px",
+            split.position()
+        );
+    };
+
+    test.activate("split-view", None);
+    // Before GTK lays the split out, with the divider as far left as the
+    // start pane allows.
+    split.set_position(1);
+    consistent("just opened");
+
+    test.wait_for_listing("the second pane");
+    settle();
+    for position in [1, split.width() / 2] {
+        split.set_position(position);
+        crate::test_support::harness::wait_for_frames(&test.window, 4);
+        consistent("laid out");
+    }
 }
 
 /// Scrolling the inactive pane with the wheel does not activate it, but
@@ -187,4 +360,54 @@ fn folders_dropped_beside_the_tabs_open_as_new_tabs() {
     );
     test.activate("next-tab", None);
     assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
+}
+
+/// F6 visits each pane of a split tab, as Tab does: Microsoft's "F6:
+/// Cycle through elements in the window"
+/// (<https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows>,
+/// File Explorer keyboard shortcuts). It reached only the pane in front,
+/// so the other could not be reached with F6 at all.
+///
+/// parity: ACC-015, VIEW-059
+#[gtk::test]
+fn f6_visits_both_panes_of_a_split_tab() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("split-view", None);
+    test.wait_for_listing("the right pane");
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+    let in_pane = |side: PaneSide| {
+        gtk::prelude::GtkWindowExt::focus(&test.window)
+            .is_some_and(|focus| focus.is_ancestor(test.window.pane_on(side)))
+    };
+    let mut visited = Vec::new();
+    for _ in 0..16 {
+        test.window.focus_next_region(false);
+        for side in [PaneSide::Start, PaneSide::End] {
+            if in_pane(side) && visited.last() != Some(&side) {
+                visited.push(side);
+            }
+        }
+    }
+    assert!(
+        visited.contains(&PaneSide::Start),
+        "F6 reaches the left pane: {visited:?}"
+    );
+    assert!(
+        visited.contains(&PaneSide::End),
+        "F6 reaches the right pane: {visited:?}"
+    );
+    let mut back = Vec::new();
+    for _ in 0..16 {
+        test.window.focus_next_region(true);
+        for side in [PaneSide::Start, PaneSide::End] {
+            if in_pane(side) && back.last() != Some(&side) {
+                back.push(side);
+            }
+        }
+    }
+    assert!(
+        back.contains(&PaneSide::Start) && back.contains(&PaneSide::End),
+        "Shift+F6 reaches both: {back:?}"
+    );
 }

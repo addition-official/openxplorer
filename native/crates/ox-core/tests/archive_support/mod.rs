@@ -12,6 +12,9 @@
     reason = "each test executable that includes this module uses a different part of it"
 )]
 
+mod iso;
+mod rar;
+mod seven_zip;
 mod zip_writer;
 
 use std::fs;
@@ -29,6 +32,14 @@ use ox_core::archive::{
 use ox_core::gio_node::GioNode;
 use ox_core::transfer::{Cancellation, Node, NodeFactory, Progress, TransferError};
 
+pub use iso::{iso_image, IsoEntry, IsoNaming, ISO_RECORDED};
+pub use rar::{rar_bytes, RarEntry};
+pub use seven_zip::{
+    coded_seven_zip, encoded_header_seven_zip, lzma_seven_zip_bytes, number, one_file_seven_zip,
+    raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files, seven_zip_with_empty_file_between,
+    seven_zip_without_sub_streams, SevenEntry, TestCoder, AES, BCJ2, BZIP2, COPY, DEFLATE, LZMA2, PPMD,
+    SEVEN_ZIP_MODIFIED,
+};
 pub use zip_writer::{
     file_type, first_member_data_offset, write_archive_declaring_directory, zip_bytes, zip_bytes_with,
     ArchiveLayout, Compression, EndRecords, TestMember, ENCRYPTED_FLAG, UTF8_NAME_FLAG,
@@ -114,6 +125,20 @@ pub fn make_fifo(path: &Path) {
     );
 }
 
+/// The process's file-creation mask, from `/proc/self/status`.
+///
+/// # Panics
+///
+/// When the process status has no mask.
+pub fn process_umask() -> u32 {
+    let status = fs::read_to_string("/proc/self/status").expect("the process status");
+    let line = status
+        .lines()
+        .find(|line| line.starts_with("Umask:"))
+        .expect("a Umask line");
+    u32::from_str_radix(line.trim_start_matches("Umask:").trim(), 8).expect("an octal mask")
+}
+
 /// The permission bits of `path`, without following a link.
 ///
 /// # Panics
@@ -141,7 +166,9 @@ pub enum WriteBehaviour {
 /// How an extraction double creates files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CreatedMode {
-    /// Owner-only (`0600`), like `writer_open`.
+    /// Owner-only (`0600`) while written, like `writer_open`, then the
+    /// mode any app's new file gets, 0666 less the umask, as
+    /// `GioExtractionOutput` gives a finished local file.
     OwnerOnly,
     /// Whatever the umask gives: a device without Unix modes, like
     /// `device_writer` in `test_zip_extract.py`.
@@ -187,6 +214,7 @@ impl ExtractionOutput for LocalFileOutput {
         Ok(Box::new(LocalOutputFile {
             file: created,
             behaviour: self.behaviour,
+            created_mode: self.created_mode,
         }))
     }
 }
@@ -195,6 +223,7 @@ impl ExtractionOutput for LocalFileOutput {
 struct LocalOutputFile {
     file: fs::File,
     behaviour: WriteBehaviour,
+    created_mode: CreatedMode,
 }
 
 impl OutputFile for LocalOutputFile {
@@ -215,8 +244,16 @@ impl OutputFile for LocalOutputFile {
         }
     }
 
-    fn close(self: Box<Self>) -> Result<(), TransferError> {
+    fn close(self: Box<Self>, modified: Option<u64>) -> Result<(), TransferError> {
         self.file.sync_all()?;
+        if self.created_mode == CreatedMode::OwnerOnly {
+            self.file
+                .set_permissions(fs::Permissions::from_mode(0o666 & !process_umask()))?;
+        }
+        if let Some(seconds) = modified {
+            self.file
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))?;
+        }
         Ok(())
     }
 }

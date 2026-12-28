@@ -18,16 +18,29 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{self, Entry, EntryError, EntryKind};
 use ox_core::integration;
+use ox_core::location::{typed_address, VirtualPlace};
+use ox_core::network::KdePhoneAddress;
+use ox_core::ops::is_recycle_bin_item;
 
+use crate::dialog::Dialog;
+use crate::folder_view::loader::Listing;
 use crate::locations::{self, Page};
+use crate::properties::PropertiesTab;
+use crate::settings_page::SettingsView;
 
 use super::desktop_link::{link_target_of_file, may_be_link, LinkTarget};
+use super::folder_preload::OpenedFolder;
 use super::run_on_open::RunChoice;
 use super::session::TabId;
 use super::session::TabPlacement;
-use super::BrowserWindow;
+use super::slow_location::OpeningKind;
+use super::window_action::WindowAction;
+use super::{BrowserWindow, ButtonStyle};
 
+mod broken_shortcut;
 mod outcome;
+
+pub(super) use broken_shortcut::BrokenShortcut;
 
 /// Why an item cannot be opened (`activation_kind` in activation.py).
 const NOT_OPENABLE: &str = crate::i18n::message_id("This item is not a regular file or a readable folder.");
@@ -35,12 +48,18 @@ const NOT_OPENABLE: &str = crate::i18n::message_id("This item is not a regular f
 /// What is left to do once an activated item was read again.
 #[derive(Debug)]
 enum Resolved {
-    /// Open this folder in the tab.
-    Folder(String),
+    /// Open this folder in the tab, listed already when it is on a share.
+    Folder(String, Option<OpenedFolder>),
     /// Browse this ZIP archive.
     Archive(Box<Entry>),
     /// The file opened in its application.
     Opened,
+    /// The file a Recent row stands for is no longer there: "Item Not
+    /// Found" says so.
+    Gone,
+    /// A shortcut that leads nowhere: "Problem with Shortcut" asks about
+    /// it (OPEN-028).
+    BrokenShortcut(BrokenShortcut),
 }
 
 /// What activating an item does.
@@ -92,7 +111,7 @@ pub(super) fn activation_for(entry: &Entry) -> Activation {
         EntryKind::File | EntryKind::Special | EntryKind::Symlink
     );
     if entry.kind == EntryKind::Directory || (not_a_file && entry.is_dir) {
-        return Activation::Folder(entry.navigation_uri().to_owned());
+        return Activation::Folder(entry.opened_uri().to_owned());
     }
     if matches!(
         entry.kind,
@@ -100,10 +119,24 @@ pub(super) fn activation_for(entry: &Entry) -> Activation {
     ) {
         return Activation::Refused(ox_core::i18n::gettext_static(NOT_OPENABLE));
     }
-    if integration::Activation::for_entry(entry) == Ok(integration::Activation::BrowseArchive) {
+    // A Google Docs, Sheets or Slides file opens in the browser whatever
+    // its title ends in (DEV-013).
+    if entry.meta.web_target.is_none()
+        && integration::Activation::for_entry(entry) == Ok(integration::Activation::BrowseArchive)
+    {
         return Activation::Archive;
     }
     Activation::File
+}
+
+/// What a typed address that names nothing says, in Windows' words
+/// ("Windows can't find '…'. Check the spelling and try again.") with the
+/// app's name and the address as it was typed.
+fn not_found_message(typed: &str) -> String {
+    ox_core::i18n::format_message(
+        "OpenXplorer can’t find ‘{address}’. Check the spelling and try again.",
+        &[("address", typed)],
+    )
 }
 
 /// Whether `typed` is an `http:` or `https:` address with a host, which
@@ -121,17 +154,28 @@ fn is_web_address(typed: &str) -> bool {
 }
 
 /// Where the local `.desktop` link file `entry` points, if it is one.
-pub(super) fn desktop_link(entry: &Entry) -> Option<Result<LinkTarget, String>> {
+pub(super) async fn desktop_link(entry: &Entry) -> Option<Result<LinkTarget, String>> {
     if !may_be_link(entry.content_type.as_deref(), &entry.name) {
         return None;
     }
     let path = gio::File::for_uri(&entry.uri).path()?;
-    let target = link_target_of_file(&path)?;
+    // Read on a worker thread for at most a moment, while the window goes
+    // on drawing and answering: a link on a share that stopped answering
+    // is opened as the file it is.
+    let target = crate::bounded_io::look_for(&entry.uri, crate::bounded_io::MAIN_THREAD_WAIT, move || {
+        link_target_of_file(&path)
+    })
+    .await
+    .flatten()?;
     Some(target.map_err(str::to_owned))
 }
 
 /// Queries `uri` without blocking the interface.
 pub(super) async fn query_entry(uri: &str) -> Result<Entry, EntryError> {
+    #[cfg(test)]
+    crate::test_support::held::wait_while_held(uri).await;
+    #[cfg(test)]
+    crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
     let file = gio::File::for_uri(uri);
     let info = file
         .query_info_future(
@@ -141,6 +185,20 @@ pub(super) async fn query_entry(uri: &str) -> Result<Entry, EntryError> {
         )
         .await?;
     Ok(entry::entry_from_info(&file, &info))
+}
+
+/// Counts a typed address's lookup as answered once it ends, answered
+/// or cancelled, for tests.
+#[cfg(test)]
+struct AnsweredOnDrop(glib::WeakRef<BrowserWindow>);
+
+#[cfg(test)]
+impl Drop for AnsweredOnDrop {
+    fn drop(&mut self) {
+        if let Some(window) = self.0.upgrade() {
+            window.imp().activations.borrow_mut().answered += 1;
+        }
+    }
 }
 
 /// Where an address given to the address bar came from.
@@ -161,7 +219,43 @@ struct AddressRequest<'a> {
     source: AddressSource,
 }
 
+/// Why an item could not be read again before it is opened.
+#[derive(Debug)]
+pub(super) enum ReadAgain {
+    /// Nothing is there any more.
+    Gone(EntryError),
+    /// Its share could not be mounted, or it could not be read.
+    Failed(String),
+}
+
+impl std::fmt::Display for ReadAgain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Gone(error) => error.fmt(f),
+            Self::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
 impl BrowserWindow {
+    /// Reads the item at `uri` again, as opening it does: a share that
+    /// was unmounted since it was listed is mounted once and read again
+    /// (NET-004).
+    pub(super) async fn read_again(&self, uri: &str) -> Result<Entry, ReadAgain> {
+        let mut queried = query_entry(uri).await;
+        if matches!(queried, Err(EntryError::NotMounted(_))) {
+            self.network()
+                .mount(uri)
+                .await
+                .map_err(|error| ReadAgain::Failed(error.to_string()))?;
+            queried = query_entry(uri).await;
+        }
+        queried.map_err(|error| match error {
+            EntryError::NotFound(_) => ReadAgain::Gone(error),
+            other => ReadAgain::Failed(other.to_string()),
+        })
+    }
+
     /// Drops the lookup tab `id` has running: it navigated.
     pub(super) fn supersede_activations(&self, id: TabId) {
         self.imp().activations.borrow_mut().newest.remove(&id);
@@ -172,6 +266,11 @@ impl BrowserWindow {
     pub(super) fn keep_activations_of(&self, id: TabId) {
         let mut activations = self.imp().activations.borrow_mut();
         activations.newest.retain(|tab, _| *tab == id);
+    }
+
+    /// Whether a lookup started for tab `id` still speaks for it.
+    fn has_current_activation(&self, id: TabId) -> bool {
+        self.imp().activations.borrow().newest.contains_key(&id)
     }
 
     /// Starts a lookup for tab `id`, superseding its earlier one.
@@ -185,12 +284,18 @@ impl BrowserWindow {
 
     /// Whether `pending` still speaks for its tab, and ends it.
     fn finish_activation(&self, pending: PendingActivation) -> bool {
-        let imp = self.imp();
-        let mut activations = imp.activations.borrow_mut();
         #[cfg(test)]
         {
-            activations.answered += 1;
+            self.imp().activations.borrow_mut().answered += 1;
         }
+        self.ends_activation(pending)
+    }
+
+    /// Whether `pending` still speaks for its tab, and ends it, without
+    /// counting it as answered.
+    fn ends_activation(&self, pending: PendingActivation) -> bool {
+        let imp = self.imp();
+        let mut activations = imp.activations.borrow_mut();
         let is_current = activations.newest.get(&pending.tab) == Some(&pending.generation);
         if is_current {
             activations.newest.remove(&pending.tab);
@@ -209,56 +314,152 @@ impl BrowserWindow {
     /// trusted, one item of a tab opens at a time, and the result belongs
     /// to the tab that asked. It is dropped when that tab moved elsewhere
     /// or closed meanwhile; a folder opens in that tab even when another
-    /// one is in front by then (OPEN-001, OPEN-004).
+    /// one is in front by then (OPEN-001, OPEN-004). With Folder Options'
+    /// "Open each folder in its own window", a folder opens in a new
+    /// window instead, by double-click, Enter or Open alike, as in Windows.
     pub(super) fn activate_item(&self, position: u32) {
         // A double-click opens; it never also renames (OPS-011).
         self.cancel_slow_click_rename();
+        let own_window = self.opens_folders_in_own_window();
+        if let Some(uri) = self.folder_in_view(position).filter(|_| own_window) {
+            WindowAction::OpenWindow.activate_from(self, Some(&uri.to_variant()));
+            return;
+        }
         let Some(item) = self.folder_pane().model().item(position) else {
             return;
         };
-        let entry = item.entry().clone();
+        self.activate_listed_entry(item.entry().clone());
+    }
+
+    /// Opens `entry` as a double-click on it does: read again, a share
+    /// mounted or signed in to first, a folder in the tab, a file in its
+    /// application, a link followed, an item gone said so. Home's Recent
+    /// and Favorites rows open this way too.
+    pub(super) fn activate_listed_entry(&self, entry: Entry) {
+        // An item in the Recycle Bin is not opened: as in Windows, its
+        // Properties show where it came from and when it was deleted.
+        if is_recycle_bin_item(&entry.uri) {
+            self.open_properties_of(&entry.uri, PropertiesTab::General);
+            return;
+        }
+        // An item listed inside a ZIP has no file of its own to read again
+        // (ARC-026).
+        if self.activate_zip_member(&entry) {
+            return;
+        }
         let Some(origin) = self.begin_item_activation() else {
             return;
         };
-        glib::spawn_future_local(glib::clone!(
+        let Activation::Folder(target) = activation_for(&entry) else {
+            glib::spawn_future_local(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                async move {
+                    let outcome = window.resolve_activation(&entry).await;
+                    if window.end_item_activation(origin) {
+                        window.show_item_activation(origin, &entry, outcome);
+                    }
+                }
+            ));
+            return;
+        };
+        // A folder may be on a slow share, or one to mount first: the tab
+        // shows that it is opening it, and Stop cancels it (VIEW-068).
+        let lookup = Listing::spawn(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
                 let outcome = window.resolve_activation(&entry).await;
+                window.end_opening(origin.tab());
                 if window.end_item_activation(origin) {
                     window.show_item_activation(origin, &entry, outcome);
                 }
+                window.after_opening(origin.tab());
             }
         ));
+        self.begin_opening(origin.tab(), &target, OpeningKind::Item, lookup);
+    }
+
+    /// Opens the folder `uri` of a share, which its folder's listing
+    /// showed, by listing it; its share, unmounted since, is mounted once
+    /// first (NET-004). `None` when it has to be read again as any other
+    /// item: it is on no share, or is no folder that lists.
+    async fn open_listed_share_folder(&self, uri: &str) -> Result<Option<OpenedFolder>, String> {
+        match self.open_share_folder(uri).await {
+            Ok(opened) => return Ok(Some(opened)),
+            Err(EntryError::NotMounted(_)) => {}
+            Err(_) => return Ok(None),
+        }
+        self.network()
+            .mount(uri)
+            .await
+            .map_err(|error| error.to_string())?;
+        match self.open_share_folder(uri).await {
+            Ok(opened) => Ok(Some(opened)),
+            Err(error @ EntryError::NotMounted(_)) => Err(error.to_string()),
+            Err(_) => Ok(None),
+        }
     }
 
     /// Reads `entry` again, mounting its share first when it has to, and
-    /// opens a file at once; says what else to do.
+    /// opens a file at once; says what else to do. A row of Recent files
+    /// is read and opened as the file it stands for, so it opens as that
+    /// file does from its folder, and is [`Resolved::Gone`] when the file
+    /// is not there any more.
     async fn resolve_activation(&self, entry: &Entry) -> Result<Resolved, String> {
-        let uri = entry.navigation_uri();
-        let mut queried = query_entry(uri).await;
-        // A share may have been unmounted since it was listed: it is
-        // mounted once and read again (NET-004).
-        if matches!(queried, Err(EntryError::NotMounted(_))) {
-            self.network()
-                .mount(uri)
-                .await
-                .map_err(|error| error.to_string())?;
-            queried = query_entry(uri).await;
+        if let Activation::Folder(uri) = activation_for(entry) {
+            if let Some(opened) = self.open_listed_share_folder(&uri).await? {
+                return Ok(Resolved::Folder(uri, Some(opened)));
+            }
         }
-        let fresh = queried.map_err(|error| error.to_string())?;
+        let stands_for_a_file = entry.meta.recent_target.is_some();
+        let mut fresh = match self.read_again(entry.opened_uri()).await {
+            Ok(fresh) => fresh,
+            Err(ReadAgain::Gone(_)) if stands_for_a_file => return Ok(Resolved::Gone),
+            Err(failure) => return Err(failure.to_string()),
+        };
+        // A shortcut opens its target at the target's own address, and a
+        // link to nothing is a broken shortcut (OPEN-027, OPEN-028).
+        match broken_shortcut::link_destination(&fresh).await {
+            Some(ox_core::ops::ShortcutDestination::Found(path)) if fresh.is_shortcut() => {
+                let target = ox_core::location::file_uri(&path);
+                fresh = self
+                    .read_again(&target)
+                    .await
+                    .map_err(|failure| failure.to_string())?;
+            }
+            Some(ox_core::ops::ShortcutDestination::Found(_)) | None => {}
+            Some(destination) => {
+                return Ok(Resolved::BrokenShortcut(broken_shortcut::broken(
+                    &fresh,
+                    destination,
+                )));
+            }
+        }
         // In a file dialog, activating a file chooses it (INT-032).
         if self.is_picking() && matches!(activation_for(&fresh), Activation::File | Activation::Archive) {
             self.pick_activated(&fresh);
             return Ok(Resolved::Opened);
         }
         match activation_for(&fresh) {
-            Activation::Folder(uri) => Ok(Resolved::Folder(uri)),
+            // An SFTP server opens at the account's home, as it was just
+            // mounted (B6).
+            Activation::Folder(uri) => Ok(Resolved::Folder(super::loading::at_remote_home(uri).await, None)),
             Activation::Archive => Ok(Resolved::Archive(Box::new(fresh))),
             Activation::Refused(message) => Err(message.to_owned()),
             Activation::File => {
-                if let Some(target) = desktop_link(&fresh) {
-                    return self.follow_link(target?).await;
+                // A Google Docs, Sheets or Slides file lives on the web
+                // only; the browser opens it, as GNOME Files does (DEV-013).
+                if let Some(url) = fresh.meta.web_target.clone() {
+                    return self.follow_link(&fresh, LinkTarget::Web(url)).await;
+                }
+                if let Some(target) = desktop_link(&fresh).await {
+                    if let Ok(LinkTarget::Location(uri)) = &target {
+                        if let Some(opened) = self.open_share_address(uri).await {
+                            return Ok(Resolved::Folder(uri.clone(), Some(opened)));
+                        }
+                    }
+                    return self.follow_link(&fresh, target?).await;
                 }
                 match self.run_or_open(&fresh).await {
                     RunChoice::Open => {}
@@ -275,17 +476,29 @@ impl BrowserWindow {
         }
     }
 
-    /// Goes where a `.desktop` link points: a folder in the tab, a web
-    /// page or mail address in the desktop's handler (OPEN-009).
-    async fn follow_link(&self, target: LinkTarget) -> Result<Resolved, String> {
+    /// Goes where the `.desktop` link `link` points: a folder in the tab,
+    /// a web page or mail address in the desktop's handler (OPEN-009). A
+    /// folder of this computer that is gone makes it a broken shortcut
+    /// (OPEN-028).
+    async fn follow_link(&self, link: &Entry, target: LinkTarget) -> Result<Resolved, String> {
         match target {
-            LinkTarget::Location(uri) => Ok(Resolved::Folder(uri)),
+            LinkTarget::Location(uri) => match broken_shortcut::location_destination(&uri).await {
+                Some(ox_core::ops::ShortcutDestination::Found(_)) | None => Ok(Resolved::Folder(uri, None)),
+                Some(destination) => Ok(Resolved::BrokenShortcut(broken_shortcut::broken(
+                    link,
+                    destination,
+                ))),
+            },
             LinkTarget::Web(url) => {
-                gtk::UriLauncher::new(&url)
+                match gtk::UriLauncher::new(&url)
                     .launch_future(Some(self.upcast_ref::<gtk::Window>()))
                     .await
-                    .map_err(|error| error.to_string())?;
-                Ok(Resolved::Opened)
+                {
+                    Err(error) if !error.matches(gtk::DialogError::Dismissed) => {
+                        Err(ox_core::system_error::message_of(&error))
+                    }
+                    _ => Ok(Resolved::Opened),
+                }
             }
         }
     }
@@ -300,20 +513,26 @@ impl BrowserWindow {
             self,
             async move {
                 let outcome = match target {
-                    Ok(target) => window.follow_link(target).await,
+                    Ok(target) => window.follow_link(&entry, target).await,
                     Err(reason) => Err(reason),
                 };
                 match outcome {
-                    Ok(Resolved::Folder(uri)) => window.open_tab_or_report(&uri, TabPlacement::Background),
-                    Ok(Resolved::Archive(_) | Resolved::Opened) => {}
+                    Ok(Resolved::Folder(uri, _)) => window.open_tab_or_report(&uri, TabPlacement::Background),
+                    Ok(Resolved::BrokenShortcut(broken)) => window.report_broken_shortcut(broken).await,
+                    Ok(Resolved::Archive(_) | Resolved::Opened | Resolved::Gone) => {}
                     Err(reason) => window.report_open_failure(&reason, &entry),
                 }
             }
         ));
     }
 
-    /// Opens an entry of a typed address or another app's request.
+    /// Opens an entry of a typed address or another app's request; in a
+    /// file dialog, a file is the choice (INT-032).
     fn activate_entry(&self, entry: &Entry) {
+        if self.is_picking() && matches!(activation_for(entry), Activation::File | Activation::Archive) {
+            self.pick_activated(entry);
+            return;
+        }
         match activation_for(entry) {
             Activation::Folder(uri) => self.navigate_or_report(&uri),
             Activation::File => {
@@ -332,7 +551,10 @@ impl BrowserWindow {
     /// as folders" off (ARC-022), in its default application other than
     /// this one.
     fn open_archive_or_file(&self, entry: &Entry) {
-        if self.context().settings_data().preferences.browse_archives {
+        if self.opens_zip_as_folder(entry) {
+            // Like a folder, in the tab (ARC-026).
+            self.navigate_or_report(&Self::zip_root_of(entry));
+        } else if self.context().settings_data().preferences.browse_archives {
             self.open_archive(entry);
         } else {
             // The default opener never picks this app, so the archive is
@@ -342,8 +564,13 @@ impl BrowserWindow {
     }
 
     /// Opens a file in its default application and records it among the
-    /// recent files; a failure is shown in a dialog.
+    /// recent files, or a Google Docs, Sheets or Slides file in the browser
+    /// (DEV-013); a failure is shown in a dialog.
     pub(super) fn open_file(&self, entry: &Entry) {
+        if let Some(url) = &entry.meta.web_target {
+            self.follow_link_in_background(entry, Ok(LinkTarget::Web(url.clone())));
+            return;
+        }
         let entry = entry.clone();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
@@ -370,6 +597,12 @@ impl BrowserWindow {
                     return;
                 }
                 match result {
+                    Ok(entry)
+                        if window.is_picking()
+                            && matches!(activation_for(&entry), Activation::File | Activation::Archive) =>
+                    {
+                        window.pick_activated(&entry);
+                    }
                     Ok(entry) if activation_for(&entry) == Activation::File => window.open_file(&entry),
                     Ok(entry) if activation_for(&entry) == Activation::Archive => {
                         window.open_archive_or_file(&entry);
@@ -394,57 +627,203 @@ impl BrowserWindow {
         self.open_address(text, AddressSource::Pasted);
     }
 
+    /// Whether `address` is what the address bar shows for `current`, the
+    /// location shown, for a place whose title leads to it. For a page of
+    /// Settings that is its whole address, "Settings/General" in any
+    /// letter case, with or without spaces around the slashes or a slash
+    /// at the end; "Settings" alone names Settings, or a folder. Any
+    /// other place is shown by its title, which is what led to it.
+    fn is_the_address_shown(&self, address: &str, current: Option<&str>) -> bool {
+        let Some(current) = current.filter(|uri| SettingsView::from_uri(uri).is_some()) else {
+            return true;
+        };
+        let names = |text: &str| -> Vec<String> {
+            let names = text.split('/').map(|name| name.trim().to_lowercase());
+            names.filter(|name| !name.is_empty()).collect()
+        };
+        let shown = self.imp().locations.borrow().display_location(current);
+        names(address) == names(&shown)
+    }
+
     /// Opens the address `text`, given as `source` says.
     fn open_address(&self, text: &str, source: AddressSource) {
         let typed = text.trim();
-        if is_web_address(typed) {
+        // As in Windows' address bar, a path may come between double
+        // quotes, as Copy as path copies it, and %NAME% (or $NAME) stands
+        // for an environment variable; the history keeps what was typed.
+        let expanded = typed_address(typed, ox_core::location::environment_variable);
+        let address = expanded.trim();
+        if is_web_address(address) {
             self.accept_address(typed, source);
-            self.open_web_address(typed);
+            self.open_web_address(address);
             return;
         }
         let current = self.current_uri();
-        let place = self.place_titled(typed);
-        let unchanged_page = place.is_some() && place == current;
-        let is_page_uri = locations::is_home_alias(typed) || Page::from_uri(typed).is_some();
+        let place = self.place_titled(address);
+        // Settings shows a page below it ("Settings/General"), so its
+        // name alone is not the address shown there: a folder called
+        // Settings comes first then, as from a folder and as the
+        // completions offer it.
+        let unchanged_page =
+            place.is_some() && place == current && self.is_the_address_shown(address, current.as_deref());
+        // The Recycle Bin's, Recent's and Recent locations' own addresses
+        // open them as the pages' do (SIDE-034).
+        let is_page_uri = locations::is_home_alias(address)
+            || Page::from_uri(address).is_some()
+            || super::navigation::listed_place(VirtualPlace::from_uri(address)).is_some();
         if unchanged_page || is_page_uri {
-            self.accept_address(typed, source);
-            self.navigate_or_report(typed);
+            self.go_to_typed_folder(typed, source, address);
             return;
         }
-        let folder = match self.resolve_relative(text) {
+        // A standard folder's name opens it from any folder, before a
+        // folder of that name in the current one, as typing "Documents"
+        // in Windows 11 File Explorer opens the user's Documents.
+        if let Some(standard) = self.standard_folder_titled(address) {
+            self.go_to_typed_folder(typed, source, &standard);
+            return;
+        }
+        let folder = match self.resolve_relative(address) {
             Ok(folder) => folder,
             Err(error) => {
                 match place {
                     Some(place) => {
-                        self.accept_address(typed, source);
-                        self.navigate_or_report(&place);
+                        self.go_to_typed_folder(typed, source, &place);
                     }
                     None => self.show_message(&error.to_string()),
                 }
                 return;
             }
         };
+        if let Some(inside) = self.typed_path_through_zip(&folder) {
+            self.go_to_typed_folder(typed, source, &inside);
+            return;
+        }
         let typed = typed.to_owned();
         let Some(tab) = self.imp().session.borrow().active_id() else {
             return;
         };
+        let kind = match source {
+            AddressSource::Typed => OpeningKind::Typed,
+            AddressSource::Pasted => OpeningKind::Pasted,
+        };
+        // VIEW-068: Enter on the address the tab is going to already does
+        // not start it over. A lookup of an address ends the edit once it
+        // answers; nothing else would, so the address bar returns to its
+        // crumbs now. A lookup asked for another way (pasted rather than
+        // typed), or that lost its right to open a file as the user looked
+        // at another tab meanwhile, is started over: this Enter decides
+        // what a file it names does (SAFE-013).
+        if self.is_going_to(tab, &folder) {
+            match self.opening_kind(tab) {
+                None | Some(OpeningKind::Item) => {
+                    self.accept_folder_address(&typed, source);
+                    return;
+                }
+                Some(going) if going == kind && self.has_current_activation(tab) => return,
+                Some(_) => {}
+            }
+        }
         let pending = self.begin_activation(tab);
-        glib::spawn_future_local(glib::clone!(
+        let target = folder.clone();
+        // Tests count the lookup as answered also when it is cancelled,
+        // even before it ran.
+        #[cfg(test)]
+        let answered = AnsweredOnDrop(self.downgrade());
+        let lookup = Listing::spawn(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                #[cfg(test)]
+                let _answered = answered;
+                let opened = window.open_share_address(&folder).await;
+                let result = match &opened {
+                    Some(_) => None,
+                    None => Some(query_entry(&folder).await),
+                };
+                // The user may have looked at another tab meanwhile, which
+                // drops the lookup's right to open a file (SAFE-013).
+                let is_current = window.ends_activation(pending);
+                if !window.end_opening(tab) {
+                    return;
+                }
+                let request = AddressRequest {
+                    uri: &folder,
+                    typed: &typed,
+                    place: place.as_deref(),
+                    source,
+                };
+                match result {
+                    None => {
+                        window.with_opened_folder(opened, || window.go_to_typed_tab(tab, &request, &folder));
+                    }
+                    Some(result) if is_current => window.open_typed_location(&request, result),
+                    Some(result) => window.open_typed_folder_only(tab, &request, result),
+                }
+                window.after_opening(tab);
+            }
+        ));
+        // The address stays in the address bar, with its progress, while
+        // it is looked up, as in Windows Explorer.
+        self.begin_opening(tab, &target, kind, lookup);
+    }
+
+    /// Tab `id`, moved here from another window while it was going to
+    /// `target`, goes on there: the lookup starts over in this window and,
+    /// as for a tab the user left, opens only a folder (VIEW-068,
+    /// SAFE-013).
+    pub(super) fn resume_opening(&self, id: TabId, target: &str) {
+        let folder = target.to_owned();
+        let lookup = Listing::spawn(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
                 let result = query_entry(&folder).await;
-                if window.finish_activation(pending) {
-                    let request = AddressRequest {
-                        uri: &folder,
-                        typed: &typed,
-                        place: place.as_deref(),
-                        source,
-                    };
-                    window.open_typed_location(&request, result);
+                if !window.end_opening(id) {
+                    return;
                 }
+                let request = AddressRequest {
+                    uri: &folder,
+                    typed: &folder,
+                    place: None,
+                    source: AddressSource::Pasted,
+                };
+                window.open_typed_folder_only(id, &request, result);
+                window.after_opening(id);
             }
         ));
+        self.begin_opening(id, target, OpeningKind::Pasted, lookup);
+    }
+
+    /// Opens the location a typed address resolved to, in tab `id`, which
+    /// the user left while it was looked up: a folder opens there, where
+    /// the user asked for it, but nothing else is opened or said.
+    fn open_typed_folder_only(
+        &self,
+        id: TabId,
+        request: &AddressRequest<'_>,
+        result: Result<Entry, EntryError>,
+    ) {
+        let folder = match result {
+            Ok(entry) => match activation_for(&entry) {
+                Activation::Folder(folder) => folder,
+                _ => return,
+            },
+            // A location on a share not mounted yet is not known to be a
+            // folder: mounting it may find a file, which must not be
+            // launched here (SAFE-013).
+            Err(_) => return,
+        };
+        self.go_to_typed_tab(id, request, &folder);
+    }
+
+    /// Opens the folder `folder` an address named in tab `id`, in front or
+    /// not.
+    fn go_to_typed_tab(&self, id: TabId, request: &AddressRequest<'_>, folder: &str) {
+        if self.imp().session.borrow().is_active(id) {
+            self.go_to_typed_folder(request.typed, request.source, folder);
+        } else {
+            self.navigate_background_tab(id, folder);
+        }
     }
 
     /// The address `typed` is going to be opened: the crumbs show again,
@@ -456,16 +835,45 @@ impl BrowserWindow {
         }
     }
 
+    /// [`Self::accept_address`] for an address whose folder the tab in
+    /// front is already going to: a typed one gives the folder's first item
+    /// the keyboard once that listing ends
+    /// ([`Self::focus_first_item_when_listed`]).
+    fn accept_folder_address(&self, typed: &str, source: AddressSource) {
+        self.accept_address(typed, source);
+        if source == AddressSource::Typed {
+            self.focus_first_item_when_listed();
+        }
+    }
+
+    /// Accepts the address `typed` and opens the folder `uri` it named in
+    /// the tab in front, saying why when it cannot. A typed one, once the
+    /// navigation started, asks that very listing to give the folder's first
+    /// item the keyboard ([`Self::focus_first_item_when_listed`]): only a
+    /// folder that opens is marked so, and only for its own listing. An
+    /// address that opened a web page or a file, named nothing or was
+    /// refused used to leave the mark on the tab, and so did a landing page
+    /// such as This PC, which lists nothing, and the next folder the tab
+    /// went to some other way took its first item as the typed folder's.
+    fn go_to_typed_folder(&self, typed: &str, source: AddressSource, uri: &str) {
+        self.accept_address(typed, source);
+        match self.navigate(uri) {
+            Ok(()) if source == AddressSource::Typed => self.focus_first_item_when_listed(),
+            Ok(()) => {}
+            Err(error) => self.show_message(&error.to_string()),
+        }
+    }
+
     /// Hands a typed web address to the web browser and says so, as
     /// Explorer and Dolphin do, where app.js refused it (NAV-036).
     fn open_web_address(&self, address: &str) {
         let on_error = glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |error: glib::Error| window.show_message(&error.to_string())
+            move |error: glib::Error| window.show_message(&ox_core::system_error::message_of(&error))
         );
         self.context().open_uri(address, self.upcast_ref(), on_error);
-        self.show_message(&ox_core::i18n::format_message(
+        self.show_info(&ox_core::i18n::format_message(
             "Opening {address} in your web browser.",
             &[("address", address)],
         ));
@@ -477,15 +885,19 @@ impl BrowserWindow {
         let entry = match (result, request.place) {
             (Ok(entry), _) => entry,
             (Err(EntryError::NotFound(_)), Some(place)) => {
-                self.accept_address(request.typed, request.source);
-                self.navigate_or_report(place);
+                self.go_to_typed_folder(request.typed, request.source, place);
                 return;
             }
             // An unmounted share opens in the tab, which says why it is
             // unavailable and offers Try again.
             (Err(EntryError::NotMounted(_)), _) => {
-                self.accept_address(request.typed, request.source);
-                self.navigate_or_report(request.uri);
+                self.go_to_typed_folder(request.typed, request.source, request.uri);
+                return;
+            }
+            // Plain words that name what was typed, as Windows says it,
+            // rather than GIO's own text (NAV-033).
+            (Err(EntryError::NotFound(_)), None) => {
+                self.say_not_found(request.typed);
                 return;
             }
             (Err(error), _) => {
@@ -499,11 +911,39 @@ impl BrowserWindow {
                 self.accept_address(request.typed, request.source);
                 self.show_in_its_folder(&entry.uri);
             }
-            _ => {
+            Activation::Folder(folder) => {
+                self.go_to_typed_folder(request.typed, request.source, &folder);
+            }
+            Activation::File | Activation::Archive => {
                 self.accept_address(request.typed, request.source);
                 self.activate_entry(&entry);
             }
         }
+    }
+
+    /// Says that the typed address `typed` names nothing, as File
+    /// Explorer does: a message box titled with the app's name, the error
+    /// icon and one OK button, which Enter presses. The address bar keeps
+    /// the typed text, so it can be corrected (NAV-033).
+    fn say_not_found(&self, typed: &str) {
+        let dialog = Dialog::error_box(
+            self,
+            ox_core::i18n::gettext_static("OpenXplorer"),
+            &not_found_message(typed),
+        );
+        dialog.add_button(ox_core::i18n::gettext_static("OK"), ButtonStyle::Accent);
+        dialog.open();
+        let typed = typed.to_owned();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                dialog.next_response().await;
+                dialog.finish();
+                window.forget_address_completions();
+                window.address_bar().edit(&typed);
+            }
+        ));
     }
 
     /// Opens command-line or desktop locations, as `openIncoming`: the
@@ -520,11 +960,28 @@ impl BrowserWindow {
                     } else {
                         IncomingTab::New
                     };
-                    let result = query_entry(uri).await;
-                    window.open_incoming(uri, tab, result);
+                    window.look_up_incoming(uri, tab).await;
                 }
             }
         ));
+    }
+
+    /// Looks up one incoming location and opens it.
+    pub(super) async fn look_up_incoming(&self, uri: &str, tab: IncomingTab) {
+        let phone = match KdePhoneAddress::parse(uri) {
+            Some(phone) => match self.mount_kde_phone(&phone).await {
+                Some(location) => Some(location),
+                None => return,
+            },
+            None => None,
+        };
+        let uri = phone.as_deref().unwrap_or(uri);
+        if let Some(opened) = self.open_share_address(uri).await {
+            self.with_opened_folder(Some(opened), || self.open_incoming_folder(uri, tab));
+        } else {
+            let result = query_entry(uri).await;
+            self.open_incoming(uri, tab, result);
+        }
     }
 
     /// Opens one incoming location, whose metadata query gave `result`.
@@ -538,7 +995,11 @@ impl BrowserWindow {
             Activation::Folder(folder) => self.open_incoming_folder(&folder, tab),
             Activation::File => self.open_file(&entry),
             // The user handed the archive to this app, which may be its
-            // default application: it is browsed whatever the setting.
+            // default application: it is browsed whatever "Open archives as
+            // folders" says, in the tab when ZIPs open like folders.
+            Activation::Archive if self.browses_zip_as_folder(&entry) => {
+                self.open_incoming_folder(&Self::zip_root_of(&entry), tab);
+            }
             Activation::Archive => self.open_archive(&entry),
             Activation::Refused(message) => self.show_message(message),
         }
@@ -551,8 +1012,9 @@ impl BrowserWindow {
             IncomingTab::Active => self.navigate(uri),
             IncomingTab::New => self.add_tab(uri),
         };
-        if let Err(error) = opened {
-            self.show_message(&error.to_string());
+        match opened {
+            Ok(()) => self.focus_first_item_when_listed(),
+            Err(error) => self.show_message(&error.to_string()),
         }
     }
 }
@@ -614,6 +1076,49 @@ mod tests {
         assert_eq!(
             activation_for(&share),
             Activation::Folder("smb://nas/media".into())
+        );
+    }
+
+    /// A `.desktop` link on a mount that stopped answering is not read on
+    /// the main thread, and the main loop runs on while it is read: it is
+    /// taken as no link after a moment.
+    #[test]
+    fn a_link_on_a_stalled_mount_never_holds_the_main_loop() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("Site.desktop");
+        std::fs::write(&path, "[Desktop Entry]\nType=Link\nURL=https://example.com/\n").expect("written");
+        let mut entry = file_entry("Site.desktop");
+        entry.uri = gio::File::for_path(&path).uri().to_string();
+        let context = glib::MainContext::new();
+        assert!(matches!(
+            context.block_on(desktop_link(&entry)),
+            Some(Ok(LinkTarget::Web(_)))
+        ));
+        let _stalled = crate::bounded_io::stall::stall(folder.path());
+        let ticks = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let source = glib::timeout_source_new(
+            std::time::Duration::from_millis(20),
+            None,
+            glib::Priority::DEFAULT,
+            glib::clone!(
+                #[strong]
+                ticks,
+                move || {
+                    std::sync::atomic::AtomicU32::fetch_add(&ticks, 1, std::sync::atomic::Ordering::Relaxed);
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
+        source.attach(Some(&context));
+        let started = std::time::Instant::now();
+        assert_eq!(context.block_on(desktop_link(&entry)), None);
+        source.destroy();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let ticks = std::sync::atomic::AtomicU32::load(&ticks, std::sync::atomic::Ordering::Relaxed);
+        // Held up for the whole wait, it would tick once after it at most.
+        assert!(
+            ticks >= 2,
+            "the main loop ran {ticks} times while the link was read"
         );
     }
 }

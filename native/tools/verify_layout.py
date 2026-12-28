@@ -3,7 +3,8 @@
 """Verify the files a native package installs, whatever its format.
 
 A .deb, RPM or Arch package is unpacked into a folder, which stands for '/'
-of the installed system; a Flatpak's files folder stands for /app.
+of the installed system; a Flatpak's files folder stands for /app, and an
+AppImage's AppDir for '/' while the image is mounted.
 This checks that every file package_data.py promises is there, that the
 desktop entry, D-Bus service file and AppStream metainfo name the program,
 icon and application ID the channel requires, that the desktop's own
@@ -18,6 +19,7 @@ import argparse
 import configparser
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
@@ -96,6 +98,10 @@ def verify_tree(report: Report, tree: InstalledTree) -> None:
     helper = tree.paths.mount_helper
     if helper is not None:
         check_mount_helper(report, tree, helper)
+    if tree.paths.admin_delete is not None:
+        check_admin_delete(report, tree)
+    if tree.paths.install_update is not None:
+        check_install_update(report, tree)
 
 
 def promised_files(tree: InstalledTree) -> list[PurePosixPath]:
@@ -112,11 +118,19 @@ def promised_files(tree: InstalledTree) -> list[PurePosixPath]:
     portal = package_data.portal_file_path(paths, app_id)
     if portal is not None:
         files.append(portal)
+    generator = package_data.file_dialogs_generator_path(paths, tree.channel)
+    if generator is not None:
+        files.append(generator)
     if paths.mount_helper is not None:
         legacy = (package_data.LEGACY_COMMAND, package_data.MOUNT_HELPER_COMMAND,
                   package_data.LEGACY_MOUNT_HELPER_COMMAND)
         files += [paths.commands / name for name in legacy]
         files.append(paths.mount_helper)
+    if paths.admin_delete is not None:
+        files += [paths.admin_delete, paths.admin_delete_policy]
+    if paths.install_update is not None:
+        files += [paths.install_update, paths.install_update_policy,
+                  paths.install_update_rule_template]
     return files
 
 
@@ -190,9 +204,10 @@ def check_desktop_entry(report: Report, tree: InstalledTree) -> None:
                  keys.get('Exec') == f'{command} %U' and keys.get('TryExec') == command)
     report.check('The launcher icon and window class are the application ID',
                  keys.get('Icon') == app_id and keys.get('StartupWMClass') == app_id)
-    if tree.channel is Channel.STABLE:
+    if tree.channel is not Channel.PREVIEW:
         report.check("The launcher keeps the Python app's keys, MIME types and actions",
-                     all(keys.get(name) == value for name, value in STABLE_DESKTOP_KEYS.items()))
+                     all(keys.get(name) == value for name, value in
+                         {**STABLE_DESKTOP_KEYS, 'Icon': app_id, 'StartupWMClass': app_id}.items()))
     else:
         report.check('The preview claims no MIME type', 'MimeType' not in keys)
 
@@ -268,6 +283,97 @@ def check_mount_helper(report: Report, tree: InstalledTree, helper: PurePosixPat
         report.check('The mount helper is a compiled program', program.read(4) == ELF_MAGIC)
     subprocess.run([str(installed), '--help'], check=True, stdout=subprocess.DEVNULL)
     report.check('The mount helper starts', True)
+
+
+def check_admin_delete(report: Report, tree: InstalledTree) -> None:
+    """Check the permanent-delete helper and the polkit action that runs it.
+
+    The helper is the only program the app ever asks pkexec to run, so the
+    action must name that exact path, be the channel's own, and ask an
+    administrator rather than letting anyone through.
+    """
+    helper = tree.paths.admin_delete
+    installed = tree.path_of(helper)
+    with installed.open('rb') as program:
+        report.check('The permanent-delete helper is a compiled program',
+                     program.read(4) == ELF_MAGIC)
+    report.check('The permanent-delete helper is executable and not on PATH',
+                 installed.stat().st_mode & 0o111 != 0
+                 and not str(helper).startswith(str(tree.paths.commands) + '/'))
+    subprocess.run([str(installed), '--help'], check=True, stdout=subprocess.DEVNULL)
+    report.check('The permanent-delete helper starts', True)
+    action = ElementTree.parse(tree.path_of(tree.paths.admin_delete_policy)).getroot()
+    found = action.find('action')
+    if found is None:
+        raise VerificationError('The polkit policy declares no action')
+    report.check("The polkit action is the channel's own",
+                 found.get('id') == package_data.admin_delete_action(tree.channel))
+    annotations = {note.get('key'): (note.text or '') for note in found.findall('annotate')}
+    report.check('The polkit action runs exactly the installed helper',
+                 annotations.get('org.freedesktop.policykit.exec.path') == str(helper))
+    report.check('The polkit action asks an administrator every session',
+                 found.findtext('defaults/allow_any', '').startswith('auth_admin')
+                 and found.findtext('defaults/allow_inactive', '').startswith('auth_admin')
+                 and found.findtext('defaults/allow_active', '') == 'auth_admin_keep')
+    report.check('The polkit action gives the helper no display',
+                 'org.freedesktop.policykit.exec.allow_gui' not in annotations)
+
+
+def check_install_update(report: Report, tree: InstalledTree) -> None:
+    """Check the update helper, its polkit action and the rule that skips the password.
+
+    The rule may let an administrator through without a password only
+    because it covers this one action, whose program is exactly the
+    installed helper, and only in an active local session; anyone else
+    falls back to the action's defaults, which ask for an administrator.
+    The package ships it as a template, never in a folder polkit reads:
+    the postinst installs the copy polkit reads, so that "Install updates
+    without asking for a password", on by default, can turn it off.
+    """
+    paths = tree.paths
+    helper = paths.install_update
+    if (helper is None or paths.install_update_policy is None
+            or paths.install_update_rule_template is None):
+        raise VerificationError('This package installs no update helper')
+    active = [path for folder in package_data.POLKIT_RULES_FOLDERS
+              for path in tree.path_of(folder).rglob('*')]
+    report.check('The package ships no rule where polkit reads rules',
+                 not active and not any(str(paths.install_update_rule_template).startswith(
+                     str(folder) + '/') for folder in package_data.POLKIT_RULES_FOLDERS))
+    installed = tree.path_of(helper)
+    with installed.open('rb') as program:
+        report.check('The update helper is a compiled program', program.read(4) == ELF_MAGIC)
+    report.check('The update helper is executable and not on PATH',
+                 installed.stat().st_mode & 0o111 != 0
+                 and not str(helper).startswith(str(paths.commands) + '/'))
+    subprocess.run([str(installed), '--help'], check=True, stdout=subprocess.DEVNULL)
+    report.check('The update helper starts', True)
+    action_id = package_data.install_update_action(tree.channel)
+    action = ElementTree.parse(tree.path_of(paths.install_update_policy)).getroot()
+    found = action.findall('action')
+    if len(found) != 1:
+        raise VerificationError('The update policy must declare exactly one action')
+    report.check("The update action is the channel's own", found[0].get('id') == action_id)
+    annotations = {note.get('key'): (note.text or '') for note in found[0].findall('annotate')}
+    report.check('The update action runs exactly the installed helper',
+                 annotations.get('org.freedesktop.policykit.exec.path') == str(helper))
+    report.check('The update action asks an administrator by default',
+                 found[0].findtext('defaults/allow_any', '') == 'auth_admin'
+                 and found[0].findtext('defaults/allow_inactive', '') == 'auth_admin'
+                 and found[0].findtext('defaults/allow_active', '') == 'auth_admin_keep')
+    report.check('The update action gives the helper no display',
+                 'org.freedesktop.policykit.exec.allow_gui' not in annotations)
+    rules = tree.path_of(paths.install_update_rule_template).read_text(encoding='utf-8')
+    code = '\n'.join(line for line in rules.splitlines() if not line.lstrip().startswith('//'))
+    report.check('The update rule covers only the update action',
+                 code.count('action.id') == 1 and f'action.id !== "{action_id}"' in code
+                 and code.count('"io.winspace.') == 1)
+    report.check('The update rule needs a local, active session',
+                 '!subject.local || !subject.active' in code)
+    groups = sorted(set(re.findall(r'subject\.isInGroup\("([^"]+)"\)', code)))
+    report.check('The update rule lets only administrators through',
+                 groups == sorted(package_data.ADMINISTRATOR_GROUPS)
+                 and code.count('polkit.Result.YES') == 1)
 
 
 def main(argv: list[str] | None = None) -> int:

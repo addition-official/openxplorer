@@ -7,11 +7,13 @@
    light.css defines the same names. */
 
 /* Surfaces */
-@define-color ox_title #191919;                    /* C01 tab strip */
+@define-color ox_title #202020;                    /* C01 tab strip: Mica Alt, flat */
 @define-color ox_title_backdrop @ox_title;         /* C02 */
 @define-color ox_chrome #282828;                   /* C04 active tab, bars */
-@define-color ox_bg #202020;                       /* C05 content */
-@define-color ox_sidebar #252525;                  /* C06 */
+/* C05, C06: Windows 11 File Explorer's content and navigation pane share
+   one surface, #191919 in dark (reference ref-01; issue #526). */
+@define-color ox_bg #191919;                       /* C05 content */
+@define-color ox_sidebar #191919;                  /* C06 */
 @define-color ox_flyout #2c2c2c;                   /* C07, D-A13 menus */
 @define-color ox_tooltip #2c2c2c;                  /* C08 */
 @define-color ox_card #202020;                     /* C09 visible: #2b2b2b */
@@ -25,6 +27,13 @@
    @ox_muted for the search box, which is darker in light). */
 @define-color ox_placeholder #757575;
 @define-color ox_text_disabled #717171;            /* C13 */
+/* Windows 11's command blue in the "…" menu: Undo, Redo and Pin, and the
+   blue parts of the custom icons. In the dark theme Windows
+   draws them in its lighter accent fill, #60cdff (CMD-007). */
+@define-color ox_command_blue #60cdff;
+/* The accent part of the command glyphs drawn from the symbol font: Windows 11
+   File Explorer's #4cc2ff in the dark theme, measured on its command bar. */
+@define-color ox_glyph_accent #4cc2ff;
 @define-color ox_text_selection_bg #0078d4;        /* C31 */
 @define-color ox_text_selection_fg #ffffff;
 
@@ -32,6 +41,8 @@
 @define-color ox_accent #74beff;                   /* C14 visible: #4cc2ff */
 @define-color ox_accent_hover alpha(@ox_accent, .9);   /* C15 */
 @define-color ox_accent_pressed alpha(@ox_accent, .8);
+/* Gallery scrubber's place mark, measured on Windows 11 build 26200, dark, 1x. */
+@define-color ox_scrubber_mark #52bdf4;
 @define-color ox_on_accent #000000;                /* C16 */
 @define-color ox_on_accent_pressed alpha(@ox_on_accent, .5);   /* §4.11 */
 @define-color ox_accent_stroke alpha(white, .08);  /* E07 */
@@ -41,16 +52,27 @@
 @define-color ox_hover #343434;                    /* C17 */
 @define-color ox_pressed #303030;                  /* C18 */
 @define-color ox_selected #263c50;                 /* C19 */
-@define-color ox_selected_hover @ox_selected;      /* C20 visible: mix(@ox_selected, @ox_accent, .06) */
-@define-color ox_selected_edge alpha(#80b4e0, .16);        /* C21 rows */
-@define-color ox_tile_selected_edge alpha(#80b4e0, .38);   /* C21 tiles */
+@define-color ox_view_toggle_fill #4d4d4d;         /* the status bar's current view, ref-01 */
+@define-color ox_view_toggle_stroke #636363;
+@define-color ox_selected_edge alpha(#80b4e0, .16);        /* C21 */
 @define-color ox_focus_outer @ox_accent;           /* C29 visible: #ffffff */
+/* The file list and the navigation pane, as Windows 11 File Explorer draws
+   their items (C17, C19, C20 "items", C29, C30; approximations): neutral
+   greys, not a tint, and the two-tone keyboard ring. The selection stays
+   at #3d3d3d rather than Windows' #444, so the grey Date, Type and Size
+   text keeps 4.5:1 on it. */
+@define-color ox_item_hover #2d2d2d;
+@define-color ox_item_selected #3d3d3d;
+@define-color ox_item_selected_hover @ox_item_selected;
+@define-color ox_item_focus_outer #ffffff;
+@define-color ox_item_focus_inner alpha(black, .7);
 
 /* The tab strip's own states (§4.1, §4.14) */
 @define-color ox_title_hover alpha(white, .06);    /* C03, D-A03: caption, +, windows */
 @define-color ox_title_pressed alpha(white, .04);  /* §4.14 */
-@define-color ox_tab_hover alpha(white, .05);      /* C03 visible for tabs: alpha(white, .06) */
-@define-color ox_tab_text_inactive @ox_text;       /* C37 visible: @ox_muted */
+@define-color ox_tab_hover alpha(white, .06);     /* C03 for tabs: LayerOnMicaBaseAltFillColorSecondary */
+@define-color ox_tab_text_inactive @ox_muted;      /* C37: TabViewItemHeaderForeground, secondary */
+@define-color ox_tab_separator alpha(white, .08);  /* C38: TabViewItemSeparator, DividerStrokeColorDefault */
 
 /* Lines and strokes */
 @define-color ox_border #373737;                   /* C22 */
@@ -60,6 +82,11 @@
 @define-color ox_field_bottom #5a5a5a;             /* C27 */
 @define-color ox_input_bottom #9a9a9a;             /* C28 */
 @define-color ox_flyout_stroke alpha(black, .2);   /* C42 */
+@define-color ox_compact_menu_stroke #3b3b3b;                    /* CMD-008: the compact menu's light edge, measured on Windows 11 (ref-04, ref-06) */
+@define-color ox_home_tile_hover #272727;                      /* HOME-013: ref-39 and ref-40 */
+@define-color ox_home_tile_hover_stroke #343434;
+@define-color ox_home_tile_selected #272727;
+@define-color ox_home_tile_selected_stroke #4cc2ff;
 
 /* Bordered buttons (C25 visible: alpha(white, .06), alpha(white, .08), alpha(white, .03)) */
 @define-color ox_control_fill @ox_chrome;
@@ -69,14 +96,27 @@
 /* Status */
 @define-color ox_critical_fill #c42b1c;            /* C33 close hover, full drives */
 @define-color ox_on_critical #ffffff;              /* the close glyph on C33 */
+@define-color ox_folder_picture_edge #ffffff;      /* a folder picture's photo edge */
 @define-color ox_success #6ccb5f;                  /* C34 connected */
 @define-color ox_caution #fce100;                  /* WinUI SystemFillColorCaution */
+@define-color ox_critical #ff99a4;                 /* WinUI SystemFillColorCritical */
+/* This PC's capacity bar, measured on Windows 11's dark capture (ref-25) */
+@define-color ox_capacity_track #e6e6e6;           /* (230,230,230) */
+@define-color ox_capacity_border #bcbcbc;          /* (188,188,188) */
+@define-color ox_capacity_used #0070cb;            /* (0,112,203) */
+@define-color ox_capacity_full #da2626;            /* (218,38,38), not yet measured */
 
 /* Scroll bars and shadows */
 @define-color ox_scrollbar_thumb alpha(white, .55);        /* C40 */
 @define-color ox_scrollbar_trough alpha(@ox_flyout, .85);  /* §4.12 */
 @define-color ox_shadow_ambient alpha(black, .24);  /* C44 */
 @define-color ox_shadow_key alpha(black, .28);
+/* GTK's own window edge ($_wm_border in its Default theme), redrawn with
+   the resize ring of skin/base.css (E01) */
+@define-color ox_window_edge alpha(black, .75);
+@define-color ox_window_edge_backdrop alpha(black, .75);
+@define-color ox_window_shadow alpha(black, .5);
+@define-color ox_window_shadow_backdrop alpha(black, .2);
 /* The current app's own shadows, the same in both themes */
 @define-color ox_tab_shadow alpha(black, .012);     /* the active tab */
 @define-color ox_menu_shadow alpha(black, .2);      /* E03 classic menus */
@@ -94,18 +134,31 @@
 @define-color ox_status_tint_border #2f4257;
 /* The category glyphs, in the mockup's colours in both themes */
 @define-color ox_category_appearance #9a79cb;
+@define-color ox_category_menus_shortcuts #8e8cd8;
 @define-color ox_category_search @ox_accent;
 @define-color ox_category_default_apps #138266;
-@define-color ox_category_windows #3b8ec7;
-@define-color ox_category_brave #b48540;
+@define-color ox_category_general #3b8ec7;
+@define-color ox_category_files #c19c00;
+@define-color ox_category_archives #b48540;
+@define-color ox_category_confirmations #c4314b;
 @define-color ox_category_about @ox_muted;
+/* Analyze disk usage's treemap (skin/disk-usage.css), one colour per kind. */
+@define-color ox_treemap_folder #a8862c;
+@define-color ox_treemap_image #2f6f9e;
+@define-color ox_treemap_video #6f50a0;
+@define-color ox_treemap_audio #2a7a5c;
+@define-color ox_treemap_document #4f6a86;
+@define-color ox_treemap_archive #9a6630;
+@define-color ox_treemap_code #a04848;
+@define-color ox_treemap_other #5c5c5c;
+@define-color ox_treemap_edge @ox_bg;
 /* The theme cards show each palette's own surfaces in both themes */
-@define-color ox_preview_light_title #eff1f4;
+@define-color ox_preview_light_title #f3f3f3;
 @define-color ox_preview_light_sidebar #fafafa;
 @define-color ox_preview_light_content #ffffff;
-@define-color ox_preview_dark_title #191919;
-@define-color ox_preview_dark_sidebar #252525;
-@define-color ox_preview_dark_content #202020;
+@define-color ox_preview_dark_title #202020;
+@define-color ox_preview_dark_sidebar #191919;
+@define-color ox_preview_dark_content #191919;
 @define-color ox_preview_accent #0067c0;
 @define-color ox_preview_line alpha(#888888, .4);
 
@@ -119,3 +172,48 @@
 @define-color ox_caution_badge_bg #443721;         /* C35 snapshot tab badge */
 @define-color ox_caution_badge_text #f4cc82;
 @define-color ox_caution_edge #c48c2f;             /* C35 snapshot tab top */
+/* The Preview pane's text preview and document pages: black on white in
+   both appearances, as Windows 11's text preview and PDF pages stay when
+   Explorer is dark, with the system's blue text selection. */
+@define-color ox_text_preview_bg #ffffff;
+@define-color ox_text_preview_fg #000000;
+@define-color ox_text_preview_selection_bg #0078d4;
+@define-color ox_text_preview_selection_fg #ffffff;
+@define-color ox_document_page #ffffff;
+
+/* The classic right-click menu ("Show more options", Shift+right-click),
+   drawn as Windows 11 draws its Win32 menu: measured on Windows 11 build 26200, dark, 100 %: background, 1 px border and separator; the hover is Windows 10's immersive dark menu (the reference shows none)
+   (resources/skin/menus.css, popover.ox-menu.legacy). */
+@define-color ox_legacy_menu #2c2c2c;
+@define-color ox_legacy_menu_border #a0a0a0;
+@define-color ox_legacy_menu_separator #3e3e3e;
+@define-color ox_legacy_menu_hover #414141;
+@define-color ox_legacy_menu_text #ffffff;
+@define-color ox_legacy_menu_text_disabled #6d6d6d;
+
+/* Windows 10 File Explorer's context menu (Settings › Menus & shortcuts ›
+   Right-click menu › Windows 10; resources/skin/menus.css,
+   popover.ox-menu.legacy.win10), as Windows 10 (1809 and later) draws it
+   in dark mode (ui-spec.md §4.9): a #2b2b2b fill, #414141 under the
+   pointer, #808080 for the 1px border and the separators (the values in
+   its DarkMode menu theme), white text and #6d6d6d for a disabled row
+   (estimated from a reduced capture). */
+@define-color ox_win10_menu #2b2b2b;
+@define-color ox_win10_menu_border #808080;
+@define-color ox_win10_menu_separator #808080;
+@define-color ox_win10_menu_hover #414141;
+@define-color ox_win10_menu_text #ffffff;
+@define-color ox_win10_menu_text_disabled #6d6d6d;
+/* Its drop shadow, the same in both modes (skin/menus.css, ui-spec.md E03). */
+@define-color ox_win10_menu_shadow alpha(black, .6);
+
+/* Colour tags (ox_core::tags): the dot by a tagged item's name, in the
+   menus' Tags and the Search options' Tag list; the same in both themes
+   (resources/skin/folder-views.css, .tag-dot). */
+@define-color ox_tag_red #e03e3e;
+@define-color ox_tag_orange #e67e22;
+@define-color ox_tag_yellow #d4a017;
+@define-color ox_tag_green #2ea043;
+@define-color ox_tag_blue #0078d4;
+@define-color ox_tag_purple #8b5cf6;
+@define-color ox_tag_gray #767676;

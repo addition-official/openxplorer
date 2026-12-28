@@ -10,13 +10,14 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
+use ox_core::network::KdePhoneAddress;
 
 use super::command_line::CommandRequest;
-use super::state::{active_window, browser_windows_of, open_window, AppState};
+use super::state::{active_window, browser_windows_of, open_first_tab, open_window, AppState};
 use super::AppAction;
 use crate::app_context::AppContext;
 use crate::settings_page::SettingsView;
-use crate::window::{BrowserWindow, QUIT_WHILE_WRITING};
+use crate::window::{BrowserWindow, QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
 
 impl AppState {
     /// Does what `request` asks.
@@ -72,6 +73,9 @@ impl AppState {
     /// Opens Settings in the active window, or in a new window when none
     /// is open (`open_settings`, SET-002).
     pub(super) fn open_settings(&self, app: &gtk::Application) {
+        // A start for Settings does not also ask to make the app the
+        // default: Settings ▸ Default apps is a click away.
+        self.context().skip_default_prompt();
         let window = active_window(app).unwrap_or_else(|| open_window(app, self.context(), None));
         window.present();
         window.open_settings(None::<SettingsView>);
@@ -82,6 +86,14 @@ impl AppState {
     fn new_window_at(&self, app: &gtk::Application, locations: Vec<String>) {
         if let Some(refusal) = self.context().updates().new_window_refusal() {
             report_in_active_window(app, &refusal);
+            return;
+        }
+        // A phone in KDE's words has to be found and mounted first.
+        if locations
+            .first()
+            .is_some_and(|first| KdePhoneAddress::parse(first).is_some())
+        {
+            open_window(app, self.context(), None).open_locations(locations);
             return;
         }
         let mut locations = locations.into_iter();
@@ -123,6 +135,11 @@ impl AppState {
             report_in_every_window(app, &refusal);
             return false;
         }
+        // Nor a format, which cannot be cancelled (DEV-012).
+        if self.context().formats_a_drive() {
+            report_in_every_window(app, ox_core::i18n::gettext_static(WAIT_FOR_FORMAT));
+            return false;
+        }
         // Data safety: Quit never cuts off a write, in any window.
         if browser_windows_of(app).any(|window| window.has_running_write()) {
             report_in_every_window(app, QUIT_WHILE_WRITING);
@@ -142,10 +159,17 @@ impl AppState {
             });
             return false;
         }
+        // Every window is saved for the next start first (TAB-053), so the
+        // last one closing does not save itself alone.
+        let saved = crate::window::save_windows_for_quit(app);
         for window in app.windows() {
             window.close();
         }
         if !app.windows().is_empty() {
+            let open = app.windows();
+            for window in saved.iter().filter(|window| open.contains(window.upcast_ref())) {
+                window.set_saves_on_close(true);
+            }
             return false;
         }
         self.context().desktop_integration().stop_file_manager_service();
@@ -156,16 +180,66 @@ impl AppState {
 
 /// Shows a `FileManager1` request in the active window, or a new one
 /// (`handle_reveal`): the caller's startup ID first, so the desktop lets
-/// the window take focus (INT-023), then the folders or items.
+/// the window take focus (INT-023), then the folders or items. When
+/// Settings opens folders from other apps in a new window (NAV-042), the
+/// request gets a window of its own, unless an update forbids another
+/// window now (UPD-005), when it goes to the active window as before.
 pub(super) fn show_file_manager_request(
     app: &gtk::Application,
     context: &AppContext,
     request: &FileManagerRequest,
     startup_id: &str,
 ) {
+    let in_new_window = context.settings_data().preferences.external_folders_in_new_window
+        && context.updates().new_window_refusal().is_none();
+    if in_new_window {
+        show_in_new_window(app, context, request, startup_id);
+        return;
+    }
     let window = active_window(app).unwrap_or_else(|| open_window(app, context, None));
-    raise_for_caller(&window, startup_id);
+    raise_for_caller(&window, window_token(&window, request, startup_id));
     window.show_file_manager_request(request);
+}
+
+/// The caller's token for `window` itself. A token lets one window take
+/// focus: `ShowItemProperties` asks for a Properties window, which opens a
+/// moment later, so that window takes it and `window` none.
+fn window_token<'a>(window: &BrowserWindow, request: &FileManagerRequest, startup_id: &'a str) -> &'a str {
+    let is_properties = request.method() == ox_core::integration::FileManagerMethod::ShowItemProperties;
+    if is_properties && !startup_id.is_empty() {
+        window.hand_startup_id_to_properties(startup_id);
+        return "";
+    }
+    startup_id
+}
+
+/// Opens a window whose tabs are the request's, with the items selected
+/// and scrolled to, raises it for the caller and then shows the
+/// Properties a `ShowItemProperties` request asks for. It begins split,
+/// with the request's pane in front, when Settings opens new windows in
+/// split view. A window never opens empty: when none of the request's tabs opens, it shows the
+/// startup folder, with the reason in its message line.
+fn show_in_new_window(
+    app: &gtk::Application,
+    context: &AppContext,
+    request: &FileManagerRequest,
+    startup_id: &str,
+) {
+    let window = BrowserWindow::new(app, context);
+    window.open_request_tabs(request);
+    if window.tab_count() == 0 {
+        open_first_tab(&window, context, None);
+    } else if let Some(warning) = context.settings_warning() {
+        window.show_message(&warning);
+    }
+    // Like any new window, it begins split when Settings asks (VIEW-059).
+    if context.settings_data().preferences.begin_in_split_view {
+        if let Err(error) = window.begin_split_keeping_front() {
+            window.show_message(&error.to_string());
+        }
+    }
+    raise_for_caller(&NewWindow(&window), window_token(&window, request, startup_id));
+    window.open_request_properties(request);
 }
 
 /// A window raised for another program: the two steps whose order
@@ -185,6 +259,20 @@ impl RaisedWindow for BrowserWindow {
 
     fn raise(&self) {
         self.present();
+    }
+}
+
+/// A window not shown yet: raising it shows it for the first time, at the
+/// saved size.
+struct NewWindow<'a>(&'a BrowserWindow);
+
+impl RaisedWindow for NewWindow<'_> {
+    fn take_startup_id(&self, startup_id: &str) {
+        self.0.set_startup_id(startup_id);
+    }
+
+    fn raise(&self) {
+        self.0.present_as_new_window();
     }
 }
 

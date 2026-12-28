@@ -214,16 +214,32 @@ impl TabSnapshot {
 /// pages included.
 fn navigation_location(value: &Value) -> Result<String, WindowStateError> {
     let text = value.as_str().ok_or(WindowStateError::LocationNotText)?;
-    let uri = location::normalise_navigation(text, None, &glib::home_dir())?;
+    // A folder the tab showed keeps an odd name: refusing it would drop
+    // the whole window's saved tabs.
+    let uri = location::normalise_navigation(text, None, &glib::home_dir())
+        .or_else(|refusal| location::normalise_item(text).map_err(|_| refusal))?;
     Ok(uri)
 }
 
-/// A selected item: a file, SMB or device location, never an app page.
+/// Whether a saved tab keeps `uri` among its selected items: a pane read
+/// back refuses the others, such as a Recycle Bin or Recent item.
+pub(super) fn keeps_selected(uri: &str) -> bool {
+    item_location(&Value::String(uri.to_owned())).is_ok()
+}
+
+/// A selected item: a file, SMB or device location or an item inside a
+/// ZIP, never an app page.
 /// Anything but text reads as no address, which is refused with the same
 /// message as in Python.
 fn item_location(value: &Value) -> Result<String, WindowStateError> {
     let text = value.as_str().unwrap_or_default();
-    Ok(location::normalise_location(text, None, &glib::home_dir())?)
+    // An item inside a ZIP the tab browses (ARC-026).
+    if let Some(inside) = location::ArchiveLocation::parse(text)? {
+        return Ok(inside.uri());
+    }
+    let uri = location::normalise_location(text, None, &glib::home_dir())
+        .or_else(|refusal| location::normalise_item(text).map_err(|_| refusal))?;
+    Ok(uri)
 }
 
 /// The history: 1 to [`MAX_HISTORY_ENTRIES`] navigable locations.

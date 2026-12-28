@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The Settings page: categories on the left, the chosen one on the right.
+//! The Settings page: the page of the category chosen.
+//!
+//! Settings is a location of the browsing window, shown where a folder's
+//! files are, as Windows 11 shows Control Panel in File Explorer: the
+//! window keeps its navigation row and navigation pane, each view of the
+//! page is a location of its own ([`pages::SettingsView`]), and the
+//! window's search box searches the settings ([`SettingsPage::search_with`]).
 //!
 //! Ports `renderSettingsPage`, `settingsSearch` and `appendV07Settings` in
 //! `v2.0.0:desktop/ui/app.js`, laid out as the owner asked (SET-019 and the
-//! settings mockup its note names): a list of categories with a
-//! settings search at its top, and only the chosen category on the right,
-//! as flat groups of rows. [`SettingsPage`] is a `GtkBox` subclass whose
-//! frame is the template `resources/ui/settings-page.ui`; each category
-//! builds its page in a module of its own ([`appearance`], [`indexing`],
-//! [`default_apps`], [`windows_tabs`], [`brave`], [`about`]) as a
-//! [`section::SettingsSection`], from the pieces in [`row`], [`group`],
-//! [`parts`] and [`choice_list`]. The list and the search are in
-//! [`navigation`].
+//! settings mockup its note names): only the chosen category is shown,
+//! as flat groups of one-line rows, the details of each in an ⓘ bubble
+//! ([`info_bubble`]) and the rarely changed ones folded away. A search
+//! shows the matching settings of every category on one page of results.
+//! [`SettingsPage`] is a `GtkBox` subclass whose frame is the template
+//! `resources/ui/settings-page.ui`; each category builds its page in a
+//! module of its own ([`general`], [`appearance`], [`menus_shortcuts`],
+//! [`files_folders`], [`archives`], [`confirmations`], [`indexing`],
+//! [`default_apps`] with [`brave`], [`about`]) as a [`section::SettingsSection`], from the
+//! pieces in [`row`], [`group`], [`parts`] and [`choice_list`]. The list
+//! and the search are in [`navigation`].
 //!
 //! A window builds the page the first time Settings is shown
 //! ([`building`]). Every row reads and writes the shared settings file
@@ -20,26 +28,42 @@
 
 mod about;
 mod appearance;
+mod archives;
+mod backup;
 mod bindings;
 mod brave;
 mod building;
-mod category_row;
 mod choice_list;
+mod confirmations;
 mod default_apps;
-mod folder_views;
+mod file_icons;
+mod files_folders;
+mod general;
 mod group;
 mod indexed_folders;
 mod indexing;
+mod info_bubble;
+mod keyboard_shortcuts;
+mod menus_shortcuts;
 mod navigation;
 mod pages;
 mod parts;
+mod radio_cards;
 mod row;
 mod search;
+
+/// Reads `typed` as the Settings search box's words, for the fuzz targets.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz_search(typed: &str) {
+    let _ = search::SearchQuery::parse(typed);
+}
 mod section;
 mod startup;
 mod status_card;
 mod troubleshooting;
-mod windows_tabs;
+mod window_decorations;
+mod windows_mode;
+mod wrap_layout;
 
 #[cfg(test)]
 mod tests;
@@ -51,9 +75,6 @@ use ox_core::search::IndexRoot;
 use ox_core::settings::Preferences;
 
 use crate::app_context::AppContext;
-use crate::icons::{self, Icon};
-use crate::locations::Page;
-use crate::window::{show_bundled_clear_icon, show_bundled_magnifier};
 
 pub(crate) use choice_list::ChoiceButton;
 pub(crate) use indexed_folders::{index_candidates, CandidateSources, IndexCandidate};
@@ -62,13 +83,14 @@ pub(crate) use pages::Subpage;
 pub(crate) use pages::{Category, SettingsView};
 pub(crate) use row::PageWidth;
 
-/// Emitted when "Back to files" is clicked.
-const BACK_TO_FILES: &str = "back-to-files";
+/// Emitted when the page shows another view, for the window, which makes
+/// it the tab's location.
+const VIEW_CHANGED: &str = "view-changed";
 /// Emitted with a message for the window's message line.
 const MESSAGE: &str = "message";
-
-/// The glyph of "Back to files".
-const BACK_GLYPH: i32 = 16;
+/// Emitted with a message for the window's message line that an action
+/// finished, which Settings may ask to leave out.
+const FINISHED: &str = "finished";
 
 /// The class of the page in a narrow window, which narrows the category
 /// list (`resources/skin/settings.css`).
@@ -92,6 +114,15 @@ type PreferenceFollower = Box<dyn Fn(&Preferences)>;
 /// folders now.
 type OpenedHook = Box<dyn Fn()>;
 
+/// The folders the search index has and can take, as
+/// [`SettingsPage::show_indexed_folders`] was last given them.
+#[derive(Debug)]
+struct IndexFacts {
+    candidates: Vec<IndexCandidate>,
+    roots: Vec<IndexRoot>,
+    origin: Option<String>,
+}
+
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
     use std::collections::HashMap;
@@ -103,35 +134,32 @@ mod imp {
     use gtk::subclass::prelude::*;
 
     use super::indexed_folders::IndexedFolders;
+    use super::indexing::ThisFolder;
     use super::pages::{Category, SettingsView, Subpage};
     use super::row::PageWidth;
     use super::search::SearchQuery;
     use super::section::SettingsSection;
-    use super::{OpenedHook, PreferenceFollower, SharedHandler, BACK_TO_FILES, MESSAGE};
+    use super::{OpenedHook, PreferenceFollower, SharedHandler, FINISHED, MESSAGE, VIEW_CHANGED};
     use crate::app_context::AppContext;
 
     /// Private state of [`super::SettingsPage`].
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "../resources/ui/settings-page.ui")]
     pub(crate) struct SettingsPage {
-        /// "Your explorer, your way."
-        #[template_child]
-        pub(super) subtitle: TemplateChild<gtk::Label>,
-        /// "Search settings".
-        #[template_child]
-        pub(super) search_entry: TemplateChild<gtk::SearchEntry>,
-        /// "3 matching settings", while a search is typed.
-        #[template_child]
-        pub(super) match_count: TemplateChild<gtk::Label>,
-        /// The categories.
-        #[template_child]
-        pub(super) category_list: TemplateChild<gtk::ListBox>,
-        /// "Back to files".
-        #[template_child]
-        pub(super) back_button: TemplateChild<gtk::Button>,
-        /// The arrow of "Back to files".
-        #[template_child]
-        pub(super) back_glyph: TemplateChild<gtk::Image>,
+        /// The window's search box, which searches the settings while
+        /// Settings is in front (`SettingsPage::search_with`).
+        pub(super) search_field: OnceCell<gtk::SearchEntry>,
+        /// Whether Settings is the page in front, so the search box's text
+        /// is a settings search.
+        pub(super) in_front: Cell<bool>,
+        /// Set while the page shows the view of the tab's location, which
+        /// is then no change to tell the window about.
+        pub(super) follows_location: Cell<bool>,
+        /// How many settings of each category match the search typed.
+        pub(super) matches: RefCell<HashMap<Category, usize>>,
+        /// Set while a tab's search is put back, which leaves the keyboard
+        /// where it is.
+        pub(super) restores_search: Cell<bool>,
         /// One page per category and sub-page, and the no-match page.
         #[template_child]
         pub(super) pages: TemplateChild<gtk::Stack>,
@@ -145,6 +173,14 @@ mod imp {
         pub(super) page_width: Cell<PageWidth>,
         /// The categories' pages.
         pub(super) category_sections: RefCell<HashMap<Category, SettingsSection>>,
+        /// The box on each category's own page that holds its section
+        /// while no search is typed.
+        pub(super) category_hosts: RefCell<HashMap<Category, gtk::Box>>,
+        /// The page of search results, where every category's section is
+        /// while a search is typed.
+        pub(super) results: OnceCell<gtk::Box>,
+        /// "3 matching settings", at the top of the search results.
+        pub(super) match_count: OnceCell<gtk::Label>,
         /// The sub-pages.
         pub(super) subpages: RefCell<HashMap<Subpage, SettingsSection>>,
         /// What the right side shows.
@@ -153,6 +189,11 @@ mod imp {
         pub(super) query: RefCell<SearchQuery>,
         /// The folders the search index keeps and can take.
         pub(super) indexed_folders: OnceCell<IndexedFolders>,
+        /// Search's "Cache this folder for search" and its folder.
+        pub(super) this_folder: OnceCell<ThisFolder>,
+        /// The folders to index as the window last listed them, for the
+        /// pages built later.
+        pub(super) index_facts: RefCell<Option<std::rc::Rc<super::IndexFacts>>>,
         /// The folder shown before Settings opened, where a typed folder
         /// to index starts.
         pub(super) index_origin: RefCell<Option<String>>,
@@ -177,6 +218,30 @@ mod imp {
         }
     }
 
+    impl SettingsPage {
+        /// "3 matching settings", at the top of the search results.
+        ///
+        /// # Panics
+        ///
+        /// Before the navigation is built with the page.
+        pub(super) fn match_count(&self) -> &gtk::Label {
+            self.match_count
+                .get()
+                .expect("the navigation is built with the page")
+        }
+
+        /// The box a settings search is typed in.
+        ///
+        /// # Panics
+        ///
+        /// Before the window gave the page its search box.
+        pub(crate) fn search_entry(&self) -> &gtk::SearchEntry {
+            self.search_field
+                .get()
+                .expect("the window gives the page its search box when it is created")
+        }
+    }
+
     #[glib::object_subclass]
     impl ObjectSubclass for SettingsPage {
         const NAME: &'static str = "OxSettingsPage";
@@ -197,8 +262,11 @@ mod imp {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
                 vec![
-                    Signal::builder(BACK_TO_FILES).build(),
+                    Signal::builder(VIEW_CHANGED).build(),
                     Signal::builder(MESSAGE)
+                        .param_types([String::static_type()])
+                        .build(),
+                    Signal::builder(FINISHED)
                         .param_types([String::static_type()])
                         .build(),
                 ]
@@ -208,7 +276,6 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "settings-page.ui");
-            self.obj().finish_template();
         }
 
         fn dispose(&self) {
@@ -242,22 +309,36 @@ glib::wrapper! {
 }
 
 impl SettingsPage {
-    /// Gives the template what it cannot express: the subtitle and the
-    /// back arrow.
-    fn finish_template(&self) {
-        let imp = self.imp();
-        imp.subtitle.set_text(Page::Settings.subtitle());
-        icons::set_icon(&imp.back_glyph, Icon::ArrowLeft, BACK_GLYPH);
-        show_bundled_magnifier(&imp.search_entry);
-        show_bundled_clear_icon(&imp.search_entry);
+    /// Makes `entry`, the search box of the window's navigation row, the
+    /// box a settings search is typed in while Settings is in front
+    /// ([`Self::set_in_front`]): the page has no search box of its own.
+    ///
+    /// # Panics
+    ///
+    /// When called twice.
+    pub(crate) fn search_with(&self, entry: &gtk::SearchEntry) {
+        self.imp()
+            .search_field
+            .set(entry.clone())
+            .expect("a settings page is given its search box once");
         // Typing anywhere on the page outside a text field starts a
         // settings search, as in GNOME Settings.
-        imp.search_entry.set_key_capture_widget(Some(self));
-        imp.back_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |_| page.emit_by_name::<()>(BACK_TO_FILES, &[])
-        ));
+        entry.set_key_capture_widget(Some(self));
+    }
+
+    /// Settings came to the front of the window, or left it. Behind
+    /// another page, what the search box holds is no settings search, and
+    /// a search typed before ends.
+    pub(crate) fn set_in_front(&self, in_front: bool) {
+        let was_in_front = self.imp().in_front.replace(in_front);
+        if was_in_front && !in_front {
+            self.end_search();
+        }
+    }
+
+    /// Whether Settings is the page in front.
+    pub(super) fn is_in_front(&self) -> bool {
+        self.imp().in_front.get()
     }
 
     /// Shows the settings `context` shares, and keeps the rows showing its
@@ -283,43 +364,64 @@ impl SettingsPage {
             .expect("the window binds its settings page when it is created")
     }
 
-    /// Calls `on_back` when "Back to files" is clicked.
-    pub(crate) fn connect_back_to_files(&self, on_back: impl Fn() + 'static) -> glib::SignalHandlerId {
-        self.connect_local(BACK_TO_FILES, false, move |_| {
-            on_back();
+    /// Calls `on_changed` when the page itself shows another view: a
+    /// page one of a category's rows opened
+    /// opened, or the way back from one. Not for a view the window asked
+    /// for ([`Self::show_location`]).
+    pub(crate) fn connect_view_changed(&self, on_changed: impl Fn(SettingsView) + 'static) {
+        self.connect_local(VIEW_CHANGED, false, move |values| {
+            let page = values.first().and_then(|value| value.get::<SettingsPage>().ok());
+            if let Some(page) = page {
+                on_changed(page.view());
+            }
             None
-        })
+        });
     }
 
-    /// Calls `show` with every message for the window's message line.
-    pub(crate) fn connect_message(&self, show: impl Fn(&str) + 'static) -> glib::SignalHandlerId {
+    /// Calls `show` with every message for the window's message line,
+    /// and `show_finished` with those that say an action finished.
+    pub(crate) fn connect_message(
+        &self,
+        show: impl Fn(&str) + 'static,
+        show_finished: impl Fn(&str) + 'static,
+    ) {
+        let message_of = |values: &[glib::Value]| values.get(1).and_then(|value| value.get::<String>().ok());
         self.connect_local(MESSAGE, false, move |values| {
-            let message = values.get(1).and_then(|value| value.get::<String>().ok());
-            show(message.as_deref().unwrap_or_default());
+            show(message_of(values).as_deref().unwrap_or_default());
             None
-        })
+        });
+        self.connect_local(FINISHED, false, move |values| {
+            show_finished(message_of(values).as_deref().unwrap_or_default());
+            None
+        });
     }
 
-    /// Settings opened, at `view` when one is asked for, else where it was
-    /// left, with keyboard focus on the chosen category, so arrow keys,
-    /// Escape and typing reach the page at once. Showing the page reads
-    /// what may have changed while it was hidden.
-    pub(crate) fn open(&self, view: Option<SettingsView>) {
+    /// Shows `view`, the page of the location the tab in front is at.
+    /// The window calls this for every Settings location it shows; the
+    /// page tells it of no change then.
+    pub(crate) fn show_location(&self, view: SettingsView) {
         // Built here too: a window opened at Settings is not shown yet.
         self.build_pages_once();
-        if let Some(view) = view {
-            // A view asked for by name shows all of it, not the rows an
-            // earlier search left, which may be none.
-            self.search("");
-            self.show_view(view);
+        if self.view() == view {
+            return;
         }
+        let imp = self.imp();
+        imp.follows_location.set(true);
+        self.show_view(view);
+        imp.follows_location.set(false);
+    }
+
+    /// Gives the page shown the keyboard, so Escape and typing reach
+    /// Settings at once.
+    pub(crate) fn take_focus(&self) {
+        self.build_pages_once();
         self.focus_chosen_category();
     }
 
-    /// "Back to files", for tests.
+    /// What the settings search box holds, for tests.
     #[cfg(test)]
-    pub(crate) fn back_to_files_button(&self) -> gtk::Button {
-        self.imp().back_button.get()
+    pub(crate) fn search_text(&self) -> String {
+        self.imp().search_entry().text().to_string()
     }
 
     /// Lists the indexed `roots` and the other `candidates` on the Indexed
@@ -333,9 +435,21 @@ impl SettingsPage {
     ) {
         let imp = self.imp();
         imp.index_origin.replace(origin.map(str::to_owned));
-        if let Some(folders) = imp.indexed_folders.get() {
-            folders.show(candidates, roots, self);
+        let facts = std::rc::Rc::new(IndexFacts {
+            candidates: candidates.to_vec(),
+            roots: roots.to_vec(),
+            origin: origin.map(str::to_owned),
+        });
+        imp.index_facts.replace(Some(std::rc::Rc::clone(&facts)));
+        self.show_index_facts(&facts);
+    }
+
+    /// Shows `facts` on the pages built so far.
+    fn show_index_facts(&self, facts: &IndexFacts) {
+        if let Some(folders) = self.imp().indexed_folders.get() {
+            folders.show(&facts.candidates, &facts.roots, self);
         }
+        self.show_this_folder(&facts.candidates, &facts.roots, facts.origin.as_deref());
     }
 
     /// The folder shown before Settings opened, if any.

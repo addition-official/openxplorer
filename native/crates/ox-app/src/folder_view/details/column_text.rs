@@ -13,6 +13,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::format::{self, DateStyle};
+use ox_core::git::GitStatus;
 use ox_core::search::display_path;
 
 use crate::folder_view::cells::{CellOwners, CellTooltip};
@@ -29,29 +30,48 @@ thread_local! {
 
 /// The text `column` shows for `item`. A folder shows its measured size
 /// once measured, else its item count once counted, else nothing; a file
-/// of unknown size shows `—` (`prettyBytes` in app.js).
+/// shows whole kilobytes, as Windows Explorer's Size column does, and
+/// nothing when its size is unknown (app.js wrote `prettyBytes`).
 pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -> String {
     let entry = item.entry();
+    // "Today at" counts from the clock the date groups count from, so the
+    // rows and their headings follow midnight together. Only date columns
+    // read it: every cell of every row is written through here.
+    let date_text = |time: Option<i64>| {
+        let now = crate::folder_view::groups::local_now();
+        format::column_date_text_at(time, dates, now.as_ref())
+    };
     match column {
         SortColumn::Name => entry.name.clone(),
-        SortColumn::Modified => format::column_date_text(entry.modified, dates),
+        SortColumn::Modified => date_text(entry.modified),
         SortColumn::Created => entry
             .meta
             .created
-            .map(|created| format::column_date_text(Some(created), dates))
+            .map(|created| date_text(Some(created)))
             .unwrap_or_default(),
         SortColumn::FolderPath => item.folder_path().text.clone(),
         SortColumn::OriginalLocation => item.original_location().text.clone(),
-        SortColumn::Deleted => format::column_date_text(entry.trash_deletion_date, dates),
+        SortColumn::Deleted => date_text(entry.trash_deletion_date),
         SortColumn::Type => entry.type_label.clone(),
+        // A shortcut's own size, a folder's shortcut too, as Windows shows
+        // a `.lnk`'s (VIEW-074).
+        SortColumn::Size if entry.is_shortcut() => format::column_size_text(item.file_size()),
         SortColumn::Size => match (item.folder_size(), item.item_count()) {
             (Some(measured), _) => measured.size_text(),
             (None, Some(count)) => item_count_text(count),
             (None, None) if entry.is_dir => String::new(),
-            (None, None) => format::size_text(item.file_size()),
+            // Whole kilobytes, as Windows Explorer's Size column.
+            (None, None) => format::column_size_text(item.file_size()),
         },
         SortColumn::Extension => extension_of(item).to_owned(),
         SortColumn::Owner => entry.meta.owner.clone().unwrap_or_default(),
+        // The colours by name, as Windows' Tags column lists tags.
+        SortColumn::Tags => entry
+            .meta
+            .colour_tags
+            .filter(|_| ox_core::tags::enabled())
+            .map(ox_core::tags::ColourTags::labels)
+            .unwrap_or_default(),
         SortColumn::Permissions => entry
             .meta
             .permissions
@@ -67,6 +87,33 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
                 )
             })
             .unwrap_or_default(),
+        SortColumn::GitStatus => item
+            .git_status()
+            .map(git_status_text)
+            .unwrap_or_default()
+            .to_owned(),
+    }
+}
+
+/// What `column` shows for `item` in a view whose folders say how many
+/// items they hold while `counts_items`: [`cell_text`], but a count kept
+/// from before shows only while they do. Turning item counts off empties
+/// a counted folder's Size at once, and turning them back on shows the
+/// count again without counting twice (VIEW-037).
+pub(crate) fn shown_cell_text(
+    column: SortColumn,
+    item: &FileItem,
+    dates: DateStyle,
+    counts_items: bool,
+) -> String {
+    let hides_count = column == SortColumn::Size
+        && !counts_items
+        && item.folder_size().is_none()
+        && item.item_count().is_some();
+    if hides_count {
+        String::new()
+    } else {
+        cell_text(column, item, dates)
     }
 }
 
@@ -75,7 +122,15 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
 /// how a measured folder size was counted in Size, else none.
 pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
     match column {
-        SortColumn::FolderPath => |item| Some(display_path(&item.entry().uri)),
+        SortColumn::FolderPath => |item| {
+            let entry = item.entry();
+            Some(
+                entry
+                    .trash_orig_path
+                    .as_ref()
+                    .map_or_else(|| display_path(&entry.uri), |path| path.display().to_string()),
+            )
+        },
         SortColumn::Size => |item| item.folder_size().map(|measured| measured.cell_tooltip()),
         SortColumn::OriginalLocation => |item| {
             item.entry()
@@ -87,13 +142,25 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
     }
 }
 
+/// What the Git status column says of an item with `status`.
+pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
+    use ox_core::i18n::gettext_static;
+    match status {
+        GitStatus::Ignored => gettext_static("Ignored"),
+        GitStatus::Untracked => gettext_static("Untracked"),
+        GitStatus::Added => gettext_static("Added"),
+        GitStatus::Renamed => gettext_static("Renamed"),
+        GitStatus::Deleted => gettext_static("Deleted"),
+        GitStatus::Modified => gettext_static("Modified"),
+        GitStatus::Conflicted => gettext_static("Conflicted"),
+    }
+}
+
 /// "1 item" or "12 items".
 pub(crate) fn item_count_text(count: u32) -> String {
-    if count == 1 {
-        "1 item".to_owned()
-    } else {
-        ox_core::i18n::format_message("{count} items", &[("count", &count.to_string())])
-    }
+    let pattern = ox_core::i18n::ngettext("{count} item", "{count} items", u64::from(count));
+    let count = ox_core::format::group_digits(u64::from(count));
+    ox_core::i18n::format_message(&pattern, &[("count", &count)])
 }
 
 /// A file's extension without the dot, as typed; empty for a folder, a
@@ -133,10 +200,11 @@ pub(crate) fn permissions_text(mode: u32) -> String {
 /// measured. The count shows once known, if the cell still shows the
 /// folder; a cell that shows another item by the time a count could
 /// start is skipped, as a row scrolled away is.
-pub(super) fn request_item_count(label: &gtk::Label, item: &FileItem, owners: &Rc<CellOwners>) {
+pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owners: &Rc<CellOwners>) {
     let entry = item.entry();
     let wanted = owners.counts_items()
         && entry.is_dir
+        && !entry.is_shortcut()
         && entry.uri.starts_with("file:")
         && item.folder_size().is_none()
         && item.item_count().is_none();
@@ -152,16 +220,29 @@ pub(super) fn request_item_count(label: &gtk::Label, item: &FileItem, owners: &R
             (owners.item_of(&label).as_ref() == Some(&item)).then_some(label)
         };
         let _slot = COUNTING.with(Rc::clone).take().await;
-        if shows_item().is_none() || item.item_count().is_some() {
+        if shows_item().is_none() {
             return;
         }
-        let uri = item.entry().uri.clone();
-        let Ok(Some(count)) = gio::spawn_blocking(move || count_items(&uri)).await else {
+        // A cell this one replaced may have counted the folder meanwhile;
+        // the count still shows here.
+        if item.item_count().is_none() {
+            let uri = item.entry().uri.clone();
+            let Ok(Some(count)) = gio::spawn_blocking(move || count_items(&uri)).await else {
+                return;
+            };
+            item.set_item_count(count);
+        }
+        let Some(owners) = owners.upgrade() else {
             return;
         };
-        item.set_item_count(count);
         if let Some(label) = shows_item() {
-            label.set_text(&cell_text(SortColumn::Size, &item, DateStyle::Absolute));
+            let counts_items = owners.counts_items();
+            label.set_text(Some(&shown_cell_text(
+                SortColumn::Size,
+                &item,
+                DateStyle::Absolute,
+                counts_items,
+            )));
         }
     });
 }
@@ -201,6 +282,15 @@ mod tests {
         item.set_item_count(count_items(&uri).expect("a local folder"));
 
         assert_eq!(cell_text(SortColumn::Size, &item, DateStyle::Absolute), "2 items");
+        assert_eq!(
+            shown_cell_text(SortColumn::Size, &item, DateStyle::Absolute, false),
+            "",
+            "a count shows only while folders count their items"
+        );
+        assert_eq!(
+            shown_cell_text(SortColumn::Size, &item, DateStyle::Absolute, true),
+            "2 items"
+        );
         assert_eq!(permissions_text(0o040_755), "drwxr-xr-x");
     }
 }

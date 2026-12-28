@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Mounting network locations: shares on demand and Map network location.
+//! Mounting network locations: shares on demand and Map network drive.
 //!
 //! Ports `mount`, `after_connect`, `retry_list` and the `connect` operation
 //! of `v2.0.0:desktop/winspace.py`, and `verify_folder` of
@@ -22,15 +22,18 @@ use std::future::Future;
 use gio::prelude::*;
 
 use super::error::NetworkError;
-use super::prompts::{MountOutcome, MountPrompts};
+use super::prompts::{CredentialChoice, MountOutcome, MountPrompts};
 use super::sign_out::SignOutRegistry;
 use crate::entry::EntryError;
-use crate::location::{normalise, require_share, safe_label, split_location, unquote_lossy};
+use crate::location::{
+    normalise, normalise_item, parent_location, require_share, safe_label, split_location, unquote_lossy,
+    LocationError,
+};
 
 /// The label of a mapped share whose address names no folder.
-const FALLBACK_SHARE_LABEL: &str = "Network folder";
+const FALLBACK_SHARE_LABEL: &str = crate::i18n::message_id("Network folder");
 
-/// A share connected with Map network location.
+/// A share connected with Map network drive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectedShare {
     /// The canonical location of the share, verified to be a folder.
@@ -81,19 +84,47 @@ pub enum MountedReadError<E> {
 /// The [`LocationError`](crate::location::LocationError) of an invalid
 /// address, or GIO's error, for example a rejected password.
 pub async fn mount_location(prompts: &MountPrompts, uri: &str) -> Result<(), NetworkError> {
-    let uri = normalise(uri)?;
-    let mut prompted = PromptedOperation::new(prompts, &uri)?;
+    mount_location_as(prompts, uri, CredentialChoice::Known).await
+}
+
+/// [`mount_location`], signing in with the account `choice` names.
+async fn mount_location_as(
+    prompts: &MountPrompts,
+    uri: &str,
+    choice: CredentialChoice,
+) -> Result<(), NetworkError> {
+    let uri = address_to_mount(uri)?;
+    let mut prompted = PromptedOperation::new(prompts, &uri, choice)?;
     let file = gio::File::for_uri(&uri);
     let mounted = file
         .mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&prompted.operation))
         .await;
-    if let Err(error) = mounted {
-        if !error.matches(gio::IOErrorEnum::AlreadyMounted) {
-            return Err(error.into());
-        }
-    }
+    accept_mount(mounted, choice)?;
     prompted.outcome = MountOutcome::Mounted;
     Ok(())
+}
+
+/// The address that mounts the volume holding `uri`: `uri`, or, where only a
+/// listing can name it, as with a line break in a name, the nearest folder
+/// around it with an address of its own. `GVfs` looks at the folder it is
+/// asked for while it mounts a share, and refuses the share for such a name.
+fn address_to_mount(uri: &str) -> Result<String, LocationError> {
+    let uri = normalise_item(uri)?;
+    let nearest = std::iter::successors(Some(uri.clone()), |uri| parent_location(uri))
+        .find_map(|folder| normalise(&folder).ok());
+    Ok(nearest.unwrap_or(uri))
+}
+
+/// What GIO's answer to a mount means: a share that is already mounted
+/// counts as mounted, unless the user asked to sign in with a different
+/// account, which an existing connection cannot take; Windows refuses
+/// that too (its error 1219).
+fn accept_mount(mounted: Result<(), glib::Error>, choice: CredentialChoice) -> Result<(), NetworkError> {
+    match mounted {
+        Err(error) if !error.matches(gio::IOErrorEnum::AlreadyMounted) => Err(error.into()),
+        Err(_) if choice == CredentialChoice::Different => Err(NetworkError::ConnectedWithAnotherAccount),
+        Ok(()) | Err(_) => Ok(()),
+    }
 }
 
 /// Runs `read` on `uri`; when it fails because the location is not
@@ -138,9 +169,10 @@ where
     read().await.map_err(MountedReadError::Read)
 }
 
-/// Map network location: mounts the share at `address` (`\\nas\Projects`
-/// or `smb://nas/Projects`) and checks that it is a folder. Saving it in
-/// the sidebar is the caller's choice.
+/// Map network drive: mounts the share at `address` (`\\nas\Projects`
+/// or `smb://nas/Projects`), signing in with the account `choice` names,
+/// and checks that it is a folder. Saving it in the sidebar is the
+/// caller's choice.
 ///
 /// # Errors
 ///
@@ -152,6 +184,7 @@ pub async fn connect_share(
     signing_out: &SignOutRegistry,
     address: &str,
     label: &str,
+    choice: CredentialChoice,
 ) -> Result<ConnectedShare, NetworkError> {
     let uri = require_share(address)?;
     // NET-023: a server being signed out is not mounted again halfway.
@@ -159,7 +192,7 @@ pub async fn connect_share(
         return Err(NetworkError::ReconnectAfterSignOut);
     }
     let label = safe_label(label, &share_name(&uri))?;
-    mount_location(prompts, &uri).await?;
+    mount_location_as(prompts, &uri, choice).await?;
     verify_folder(&uri).await?;
     Ok(ConnectedShare { uri, label })
 }
@@ -169,12 +202,12 @@ pub async fn connect_share(
 /// (`Settings.bookmark` in `v2.0.0:desktop/core.py`).
 fn share_name(uri: &str) -> String {
     let Ok(parts) = split_location(uri) else {
-        return FALLBACK_SHARE_LABEL.to_owned();
+        return crate::i18n::gettext(FALLBACK_SHARE_LABEL);
     };
     let path = unquote_lossy(&parts.path);
     let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
     if name.is_empty() {
-        return FALLBACK_SHARE_LABEL.to_owned();
+        return crate::i18n::gettext(FALLBACK_SHARE_LABEL);
     }
     name.to_owned()
 }
@@ -206,14 +239,19 @@ pub(super) struct PromptedOperation<'a> {
 }
 
 impl<'a> PromptedOperation<'a> {
-    /// A mount operation for `uri` that `prompts` answer.
+    /// A mount operation for `uri` that `prompts` answer, signing in with
+    /// the account `choice` names.
     ///
     /// # Errors
     ///
     /// The location error of an address that is not a supported location.
-    pub(super) fn new(prompts: &'a MountPrompts, uri: &str) -> Result<Self, NetworkError> {
+    pub(super) fn new(
+        prompts: &'a MountPrompts,
+        uri: &str,
+        choice: CredentialChoice,
+    ) -> Result<Self, NetworkError> {
         Ok(Self {
-            operation: prompts.create(uri)?,
+            operation: prompts.create_with(uri, choice)?,
             prompts,
             outcome: MountOutcome::Failed,
         })

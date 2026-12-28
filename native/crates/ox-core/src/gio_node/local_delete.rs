@@ -22,21 +22,29 @@
 //!   folder the engine created, and makes each of its folders owner-only
 //!   before emptying it (a copied read-only mode must not block cleanup).
 //!   It ignores cancellation: it runs after a cancelled copy.
+//! - A deletion never leaves the drive the item is on. A mount point (a
+//!   drive, share or bind mount) is refused as the item, and a mount inside
+//!   the item stops the deletion before anything is removed when the mount
+//!   table shows it, or before the walk enters it otherwise.
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
-use gio::prelude::*;
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
+use rustix::io::Errno;
 
+use crate::safe_walk::{identity_of, mount_of, require_same_item, require_still_named, Mount};
 use crate::transfer::{
-    check_cancelled, nesting_error, Cancellation, ItemIdentity, TransferError, WriteGuard, MAX_DEPTH,
-    PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
+    check_cancelled, keep_without_modes, nesting_error, Cancellation, ItemIdentity, NodeKind, TransferError,
+    WriteGuard, MAX_DEPTH, PRIVATE_DIRECTORY_MODE, STAGING_LEVELS,
 };
 
 /// Permanently deletes the local item at `path` and everything inside it.
+/// When the caller found it to be something other than a folder (`kind`),
+/// nothing inside it is touched: a folder that has taken its place since
+/// is removed only while it is empty.
 ///
 /// # Errors
 ///
@@ -44,18 +52,125 @@ use crate::transfer::{
 /// [`TransferError::Cancelled`]; items not yet reached stay in place.
 pub(super) fn delete_tree(
     path: &Path,
+    kind: Option<NodeKind>,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
 ) -> Result<(), TransferError> {
     cancel.check()?;
-    let deletion = Deletion {
+    refuse_mounts_in(path)?;
+    let mut deletion = Deletion {
         cancel: Some(cancel),
         guard,
         max_depth: MAX_DEPTH,
         folders: FolderAccess::AsFound,
+        enter_root: kind.is_none_or(|kind| kind == NodeKind::Directory),
         root_identity: None,
+        drive: None,
     };
     deletion.delete_path(path)
+}
+
+/// The items directly in one local folder, deleted one at a time by the
+/// rules of [`delete_tree`], with the folder opened and the mount table
+/// read once for all of them: emptying a Recycle Bin of thousands of items
+/// otherwise reads the mount table once per item.
+///
+/// The mount table is only the first check: the walk still compares each
+/// item's drive with the folder's, so a mount made since is refused too.
+///
+/// Meant for items that leave the Trash for good: as the Trash backend of
+/// `GVfs` does when it empties a trashed folder, each folder inside an
+/// item is made owner-only before it is emptied, so a read-only folder
+/// the user owns does not keep the rest. A folder the user may not change
+/// still stops the deletion.
+pub(crate) struct FolderDeletion {
+    /// The folder, as given.
+    folder: PathBuf,
+    /// The folder with its links resolved, as the mount table names it.
+    resolved: Option<PathBuf>,
+    /// The pinned folder.
+    pinned: OwnedFd,
+    /// Its drive; nothing on another one is deleted.
+    drive: Mount,
+    /// The mount points when the folder was opened, if they could be read.
+    mount_points: Option<std::collections::HashSet<PathBuf>>,
+}
+
+impl FolderDeletion {
+    /// Opens the folder at the absolute `folder`.
+    ///
+    /// # Errors
+    ///
+    /// A path that is not absolute or holds `..`, and a folder that cannot
+    /// be opened.
+    pub(crate) fn open(folder: &Path) -> Result<Self, TransferError> {
+        let pinned = open_parent(folder)?;
+        let drive = mount_of(pinned.as_fd(), c"", AtFlags::EMPTY_PATH)?;
+        Ok(Self {
+            folder: folder.to_path_buf(),
+            resolved: std::fs::canonicalize(folder).ok(),
+            pinned,
+            drive,
+            mount_points: crate::sizes::mounts::read_mount_points().ok(),
+        })
+    }
+
+    /// Permanently deletes `name`, one component directly in the folder,
+    /// and everything inside it, as [`delete_tree`] deletes an item whose
+    /// kind the caller did not find.
+    ///
+    /// # Errors
+    ///
+    /// As [`delete_tree`]; a `name` that is not one component is refused.
+    pub(crate) fn delete(&self, name: &OsStr, cancel: &Cancellation) -> Result<(), TransferError> {
+        cancel.check()?;
+        let is_one_component =
+            !name.is_empty() && name != "." && name != ".." && !name.as_bytes().contains(&b'/');
+        if !is_one_component {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "Choose a file or folder to delete.",
+            )));
+        }
+        let path = self.folder.join(name);
+        if let (Some(mount_points), Some(resolved)) = (&self.mount_points, &self.resolved) {
+            let item = resolved.join(name);
+            match first_mount_in(&item, mount_points) {
+                Some(mount_point) if *mount_point == item => return Err(mount_point_refusal(&path)),
+                Some(mount_point) => {
+                    let inside = mount_point.strip_prefix(&item).unwrap_or(mount_point);
+                    return Err(mount_inside_refusal(&path.join(inside)));
+                }
+                None => {}
+            }
+        }
+        let deletion = Deletion {
+            cancel: Some(cancel),
+            guard: None,
+            max_depth: MAX_DEPTH,
+            folders: FolderAccess::MadePrivate,
+            enter_root: true,
+            root_identity: None,
+            drive: Some(self.drive),
+        };
+        deletion.delete_at(self.pinned.as_fd(), name, &path, 0, FileType::Unknown)
+    }
+
+    /// Removes the file or link `name`, one component directly in the
+    /// folder; a folder of that name is refused, never entered.
+    ///
+    /// # Errors
+    ///
+    /// The system's error, also for a folder, and for a `name` that is
+    /// not one component.
+    pub(crate) fn remove_file(&self, name: &OsStr) -> Result<(), TransferError> {
+        if name.is_empty() || name.as_bytes().contains(&b'/') {
+            return Err(TransferError::failed(crate::i18n::gettext(
+                "Choose a file or folder to delete.",
+            )));
+        }
+        fs::unlinkat(self.pinned.as_fd(), name, AtFlags::empty())?;
+        Ok(())
+    }
 }
 
 /// Removes the staging tree at `path`, which the engine created. With
@@ -67,13 +182,15 @@ pub(super) fn delete_tree(
 /// The first item that cannot be removed, or a staging name that now leads
 /// to another item; the rest stays for the caller to report.
 pub(super) fn delete_staging(path: &Path, created: Option<ItemIdentity>) -> Result<(), TransferError> {
-    let deletion = Deletion {
+    let mut deletion = Deletion {
         cancel: None,
         guard: None,
         // The staging folder and its payload add two levels to the tree.
         max_depth: MAX_DEPTH + STAGING_LEVELS,
         folders: FolderAccess::MadePrivate,
+        enter_root: true,
         root_identity: created,
+        drive: None,
     };
     deletion.delete_path(path)
 }
@@ -93,10 +210,12 @@ fn open_parent(path: &Path) -> Result<OwnedFd, TransferError> {
     }
     let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
     fs::open(path, flags, Mode::empty()).map_err(|errno| {
-        TransferError::failed(format!(
-            "The folder {} could not be opened for deletion. {}",
-            path.display(),
-            std::io::Error::from(errno)
+        TransferError::failed(crate::i18n::format_message(
+            "The folder {path} could not be opened for deletion. {error}",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &std::io::Error::from(errno).to_string()),
+            ],
         ))
     })
 }
@@ -121,13 +240,18 @@ struct Deletion<'a> {
     max_depth: usize,
     /// Whether folders are made owner-only before they are emptied.
     folders: FolderAccess,
+    /// Whether the deleted item may be entered when it is a folder.
+    enter_root: bool,
     /// The identity the deleted item itself must have, when known.
     root_identity: Option<ItemIdentity>,
+    /// The mount of the folder that holds the item, once it is opened;
+    /// nothing on another mount is deleted.
+    drive: Option<Mount>,
 }
 
 impl Deletion<'_> {
     /// Deletes the item at the absolute `path`.
-    fn delete_path(&self, path: &Path) -> Result<(), TransferError> {
+    fn delete_path(&mut self, path: &Path) -> Result<(), TransferError> {
         let parent = path.parent().ok_or_else(|| {
             TransferError::failed(crate::i18n::gettext("Filesystem roots cannot be deleted."))
         })?;
@@ -135,32 +259,55 @@ impl Deletion<'_> {
             TransferError::failed(crate::i18n::gettext("Choose a file or folder to delete."))
         })?;
         let parent_folder = open_parent(parent)?;
-        self.delete_at(parent_folder.as_fd(), name, path, 0)
+        self.drive = Some(mount_of(parent_folder.as_fd(), c"", AtFlags::EMPTY_PATH)?);
+        self.delete_at(parent_folder.as_fd(), name, path, 0, FileType::Unknown)
     }
 
     /// Deletes `name` inside the pinned folder `parent`; `path` is its full
-    /// path, used only for the write guard.
+    /// path, used only for the write guard. `listed` is what the folder's
+    /// listing said it is.
     fn delete_at(
         &self,
         parent: BorrowedFd<'_>,
         name: &OsStr,
         path: &Path,
         depth: usize,
+        listed: FileType,
     ) -> Result<(), TransferError> {
         check_cancelled(self.cancel)?;
         if depth > self.max_depth {
             return Err(nesting_error());
         }
         if let Some(guard) = self.guard {
-            guard(gio::File::for_path(path).uri().as_str())?;
+            guard(&super::local_tree::uri_of(path))?;
+        }
+        // A file or link inside the item goes in one step. unlinkat never
+        // removes a folder, so one that took the name since is found out
+        // here and treated as the folder it is.
+        if depth > 0 && !matches!(listed, FileType::Directory | FileType::Unknown) {
+            check_cancelled(self.cancel)?;
+            match fs::unlinkat(parent, name, AtFlags::empty()) {
+                Err(Errno::ISDIR | Errno::PERM) => {}
+                removed => return Ok(removed?),
+            }
         }
         let seen = fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
         if depth == 0 {
             // XFER-002: cleanup refuses a folder moved in under the staging
             // name; only the folder the engine created is removed.
             self.require_root_identity(&seen)?;
+            // A file can be a mount point too (a bind mount of a file).
+            self.require_same_drive(parent, name, path, depth)?;
         }
         if FileType::from_raw_mode(seen.st_mode) == FileType::Directory {
+            if depth == 0 && !self.enter_root {
+                // The caller found no folder here and checked nothing
+                // inside it: a folder that took its place goes only while
+                // it is empty.
+                check_cancelled(self.cancel)?;
+                fs::unlinkat(parent, name, AtFlags::REMOVEDIR)?;
+                return Ok(());
+            }
             return self.delete_folder(parent, name, path, &seen, depth);
         }
         // unlinkat removes a link itself. If the name raced into a folder,
@@ -186,27 +333,76 @@ impl Deletion<'_> {
         // XFER-015: the name was swapped for another folder between the
         // `lstat` and the open; stop before touching anything inside it.
         require_same_item(seen, &opened)?;
+        // A drive mounted on this folder (also one mounted after the mount
+        // table was read): the descriptor is on that drive, so stop before
+        // reading anything inside it.
+        self.require_drive(mount_of(folder.as_fd(), c"", AtFlags::EMPTY_PATH)?, path, depth)?;
         if self.folders == FolderAccess::MadePrivate {
             // Through the pinned descriptor, so the mode lands on this folder.
-            fs::fchmod(&folder, Mode::from_raw_mode(PRIVATE_DIRECTORY_MODE))?;
+            // A file system without Unix modes (a FAT stick) refuses, and
+            // the engine's own folder there is emptied as it is.
+            let changed = fs::fchmod(&folder, Mode::from_raw_mode(PRIVATE_DIRECTORY_MODE));
+            keep_without_modes(changed.map_err(std::io::Error::from), || Ok(opened.st_uid))?;
         }
+        // Collect all child names and drop the directory stream before
+        // unlinking anything: removing entries mid-iteration shifts directory
+        // cursors on filesystems such as Linux `ntfs3`, skipping entries and
+        // failing `rmdir` with `ENOTEMPTY`.
+        let mut child_names = Vec::new();
         for entry in Dir::read_from(&folder)? {
             check_cancelled(self.cancel)?;
             let entry = entry?;
-            let child_name = OsStr::from_bytes(entry.file_name().to_bytes());
-            if child_name == "." || child_name == ".." {
+            let child_name = entry.file_name();
+            if child_name == c"." || child_name == c".." {
                 continue;
             }
+            child_names.push((child_name.to_owned(), entry.file_type()));
+        }
+        for (listed, kind) in child_names {
+            check_cancelled(self.cancel)?;
+            let child_name = OsStr::from_bytes(listed.as_bytes());
             // Stop if the folder's name was swapped after opening. All I/O
             // still goes through its descriptor, so even a swap after this
             // check cannot redirect the next item's deletion.
             require_still_named(parent, name, &opened)?;
-            self.delete_at(folder.as_fd(), child_name, &path.join(child_name), depth + 1)?;
+            self.delete_at(
+                folder.as_fd(),
+                child_name,
+                &path.join(child_name),
+                depth + 1,
+                kind,
+            )?;
         }
         check_cancelled(self.cancel)?;
         require_still_named(parent, name, &opened)?;
         fs::unlinkat(parent, name, AtFlags::REMOVEDIR)?;
         Ok(())
+    }
+
+    /// Refuses to go on when `name` in `parent` is on another mount than
+    /// the folder that holds the deleted item: it is a mount point.
+    fn require_same_drive(
+        &self,
+        parent: BorrowedFd<'_>,
+        name: &OsStr,
+        path: &Path,
+        depth: usize,
+    ) -> Result<(), TransferError> {
+        let mount = mount_of(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        self.require_drive(mount, path, depth)
+    }
+
+    /// Refuses `mount`, the mount of the item at `path`, unless it is the
+    /// drive the deletion started on.
+    fn require_drive(&self, mount: Mount, path: &Path, depth: usize) -> Result<(), TransferError> {
+        match self.drive {
+            Some(drive) if !drive.is_same_as(mount) => Err(if depth == 0 {
+                mount_point_refusal(path)
+            } else {
+                contained_mount_refusal(path)
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// Refuses an item other than the one the engine recorded, for example
@@ -222,31 +418,76 @@ impl Deletion<'_> {
     }
 }
 
-/// The device and inode `stat` describes.
-fn identity_of(stat: &Stat) -> ItemIdentity {
-    ItemIdentity {
-        device: stat.st_dev,
-        inode: stat.st_ino,
+/// Refuses to delete the item at `path` when the mount table shows that it
+/// is a mount point or that something is mounted inside it. Nothing has
+/// been deleted yet. When the mount table cannot be read, the walk's own
+/// checks still keep the deletion on its drive.
+fn refuse_mounts_in(path: &Path) -> Result<(), TransferError> {
+    let Ok(mount_points) = crate::sizes::mounts::read_mount_points() else {
+        return Ok(());
+    };
+    let Some(item) = resolved_item_path(path) else {
+        return Ok(());
+    };
+    match first_mount_in(&item, &mount_points) {
+        Some(mount_point) if *mount_point == item => Err(mount_point_refusal(path)),
+        Some(mount_point) => {
+            let inside = mount_point.strip_prefix(&item).unwrap_or(mount_point);
+            Err(mount_inside_refusal(&path.join(inside)))
+        }
+        None => Ok(()),
     }
 }
 
-/// Refuses to continue when `name` in `parent` no longer leads to the
-/// folder that was `opened`.
-fn require_still_named(parent: BorrowedFd<'_>, name: &OsStr, opened: &Stat) -> Result<(), TransferError> {
-    let current = fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
-    require_same_item(opened, &current)
+/// `path` with the symbolic links of its folder resolved, as the mount
+/// table names mount points. The item itself is not followed: a link is
+/// deleted as a link.
+fn resolved_item_path(path: &Path) -> Option<PathBuf> {
+    let folder = std::fs::canonicalize(path.parent()?).ok()?;
+    Some(folder.join(path.file_name()?))
 }
 
-/// Refuses to continue when a name no longer leads to the folder that was
-/// opened: the tree changed during the deletion.
-fn require_same_item(expected: &Stat, actual: &Stat) -> Result<(), TransferError> {
-    if identity_of(expected) != identity_of(actual) {
-        return Err(TransferError::failed(crate::i18n::gettext(
-            "The folder changed during deletion. Remaining items were left in place.",
-        )));
-    }
-    Ok(())
+/// The mount point that is `item` itself, or else the first one inside it
+/// in path order.
+fn first_mount_in<'m>(
+    item: &Path,
+    mount_points: impl IntoIterator<Item = &'m PathBuf>,
+) -> Option<&'m PathBuf> {
+    mount_points
+        .into_iter()
+        .filter(|mount_point| mount_point.starts_with(item))
+        .min()
 }
+
+/// The refusal to delete an item because the mount table shows a mount
+/// at `path` inside it, before anything was deleted.
+fn mount_inside_refusal(path: &Path) -> TransferError {
+    TransferError::failed(crate::i18n::format_message(
+        "A drive or share is mounted at {path}, inside the item being deleted. Nothing was \
+         deleted. Unmount it first.",
+        &[("path", &path.display().to_string())],
+    ))
+}
+
+/// The refusal to delete a mount point.
+fn mount_point_refusal(path: &Path) -> TransferError {
+    TransferError::failed(crate::i18n::format_message(
+        "{path} is where a drive or share is mounted, so it was not deleted. Unmount it first.",
+        &[("path", &path.display().to_string())],
+    ))
+}
+
+/// The refusal to enter the mount point at `path` inside the deleted item.
+fn contained_mount_refusal(path: &Path) -> TransferError {
+    TransferError::failed(crate::i18n::format_message(
+        "A drive or share is mounted at {path}. Deleting never goes into another drive, so it \
+         stopped there. Unmount it first.",
+        &[("path", &path.display().to_string())],
+    ))
+}
+
+#[cfg(test)]
+mod mount_tests;
 
 #[cfg(test)]
 mod tests {
@@ -277,5 +518,74 @@ mod tests {
         let opened = open_parent(root.path());
 
         assert!(opened.is_ok(), "{:?}", opened.err());
+    }
+
+    /// A folder that took the place of an item the caller found to be a
+    /// file is never emptied: the caller checked nothing inside it.
+    ///
+    /// parity: XFER-015, XFER-020
+    #[test]
+    fn a_folder_found_as_a_file_is_removed_only_while_empty() {
+        let root = temporary_folder();
+        let full = root.path().join("full");
+        std::fs::create_dir(&full).expect("create the folder");
+        std::fs::write(full.join("kept"), b"kept").expect("write");
+        let empty = root.path().join("empty");
+        std::fs::create_dir(&empty).expect("create the folder");
+
+        let full_deleted = delete_tree(&full, Some(NodeKind::File), &Cancellation::new(), None);
+        let empty_deleted = delete_tree(&empty, Some(NodeKind::File), &Cancellation::new(), None);
+
+        assert!(full_deleted.is_err());
+        assert_eq!(std::fs::read(full.join("kept")).expect("read"), b"kept");
+        assert_eq!(empty_deleted, Ok(()));
+        assert!(!empty.exists());
+    }
+
+    /// parity: XFER-015
+    #[test]
+    fn a_folder_listing_is_closed_before_its_items_are_deleted() {
+        use std::os::unix::fs::MetadataExt;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let root = temporary_folder();
+        let folder = root.path().join("many");
+        std::fs::create_dir(&folder).expect("create the folder");
+        for index in 0..100 {
+            std::fs::write(folder.join(format!("item-{index:03}")), b"data").expect("write item");
+        }
+        let target_meta = std::fs::metadata(&folder).expect("stat the folder");
+        let target_id = (target_meta.dev(), target_meta.ino());
+        let observed_fds = Arc::new(AtomicUsize::new(0));
+        let recording = Arc::clone(&observed_fds);
+        let guard = move |uri: &str| {
+            if uri.contains("/item-") && recording.load(Ordering::Relaxed) == 0 {
+                if let Ok(descriptors) = std::fs::read_dir("/proc/self/fd") {
+                    let count = descriptors
+                        .flatten()
+                        .filter(|descriptor| {
+                            std::fs::read_link(descriptor.path())
+                                .and_then(std::fs::metadata)
+                                .is_ok_and(|open| (open.dev(), open.ino()) == target_id)
+                        })
+                        .count();
+                    recording.store(count, Ordering::Relaxed);
+                }
+            }
+            Ok(())
+        };
+
+        let result = delete_tree(&folder, None, &Cancellation::new(), Some(&guard));
+
+        assert_eq!(result, Ok(()));
+        assert!(!folder.exists());
+        if std::fs::read_dir("/proc/self/fd").is_ok() {
+            assert_eq!(
+                observed_fds.load(Ordering::Relaxed),
+                1,
+                "only the pinned folder descriptor should remain open while deleting children"
+            );
+        }
     }
 }

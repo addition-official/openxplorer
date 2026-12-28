@@ -6,30 +6,31 @@ use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 
+use gtk::gio;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gio, glib};
 
 use ox_core::settings::{PreferencesUpdate, Settings};
 
-use crate::integration::{installed_application, Tool};
+use crate::integration::Tool;
 use crate::locations::Page;
 use crate::test_support::harness::{application, wait_for, wait_until, Fixture, TestWindow, STANDARD_NAMES};
 use crate::window::session::{Tab, TabPlacement};
 use crate::window::tests::file_ops_support::{open_dialog, select_names};
+use crate::window::tests::support::install_test_application;
 
 fn can_go_back(test: &TestWindow) -> bool {
     let session = test.window.imp().session.borrow();
     session.active().is_some_and(|tab| tab.history.can_go_back())
 }
 
-/// A command that fails says why in the toast instead of failing
-/// silently: here Enter on an address that does not exist, which leaves
-/// the tab where it was.
+/// A command that fails says why instead of failing silently: here Enter
+/// on an address that does not exist, which File Explorer answers with a
+/// message box naming it, and which leaves the tab where it was.
 ///
 /// parity: CMD-018
 #[gtk::test]
-fn a_failing_command_says_why_in_the_toast() {
+fn a_failing_command_says_why() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let missing = fixture.path("Missing folder");
@@ -37,7 +38,10 @@ fn a_failing_command_says_why_in_the_toast() {
     test.window
         .submit_address(missing.to_str().expect("fixture paths are UTF-8"));
 
-    wait_until("the toast", || !test.window.shown_message().is_empty());
+    let message_box = super::file_ops_support::open_dialog(&test);
+    let says = message_box.message_text();
+    message_box.press("OK");
+    assert!(says.contains("Missing folder"), "{says}");
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
     assert!(test.context.recorded_launches().is_empty());
 }
@@ -325,43 +329,48 @@ fn open_in_new_tab_opens_the_folder_in_a_tab_in_front() {
 }
 
 /// Enter on several items opens each: folders in background tabs and
-/// files in their applications; more than five are asked about first.
+/// files in their applications; more than 15 are asked about first, as
+/// Windows Explorer asks above its `MultipleInvokePromptMinimum` of 15,
+/// and 15 are not.
 ///
 /// parity: OPEN-003
 #[gtk::test]
 fn enter_on_several_items_opens_each_and_asks_for_many() {
     let fixture = Fixture::standard();
-    for name in ["A", "B", "C"] {
-        fs::write(fixture.path(name), "").expect("fixture file");
+    let files: Vec<String> = (1..=15).map(|number| format!("File {number:02}.txt")).collect();
+    for name in &files {
+        fixture.write(name);
     }
     let test = TestWindow::open(&fixture.uri());
 
-    select_names(&test, &["Documents", "Notes 2.txt", "Résumé.txt"]);
+    let mut fifteen: Vec<&str> = files[..14].iter().map(String::as_str).collect();
+    fifteen.push("Documents");
+    select_names(&test, &fifteen);
     // Enter on the focused row is the column view's activate signal.
     let column_view = test.window.folder_pane().details().column_view();
-    column_view.emit_by_name::<()>("activate", &[&test.position_of("Notes 2.txt")]);
-    wait_until("both files to open", || {
-        test.context.recorded_launches().len() == 2
+    column_view.emit_by_name::<()>("activate", &[&test.position_of("File 01.txt")]);
+    wait_until("the 14 files to open", || {
+        test.context.recorded_launches().len() == 14
     });
 
     assert_eq!(tab_uris(&test), [fixture.uri(), fixture.uri_of("Documents")]);
     assert_eq!(test.window.current_uri(), Some(fixture.uri()), "the tab stays");
-    select_names(
-        &test,
-        &["Notes 2.txt", "Notes 10.txt", "Résumé.txt", "A", "B", "C"],
-    );
+    let mut sixteen: Vec<&str> = files.iter().map(String::as_str).collect();
+    sixteen.push("Notes 2.txt");
+    select_names(&test, &sixteen);
     test.activate("open", None);
     let dialog = open_dialog(&test);
-    assert_eq!(dialog.message_text(), "Are you sure you want to open 6 items?");
+    assert_eq!(dialog.message_text(), "Are you sure you want to open 16 items?");
     dialog.press("Cancel");
     wait_for(std::time::Duration::from_millis(200));
-    assert_eq!(test.context.recorded_launches().len(), 2, "nothing more opened");
+    assert_eq!(test.context.recorded_launches().len(), 14, "nothing more opened");
 }
 
-/// An executable script opens in its application; with "Ask whether to
-/// run programs and scripts" on, opening it asks first: Open opens it
-/// without running it, Cancel does nothing and Run runs it. An executable
-/// text file is not a program and opens without asking.
+/// An executable script opens in its application; with "Running
+/// programs and scripts" on, opening it asks first: Open opens it
+/// without running it, Cancel does nothing and Run runs it. A binary asks
+/// with the setting off too, as no application opens one (#484). An
+/// executable text file is not a program and opens without asking.
 ///
 /// parity: OPEN-008
 #[gtk::test]
@@ -372,6 +381,9 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     let script = fixture.path("tidy.sh");
     fs::write(&script, "#!/bin/sh\ntouch ran\n").expect("fixture script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let tool = fixture.path("tool");
+    fs::copy("/usr/bin/true", &tool).expect("the test system has true");
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).expect("executable");
     let test = TestWindow::open(&fixture.uri());
     test.context.record_runs();
 
@@ -379,6 +391,16 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     wait_until("the script to open", || {
         test.context.recorded_launches().len() == 1
     });
+
+    test.window.activate_item(test.position_of("tool"));
+    let dialog = open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Run this program?");
+    assert_eq!(dialog.button_labels(), ["Cancel", "Open", "Run"]);
+    dialog.press("Run");
+    wait_until("the binary to run", || !test.context.recorded_runs().is_empty());
+    assert_eq!(test.context.recorded_runs(), [fixture.uri_of("tool")]);
+    assert_eq!(test.context.recorded_launches().len(), 1, "Run does not open it");
+    test.context.record_runs();
 
     let update = PreferencesUpdate {
         ask_to_run_programs: Some(true),
@@ -499,7 +521,7 @@ fn compare_files_hands_two_files_to_the_comparison_tool() {
     let test = TestWindow::open(&fixture.uri());
     select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
 
-    install_test_application("org.gnome.Meld.desktop");
+    let _meld = install_test_application("org.gnome.Meld.desktop");
 
     test.activate("compare-files", None);
 
@@ -522,53 +544,75 @@ fn ctrl_shift_f_opens_the_search_tool_at_the_folder() {
     let test = TestWindow::open(&fixture.uri());
     let keys = application().accels_for_action("win.search-tool");
     assert_eq!(keys, ["<Shift><Control>f"]);
-    install_test_application("org.kde.kfind.desktop");
+    let _kfind = install_test_application("org.kde.kfind.desktop");
 
     test.activate("search-tool", None);
 
     assert_eq!(test.context.recorded_launches(), [fixture.uri()]);
 }
 
-/// When no application opens a file's type, "Could not open the item"
-/// offers to find one in Software, while Software is installed.
+/// When no application opens a file's type, opening it shows the app
+/// chooser, as Windows does ("Select an app to open this .blend file"),
+/// rather than a message to read and close; nothing opens until an app is
+/// chosen. While Software is installed, the chooser's "Find an app in
+/// Software" searches Software for the type, as Windows' link to the
+/// Microsoft Store does.
 ///
 /// parity: OPEN-010
 #[gtk::test]
-fn a_file_without_an_application_offers_a_search_in_software() {
+fn a_file_without_an_application_opens_the_app_chooser() {
     let fixture = Fixture::standard();
+    fs::write(fixture.path("scene.blend"), b"BLENDER-v300 synthetic test data\n").expect("a fixture file");
     let test = TestWindow::open(&fixture.uri());
-    let mut entry = crate::test_support::file_entry("scene.blend");
-    entry.content_type = Some("application/x-blender".to_owned());
-    let reason = ox_core::integration::OpenError::NoApplication.to_string();
-    install_test_application("org.gnome.Software.desktop");
+    let _software = install_test_application("org.gnome.Software.desktop");
     let software = FakeSoftware::start();
+    // An app that is not registered for the type, listed under More apps.
+    let applications = gtk::glib::user_data_dir().join("applications");
+    let viewer = applications.join("io.winspace.AnyBlendViewer.desktop");
+    fs::write(
+        &viewer,
+        "[Desktop Entry]\nType=Application\nName=Any Viewer\nExec=true %F\n",
+    )
+    .expect("the private data folder");
+    wait_until("GIO to read the entry", || {
+        crate::integration::installed_application("io.winspace.AnyBlendViewer.desktop").is_some()
+    });
+    let open_with = || {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|toplevel| toplevel.downcast::<crate::integration::OpenWithDialog>().ok())
+            .find(WidgetExt::is_visible)
+    };
 
-    test.window.report_open_failure(&reason, &entry);
+    test.window.activate_item(test.position_of("scene.blend"));
 
-    let dialog = open_dialog(&test);
-    assert_eq!(dialog.message_text(), reason);
-    dialog.press("Find an app in Software");
+    wait_until("the app chooser", || {
+        open_with().is_some_and(|dialog| dialog.is_listed())
+    });
+    let dialog = open_with().expect("the chooser is open");
+    assert_eq!(dialog.heading_text(), "Select an app to open this .blend file");
+    assert!(
+        dialog.shows_more_apps(),
+        "with no suggested app, every installed app is listed at once"
+    );
+    wait_until("the keyboard in the list", || {
+        dialog.is_listed() && dialog.focused_name().is_some()
+    });
+    // As in Windows, no app is chosen for the user: Just once and Always
+    // wait for one.
+    assert_eq!(dialog.chosen(), None, "nothing preselected");
+    assert_eq!(dialog.controls_state(), (true, false, false));
+    assert!(
+        test.window.dialog_layer().shown().is_none(),
+        "no message to close first"
+    );
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    dialog.click_find_in_software();
     wait_until("Software to be asked", || !software.calls.borrow().is_empty());
     let search = ("search".to_owned(), vec!["application/x-blender".to_owned()]);
     assert_eq!(*software.calls.borrow(), [search]);
-}
-
-/// Adds a desktop entry `desktop_id` to the private data folder the tests
-/// run with (native/tools/check.py), so a tool is installed whatever the
-/// host has, and waits until GIO lists it.
-fn install_test_application(desktop_id: &str) {
-    let data = glib::user_data_dir();
-    assert!(
-        data.starts_with(std::env::temp_dir()),
-        "tests add applications only to a private data folder"
-    );
-    let folder = data.join("applications");
-    fs::create_dir_all(&folder).expect("the data folder is writable");
-    let entry = "[Desktop Entry]\nType=Application\nName=Test tool\nExec=true %U\nNoDisplay=true\n";
-    fs::write(folder.join(desktop_id), entry).expect("the data folder is writable");
-    wait_until("GIO to list the application", || {
-        installed_application(desktop_id).is_some()
-    });
+    dialog.close();
+    fs::remove_file(viewer).expect("the fixture entry");
 }
 
 /// An action and its string parameters.
@@ -670,4 +714,79 @@ fn show_target_selects_a_links_target_and_explains_a_missing_one() {
     wait_until("the target to be selected", || {
         test.selected_names() == ["plan.txt"]
     });
+}
+
+/// A folder and a file whose names are not UTF-8 or hold a line break, as
+/// an old ZIP or disk brings them, open from the list like any other, and
+/// the folder is still the tab's once the window is read back.
+///
+/// parity: OPS-035, NAV-037
+#[gtk::test]
+fn a_folder_and_files_with_unreadable_names_open() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = Fixture::standard();
+    let folder = fixture.path("x").with_file_name(OsStr::from_bytes(b"Fold\xe9r"));
+    fs::create_dir(&folder).expect("fixture subfolder");
+    let files = [&b"l\xe9tter.txt"[..], b"two\nlines.txt"].map(|name| folder.join(OsStr::from_bytes(name)));
+    for file in &files {
+        fs::write(file, b"text").expect("a file");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    let uri = ox_core::location::file_uri(&folder);
+    let position = (0..test.window.folder_model().n_items())
+        .find(|position| {
+            let name = test.window.folder_model().name_at(*position);
+            name.is_some_and(|name| name.starts_with("Fold") && name != "Folder")
+        })
+        .expect("the folder is listed");
+
+    test.window.activate_item(position);
+    wait_until("the folder to open", || {
+        test.window.current_uri().as_ref() == Some(&uri) && !test.window.is_loading()
+    });
+    assert_eq!(test.window.load_error(), None);
+    assert_eq!(test.names().len(), 2);
+    for position in 0..2 {
+        test.window.activate_item(position);
+        wait_until("the file to open", || {
+            test.context.recorded_launches().len() == position as usize + 1
+        });
+    }
+    let mut opened = test.context.recorded_launches();
+    opened.sort();
+    let mut expected = files.map(|file| ox_core::location::file_uri(&file));
+    expected.sort();
+    assert_eq!(opened, expected);
+
+    // The address as the address bar gives it for editing leads back here,
+    // also with a line break in the name.
+    let lines = fixture.path("two\nlines");
+    fs::create_dir(&lines).expect("a folder");
+    for uri in [&uri, &ox_core::location::file_uri(&lines)] {
+        test.window.navigate_or_report(uri);
+        wait_until("the folder", || test.window.current_uri().as_ref() == Some(uri));
+        test.activate("location", None);
+        let entry = crate::test_support::harness::descendants::<gtk::Text>(test.window.address_bar())
+            .into_iter()
+            .find(gtk::prelude::WidgetExt::is_mapped)
+            .expect("the address to edit");
+        let shown = entry.text();
+        assert_eq!(test.window.resolve_address(&shown).as_ref(), Ok(uri), "{shown}");
+        test.window.finish_address();
+    }
+    test.window.navigate_or_report(&uri);
+    wait_until("the first folder again", || {
+        test.window.current_uri().as_ref() == Some(&uri) && !test.window.is_loading()
+    });
+    // A name typed in the address bar is one in this folder.
+    let child = folder.join("child");
+    fs::create_dir(&child).expect("a folder in it");
+    let typed = test.window.resolve_relative("child");
+    assert_eq!(typed, Ok(ox_core::location::file_uri(&child)));
+
+    let kept =
+        ox_core::session::TabSnapshot::from_json(&serde_json::json!({ "uri": uri, "selection": expected }));
+    assert_eq!(kept.map(|tab| tab.uri), Ok(uri));
 }

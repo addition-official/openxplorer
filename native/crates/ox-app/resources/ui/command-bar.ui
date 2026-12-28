@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The command bar (section.commandbar in v2.0.0:desktop/ui/index.html): the
-     file commands, then at the right the appearance toggle, Settings and
-     the Details toggle (src/window/command_bar/mod.rs). The gaps are CSS
-     border-spacing, which narrow windows shrink. -->
+     file commands, then at the right Update while a release waits
+     (unless Settings › About turns it off), the
+     hidden appearance toggle, Settings and the Details toggle
+     (src/window/command_bar.rs). The gaps are CSS border-spacing, which
+     narrow windows shrink. -->
 <interface>
   <requires lib="gtk" version="4.14"/>
   <template class="OxCommandBar" parent="GtkBox">
@@ -15,19 +17,46 @@
     </accessibility>
     <child>
       <!-- New, Cut to Move to Trash, Sort, View and More options, added
-           from the tables in Rust. They scroll without a scroll bar, so
-           the window can be narrower than all the commands (the web bar
-           clips them); the buttons after them stay at the right. -->
-      <object class="GtkScrolledWindow">
-        <property name="hscrollbar-policy">external</property>
-        <property name="vscrollbar-policy">never</property>
-        <property name="propagate-natural-width">true</property>
+           from the tables in Rust. The commands that do not fit move
+           into More options (src/window/command_bar/overflow.rs), so the
+           window can be narrower than all the commands; the buttons
+           after them stay at the right. -->
+      <object class="GtkBox" id="file_commands">
         <property name="hexpand">true</property>
+        <style>
+          <class name="command-group"/>
+        </style>
+      </object>
+    </child>
+    <child>
+      <!-- Update: shown, unless Settings › About › "Show the Update
+           button in the command bar" is off, while a newer release is available
+           ("Update") or an installed one waits for a restart
+           ("Restart"); it opens Software updates. -->
+      <object class="GtkButton" id="update_button">
+        <property name="valign">center</property>
+        <property name="visible">false</property>
+        <style>
+          <class name="command"/>
+          <class name="text-command"/>
+          <class name="update-command"/>
+        </style>
         <property name="child">
-          <object class="GtkBox" id="file_commands">
-            <style>
-              <class name="command-group"/>
-            </style>
+          <object class="GtkBox">
+            <property name="spacing">7</property>
+            <child>
+              <object class="GtkImage" id="update_glyph">
+                <property name="halign">center</property>
+                <property name="valign">center</property>
+                <property name="accessible-role">presentation</property>
+                <style>
+                  <class name="glyph"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="update_label"/>
+            </child>
           </object>
         </property>
       </object>
@@ -86,6 +115,11 @@
           <class name="text-command"/>
           <class name="details-toggle"/>
         </style>
+        <!-- GTK names a button after a label only when the label is its
+             child; this one's label sits in a box beside the glyph. -->
+        <accessibility>
+          <property name="label" translatable="yes" context="details pane">Details</property>
+        </accessibility>
         <property name="child">
           <object class="GtkBox">
             <property name="spacing">9</property>
@@ -101,7 +135,7 @@
             </child>
             <child>
               <object class="GtkLabel" id="i18n_1">
-                <property name="label" translatable="yes">Details</property>
+                <property name="label" translatable="yes" context="details pane">Details</property>
               </object>
             </child>
           </object>

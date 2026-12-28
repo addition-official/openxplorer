@@ -9,16 +9,19 @@
 //! `deviceRoot`, `breadcrumbSegments`, `networkLocation`, `sameLocation`,
 //! `writableLocation`, `readonlyLocation`, `titleFor`).
 //!
-//! Folder locations are always absolute URIs: `file://`, `smb://`, or a
-//! connected device (`mtp://`, `gphoto2://`, `afc://`). Their canonical
-//! form is byte-for-byte what the Python app produces, because both apps
-//! share `~/.config/winspace/settings.json` and compare URIs as strings.
+//! Folder locations are always absolute URIs: `file://`, `smb://`, another
+//! network protocol (`sftp://`, ...), an online-account drive
+//! (`google-drive://`, `onedrive://`) or a connected device (`mtp://`,
+//! `gphoto2://`, `afc://`). Their canonical form is byte-for-byte what the
+//! Python app produces, because both apps share
+//! `~/.config/winspace/settings.json` and compare URIs as strings.
 //!
 //! Besides folders, the window can show the places in [`VirtualPlace`]:
 //!
 //! | Place | URI | Title |
 //! |---|---|---|
 //! | Home page | [`HOME_URI`] (`ox:home`) | Home |
+//! | Gallery | [`GALLERY_URI`] (`ox:gallery`) | Gallery |
 //! | This PC | [`PC_URI`] (`ox:pc`) | This PC |
 //! | Settings page | [`SETTINGS_URI`] (`ox:settings`) | Settings |
 //! | Network | [`NETWORK_URI`] (`network:///`) | Network |
@@ -39,31 +42,53 @@
 //! | `device_uri` | GIO's device URIs with bracketed bus identifiers |
 //! | `normalise` | One canonical URI for a typed or stored address |
 //! | `virtual_place` | The app's pages and GIO's virtual folders |
+//! | `archive_location` | Folders and files inside a ZIP (`ox-zip:`) |
 //! | `names` | File names, "Keep both" names and sidebar labels |
 //! | `display` | Titles, address bar text, breadcrumbs and Up |
 //! | `classify` | Writable, snapshot and network folders, SMB share roots |
+//! | `cloud_names` | The names of Google Drive folders, whose addresses hold IDs |
+//! | `typed` | Quotes and environment variables in typed addresses |
 
+mod archive_location;
 mod classify;
+mod cloud_names;
 mod device_uri;
 mod display;
+mod drive_letters;
 mod names;
 mod normalise;
 mod parts;
 mod text;
+mod typed;
 mod virtual_place;
 
-pub(crate) use text::{decode_uri_component, python_strip, unquote_lossy};
-
-pub use classify::{is_network_filesystem, is_smb_share_root};
-pub use display::{crumb_divider, device_root, parent_location, same_location, DeviceLabel, LocationContext};
-pub use names::{new_copy_name, safe_label, validate_name, ItemKind, MAX_LABEL_CHARS};
-pub use normalise::{
-    file_uri, is_smb_server, normalise, normalise_location, require_item_uri, require_share, without_user,
+pub(crate) use text::{
+    decode_uri_component, has_control_character, python_strip, quote_component, quote_path,
+    unquote_without_controls,
 };
-pub use parts::{canonical_remote_scheme, split_location, LocationKind, LocationParts, REMOTE_SCHEMES};
+
+pub use archive_location::{is_archive_location, ArchiveLocation, ARCHIVE_SCHEME};
+pub use classify::{is_network_filesystem, is_smb_share_root, smb_share_of};
+pub use cloud_names::{names_items_by_id, remember_cloud_name, unnamed_cloud_folders};
+pub use display::{crumb_divider, device_root, parent_location, same_location, DeviceLabel, LocationContext};
+pub use drive_letters::{mapped_drive_location, without_drive_letter};
+pub use names::{
+    ends_like_windows_drops, fitted_name, has_windows_forbidden_character, is_reserved_device_name,
+    kept_both_name, name_with_copy_marker, new_copy_name, safe_label, validate_name, ItemKind,
+    MAX_LABEL_CHARS, WINDOWS_FORBIDDEN_CHARACTERS,
+};
+pub use normalise::{
+    field_text, file_uri, is_smb_server, normalise, normalise_item, normalise_kept, normalise_location,
+    normalise_shown, require_item_uri, require_share, typed_local_path, without_user,
+};
+pub use parts::{
+    canonical_remote_scheme, split_location, LocationKind, LocationParts, CLOUD_SCHEMES, REMOTE_SCHEMES,
+};
+pub use text::{breaks_a_line, unquote_lossy, without_line_breaks};
+pub use typed::{environment_variable, typed_address};
 pub use virtual_place::{
-    is_virtual_location, normalise_navigation, VirtualPlace, HOME_URI, NETWORK_URI, PC_URI,
-    RECENT_LOCATIONS_URI, RECENT_URI, SETTINGS_URI, TRASH_URI,
+    is_virtual_location, normalise_navigation, settings_page_keys, settings_page_uri, VirtualPlace,
+    GALLERY_URI, HOME_URI, NETWORK_URI, PC_URI, RECENT_LOCATIONS_URI, RECENT_URI, SETTINGS_URI, TRASH_URI,
 };
 
 /// A user-facing validation error. Its `Display` text is the message,
@@ -143,11 +168,20 @@ pub fn is_remote_location(uri: &str) -> bool {
     location_kind(uri) == LocationKind::Remote
 }
 
-/// True for any server location: SMB or another network protocol. Such
-/// locations are listed under Network, get the network icon and have no
-/// Recycle Bin.
+/// True for Google Drive and `OneDrive` locations (DEV-013).
+pub fn is_cloud_location(uri: &str) -> bool {
+    location_kind(uri) == LocationKind::Cloud
+}
+
+/// True for any server location: SMB, another network protocol or an
+/// online-account drive. Such locations are listed under Network, get the
+/// network icon, are mounted before they are read and have no Recycle
+/// Bin.
 pub fn is_server_location(uri: &str) -> bool {
-    matches!(location_kind(uri), LocationKind::Smb | LocationKind::Remote)
+    matches!(
+        location_kind(uri),
+        LocationKind::Smb | LocationKind::Remote | LocationKind::Cloud
+    )
 }
 
 /// True for phones, cameras and iOS devices (`mtp:`, `gphoto2:`, `afc:`).

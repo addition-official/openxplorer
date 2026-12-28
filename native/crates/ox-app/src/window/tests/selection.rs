@@ -14,8 +14,8 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::file_ops_support::{is_triggered_by, press_shortcut_where_focused, shortcuts_of};
-use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
-use crate::window::rubber_band::BandMode;
+use crate::test_support::harness::{capture, descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::window::rubber_band::{BandMode, RELEASE_WATCH};
 
 /// A folder long enough to scroll.
 const LONG_FOLDER: usize = 300;
@@ -46,7 +46,7 @@ fn selected(test: &TestWindow) -> Vec<u32> {
 /// window's capture-phase shortcuts, then the view's capture-phase key
 /// controller while focus is in the view, then the first shortcut for it
 /// from the focused widget up.
-fn press_key(test: &TestWindow, keyval: gdk::Key, modifiers: gdk::ModifierType) {
+pub(super) fn press_key(test: &TestWindow, keyval: gdk::Key, modifiers: gdk::ModifierType) {
     let runs = |widget: &gtk::Widget, phase| {
         shortcuts_of(widget, phase).into_iter().any(|shortcut| {
             let is_the_key = shortcut
@@ -137,7 +137,9 @@ fn click_ctrl_click_and_shift_click_select_like_explorer() {
 fn a_click_on_blank_space_clears_the_selection_and_focuses_the_list() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    for view in ["details", "large"] {
+    // Large icons' 96-pixel tiles fill the window down to its bottom edge,
+    // so the icon view is tried with Medium icons, which leave space.
+    for view in ["details", "medium"] {
         show_view(&test, view);
         test.window.folder_model().select_only(1);
         test.window.search_box().focus();
@@ -177,11 +179,38 @@ fn a_rubber_band_selects_the_rows_it_crosses_as_it_moves() {
 
     test.window.begin_band(&view, (x, y), BandMode::Replace);
     test.window.move_band((x + 40.0, center_of(1)));
+    capture(&test.window, "native-rubber-band.png");
     let crossed: Vec<u32> = (1..=last).collect();
     assert_eq!(
         selected(&test),
         crossed,
         "the selection follows the band before it ends"
+    );
+    assert_eq!(
+        pane.rubber_band_size().0,
+        40,
+        "the band is drawn where it is dragged, as in Explorer, not across the view"
+    );
+    // The pointer moving with no button held ends a band whose release
+    // was lost, and the selection stays as it was drawn.
+    let controllers = view.observe_controllers();
+    let watch = controllers
+        .iter::<glib::Object>()
+        .filter_map(Result::ok)
+        .filter_map(|controller| controller.downcast::<gtk::EventControllerMotion>().ok())
+        .find(|controller| controller.name().as_deref() == Some(RELEASE_WATCH))
+        .expect("the view watches for a lost release");
+    watch.emit_by_name::<()>("motion", &[&(x + 50.0), &center_of(1)]);
+    assert!(!pane.rubber_band_shown(), "a lost release leaves no band drawn");
+    assert_eq!(selected(&test), crossed);
+    // So does the pointer leaving the view with no button held.
+    test.window.begin_band(&view, (x, y), BandMode::Replace);
+    test.window.move_band((x + 40.0, center_of(1)));
+    assert!(pane.rubber_band_shown());
+    watch.emit_by_name::<()>("leave", &[]);
+    assert!(
+        !pane.rubber_band_shown(),
+        "leaving after a lost release ends the band"
     );
     test.window.end_band();
 
@@ -193,31 +222,107 @@ fn a_rubber_band_selects_the_rows_it_crosses_as_it_moves() {
         (1..last).collect::<Vec<u32>>(),
         "Ctrl toggles the crossed row"
     );
+
+    // With Name at Windows' width a row ends with its last column, as in
+    // Windows 11: a band drawn in the empty space past it touches no row,
+    // however many it passes.
+    test.window.set_default_size(1320, 810);
+    pane.details().set_name_starts_at_windows_width(true);
+    let columns_end = || {
+        let shown = pane.owners().shown_items(&view);
+        shown
+            .iter()
+            .find(|(position, _)| *position == 1)
+            .and_then(|(_, row)| row.compute_bounds(&view))
+            .map_or(f64::MAX, |bounds| f64::from(bounds.x() + bounds.width()))
+    };
+    wait_until("the rows end with their columns, before the view does", || {
+        columns_end() + 60.0 < f64::from(view.width())
+    });
+    let columns_end = columns_end();
+    test.window
+        .begin_band(&view, (columns_end + 20.0, y), BandMode::Replace);
+    test.window.move_band((columns_end + 40.0, center_of(1)));
+    assert!(selected(&test).is_empty(), "a band beside the rows selects none");
+    test.window.move_band((columns_end - 10.0, center_of(1)));
+    assert_eq!(
+        selected(&test),
+        crossed,
+        "the band takes the rows once it reaches their columns"
+    );
+    test.window.end_band();
 }
 
-/// The marker on an item's icon toggles that item and keeps the rest of
-/// the selection, and shows the minus once the item is selected.
-///
-/// parity: SEL-014
-#[gtk::test]
-fn the_selection_marker_toggles_its_item_alone() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let pane = test.window.folder_pane();
-    pane.model().select_only(1);
-    let cell = pane
+/// The middle of the name cell of the row at `position` in `view`, and a
+/// point on the same row past the end of its name, in `view`'s
+/// coordinates.
+fn name_and_beside_it(test: &TestWindow, view: &gtk::Widget, position: u32) -> ((f64, f64), (f64, f64)) {
+    let cell = test
+        .window
+        .folder_pane()
         .owners()
-        .file_cell_at(2, &pane.view_widget())
-        .expect("on screen");
-    let marker = cell.selection_marker();
-    marker.emit_clicked();
-    assert_eq!(selected(&test), [1, 2]);
-    assert_eq!(marker.tooltip_text().as_deref(), Some("Deselect"));
-    marker.emit_clicked();
-    assert_eq!(selected(&test), [1]);
-    marker.set_visible(true);
-    pane.owners().set_selection_markers(false);
-    assert!(!marker.is_visible(), "Settings hides an already hovered marker");
+        .file_cell_at(position, view)
+        .expect("the row is on screen");
+    let bounds = cell.compute_bounds(view).expect("a shown row has bounds");
+    let y = f64::from(bounds.y() + bounds.height() / 2.0);
+    let on_name = (f64::from(bounds.x()) + 40.0, y);
+    let beside = (f64::from(view.width()) - 40.0, y);
+    (on_name, beside)
+}
+
+/// In a folder whose rows fill the details view, the empty part of an
+/// unselected row is blank space for a rubber band, as in Windows
+/// Explorer, but a press there keeps the selection: released without a
+/// drag it selects the row (full-row select). Its icon and name, a
+/// selected row, and the tiles of the icon views stay the item.
+///
+/// parity: SEL-002, SEL-012
+#[gtk::test]
+fn the_empty_part_of_an_unselected_details_row_is_blank_space() {
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    let test = TestWindow::open(&fixture.uri());
+    show_view(&test, "details");
+    let view = test.window.folder_pane().view_widget();
+    let (on_name, beside) = name_and_beside_it(&test, &view, 3);
+    test.window.folder_model().select_only(1);
+
+    let name_is_blank = test.window.is_blank_space(&view, on_name.0, on_name.1);
+    let beside_is_blank = test.window.is_blank_space(&view, beside.0, beside.1);
+    test.window.folder_model().select_only(3);
+    let beside_selected_is_blank = test.window.is_blank_space(&view, beside.0, beside.1);
+    test.window.folder_model().select_only(1);
+    press_at(&test, beside.0, beside.1);
+    let after_press = selected(&test);
+
+    assert!(!name_is_blank, "the name is the item");
+    assert!(beside_is_blank, "beside the name is blank space");
+    assert!(
+        !beside_selected_is_blank,
+        "a selected row is the item across its width"
+    );
+    assert_eq!(
+        after_press,
+        [1],
+        "a press beside a name keeps the selection until it is a click or a band"
+    );
+
+    show_view(&test, "medium");
+    let grid = test.window.folder_pane().view_widget();
+    let tile = test
+        .window
+        .folder_pane()
+        .owners()
+        .widget_at(3)
+        .expect("the tile is on screen");
+    let bounds = tile.compute_bounds(&grid).expect("a shown tile has bounds");
+    let tile_edge = (
+        f64::from(bounds.x() + bounds.width()) - 2.0,
+        f64::from(bounds.y() + bounds.height()) - 2.0,
+    );
+    assert!(
+        !test.window.is_blank_space(&grid, tile_edge.0, tile_edge.1),
+        "a tile is the item to its edge"
+    );
 }
 
 /// parity: SEL-004, SEL-005
@@ -281,7 +386,7 @@ fn invert_selection_swaps_selected_and_unselected_items() {
 
 /// Shows `view` (`details` or an icon size) and waits until its items
 /// are laid out.
-fn show_view(test: &TestWindow, view: &str) {
+pub(super) fn show_view(test: &TestWindow, view: &str) {
     test.activate("view", Some(view));
     let pane = test.window.folder_pane();
     wait_until("the view to lay out its items", || {
@@ -292,6 +397,9 @@ fn show_view(test: &TestWindow, view: &str) {
                 .widget_at(0)
                 .is_some_and(|cell| cell.is_ancestor(&shown) && cell.height() > 0)
     });
+    // Cells sized by the view before may pass at once: a frame lays out
+    // the new view's tiles, whose scrolls wait until then (#582).
+    wait_for_frames(&test.window, 2);
 }
 
 /// Selects `position` and makes it the list's current item.
@@ -328,6 +436,102 @@ fn arrows_home_end_and_page_keys_move_and_shift_extends_from_the_anchor() {
         paged.len() == 1 && paged[0] > 5,
         "Page Down moves a page: {paged:?}"
     );
+}
+
+/// Changing the view keeps the item with the keyboard: after End the last
+/// item has it, and Ctrl+Shift+2 (Large icons) and Ctrl+Shift+6 (Details)
+/// keep it on that item, scrolled into view, rather than jumping to the
+/// top of the list, as Windows Explorer keeps it.
+///
+/// parity: SEL-007, VIEW-001
+#[gtk::test]
+fn changing_the_view_keeps_the_focused_item_in_view() {
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    let test = TestWindow::open(&fixture.uri());
+    let none = gdk::ModifierType::empty();
+    let views = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
+    let last = u32::try_from(LONG_FOLDER).expect("small") - 1;
+    start_at(&test, 0);
+    press_key(&test, gdk::Key::End, none);
+    assert_eq!(selected(&test), [last]);
+    let pane = test.window.folder_pane();
+    for (key, view) in [(gdk::Key::_2, "Large icons"), (gdk::Key::_6, "Details")] {
+        press_key(&test, key, views);
+        wait_until(
+            &format!("{view}: the last item in view, with the keyboard"),
+            || {
+                let shown = pane.view_widget();
+                let in_view = pane.owners().widget_at(last).is_some_and(|cell| {
+                    cell.is_ancestor(&shown)
+                        && cell.compute_bounds(&shown).is_some_and(|bounds| {
+                            let bottom = f64::from(bounds.y() + bounds.height());
+                            bounds.y() >= 0.0 && bottom <= f64::from(shown.height()) + 1.0
+                        })
+                });
+                in_view && pane.focused_position() == Some(last)
+            },
+        );
+        assert_eq!(selected(&test), [last], "{view}: the selection stays");
+    }
+}
+
+/// A grouped folder keeps the item with the keyboard in view when the
+/// view changes too, in the grouped grids as in Details: from Details to
+/// Large, Medium and Extra large icons, Tiles and Content and back.
+///
+/// parity: SEL-007, VIEW-001, VIEW-022
+#[gtk::test]
+fn changing_the_view_of_a_grouped_folder_keeps_the_focused_item_in_view() {
+    let fixture = Fixture::empty();
+    for number in 0..30 {
+        for extension in ["mp3", "jpg", "pdf", "odt"] {
+            fixture.write(&format!("Track {number:02}.{extension}"));
+        }
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("type"));
+    let none = gdk::ModifierType::empty();
+    show_view(&test, "details");
+    start_at(&test, 0);
+    press_key(&test, gdk::Key::End, none);
+    let last = test.window.folder_pane().model().n_items() - 1;
+    assert_eq!(selected(&test), [last]);
+    let pane = test.window.folder_pane();
+    let in_view = || {
+        let shown = pane.view_widget();
+        pane.owners().widget_at(last).is_some_and(|cell| {
+            cell.is_ancestor(&shown)
+                && cell.compute_bounds(&shown).is_some_and(|bounds| {
+                    let bottom = f64::from(bounds.y() + bounds.height());
+                    bounds.y() >= 0.0 && bottom <= f64::from(shown.height()) + 1.0
+                })
+        })
+    };
+    let views = [
+        "large",
+        "details",
+        "medium",
+        "tiles",
+        "extra-large",
+        "content",
+        "details",
+    ];
+    for view in views {
+        test.activate("view", Some(view));
+        wait_until(
+            &format!("{view}: the last item in view, with the keyboard"),
+            || in_view() && pane.focused_position() == Some(last),
+        );
+        assert_eq!(selected(&test), [last], "{view}: the selection stays");
+    }
+    // With the keyboard elsewhere, as after a choice in the View menu, the
+    // selected item still shows: in an icon grid, Tiles, Content and Details.
+    for view in ["large", "tiles", "content", "details"] {
+        gtk::prelude::GtkWindowExt::set_focus(&test.window, None::<&gtk::Widget>);
+        test.activate("view", Some(view));
+        wait_until(&format!("{view}: the selected item in view"), in_view);
+        assert_eq!(selected(&test), [last], "{view}: the selection stays");
+    }
 }
 
 /// parity: SEL-009
@@ -375,6 +579,409 @@ fn arrows_move_in_two_dimensions_in_the_icon_grid() {
     assert_eq!(selected(&test), [above], "Up remembers the column");
 }
 
+/// Small icons fill rows left to right, as in Windows 11 (VM-checked):
+/// Right and Left move to the next and previous item in the row, Down to
+/// the item below it in the next row.
+///
+/// parity: SEL-010, VIEW-005
+#[gtk::test]
+fn arrows_move_across_rows_in_small_icons() {
+    let fixture = Fixture::with_files(PRIME_FOLDER);
+    let test = TestWindow::open(&fixture.uri());
+    show_view(&test, "small");
+    let none = gdk::ModifierType::empty();
+    start_at(&test, 0);
+    press_key(&test, gdk::Key::Right, none);
+    assert_eq!(selected(&test), [1], "Right goes to the next item in the row");
+    press_key(&test, gdk::Key::Left, none);
+    assert_eq!(selected(&test), [0]);
+    press_key(&test, gdk::Key::Down, none);
+    let columns = test.window.folder_pane().icon_view().grid().max_columns();
+    assert!(columns >= 2);
+    assert_eq!(
+        selected(&test),
+        [columns],
+        "Down goes to the item below, in the next row"
+    );
+}
+
+/// In Tiles the arrows move across and down the tiles, Down keeping to
+/// the column; in Content, one row per item, Down and Up move a row, and
+/// Home, End and Shift work as in the other views.
+///
+/// parity: VIEW-071, SEL-007, SEL-010
+#[gtk::test]
+fn arrows_move_through_tiles_and_content() {
+    let fixture = Fixture::with_files(PRIME_FOLDER);
+    let test = TestWindow::open(&fixture.uri());
+    let none = gdk::ModifierType::empty();
+    show_view(&test, "tiles");
+    start_at(&test, 0);
+    press_key(&test, gdk::Key::Right, none);
+    assert_eq!(selected(&test), [1]);
+    let columns = test.window.folder_pane().icon_view().grid().max_columns();
+    assert!(columns >= 2, "tiles fill several columns");
+    press_key(&test, gdk::Key::Down, none);
+    assert_eq!(selected(&test), [1 + columns], "Down goes to the next row");
+    press_key(&test, gdk::Key::Up, none);
+    assert_eq!(selected(&test), [1]);
+
+    show_view(&test, "content");
+    start_at(&test, 0);
+    press_key(&test, gdk::Key::Down, none);
+    assert_eq!(selected(&test), [1], "Down goes to the next row");
+    press_key(&test, gdk::Key::Down, gdk::ModifierType::SHIFT_MASK);
+    assert_eq!(selected(&test), [1, 2], "Shift extends");
+    press_key(&test, gdk::Key::End, none);
+    let last = u32::try_from(PRIME_FOLDER).expect("small") - 1;
+    assert_eq!(selected(&test), [last]);
+    press_key(&test, gdk::Key::Home, none);
+    assert_eq!(selected(&test), [0]);
+    test.window.type_text("file 0004");
+    assert_eq!(test.selected_names(), ["file 0004.txt"], "type-ahead selects");
+}
+
+/// In grouped Tiles, Content and the icon sizes above Small icons every
+/// key moves between items across the headings, as in Details: Down from a group's last row rests on the
+/// next group's heading, then goes to its first row, Right from a group's
+/// last item goes to the next group's first, Up comes back to the column,
+/// and Shift and Ctrl work as elsewhere.
+///
+/// parity: VIEW-071, VIEW-022, SEL-007, SEL-009, SEL-010
+#[gtk::test]
+fn arrows_cross_the_group_headings_in_tiles_and_content() {
+    let fixture = Fixture::standard();
+    fixture.write("Plan.md");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("type"));
+    let none = gdk::ModifierType::empty();
+    let shift = gdk::ModifierType::SHIFT_MASK;
+    let last = test.window.folder_pane().model().n_items() - 1;
+    for view in ["tiles", "content", "small", "medium", "large", "extra-large"] {
+        show_view(&test, view);
+        start_at(&test, 0);
+        press_key(&test, gdk::Key::Down, none);
+        assert!(
+            test.window.focused_heading().is_some(),
+            "{view}: Down rests on the heading"
+        );
+        assert_eq!(
+            selected(&test),
+            [1],
+            "{view}: a heading selects its group's items"
+        );
+        press_key(&test, gdk::Key::Down, none);
+        assert_eq!(selected(&test), [1], "{view}: Down goes on past the heading");
+        press_key(&test, gdk::Key::Up, none);
+        press_key(&test, gdk::Key::Up, none);
+        assert_eq!(selected(&test), [0], "{view}: Up passes it back");
+        press_key(&test, gdk::Key::Right, none);
+        assert_eq!(selected(&test), [1], "{view}: Right into the next group");
+        press_key(&test, gdk::Key::Left, none);
+        assert_eq!(selected(&test), [0]);
+        press_key(&test, gdk::Key::End, none);
+        assert_eq!(selected(&test), [last], "{view}: End");
+        press_key(&test, gdk::Key::Home, shift);
+        assert_eq!(
+            selected(&test),
+            (0..=last).collect::<Vec<u32>>(),
+            "{view}: Shift+Home"
+        );
+        // Down from the first item rests on the next heading first.
+        press_key(&test, gdk::Key::Down, none);
+        press_key(&test, gdk::Key::Down, none);
+        assert_eq!(selected(&test), [1], "{view}: a plain key selects one item");
+        // Past the next group's heading.
+        press_key(&test, gdk::Key::Down, gdk::ModifierType::CONTROL_MASK);
+        press_key(&test, gdk::Key::Down, gdk::ModifierType::CONTROL_MASK);
+        assert_eq!(selected(&test), [1], "{view}: Ctrl moves the focus alone");
+        let focused = test.window.folder_pane().focused_position().expect("focus");
+        assert!(focused > 1, "{view}: the focus moved on");
+        press_key(&test, gdk::Key::Right, shift);
+        let extended: Vec<u32> = (1..=focused + 1).collect();
+        assert_eq!(selected(&test), extended, "{view}: Shift extends from the anchor");
+    }
+}
+
+/// Home and End in grouped Details go to the first and last item, as
+/// in Windows 11, not to the first group's heading: GTK's own keys moved
+/// to the list's first row, the heading, which selected the whole first
+/// group and left the keyboard on the heading. Home shows the heading
+/// above the first item too.
+///
+/// parity: VIEW-022, SEL-008
+#[gtk::test]
+fn home_and_end_in_grouped_details_go_to_the_first_and_last_item() {
+    let fixture = Fixture::empty();
+    for name in [
+        "Album art.jpg",
+        "Beach.jpg",
+        "Cove.jpg",
+        "Harbor report.pdf",
+        "Morning tide.mp3",
+        "Tide tables.pdf",
+    ] {
+        fixture.write(name);
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("type"));
+    let none = gdk::ModifierType::empty();
+    let last = test.window.folder_pane().model().n_items() - 1;
+    show_view(&test, "details");
+    start_at(&test, 3);
+    press_key(&test, gdk::Key::Home, none);
+    assert!(
+        test.window.focused_heading().is_none(),
+        "Home leaves no heading focused"
+    );
+    assert_eq!(selected(&test), [0], "Home selects the first item alone");
+    assert_eq!(test.window.folder_pane().focused_position(), Some(0));
+    press_key(&test, gdk::Key::Down, none);
+    assert_eq!(selected(&test), [1], "Down goes on from the first item");
+    press_key(&test, gdk::Key::End, none);
+    assert!(
+        test.window.focused_heading().is_none(),
+        "End leaves no heading focused"
+    );
+    assert_eq!(selected(&test), [last], "End selects the last item alone");
+    press_key(&test, gdk::Key::Home, gdk::ModifierType::SHIFT_MASK);
+    assert_eq!(
+        selected(&test),
+        (0..=last).collect::<Vec<u32>>(),
+        "Shift+Home extends to the first item"
+    );
+}
+
+/// A group collapses under its heading and expands again, in Details,
+/// Tiles, Content and the icon sizes, as in Windows 11: with the keyboard on the heading,
+/// Left collapses it, Right expands it, and Space and Enter select its
+/// items. Its items
+/// stay selected while hidden; the arrows, a Shift range and
+/// type-to-select pass them by, and Select all still selects them.
+///
+/// parity: VIEW-022, VIEW-071, SEL-007, SEL-009
+#[gtk::test]
+fn a_group_collapses_under_its_heading_and_its_items_are_passed_by() {
+    let fixture = Fixture::standard();
+    fixture.write("Plan.md");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("type"));
+    let none = gdk::ModifierType::empty();
+    let shift = gdk::ModifierType::SHIFT_MASK;
+    let last = test.window.folder_pane().model().n_items() - 1;
+    let shows = |position| {
+        let grouped = test.window.folder_pane().grouped().expect("a grouped view");
+        grouped.layout().expect("laid out").shows(position)
+    };
+    for view in ["details", "tiles", "content", "large", "medium"] {
+        show_view(&test, view);
+        start_at(&test, 0);
+        press_key(&test, gdk::Key::Up, none);
+        let heading = test.window.focused_heading().expect("Up rests on the heading");
+        assert_eq!(heading.group_index(), Some(0), "{view}");
+        press_key(&test, gdk::Key::Left, none);
+        assert!(
+            heading.collapsed() && !shows(0),
+            "{view}: Left collapses the group"
+        );
+        assert_eq!(selected(&test), [0], "{view}: a hidden item stays selected");
+        press_key(&test, gdk::Key::Right, none);
+        assert!(!heading.collapsed() && shows(0), "{view}: Right expands it");
+        test.window.folder_pane().model().select_none();
+        press_key(&test, gdk::Key::space, none);
+        assert_eq!(selected(&test), [0], "{view}: Space selects the group's items");
+        test.window.folder_pane().model().select_none();
+        press_key(&test, gdk::Key::Return, none);
+        assert_eq!(selected(&test), [0], "{view}: so does Enter");
+        let grouped = test.window.folder_pane().grouped().expect("a grouped view");
+        let heading_slot = grouped
+            .layout()
+            .and_then(|layout| layout.heading_slot(0))
+            .expect("a heading");
+        assert!(
+            !grouped.is_selected(heading_slot),
+            "{view}: an expanded heading shows no fill"
+        );
+        assert!(!heading.filled(), "{view}: nor by its own state");
+        press_key(&test, gdk::Key::Left, none);
+        assert!(heading.collapsed(), "{view}: Left collapses it again");
+        assert!(
+            grouped.is_selected(heading_slot),
+            "{view}: a collapsed heading whose items are selected is filled"
+        );
+        assert!(
+            heading.filled(),
+            "{view}: filled by the heading's own state, whatever GTK shows as selected"
+        );
+        assert!(
+            test.window.focused_heading().is_some(),
+            "{view}: the heading keeps the keyboard"
+        );
+
+        press_key(&test, gdk::Key::Down, none);
+        press_key(&test, gdk::Key::Down, none);
+        assert_eq!(selected(&test), [1], "{view}: the first item shown");
+        press_key(&test, gdk::Key::End, shift);
+        assert_eq!(
+            selected(&test),
+            (1..=last).collect::<Vec<u32>>(),
+            "{view}: Shift+End"
+        );
+        start_at(&test, last);
+        test.window.reset_typeahead();
+        test.window.type_text("Documents");
+        assert_eq!(
+            selected(&test),
+            [last],
+            "{view}: type-to-select passes a hidden item by"
+        );
+        test.window.reset_typeahead();
+        test.activate("select-all", None);
+        assert_eq!(
+            selected(&test),
+            (0..=last).collect::<Vec<u32>>(),
+            "{view}: Select all selects the hidden items too"
+        );
+        test.activate("expand-all-groups", None);
+        assert!(shows(0), "{view}: Expand all groups");
+        test.activate("collapse-all-groups", None);
+        assert!(
+            (0..=last).all(|position| !shows(position)),
+            "{view}: Collapse all groups"
+        );
+        test.activate("expand-all-groups", None);
+    }
+}
+
+/// Presses the primary button `presses` times at the middle of `widget`,
+/// as far as the visible view's own capture-phase gestures go.
+fn press_on(test: &TestWindow, widget: &gtk::Widget, presses: i32) {
+    let view = test.window.folder_pane().view_widget();
+    #[expect(clippy::cast_precision_loss, reason = "widget sizes are small")]
+    let middle = gtk::graphene::Point::new(widget.width() as f32 / 2.0, widget.height() as f32 / 2.0);
+    let point = widget
+        .compute_point(&view, &middle)
+        .expect("the widget is in the view");
+    let controllers = view.observe_controllers();
+    let gestures = controllers
+        .iter::<glib::Object>()
+        .filter_map(Result::ok)
+        .filter_map(|controller| controller.downcast::<gtk::GestureClick>().ok())
+        .filter(|gesture| {
+            gesture.propagation_phase() == gtk::PropagationPhase::Capture
+                && gesture.button() == gdk::BUTTON_PRIMARY
+        });
+    for gesture in gestures {
+        gesture.emit_by_name::<()>(
+            "pressed",
+            &[&presses, &f64::from(point.x()), &f64::from(point.y())],
+        );
+    }
+}
+
+/// The chevron, the title and the rest of the row after the title of the
+/// shown heading of the group at `index`.
+fn heading_parts(test: &TestWindow, index: usize) -> (gtk::Widget, gtk::Widget, gtk::Widget) {
+    use crate::folder_view::cells::FileCell;
+    use crate::folder_view::grid::SlotKind;
+    let view = test.window.folder_pane().view_widget();
+    let cell = descendants::<FileCell>(&view)
+        .into_iter()
+        .filter(WidgetExt::is_mapped)
+        .find(|cell| {
+            cell.slot()
+                .is_some_and(|slot| slot.kind() == SlotKind::Heading && slot.group_index() == Some(index))
+        })
+        .expect("the heading is on screen");
+    let chevron = descendants::<gtk::Image>(&cell)
+        .into_iter()
+        .find(|image| image.has_css_class("group-chevron"))
+        .expect("a chevron");
+    let title = descendants::<gtk::Label>(&cell)
+        .into_iter()
+        .find(|label| label.has_css_class("group-title"))
+        .expect("a title");
+    let rest = descendants::<gtk::Box>(&cell)
+        .into_iter()
+        .find(|rest| rest.has_css_class("group-rest"))
+        .expect("the rest of the heading's row");
+    (chevron.upcast(), title.upcast(), rest.upcast())
+}
+
+/// Clicks on a heading act as Windows 11's: the title or the rest of the
+/// row after it selects every item of the group and gives the heading the
+/// keyboard, a double-click collapses or expands the group, and the
+/// chevron collapses or expands it without selecting.
+///
+/// parity: VIEW-022, VIEW-071
+#[gtk::test]
+fn a_click_on_a_heading_selects_its_group_and_the_chevron_folds_it() {
+    let fixture = Fixture::standard();
+    fixture.write("Plan.md");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("type"));
+    let last = test.window.folder_pane().model().n_items() - 1;
+    let group: Vec<u32> = (2..=last).collect();
+    for view in ["details", "tiles", "content", "large", "medium"] {
+        show_view(&test, view);
+        start_at(&test, 0);
+        let heading = test
+            .window
+            .folder_pane()
+            .grouped()
+            .and_then(|grouped| grouped.heading(2))
+            .expect("a third group");
+        let (_, title, rest) = heading_parts(&test, 2);
+        press_on(&test, &rest, 1);
+        assert_eq!(
+            selected(&test),
+            group,
+            "{view}: the rest of the row selects the group"
+        );
+        test.window.folder_pane().model().select_only(0);
+        press_on(&test, &title, 1);
+        assert_eq!(selected(&test), group, "{view}: the title selects the group");
+        assert_eq!(
+            test.window
+                .focused_heading()
+                .and_then(|heading| heading.group_index()),
+            Some(2),
+            "{view}: and gives the heading the keyboard"
+        );
+        // GTK may leave the keyboard on the list itself after the click
+        // (KDE Plasma's Wayland session): the heading still takes Left.
+        let list = test.window.folder_pane().view_widget();
+        gtk::prelude::GtkWindowExt::set_focus(&test.window, Some(&list));
+        press_key(&test, gdk::Key::Left, gdk::ModifierType::empty());
+        assert!(
+            heading.collapsed(),
+            "{view}: Left collapses the clicked heading's group"
+        );
+        press_key(&test, gdk::Key::Right, gdk::ModifierType::empty());
+        assert!(!heading.collapsed(), "{view}: Right expands it");
+        // A double-click folds the group and leaves the selection as it
+        // was before it, as in Windows 11.
+        test.window.folder_pane().model().select_only(0);
+        let grouped = test.window.folder_pane().grouped().expect("grouped");
+        grouped.set_anchor(Some(0));
+        let (_, title, _) = heading_parts(&test, 2);
+        press_on(&test, &title, 1);
+        press_on(&test, &title, 2);
+        assert_eq!(
+            grouped.anchor(),
+            Some(0),
+            "{view}: and the Shift anchor where it was (Codex review of #289)"
+        );
+        assert!(heading.collapsed(), "{view}: a double-click collapses the group");
+        assert_eq!(selected(&test), [0], "{view}: and leaves the selection as it was");
+        test.window.folder_pane().model().select_only(0);
+        let (chevron, _, _) = heading_parts(&test, 2);
+        press_on(&test, &chevron, 1);
+        assert!(!heading.collapsed(), "{view}: the chevron expands it");
+        assert_eq!(selected(&test), [0], "{view}: without selecting");
+    }
+}
+
 /// parity: SEL-016
 #[gtk::test]
 fn a_created_item_is_selected_and_scrolled_into_view() {
@@ -386,7 +993,7 @@ fn a_created_item_is_selected_and_scrolled_into_view() {
     wait_until("the copy to be selected", || {
         test.selected_names()
             .first()
-            .is_some_and(|name| name.contains("(copy"))
+            .is_some_and(|name| name.contains(" - Copy"))
     });
     wait_until("the copy to be scrolled into view", || {
         test.window.folder_pane().scroll_position() > 0.0
@@ -398,6 +1005,9 @@ fn a_created_item_is_selected_and_scrolled_into_view() {
 fn space_selects_the_current_item_and_never_deselects_it() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    // As in Windows: Space only selects (quick_preview.rs tests Space with
+    // Settings' quick preview on, which also selects).
+    test.set_space_quick_preview(false);
     start_at(&test, 0);
     press_key(&test, gdk::Key::Down, gdk::ModifierType::CONTROL_MASK);
     press_key(&test, gdk::Key::space, gdk::ModifierType::empty());
@@ -427,4 +1037,27 @@ fn a_type_ahead_match_becomes_the_range_anchor() {
     assert_eq!(selected(&test), [3]);
     press_key(&test, gdk::Key::Up, gdk::ModifierType::SHIFT_MASK);
     assert_eq!(selected(&test), [2, 3], "Shift+Up extends from the match");
+}
+
+/// Selecting an item right after Large icons is chosen, before the grid
+/// has laid out its tiles, selects it at once and gives it the keyboard
+/// once the grid is laid out: GTK 4.18 is never asked to scroll to a tile
+/// without a size, whose rectangle it leaves unset (#582).
+#[gtk::test]
+fn a_reveal_before_the_icons_are_laid_out_waits_for_them() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    show_view(&test, "details");
+    let pane = test.window.folder_pane();
+    pane.focus_view();
+    test.activate("view", Some("large"));
+    pane.select_and_reveal(2);
+    assert_eq!(pane.model().selected_positions(), [2], "selected at once");
+    assert!(
+        pane.icon_view().waits_to_scroll(),
+        "GTK is not asked to scroll before the grid is laid out"
+    );
+    wait_until("the keyboard on the item", || pane.focused_position() == Some(2));
+    assert!(!pane.icon_view().waits_to_scroll());
+    assert_eq!(pane.model().selected_positions(), [2]);
 }

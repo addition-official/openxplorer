@@ -26,7 +26,7 @@ use ox_core::places::{
 };
 use ox_core::settings::{Bookmark, SettingsData};
 
-use crate::volumes::VolumeRow;
+use crate::volumes::{MountControls, VolumeRow, VolumeState};
 
 /// Everything [`compose`] reads.
 #[derive(Debug, Clone, Copy)]
@@ -54,8 +54,45 @@ pub(crate) struct Places {
     /// Saved shares with their connection state (This PC's Network
     /// locations section).
     pub saved_shares: Vec<SavedShare>,
-    /// Every network location, merged (the sidebar and the Network page).
+    /// Every network location, merged, as the sidebar lists them under
+    /// Network.
     pub network: Vec<NetworkLocation>,
+    /// Whether mapped network folders are named with their drive letter
+    /// (Settings' "Show letters on mapped network folders"). The labels
+    /// above always keep it, since the address bar and Map network drive
+    /// read the letters from them; [`Places::shown_label`] drops it.
+    pub show_drive_letters: bool,
+    /// 已挂载卷的控制权映射，供网络位置查询卸载或弹出权限。
+    pub mount_controls: Vec<(String, MountControls)>,
+}
+
+impl Places {
+    /// `label` of a network location as the user sees it: without its
+    /// drive letter, as in `Projects` for `Projects (Z:)`, while the
+    /// letters are off.
+    pub(crate) fn shown_label<'a>(&self, label: &'a str) -> &'a str {
+        if self.show_drive_letters {
+            label
+        } else {
+            ox_core::location::without_drive_letter(label)
+        }
+    }
+
+    /// 返回与 `uri` 匹配的挂载控制权，用于本地路径的 fstab 挂载与 `GVfs` 网络挂载。
+    pub(crate) fn controls_for(&self, uri: &str) -> Option<MountControls> {
+        if let Some((_, controls)) = self
+            .mount_controls
+            .iter()
+            .find(|(mount_uri, _)| ox_core::location::same_location(mount_uri, uri))
+        {
+            return Some(*controls);
+        }
+        let wanted = network_key(uri).ok()?;
+        self.mount_controls
+            .iter()
+            .find(|(mount_uri, _)| network_key(mount_uri).is_ok_and(|key| key == wanted))
+            .map(|(_, controls)| *controls)
+    }
 }
 
 /// Composes the sections from one snapshot.
@@ -66,12 +103,6 @@ pub(crate) fn compose(sources: PlaceSources<'_>) -> Places {
         .map(|mount| mount.path.clone())
         .collect();
     let quick_access = compose_quick_access(sources.settings, sources.known_folders, &mount_points);
-    let drives = sources
-        .volumes
-        .iter()
-        .filter(|row| !row.is_network())
-        .cloned()
-        .collect();
     let saved_shares: Vec<SavedShare> = sources
         .settings
         .shares
@@ -84,11 +115,43 @@ pub(crate) fn compose(sources: PlaceSources<'_>) -> Places {
         sources.stable_mounts,
         sources.visited_network,
     );
+    // fstab 等内核网络挂载点也会被 GIO 暴露为 file:// 卷，必须按网络位置和稳定挂载 URI 过滤，避免在“此电脑”中重复显示为本地磁盘。
+    let stable_mount_uris: Vec<String> = sources
+        .stable_mounts
+        .iter()
+        .map(|mount| ox_core::location::file_uri(&mount.path))
+        .collect();
+    let drives = sources
+        .volumes
+        .iter()
+        .filter(|row| {
+            !row.is_network()
+                && !row.uri().is_some_and(|uri| {
+                    stable_mount_uris
+                        .iter()
+                        .any(|mount_uri| ox_core::location::same_location(uri, mount_uri))
+                        || network
+                            .iter()
+                            .any(|location| ox_core::location::same_location(uri, &location.uri))
+                })
+        })
+        .cloned()
+        .collect();
+    let mount_controls = sources
+        .volumes
+        .iter()
+        .filter_map(|row| match &row.state {
+            VolumeState::Mounted { uri, controls } => Some((uri.clone(), *controls)),
+            VolumeState::Mountable { .. } => None,
+        })
+        .collect();
     Places {
         quick_access,
         drives,
         saved_shares,
         network,
+        show_drive_letters: sources.settings.preferences.show_drive_letters,
+        mount_controls,
     }
 }
 
@@ -121,6 +184,26 @@ fn network_mount(row: &VolumeRow) -> Option<NetworkMount> {
     })
 }
 
+/// The network mounts Disconnect network drive can end, one per mount, in
+/// the volume monitor's order: each mounted network row's root, as GIO
+/// spells it, since unmounting ends the whole mount. A saved share inside a
+/// mount is not a drive of its own, and a browsed SMB server (`smb://host/`)
+/// is not a drive at all. Roots that name the same location once their
+/// spelling is normalised (`network_key`) are listed once.
+pub(crate) fn network_drive_mounts(volumes: &[VolumeRow]) -> Vec<NetworkMount> {
+    let mut keys = Vec::new();
+    network_mounts(volumes)
+        .into_iter()
+        .filter(|mount| !ox_core::location::is_smb_server(&mount.uri))
+        .filter(|mount| {
+            let key = network_key(&mount.uri).ok();
+            let is_new = !keys.contains(&key);
+            keys.push(key);
+            is_new
+        })
+        .collect()
+}
+
 /// True when a mounted row's root is the share or contains it, compared
 /// with GIO's own `equal` and `has_prefix`, as winspace.py does.
 fn is_share_connected(share_uri: &str, volumes: &[VolumeRow]) -> bool {
@@ -146,7 +229,7 @@ pub(crate) fn network_row<'a>(network: &'a [NetworkLocation], uri: &str) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use ox_core::network::{session_network_root, VisitedNetwork};
+    use ox_core::network::VisitedNetwork;
     use ox_core::places::NetworkKind;
 
     use super::*;
@@ -188,6 +271,42 @@ mod tests {
     }
 
     /// parity: NET-018, SIDE-001, SIDE-019
+    /// Disconnect network drive's choices are the mounts, each once: two
+    /// rows for one share spelled differently are one drive, a browsed
+    /// server is none, and a local drive is not a network drive.
+    #[test]
+    fn network_drives_are_the_mounts_each_once() {
+        let volumes = [
+            mounted_volume(
+                "share on fileserver",
+                "smb://fileserver/share/",
+                VolumeKind::Drive,
+            ),
+            mounted_volume(
+                "share on FileServer",
+                "smb://FileServer:445/share",
+                VolumeKind::Drive,
+            ),
+            mounted_volume("fileserver", "smb://fileserver/", VolumeKind::Drive),
+            mounted_volume("Photos", "sftp://studio-nas/photos/", VolumeKind::Drive),
+            mounted_volume("USB", "file:///media/user/USB", VolumeKind::Drive),
+        ];
+        let drives: Vec<(String, String)> = network_drive_mounts(&volumes)
+            .into_iter()
+            .map(|mount| (mount.label, mount.uri))
+            .collect();
+        assert_eq!(
+            drives,
+            [
+                (
+                    "share on fileserver".to_owned(),
+                    "smb://fileserver/share/".to_owned()
+                ),
+                ("Photos".to_owned(), "sftp://studio-nas/photos/".to_owned()),
+            ]
+        );
+    }
+
     #[test]
     fn an_smb_mount_is_listed_under_network_and_not_among_the_drives() {
         let volumes = [
@@ -307,15 +426,42 @@ mod tests {
         assert_eq!(label_of("not a location"), None);
     }
 
-    /// parity: NET-018
     #[test]
-    fn visited_roots_are_the_server_or_the_share() {
-        let root = session_network_root;
-        assert_eq!(root("smb://nas/").as_deref(), Some("smb://nas/"));
+    fn fstab_network_mount_is_excluded_from_drives_and_keeps_mount_controls() {
+        let volumes = [
+            VolumeRow {
+                label: "nas".into(),
+                kind: VolumeKind::Drive,
+                state: VolumeState::Mounted {
+                    uri: "file:///mnt/nas".into(),
+                    controls: MountControls::UNMOUNTABLE,
+                },
+            },
+            mounted_volume("Backup", "file:///media/u/Backup", VolumeKind::Drive),
+            mounted_volume("media on nas", "smb://nas/media", VolumeKind::Drive),
+        ];
+        let stable = [StableMount {
+            path: PathBuf::from("/mnt/nas"),
+            label: String::new(),
+            filesystem: "cifs".into(),
+        }];
+        let places = compose_with(&SettingsData::default(), &volumes, &stable);
+        let drives: Vec<&str> = places.drives.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(drives, ["Backup"]);
+        assert_eq!(places.network.len(), 2);
+        assert!(places.network.iter().any(|row| row.uri == "file:///mnt/nas"));
         assert_eq!(
-            root("smb://nas/media/2024/June").as_deref(),
-            Some("smb://nas/media")
+            places.controls_for("file:///mnt/nas"),
+            Some(MountControls::UNMOUNTABLE)
         );
-        assert_eq!(root("file:///srv"), None);
+        assert_eq!(
+            places.controls_for("file:///mnt/nas/"),
+            Some(MountControls::UNMOUNTABLE)
+        );
+        assert_eq!(
+            places.controls_for("smb://NAS:445/Media/"),
+            Some(MountControls::UNMOUNTABLE)
+        );
+        assert_eq!(places.controls_for("file:///mnt/other"), None);
     }
 }

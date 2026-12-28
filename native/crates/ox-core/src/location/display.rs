@@ -16,18 +16,22 @@
 
 use std::path::PathBuf;
 
+use super::cloud_names::cloud_name;
 use super::device_uri::DeviceUriMatch;
 use super::normalise::{file_uri, without_user};
 use super::parts::{split_location, split_scheme, LocationKind, LocationParts};
-use super::text::{decode_uri_component, strip_one_trailing_slash};
-use super::virtual_place::{VirtualFolder, VirtualPlace};
-use super::{location_kind, Crumb};
+use super::text::{
+    decode_uri_component, has_control_character, has_only_complete_escapes, quote_component,
+    strip_one_trailing_slash, unquote_lossy,
+};
+use super::virtual_place::{settings_page_keys, settings_page_uri, VirtualFolder, VirtualPlace};
+use super::{location_kind, ArchiveLocation, Crumb};
 
 /// Name of a device whose mount is not known.
-const UNKNOWN_DEVICE: &str = "Connected device";
+const UNKNOWN_DEVICE: &str = crate::i18n::message_id("Connected device");
 
 /// Name of the local root folder.
-const LOCAL_DISK: &str = "Local Disk";
+const LOCAL_DISK: &str = crate::i18n::message_id("Local Disk");
 
 /// A mounted phone, camera or iOS device and the name to show for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +57,14 @@ pub struct LocationContext {
     /// mounts whose file system type passes
     /// [`is_network_filesystem`](super::is_network_filesystem).
     pub network_mounts: Vec<PathBuf>,
+    /// The computers Network found, as (host key, name) pairs: an SMB
+    /// server's tab, crumb and search box use the computer's name, as
+    /// Windows names `\\PC` after the computer.
+    pub computer_names: Vec<(String, String)>,
+    /// The pages of Settings, as (key, title) pairs: the key is a
+    /// component of the page's location (`appearance` in
+    /// `ox:settings/appearance`), the title what its tab and crumb say.
+    pub settings_pages: Vec<(String, String)>,
 }
 
 impl LocationContext {
@@ -69,7 +81,7 @@ impl LocationContext {
     /// The label of the mounted device `uri` is on, or "Connected device".
     pub fn device_name(&self, uri: &str) -> &str {
         let Some(root) = device_root(uri) else {
-            return UNKNOWN_DEVICE;
+            return crate::i18n::gettext_static(UNKNOWN_DEVICE);
         };
         let device = self
             .devices
@@ -77,7 +89,7 @@ impl LocationContext {
             .find(|device| device_root(&device.uri).as_ref() == Some(&root));
         match device {
             Some(device) if !device.label.is_empty() => &device.label,
-            _ => UNKNOWN_DEVICE,
+            _ => crate::i18n::gettext_static(UNKNOWN_DEVICE),
         }
     }
 
@@ -85,8 +97,17 @@ impl LocationContext {
     /// server name at a root, "Local Disk" for `/`, and the place title for
     /// a virtual place. Unparseable input is returned unchanged.
     pub fn base_name(&self, uri: &str) -> String {
+        if let Some(title) = self.settings_page_titles(uri).and_then(|mut titles| titles.pop()) {
+            return title;
+        }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
+        }
+        if let Some(inside) = ArchiveLocation::from_uri(uri) {
+            return match inside.segments().last() {
+                Some(name) => (*name).to_owned(),
+                None => self.base_name(&inside.archive_uri),
+            };
         }
         if let Ok(Some(folder)) = VirtualFolder::parse(uri) {
             return folder.segments.last().cloned().unwrap_or_default();
@@ -94,8 +115,11 @@ impl LocationContext {
         let Some(parts) = location_parts(uri) else {
             return uri.to_string();
         };
+        if let Some(name) = cloud_name(uri) {
+            return name;
+        }
         let last_component = parts.path.split('/').rfind(|component| !component.is_empty());
-        let Some(name) = decode_uri_component(last_component.unwrap_or_default()) else {
+        let Some(name) = shown_name(last_component.unwrap_or_default()) else {
             return uri.to_string();
         };
         if name.is_empty() {
@@ -106,22 +130,72 @@ impl LocationContext {
     }
 
     /// The window and tab title: "Home" for the Home page and the home
-    /// folder, the place title for other virtual places, else
-    /// [`base_name`](Self::base_name).
+    /// folder, the place title for other virtual places, `\\PC` for a
+    /// computer's (an SMB server's) list of shares, as Windows titles it,
+    /// else [`base_name`](Self::base_name).
     pub fn title_for(&self, uri: &str) -> String {
         if same_location(uri, &self.home_uri()) {
             return VirtualPlace::Home.title().to_string();
         }
+        if super::is_smb_server(uri) {
+            return format!("\\\\{}", self.base_name(uri));
+        }
         self.base_name(uri)
     }
 
+    /// The name of the computer Network found for the SMB location `uri`,
+    /// if it found one.
+    pub fn computer_name(&self, uri: &str) -> Option<&str> {
+        if location_kind(uri) != LocationKind::Smb {
+            return None;
+        }
+        let key = crate::network::computer_key_of(uri)?;
+        self.computer_names
+            .iter()
+            .find(|(known, _)| *known == key)
+            .map(|(_, name)| name.as_str())
+    }
+
     /// Text for the editable address bar and tooltips: a plain path for
-    /// local folders, `\\server\share\...` for SMB, `Device / path` for
+    /// local folders, `Settings/Appearance` for a page of Settings, read
+    /// as a folder's path, `\\server\share\...` for SMB, `Device / path` for
     /// devices, `Recycle Bin / path` inside virtual folders, the URL with
-    /// its path readable for SFTP, FTP, WebDAV and NFS, else the URI.
+    /// its path readable for SFTP, FTP, WebDAV, NFS, Google Drive and
+    /// `OneDrive`, else the URI. A path that is not UTF-8 or holds a
+    /// line break stays the URI too, which opens the location again when it is typed or pasted.
     pub fn display_location(&self, uri: &str) -> String {
+        if let Some(titles) = self.settings_page_titles(uri) {
+            // As a folder's path reads: "Settings/Search/Indexed folders".
+            let mut address = VirtualPlace::Settings.title().to_owned();
+            for title in titles {
+                address.push('/');
+                address.push_str(&title);
+            }
+            return address;
+        }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return place.title().to_string();
+        }
+        if let Some(inside) = ArchiveLocation::from_uri(uri) {
+            // As Explorer shows it: the ZIP's path, then the folders in it.
+            let archive = self.display_location(&inside.archive_uri);
+            let separator = if location_kind(&inside.archive_uri) == LocationKind::Smb {
+                "\\"
+            } else {
+                "/"
+            };
+            // An address is only read back with all of it escaped.
+            let is_address = archive == inside.archive_uri;
+            let mut text = archive;
+            for segment in inside.segments() {
+                text.push_str(if is_address { "/" } else { separator });
+                if is_address {
+                    text.push_str(&quote_component(segment));
+                } else {
+                    text.push_str(segment);
+                }
+            }
+            return text;
         }
         if let Ok(Some(folder)) = VirtualFolder::parse(uri) {
             return with_subpath(folder.place.title(), &folder.segments.join("/"));
@@ -129,14 +203,15 @@ impl LocationContext {
         let Some(parts) = location_parts(uri) else {
             return uri.to_string();
         };
-        let Some(path) = decode_uri_component(&parts.path) else {
+        let readable = decode_uri_component(&parts.path).filter(|path| !has_control_character(path));
+        let Some(path) = readable else {
             return uri.to_string();
         };
         match parts.kind() {
             LocationKind::Local => path,
             LocationKind::Smb => format!("\\\\{}{}", parts.authority, path.replace('/', "\\")),
             LocationKind::Device => with_subpath(self.device_name(uri), path.trim_matches('/')),
-            LocationKind::Remote => format!(
+            LocationKind::Remote | LocationKind::Cloud => format!(
                 "{}://{}{}",
                 parts.scheme,
                 parts.authority,
@@ -156,30 +231,89 @@ impl LocationContext {
 
     /// Breadcrumb buttons from the root to `uri`. Local folders start at
     /// `/`, SMB at the server, devices at the device name and virtual
-    /// folders at their title; the app's pages are a single crumb.
+    /// folders at their title; the app's pages are a single crumb, but for
+    /// the pages of Settings, which follow a Settings crumb.
     pub fn breadcrumbs(&self, uri: &str) -> Vec<Crumb> {
+        if let Some(crumbs) = self.settings_crumbs(uri) {
+            return crumbs;
+        }
         if let Some(place) = VirtualPlace::from_uri(uri) {
             return vec![Crumb::new(place.title(), place.uri())];
         }
         if let Ok(Some(folder)) = VirtualFolder::parse(uri) {
             return virtual_crumbs(&folder);
         }
+        if let Some(inside) = ArchiveLocation::from_uri(uri) {
+            return self.archive_crumbs(&inside);
+        }
         self.folder_crumbs(uri)
             .unwrap_or_else(|| vec![Crumb::new(uri, uri)])
+    }
+
+    /// The titles of the Settings pages `uri` leads through, outermost
+    /// first: none for Settings itself, and `None` for another location. A
+    /// page the context does not know is called by its key.
+    fn settings_page_titles(&self, uri: &str) -> Option<Vec<String>> {
+        let keys = settings_page_keys(uri)?;
+        let title_of = |key: &String| {
+            let known = self.settings_pages.iter().find(|(known, _)| known == key);
+            known.map_or_else(|| key.clone(), |(_, title)| title.clone())
+        };
+        Some(keys.iter().map(title_of).collect())
+    }
+
+    /// The crumbs of Settings or one of its pages: Settings, then one per
+    /// page on the way, as "Settings › Appearance".
+    fn settings_crumbs(&self, uri: &str) -> Option<Vec<Crumb>> {
+        let keys = settings_page_keys(uri)?;
+        let titles = self.settings_page_titles(uri)?;
+        let place = VirtualPlace::Settings;
+        let mut crumbs = vec![Crumb::new(place.title(), place.uri())];
+        for (index, title) in titles.iter().enumerate() {
+            crumbs.push(Crumb::new(title, settings_page_uri(&keys[..=index])));
+        }
+        Some(crumbs)
+    }
+
+    /// The crumbs of a location inside a ZIP: the crumbs of the ZIP's own
+    /// location, whose last one opens the ZIP's root, then one per folder
+    /// inside it.
+    fn archive_crumbs(&self, inside: &ArchiveLocation) -> Vec<Crumb> {
+        let root = ArchiveLocation::root(&inside.archive_uri);
+        let mut crumbs = self
+            .folder_crumbs(&inside.archive_uri)
+            .unwrap_or_else(|| vec![Crumb::new(self.base_name(&inside.archive_uri), root.uri())]);
+        if let Some(last) = crumbs.last_mut() {
+            last.uri = root.uri();
+        }
+        let mut member = String::new();
+        for segment in inside.segments() {
+            member.push_str(segment);
+            member.push('/');
+            crumbs.push(Crumb::new(segment, root.member(&member).uri()));
+        }
+        crumbs
     }
 
     /// The name of a root folder: the device label, the server, or
     /// "Local Disk".
     fn root_name(&self, uri: &str, parts: LocationParts) -> String {
+        if let Some(name) = self.computer_name(uri) {
+            return name.to_owned();
+        }
         if parts.is_device() {
             self.device_name(uri).to_string()
+        } else if parts.is_cloud() {
+            // A drive is named by its account, as GNOME Online Accounts
+            // names it (DEV-013).
+            parts.authority
         } else if let Some((_, host)) = parts.authority.rsplit_once('@') {
             // A tab names a server without the account (SAFE-010).
             host.to_owned()
         } else if !parts.authority.is_empty() {
             parts.authority
         } else {
-            LOCAL_DISK.to_string()
+            crate::i18n::gettext(LOCAL_DISK)
         }
     }
 
@@ -191,10 +325,23 @@ impl LocationContext {
         let parts = location_parts(uri)?;
         let root = self.root_crumb(uri, &parts)?;
         let mut crumb_uri = strip_one_trailing_slash(&root.uri).to_string();
-        let mut crumbs = vec![root];
+        // Windows starts a computer's address with Network: "Network >
+        // PC > share".
+        let mut crumbs = if parts.kind() == LocationKind::Smb {
+            vec![Crumb::new(
+                VirtualPlace::Network.title(),
+                VirtualPlace::Network.uri(),
+            )]
+        } else {
+            Vec::new()
+        };
+        crumbs.push(root);
         for component in parts.path.split('/').filter(|component| !component.is_empty()) {
-            let label = decode_uri_component(component)?;
             crumb_uri = format!("{crumb_uri}/{component}");
+            let label = match cloud_name(&crumb_uri) {
+                Some(name) => name,
+                None => shown_name(component)?,
+            };
             crumbs.push(Crumb::new(label, crumb_uri.clone()));
         }
         Some(crumbs)
@@ -205,12 +352,27 @@ impl LocationContext {
     fn root_crumb(&self, uri: &str, parts: &LocationParts) -> Option<Crumb> {
         match parts.kind() {
             LocationKind::Local => Some(Crumb::new("/", "file:///")),
-            LocationKind::Smb | LocationKind::Remote => Some(Crumb::new(&parts.authority, root_uri(parts))),
+            LocationKind::Smb => {
+                let name = self.computer_name(uri).unwrap_or(&parts.authority);
+                Some(Crumb::new(name, root_uri(parts)))
+            }
+            LocationKind::Remote | LocationKind::Cloud => Some(Crumb::new(&parts.authority, root_uri(parts))),
             LocationKind::Device => Some(Crumb::new(self.device_name(uri), root_uri(parts))),
-            LocationKind::Other if parts.scheme == "admin" => Some(Crumb::new("Administrator", "admin:///")),
+            LocationKind::Other if parts.scheme == "admin" => Some(Crumb::new(
+                crate::i18n::gettext_static("Administrator"),
+                "admin:///",
+            )),
             LocationKind::Other => None,
         }
     }
+}
+
+/// The name `component`, one escaped component of a URI, is shown with on
+/// tabs and crumbs: bytes that are not UTF-8 show as the replacement
+/// character, as the file list shows them. `None` when an escape is not
+/// complete, which no item's URI has.
+fn shown_name(component: &str) -> Option<String> {
+    has_only_complete_escapes(component).then(|| unquote_lossy(component))
 }
 
 /// The separator the address bar draws before crumb `index` of
@@ -219,6 +381,9 @@ impl LocationContext {
 /// the web UI's `renderNavigation`. The scheme decides, as app.js's
 /// `startsWith('smb:')` does for the canonical URIs the window shows.
 pub fn crumb_divider(uri: &str, index: usize) -> Option<&'static str> {
+    if let Some(inside) = ArchiveLocation::from_uri(uri) {
+        return crumb_divider(&inside.archive_uri, index);
+    }
     match (location_kind(uri), index) {
         (_, 0) | (LocationKind::Local, 1) => None,
         (LocationKind::Smb, _) => Some("\\"),
@@ -227,11 +392,23 @@ pub fn crumb_divider(uri: &str, index: usize) -> Option<&'static str> {
 }
 
 /// The folder Up goes to, or `None` at a root, a server listing, a device
-/// root, a virtual place root or an app page. The result is canonical: no
-/// trailing slash except at a root.
+/// root, a virtual place root or an app page. Up from a page of Settings
+/// goes to the page that leads to it, and from a category to Settings. The
+/// result is canonical: no trailing slash except at a root.
 pub fn parent_location(uri: &str) -> Option<String> {
+    if let Some(mut keys) = settings_page_keys(uri) {
+        keys.pop()?;
+        return Some(settings_page_uri(&keys));
+    }
     if VirtualPlace::from_uri(uri).is_some() {
         return None;
+    }
+    if let Some(inside) = ArchiveLocation::from_uri(uri) {
+        // Up from the ZIP's root leaves it for the folder that holds it.
+        return match inside.parent() {
+            Some(parent) => Some(parent.uri()),
+            None => parent_location(&inside.archive_uri),
+        };
     }
     // A malformed address inside a virtual folder has no parent either.
     let virtual_folder = VirtualFolder::parse(uri).ok()?;
@@ -353,6 +530,28 @@ mod tests {
         assert_eq!(context.title_for("file:///tmp/a%20b"), "a b");
     }
 
+    /// A folder whose name is not UTF-8 is titled as the file list shows it,
+    /// and every crumb still opens its folder; the address itself stays the
+    /// URI, which opens the folder again.
+    ///
+    /// parity: OPS-035
+    #[test]
+    fn a_folder_with_an_unreadable_name_is_shown_by_its_name() {
+        let uri = "file:///tmp/Fold%E9r";
+        let context = context();
+        assert_eq!(context.title_for(uri), "Fold\u{fffd}r");
+        assert_eq!(
+            context.breadcrumbs(&format!("{uri}/a")),
+            [
+                Crumb::new("/", "file:///"),
+                Crumb::new("tmp", "file:///tmp"),
+                Crumb::new("Fold\u{fffd}r", uri),
+                Crumb::new("a", format!("{uri}/a")),
+            ]
+        );
+        assert_eq!(context.display_location(uri), uri);
+    }
+
     /// A remote folder's address shows its path decoded, as Dolphin shows
     /// it, and reads back as the same folder.
     ///
@@ -424,6 +623,47 @@ mod tests {
         );
     }
 
+    /// Settings is a location like the others: a category is below it,
+    /// a page one of its rows opens below the category, and Up and the
+    /// crumbs lead back the same way.
+    #[test]
+    fn the_pages_of_settings_are_locations_below_it() {
+        let context = LocationContext {
+            settings_pages: vec![
+                ("search".into(), "Search".into()),
+                ("indexed-folders".into(), "Indexed folders".into()),
+            ],
+            ..LocationContext::default()
+        };
+        let page = "ox:settings/search/indexed-folders";
+        assert_eq!(context.title_for(page), "Indexed folders");
+        assert_eq!(context.title_for("ox:settings/search"), "Search");
+        assert_eq!(context.display_location(page), "Settings/Search/Indexed folders");
+        assert_eq!(context.display_location(SETTINGS_URI), "Settings");
+        let crumbs: Vec<(String, String)> = context
+            .breadcrumbs(page)
+            .into_iter()
+            .map(|crumb| (crumb.label, crumb.uri))
+            .collect();
+        let crumb = |label: &str, uri: &str| (label.to_owned(), uri.to_owned());
+        assert_eq!(
+            crumbs,
+            [
+                crumb("Settings", SETTINGS_URI),
+                crumb("Search", "ox:settings/search"),
+                crumb("Indexed folders", page),
+            ]
+        );
+        assert_eq!(parent_location(page).as_deref(), Some("ox:settings/search"));
+        assert_eq!(
+            parent_location("ox:settings/search").as_deref(),
+            Some(SETTINGS_URI)
+        );
+        assert_eq!(parent_location(SETTINGS_URI), None);
+        // A page the context does not know is called by its key.
+        assert_eq!(context.title_for("ox:settings/about"), "about");
+    }
+
     /// parity: NAV-017
     #[test]
     fn crumb_dividers_follow_the_address_style() {
@@ -465,14 +705,5 @@ mod tests {
         assert!(same_location("smb://nas/share/", "smb://nas/share"));
         assert!(!same_location("file:///a", "file:///b"));
         assert!(same_location("file:///", "file:///"));
-    }
-
-    /// parity: NAV-010
-    #[test]
-    fn a_folder_has_its_parent_as_up_target() {
-        assert_eq!(
-            parent_location("file:///srv/data").as_deref(),
-            Some("file:///srv")
-        );
     }
 }

@@ -11,6 +11,8 @@
 //! | `replace` | Replace: overwriting files and merging folders |
 //! | `cross_moves` | Moves finished by a staged copy and removing what was copied |
 //! | `failures` | Failures injected at every step of a copy or replacement |
+//! | `elevation` | Continue writes into a denied destination as administrator |
+//! | `error_names` | Failed copies name the real item, not the staging |
 //! | `snapshots` | Previous-version (snapshot) protection |
 //! | `modes` | Unix modes on backends without `chmod` |
 //! | `devices` | Uploads to phones and moves on them |
@@ -22,6 +24,9 @@
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
+//! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
+//! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
+//! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
 
 mod transfer_support;
 
@@ -29,6 +34,10 @@ mod transfer_support;
 mod conflicts;
 #[path = "transfer_cases/containment.rs"]
 mod containment;
+#[path = "transfer_cases/copy_resume.rs"]
+mod copy_resume;
+#[path = "transfer_cases/copy_verify.rs"]
+mod copy_verify;
 #[path = "transfer_cases/cross_moves.rs"]
 mod cross_moves;
 #[path = "transfer_cases/device_cleanup.rs"]
@@ -37,6 +46,10 @@ mod device_cleanup;
 mod device_replace;
 #[path = "transfer_cases/devices.rs"]
 mod devices;
+#[path = "transfer_cases/elevation.rs"]
+mod elevation;
+#[path = "transfer_cases/error_names.rs"]
+mod error_names;
 #[path = "transfer_cases/failures.rs"]
 mod failures;
 #[path = "transfer_cases/gio_engine.rs"]
@@ -51,10 +64,14 @@ mod modes;
 mod mtp_adapter;
 #[path = "transfer_cases/operations.rs"]
 mod operations;
+#[path = "transfer_cases/parallel.rs"]
+mod parallel;
 #[path = "transfer_cases/replace.rs"]
 mod replace;
 #[path = "transfer_cases/same_device.rs"]
 mod same_device;
+#[path = "transfer_cases/skipped_moves.rs"]
+mod skipped_moves;
 #[path = "transfer_cases/snapshots.rs"]
 mod snapshots;
 #[path = "transfer_cases/staging_cleanup.rs"]

@@ -7,6 +7,7 @@
 use std::str::FromStr;
 
 use super::error::TransferError;
+use super::item_mark::ItemMark;
 
 /// The kind of [`Operation`] a run performs, by its protocol name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +64,7 @@ pub enum ConflictPolicy {
     Skip,
     /// Replace existing files and merge same-name folders (Windows-style).
     Replace,
-    /// Use the next free `name (copy N)` name.
+    /// Use the next free `name - Copy (N)` name.
     KeepBoth,
 }
 
@@ -165,6 +166,23 @@ pub struct Progress {
     /// The bytes behind a file report, for the panel's size, speed and
     /// time left (OPS-021); `None` for the other reports.
     pub bytes: Option<ByteProgress>,
+    /// How many items the run has finished out of how many, for the
+    /// progress window's "Items remaining" (OPS-021): every file of the
+    /// copied folders once the free-space check counted them, otherwise
+    /// the selected items. `None` where the run does not count.
+    pub items: Option<ItemCount>,
+    /// The item being handled, for the progress window's "Name"; `None`
+    /// when the report names none.
+    pub name: Option<String>,
+}
+
+/// How many items a run has finished, and how many it handles in all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ItemCount {
+    /// The items finished so far, done, skipped or failed.
+    pub done: u64,
+    /// The items of the whole run.
+    pub total: u64,
 }
 
 /// How far a copy is in bytes (OPS-021).
@@ -178,6 +196,16 @@ pub struct ByteProgress {
     pub batch_written: u64,
     /// What the whole batch writes, when the free-space check measured it.
     pub batch_size: Option<u64>,
+    /// True on the report that starts a file, before any of its bytes,
+    /// so the engine can count the files copied.
+    pub file_started: bool,
+    /// True while the file just written is read back from the destination
+    /// to verify it (Settings' "Verify copied files", Full);
+    /// `file_written` then stays at what was written.
+    pub verifying: bool,
+    /// The copy speed limit the run keeps to, in MiB per second; 0 when
+    /// there is none.
+    pub speed_limit_mib: u32,
 }
 
 /// `part / whole` as a [`Progress::fraction`], at most 1; 0 when `whole` is
@@ -202,15 +230,46 @@ pub struct TransferResult {
     pub done: Vec<String>,
     /// Source URIs left alone (name taken with Skip, or a move onto itself).
     pub skipped: Vec<String>,
+    /// The items of `skipped` left alone because Skip found their name
+    /// taken, for a caller that found it free before the run and asks
+    /// about it now (OPS-027).
+    pub name_taken: Vec<NameTaken>,
     /// User-facing messages, `name: reason`, plus any staging left behind.
     pub errors: Vec<String>,
     /// The user cancelled; later items were not started.
     pub cancelled: bool,
+    /// The messages of `errors` the user must act on by hand, such as a
+    /// kept backup or staging left behind (XFER-003, XFER-010). They are
+    /// reported even after a cancellation.
+    pub recovery: Vec<String>,
+    /// The messages of `errors` the user saw in the question about a failed
+    /// item and answered, or left out with an earlier "Do this for all
+    /// current items" and Skip (OPS-047), once per failure: a message two
+    /// failures share is here twice only when both were answered. A
+    /// cancellation leaves only these failures unsaid; every other one is
+    /// still reported.
+    pub presented: Vec<String>,
     /// Where each copied or moved item of `done` is now, in the same
-    /// order, under the name the engine gave it (a Keep both `(copy N)`
+    /// order, and each moved item whose copy arrived whole while its
+    /// original could not be removed, under the name the engine gave it (a Keep both `- Copy`
     /// name or a name with unstorable characters replaced). Undo and the
     /// selection after a paste use it (OPS-029, SEL-016).
     pub landed: Vec<Landed>,
+    /// The destinations of `landed` where Replace overwrote or merged into
+    /// an item that was there when the item was committed; a name found
+    /// free by then, as when another program removed the item after the
+    /// conflict was found, is not here.
+    pub overwritten: Vec<String>,
+}
+
+/// An item left alone because its name is taken where it was to go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameTaken {
+    /// The item's URI.
+    pub source: String,
+    /// The name it was to have there: its own, or the one made storable on
+    /// that drive (XFER-028).
+    pub name: std::ffi::OsString,
 }
 
 /// One copied or moved item and where it is now.
@@ -220,6 +279,10 @@ pub struct Landed {
     pub source: String,
     /// The item's URI now.
     pub destination: String,
+    /// What tells it apart from another item there later, read as soon as it
+    /// was there; `None` for one that is not local, or
+    /// that could not be read.
+    pub mark: Option<ItemMark>,
 }
 
 #[cfg(test)]

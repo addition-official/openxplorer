@@ -13,32 +13,70 @@
 //! and at most 128 levels deep. A subfolder that cannot be read is left
 //! out; only the searched folder itself failing is an error. A search of
 //! names and contents also reads the text of the files whose names do not
-//! match ([`super::contents`], SRCH-036). A folder on the network is not
-//! walked, as Nautilus searches only local folders recursively by
-//! default: [`walks_subfolders`] tells the caller, and a walk of one reads
-//! the folder itself only, by name. The caller runs it off the main
-//! thread and cancels it when the search changes.
+//! match ([`super::contents`], SRCH-036) on local disks only. On an SMB
+//! share a search walks the requested tree by name without indexing it.
+//! Other network locations keep their top-level filter. The caller runs
+//! the walk off the main thread and cancels it when the search changes.
+//!
+//! As Folder Options' Search tab says (as Windows' does for non-indexed
+//! locations): with "Include system directories" off, the system's own
+//! folders, such as `/usr` and `/etc`, are not entered either; with
+//! "Include compressed files" on, the files and folders inside a ZIP, 7Z
+//! or TAR archive the walk passes are found by name too.
+
+mod folder;
+mod tree;
+
+use folder::{FolderSearch, Found, Reading, Subfolder};
+use tree::SearchTree;
+pub use tree::{is_local_search_folder, walks_subfolders};
 
 use std::collections::VecDeque;
 use std::mem;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 
 use super::contents::{lowercase_text, SearchIn};
 use super::error::{check_cancelled, SearchError};
-use super::mounts::read_mounts;
+use super::facets::FacetMatcher;
+use super::mounts::{read_mounts, Mount};
 use super::pattern::NamePattern;
-use super::policy::{IndexScope, RootStorage};
+use super::policy::IndexScope;
 use super::root::HiddenItems;
-use crate::entry::{entry_from_info, Entry, EntryError, EntryKind, ATTRIBUTES};
-use crate::location::normalise;
+use crate::archive::ArchiveBrowser;
+use crate::entry::Entry;
+use crate::integration::ChooserListing;
+use crate::location::normalise_item;
 
 /// Deepest level walked below the searched folder (`MAX_DEPTH` of a scan).
 const MAX_DEPTH: usize = 128;
 
+/// The system's own folders, which a walk with "Include system
+/// directories" off does not enter, as Windows leaves its own out.
+const OS_FOLDERS: [&str; 12] = [
+    "/bin", "/boot", "/etc", "/lib", "/lib32", "/lib64", "/libx32", "/opt", "/sbin", "/snap", "/usr", "/var",
+];
+
 /// Matches handed over at once, at most; a folder's matches are handed
 /// over when it has been read, so they appear as the walk goes.
 const BATCH_SIZE: usize = 128;
+
+/// Longest a match waits for others while a large folder is read.
+const HAND_OVER_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Threads that read ahead in a large local tree.
+const READERS: usize = 4;
+
+/// Folders read on the walk's own thread before others help, so a small
+/// tree starts none.
+const FOLDERS_READ_HERE: usize = 32;
+
+/// Most folders read or waiting to be before their turn.
+const FOLDERS_AHEAD: usize = 64;
 
 /// One live search.
 #[derive(Debug, Clone)]
@@ -53,13 +91,39 @@ pub struct LiveSearch {
     pub limit: usize,
     /// Whether the text of files is searched too.
     pub search_in: SearchIn,
+    /// The search options a match must pass too, such as those typed
+    /// into the box (SRCH-044), so the limit counts only items shown.
+    pub filter: FacetMatcher,
+    /// The file dialog's type filter, applied before counting matches.
+    pub chooser: ChooserListing,
+    /// Whether subfolders are walked too; false reads the folder itself
+    /// only, as Search options > Current folder asks (SRCH-046).
+    pub subfolders: bool,
+    /// Whether the system's own folders ([`OS_FOLDERS`]) are entered.
+    pub system_directories: bool,
+    /// What reads the archives the walk passes, to find what they hold
+    /// by name; `None` leaves archives closed.
+    pub archives: Option<ArchiveBrowser>,
+    /// Whether each folder's subfolders are walked newest first, by date
+    /// modified, as Gallery shows the newest photos first; otherwise in
+    /// the order the folder lists them.
+    pub newest_folders_first: bool,
 }
 
-/// Whether a live search of `folder` walks its subfolders: only a folder
-/// on this computer's own disks is walked. A share, a network mount, or
-/// any folder while the mount table cannot be read is filtered only.
-pub fn walks_subfolders(folder: &str) -> bool {
-    RootStorage::current(folder) == RootStorage::Local
+/// Whether `uri` is one of the system's own folders or inside one.
+fn is_os_folder(uri: &str) -> bool {
+    let Some(path) = gio::File::for_uri(uri).path() else {
+        return false;
+    };
+    OS_FOLDERS.iter().any(|folder| path.starts_with(folder))
+}
+
+/// Whether `entry` matches `pattern` by its name and its text together,
+/// as a search of contents finds a file: it reads the file, so call it
+/// off the main thread, and only for files on this computer's own disks.
+pub fn matches_by_contents(pattern: &NamePattern, entry: &Entry) -> bool {
+    let name = entry.name.to_lowercase();
+    lowercase_text(entry).is_some_and(|text| pattern.matches_lowercase(&name, &text))
 }
 
 /// How a walk that was not cancelled ended.
@@ -87,36 +151,51 @@ pub fn walk_search(
     cancellable: &gio::Cancellable,
     found: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<LiveSearchEnd, SearchError> {
-    let folder = normalise(&search.folder)?;
-    let mounts = read_mounts()?;
-    let is_local = RootStorage::of(&folder, Some(&mounts)) == RootStorage::Local;
+    walk_with_mounts(search, &read_mounts()?, cancellable, found)
+}
+
+/// Runs a search against one snapshot of the mounted filesystems.
+fn walk_with_mounts(
+    search: &LiveSearch,
+    mounts: &[Mount],
+    cancellable: &gio::Cancellable,
+    found: &mut dyn FnMut(Vec<Entry>),
+) -> Result<LiveSearchEnd, SearchError> {
+    let folder = normalise_item(&search.folder)?;
+    let reader = FolderSearch {
+        search,
+        tree: SearchTree::of(&folder, Some(mounts)),
+        cancellable,
+    };
     let mut walk = Walk {
         search,
-        scope: IndexScope::for_walk(&folder, &mounts),
-        is_local,
-        cancellable,
+        scope: IndexScope::for_walk(&folder, mounts).cancelled_by(cancellable),
+        tree: reader.tree,
         found,
         batch: Vec::new(),
+        handed_over: Instant::now(),
         matched: 0,
+        pending: VecDeque::from([PendingFolder {
+            uri: folder,
+            depth: 0,
+        }]),
     };
-    let mut pending = VecDeque::from([PendingFolder {
-        uri: folder,
-        depth: 0,
-    }]);
-    let mut is_first = true;
-    while let Some(folder) = pending.pop_front() {
-        check_cancelled(cancellable)?;
-        match walk.read(&folder) {
-            Ok(Some(subfolders)) => pending.extend(subfolders),
-            Ok(None) => return Ok(walk.end(true)),
-            Err(error) if is_first || matches!(error, SearchError::Cancelled) => return Err(error),
-            // A subfolder that cannot be read is left out.
-            Err(_) => {}
-        }
-        walk.hand_over();
-        is_first = false;
+    let may_share = walk.tree == SearchTree::Local;
+    if walk.read_here(reader, may_share)? == Progress::Unfinished
+        && read_ahead(&mut walk, reader)? == Progress::Unfinished
+    {
+        walk.read_here(reader, false)?;
     }
-    Ok(walk.end(false))
+    Ok(walk.end())
+}
+
+/// How far a walk came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    /// Every folder was read, or more than the limit matched.
+    Finished,
+    /// Folders wait to be read.
+    Unfinished,
 }
 
 /// The state of one walk.
@@ -124,71 +203,108 @@ struct Walk<'a> {
     search: &'a LiveSearch,
     /// What a scan of the searched folder would index.
     scope: IndexScope,
-    /// Whether the searched folder is on this computer's own disks; only
-    /// then are subfolders entered and files read.
-    is_local: bool,
-    cancellable: &'a gio::Cancellable,
+    tree: SearchTree,
     found: &'a mut dyn FnMut(Vec<Entry>),
     batch: Vec<Entry>,
+    /// When matches were last handed over.
+    handed_over: Instant,
     matched: usize,
+    /// The folders to read, the next one first.
+    pending: VecDeque<PendingFolder>,
 }
 
 impl Walk<'_> {
-    /// Reads `folder`, keeping its matches. Returns its subfolders to walk,
-    /// or `None` once more than the limit matched.
-    fn read(&mut self, folder: &PendingFolder) -> Result<Option<Vec<PendingFolder>>, SearchError> {
-        let file = gio::File::for_uri(&folder.uri);
-        let enumerator = file
-            .enumerate_children(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, Some(self.cancellable))
-            .map_err(EntryError::from)?;
-        let mut subfolders = Vec::new();
-        let outcome = loop {
-            let info = match enumerator.next_file(Some(self.cancellable)) {
-                Ok(Some(info)) => info,
-                Ok(None) => break Ok(Some(())),
-                Err(error) => break Err(SearchError::from(EntryError::from(error))),
-            };
-            if self.search.hidden_items == HiddenItems::Skip && info.is_hidden() {
-                continue;
+    /// Reads folders on this thread until none is left or, with
+    /// `may_share`, the walk turns out large enough to share among threads.
+    fn read_here(&mut self, reader: FolderSearch<'_>, may_share: bool) -> Result<Progress, SearchError> {
+        let mut read = 0;
+        while let Some(folder) = self.pending.pop_front() {
+            check_cancelled(reader.cancellable)?;
+            let mut subfolders = Vec::new();
+            let outcome = reader.read(&folder.uri, &mut |found| {
+                self.take(found, &folder, &mut subfolders)
+            });
+            if self.finish_folder(outcome, folder.depth, subfolders)? == Progress::Finished {
+                return Ok(Progress::Finished);
             }
-            let entry = entry_from_info(&enumerator.child(&info), &info);
-            if self.enters(&entry) && folder.depth < MAX_DEPTH {
-                subfolders.push(PendingFolder {
-                    uri: entry.uri.clone(),
-                    depth: folder.depth + 1,
-                });
+            read += 1;
+            let is_large = read >= FOLDERS_READ_HERE && self.pending.len() >= READERS;
+            if may_share && is_large {
+                return Ok(Progress::Unfinished);
             }
-            if self.matches(&entry) && !self.keep(entry) {
-                break Ok(None);
-            }
-        };
-        // Closing only releases the enumerator.
-        let _ = enumerator.close(gio::Cancellable::NONE);
-        Ok(outcome?.map(|()| subfolders))
-    }
-
-    /// Whether the walk enters `entry`: a real folder, not a link, a share
-    /// or shortcut, inside what a scan would index.
-    fn enters(&self, entry: &Entry) -> bool {
-        let is_real_folder = entry.kind == EntryKind::Directory && !entry.is_symlink && !entry.is_virtual;
-        self.is_local && is_real_folder && self.scope.admits(&entry.uri)
-    }
-
-    /// Whether `entry` matches: by name, or, in a search of contents, by
-    /// its name and its text together. Only local files are read.
-    fn matches(&self, entry: &Entry) -> bool {
-        let search = self.search;
-        let name = entry.name.to_lowercase();
-        if search.pattern.matches_lowercase(&name, "") {
-            return true;
         }
-        let reads_contents = self.is_local && search.search_in == SearchIn::NamesAndContents;
-        reads_contents
-            && lowercase_text(entry).is_some_and(|text| search.pattern.matches_lowercase(&name, &text))
+        Ok(Progress::Finished)
+    }
+
+    /// Takes over what was found in a part of `folder`, and says whether
+    /// the rest is wanted.
+    fn take(&mut self, found: Found, folder: &PendingFolder, subfolders: &mut Vec<Subfolder>) -> Reading {
+        if folder.depth < MAX_DEPTH {
+            subfolders.extend(
+                found
+                    .folders
+                    .into_iter()
+                    .filter(|folder| self.enters(&folder.uri)),
+            );
+        }
+        for entry in found.matches {
+            if !self.keep(entry) {
+                return Reading::Stop;
+            }
+        }
+        if self.handed_over.elapsed() >= HAND_OVER_INTERVAL {
+            self.hand_over();
+        }
+        Reading::GoOn
+    }
+
+    /// Ends the reading of a folder: its `subfolders` are read later.
+    fn finish_folder(
+        &mut self,
+        outcome: Result<(), SearchError>,
+        depth: usize,
+        mut subfolders: Vec<Subfolder>,
+    ) -> Result<Progress, SearchError> {
+        if self.matched > self.search.limit {
+            return Ok(Progress::Finished);
+        }
+        match outcome {
+            Ok(()) => {
+                if self.search.newest_folders_first {
+                    // Stable: folders of one date keep the folder's order.
+                    subfolders.sort_by_key(|folder| std::cmp::Reverse(folder.modified));
+                }
+                self.pending
+                    .extend(subfolders.into_iter().map(|folder| PendingFolder {
+                        uri: folder.uri,
+                        depth: depth + 1,
+                    }));
+            }
+            Err(error) if error.is_cancelled() => return Err(SearchError::Cancelled),
+            Err(error) if depth == 0 => return Err(error),
+            // A subfolder that cannot be read is left out.
+            Err(_) => {}
+        }
+        self.hand_over();
+        Ok(Progress::Unfinished)
+    }
+
+    /// Whether the walk enters the real folder `uri`: inside what a scan
+    /// would index.
+    fn enters(&self, uri: &str) -> bool {
+        if self.tree == SearchTree::Local && !self.search.system_directories && is_os_folder(uri) {
+            return false;
+        }
+        // The scope's root and excluded mounts are canonical, while GIO
+        // can leave punctuation such as parentheses unescaped.
+        normalise_item(uri).is_ok_and(|uri| self.scope.admits(&uri))
     }
 
     /// Keeps a match; false once more than the limit matched.
     fn keep(&mut self, entry: Entry) -> bool {
+        if !self.search.chooser.passes(&entry) {
+            return true;
+        }
         self.matched += 1;
         if self.matched > self.search.limit {
             return false;
@@ -205,12 +321,117 @@ impl Walk<'_> {
         if !self.batch.is_empty() {
             (self.found)(mem::take(&mut self.batch));
         }
+        self.handed_over = Instant::now();
     }
 
     /// Hands the last matches over and says how the walk ended.
-    fn end(mut self, is_truncated: bool) -> LiveSearchEnd {
+    fn end(mut self) -> LiveSearchEnd {
         self.hand_over();
-        LiveSearchEnd { is_truncated }
+        LiveSearchEnd {
+            is_truncated: self.matched > self.search.limit,
+        }
+    }
+}
+
+/// A folder handed to the threads that read ahead, and where they report.
+struct Task {
+    uri: String,
+    report: mpsc::Sender<Part>,
+}
+
+/// What a reading thread reports of a folder.
+enum Part {
+    Found(Found),
+    End(Result<(), SearchError>),
+}
+
+/// Reads the folders that wait, and those found in them, on
+/// [`READERS`] threads. What they find is taken over folder by folder in
+/// the walk's order, so the matches, their order and which of them the
+/// limit keeps are those of reading one folder after another. Unfinished
+/// when no thread could start.
+fn read_ahead(walk: &mut Walk<'_>, reader: FolderSearch<'_>) -> Result<Progress, SearchError> {
+    let (tasks, queue) = mpsc::channel::<Task>();
+    let queue = Mutex::new(queue);
+    let is_over = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let started = (0..READERS).filter(|_| {
+            let thread = thread::Builder::new().name("openxplorer-search".to_owned());
+            let reading = thread.spawn_scoped(scope, || read_tasks(reader, &queue, &is_over));
+            reading.is_ok()
+        });
+        if started.count() == 0 {
+            return Ok(Progress::Unfinished);
+        }
+        let outcome = take_in_order(walk, reader.cancellable, &tasks);
+        is_over.store(true, Ordering::Relaxed);
+        drop(tasks);
+        outcome.map(|()| Progress::Finished)
+    })
+}
+
+/// Hands the pending folders of `walk` out, at most [`FOLDERS_AHEAD`]
+/// before the one whose matches are taken over.
+fn take_in_order(
+    walk: &mut Walk<'_>,
+    cancellable: &gio::Cancellable,
+    tasks: &mpsc::Sender<Task>,
+) -> Result<(), SearchError> {
+    let mut ahead: VecDeque<(PendingFolder, mpsc::Receiver<Part>)> = VecDeque::new();
+    loop {
+        check_cancelled(cancellable)?;
+        while ahead.len() < FOLDERS_AHEAD {
+            let Some(folder) = walk.pending.pop_front() else {
+                break;
+            };
+            let (report, parts) = mpsc::channel();
+            let task = Task {
+                uri: folder.uri.clone(),
+                report,
+            };
+            // The queue outlives this loop.
+            let _ = tasks.send(task);
+            ahead.push_back((folder, parts));
+        }
+        let Some((folder, parts)) = ahead.pop_front() else {
+            return Ok(());
+        };
+        let mut subfolders = Vec::new();
+        let outcome = loop {
+            match parts.recv() {
+                Ok(Part::Found(found)) => {
+                    if walk.take(found, &folder, &mut subfolders) == Reading::Stop {
+                        return Ok(());
+                    }
+                }
+                Ok(Part::End(outcome)) => break outcome,
+                Err(_) => return Err(SearchError::Cancelled),
+            }
+        };
+        if walk.finish_folder(outcome, folder.depth, subfolders)? == Progress::Finished {
+            return Ok(());
+        }
+    }
+}
+
+/// Reads folders from `queue` until the walk is over.
+fn read_tasks(reader: FolderSearch<'_>, queue: &Mutex<mpsc::Receiver<Task>>, is_over: &AtomicBool) {
+    loop {
+        let task = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
+        let Ok(task) = task else { return };
+        if is_over.load(Ordering::Relaxed) {
+            return;
+        }
+        let outcome = reader.read(&task.uri, &mut |found| {
+            let is_wanted = task.report.send(Part::Found(found)).is_ok() && !is_over.load(Ordering::Relaxed);
+            if is_wanted {
+                Reading::GoOn
+            } else {
+                Reading::Stop
+            }
+        });
+        // Nobody listens any more once the walk is over.
+        let _ = task.report.send(Part::End(outcome));
     }
 }
 
@@ -220,14 +441,21 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+    use crate::location::ArchiveLocation;
 
-    fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
+    pub(super) fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
         LiveSearch {
             folder: gio::File::for_path(folder).uri().into(),
             pattern: NamePattern::new(text),
             hidden_items: HiddenItems::Skip,
             limit,
             search_in: SearchIn::Names,
+            filter: FacetMatcher::default(),
+            chooser: ChooserListing::default(),
+            subfolders: true,
+            system_directories: true,
+            archives: None,
+            newest_folders_first: false,
         }
     }
 
@@ -266,7 +494,69 @@ mod tests {
         assert_eq!(pdfs, ["Report Q1.PDF"]);
         assert!(!end.is_truncated);
         assert!(walks_subfolders(&gio::File::for_path(root).uri()));
-        assert!(!walks_subfolders("smb://server/share/Work"));
+        assert!(walks_subfolders("smb://server/share/Work"));
+    }
+
+    /// `tag:blue` typed alone walks the folder and its subfolders for the
+    /// items tagged blue; with colour tags off nothing is read or shown.
+    #[test]
+    fn a_walk_finds_items_by_their_colour_tag() {
+        use crate::search::TypedQuery;
+        use crate::tags::{self, TagColour};
+
+        let _switch = tags::test_switch();
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path();
+        if !tags::keeps_user_attributes(root) {
+            return;
+        }
+        fs::create_dir_all(root.join("Work")).unwrap();
+        for name in ["plan.txt", "Work/budget.ods", "Work/notes.txt"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        tags::set_colour(&root.join("plan.txt"), TagColour::Blue, true).unwrap();
+        tags::set_colour(&root.join("Work/budget.ods"), TagColour::Blue, true).unwrap();
+        tags::set_colour(&root.join("Work/notes.txt"), TagColour::Red, true).unwrap();
+        let before = tags::set_enabled(true);
+        let typed = TypedQuery::parse("tag:blue");
+        assert!(typed.words.is_empty(), "the option alone");
+        let mut search = search_of(root, &typed.words, 500);
+        search.filter = typed.facets.matcher(&glib::DateTime::now_local().unwrap());
+        let (names, _) = names_found(&search);
+        assert_eq!(names, ["budget.ods", "plan.txt"]);
+
+        tags::set_enabled(false);
+        let (names, _) = names_found(&search);
+        tags::set_enabled(before);
+        assert!(names.is_empty(), "off, no item carries a tag: {names:?}");
+    }
+
+    /// Gallery's walk reads each folder's subfolders newest first, by
+    /// date modified; a search keeps the folder's own order.
+    ///
+    /// parity: HOME-039
+    #[test]
+    fn newest_folders_are_walked_first_when_asked() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path();
+        let ages = [("Spring", 300), ("Winter", 100), ("Autumn", 200), ("Summer", 400)];
+        for (name, age) in ages {
+            fs::create_dir(root.join(name)).unwrap();
+            fs::write(root.join(name).join(format!("{name}.png")), "x").unwrap();
+            let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age * 86_400);
+            fs::File::open(root.join(name))
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        }
+        let mut search = search_of(root, "*.png", 500);
+        search.newest_folders_first = true;
+        let mut order = Vec::new();
+        walk_search(&search, &gio::Cancellable::new(), &mut |batch| {
+            order.extend(batch.into_iter().map(|entry| entry.name));
+        })
+        .expect("the folder can be walked");
+        assert_eq!(order, ["Winter.png", "Autumn.png", "Spring.png", "Summer.png"]);
     }
 
     /// parity: SRCH-036
@@ -288,6 +578,53 @@ mod tests {
         assert_eq!(by_name, ["budget.ods"]);
         assert_eq!(by_contents, ["budget.ods", "minutes.txt"]);
         assert!(with_wildcard.is_empty(), "a wildcard word still matches the name");
+    }
+
+    /// "Include compressed files": the files and folders inside a ZIP the
+    /// walk passes are found by name, at any depth, and open inside it;
+    /// off, the ZIP stays closed (#231).
+    #[test]
+    fn compressed_files_are_searched_only_when_asked() {
+        let base = tempfile::tempdir().unwrap();
+        let zip = crate::ops::stored_zip(&[
+            ("Budget 2026.txt", b"x".as_slice()),
+            ("Plans/Budget draft.txt", b"y".as_slice()),
+            ("Plans/notes.txt", b"z".as_slice()),
+        ]);
+        fs::write(base.path().join("Archive.zip"), zip).unwrap();
+        let mut search = search_of(base.path(), "budget", 500);
+
+        let (closed, _) = names_found(&search);
+        search.archives = Some(ArchiveBrowser::new(
+            std::sync::Arc::new(crate::archive::GioArchiveOpener),
+            base.path().join("previews"),
+        ));
+        let mut uris = Vec::new();
+        walk_search(&search, &gio::Cancellable::new(), &mut |batch| {
+            uris.extend(batch.into_iter().map(|entry| (entry.name, entry.uri)));
+        })
+        .expect("the folder can be walked");
+        uris.sort();
+
+        assert!(closed.is_empty(), "{closed:?}");
+        let names: Vec<&str> = uris.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["Budget 2026.txt", "Budget draft.txt"]);
+        assert!(
+            uris.iter()
+                .all(|(_, uri)| ArchiveLocation::from_uri(uri).is_some()),
+            "{uris:?}"
+        );
+    }
+
+    /// "Include system directories" off: the walk leaves the system's own
+    /// folders out, as Windows leaves its own (#231).
+    #[test]
+    fn system_folders_are_known_by_their_paths() {
+        assert!(is_os_folder("file:///usr/share/doc"));
+        assert!(is_os_folder("file:///etc"));
+        assert!(!is_os_folder("file:///home/demo/usr"));
+        assert!(!is_os_folder("file:///srv/projects"));
+        assert!(!is_os_folder("file:///usrlocal"));
     }
 
     #[test]

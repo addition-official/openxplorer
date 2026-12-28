@@ -16,21 +16,21 @@ use super::{
     FileIdentity, FolderSize, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider,
 };
 use crate::entry::EntryError;
-use crate::location::{is_smb_server, normalise};
+use crate::location::{is_smb_server, normalise_item};
 use crate::transfer::Cancellation;
 
 /// The most items one scan looks at (`MAX_ENTRIES` in Python).
 pub const MAX_ENTRIES: u64 = 1_000_000;
 
 /// The longest one scan runs (`MAX_SECONDS` in Python).
-pub const MAX_DURATION: Duration = Duration::from_secs(300);
+pub const MAX_DURATION: Duration = Duration::from_mins(5);
 
 /// The shortest time between two progress reports while scanning.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Folder names of snapshot collections (`EXCLUDED` in Python). They hold
 /// earlier copies of the same files, which would be counted again.
-const SNAPSHOT_COLLECTION_NAMES: [&str; 4] = [".zfs", ".snapshot", "#snapshot", ".snapshots"];
+pub(crate) const SNAPSHOT_COLLECTION_NAMES: [&str; 4] = [".zfs", ".snapshot", "#snapshot", ".snapshots"];
 
 /// When a scan stops early and reports partial totals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +119,7 @@ impl<'a> FolderSizeScan<'a> {
         cancel: &Cancellation,
         mut progress: impl FnMut(&FolderSize),
     ) -> Result<FolderSize, SizeError> {
-        let uri = normalise(uri)?;
+        let uri = normalise_item(uri)?;
         if is_smb_server(&uri) {
             return Err(SizeError::ServerRoot);
         }
@@ -331,6 +331,11 @@ impl<'w> Walk<'w> {
             }
         }
         self.size.bytes = self.size.bytes.saturating_add(bytes);
+        self.size.allocated = self
+            .size
+            .allocated
+            .zip(entry.allocated)
+            .map(|(total, allocated)| total.saturating_add(allocated));
         self.size.files += 1;
     }
 

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Opening one archive member as a private, read-only copy. Ports
-//! `Archives.preview_member` in `v2.0.0:desktop/archives.py`.
+//! `Archives.preview_member` in `v2.0.0:desktop/archives.py`. A picture
+//! shown inside the app is read into memory instead, under the same rules
+//! ([`ArchiveBrowser::read_member`]), and leaves nothing on the disk.
 //!
 //! Safety and privacy rules (ARC-006):
 //! - Only the one member the user chose is decompressed; nothing else of
 //!   the archive reaches the disk, and archive paths are never used.
 //! - Only documents, images and media are opened, never scripts,
-//!   executables or templates. Encrypted members, links, special files and
-//!   members with altered names are refused.
+//!   executables or templates. Links, special files and members with
+//!   altered names are refused; an encrypted member needs the browser's
+//!   password, which is checked before anything is written.
 //! - A member over 256 MiB, or compressed more than 1,000 times, is
 //!   refused before anything is written, and decompression stops at
 //!   256 MiB whatever the member declares.
@@ -19,14 +22,15 @@ use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use gio::prelude::*;
 
 use super::browse::ArchiveBrowser;
 use super::member_names::{is_previewable, is_safe_member};
-use super::source::{open_archive, OpenedArchive};
+use super::source::{open_archive, MemberData};
 use super::worker::on_worker;
-use super::zip::{MemberFileType, ZipMember};
+use super::zip::{CompressionMethod, MemberFileType, ZipMember};
 use super::ArchiveError;
 use crate::private_storage::private_directory;
 use crate::random::{random_hex, NAME_BYTES};
@@ -45,9 +49,16 @@ const READ_ONLY_COPY_MODE: u32 = 0o400;
 /// The start of each copy's private folder name.
 const PREVIEW_FOLDER_PREFIX: &str = "winspace-zip-";
 
+/// How long a copy opened from an archive is kept. The preview root is in
+/// the runtime folder, which lives in memory until logout, so copies are
+/// removed this long after they were made: by then the application that
+/// opened one has read it, and on Linux removing a file an application
+/// has open does not disturb it.
+pub const PREVIEW_LIFETIME: Duration = Duration::from_mins(10);
+
 /// The notice to show after opening a copy.
 pub const PREVIEW_NOTICE: &str =
-    "Opened a read-only temporary copy. Changes are NOT saved back into the ZIP.";
+    crate::i18n::message_id("Opened a read-only temporary copy. Changes are NOT saved back into the ZIP.");
 
 /// A member copied out of an archive to open with its default application.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,12 +99,16 @@ impl ArchiveBrowser {
         if !is_previewable(file_name) {
             return Err(ArchiveError::UnsafePreviewType);
         }
-        let mut archive = open_archive(self.opener.as_ref(), uri, cancel)?;
+        let mut archive = open_archive(&self.opener, uri, cancel)?;
         let index = unique_member(archive.members(), member)?;
         check_previewable(&archive.members()[index])?;
+        // A missing or wrong password stops here, before any folder exists.
+        let declared_size = archive.members()[index].size;
+        let mut source = archive.open_member(index, self.password.as_ref())?;
+        remove_old_previews(&self.preview_root, PREVIEW_LIFETIME);
         let folder = create_preview_folder(&self.preview_root)?;
         let copy_path = folder.join(file_name);
-        match write_copy(&mut archive, index, &copy_path, cancel) {
+        match write_copy(&mut source, &copy_path, declared_size, cancel) {
             Ok(()) => Ok(PreviewCopy {
                 path: copy_path,
                 member: member.to_owned(),
@@ -103,6 +118,38 @@ impl ArchiveBrowser {
                 Err(error)
             }
         }
+    }
+
+    /// The data of the member `member` of the archive at `uri`, in memory:
+    /// for a picture the app shows itself, which needs no copy on the disk.
+    /// The caller asks for pictures only and decodes them out of the app, so
+    /// any type is read. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::preview_member`], and
+    /// [`ArchiveError::PreviewLimitReached`] for a member over `limit` bytes.
+    pub fn read_member(
+        &self,
+        uri: &str,
+        member: &str,
+        limit: u64,
+        cancel: &Cancellation,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        if !is_safe_member(member) || member.ends_with('/') {
+            return Err(ArchiveError::NotARegularMember);
+        }
+        let mut archive = open_archive(&self.opener, uri, cancel)?;
+        let index = unique_member(archive.members(), member)?;
+        check_previewable(&archive.members()[index])?;
+        let declared_size = archive.members()[index].size;
+        if declared_size > limit {
+            return Err(ArchiveError::PreviewLimitReached);
+        }
+        let mut source = archive.open_member(index, self.password.as_ref())?;
+        let mut data = Vec::new();
+        copy_member(&mut source, &mut data, declared_size, limit, cancel)?;
+        Ok(data)
     }
 
     /// [`Self::preview_member`] on a GIO worker thread, for the main loop
@@ -136,11 +183,16 @@ fn unique_member(members: &[ZipMember], member: &str) -> Result<usize, ArchiveEr
     }
 }
 
-/// Refuses encrypted members, altered names, links, special files, and
-/// members too large or too highly compressed to decompress safely.
+/// Refuses encryption the reader cannot decrypt, altered names, links,
+/// special files, and members too large or too highly compressed to
+/// decompress safely.
 fn check_previewable(member: &ZipMember) -> Result<(), ArchiveError> {
-    if member.is_encrypted() {
-        return Err(ArchiveError::EncryptedMember);
+    if let Some(refusal) = member.encryption_refusal() {
+        return Err(refusal);
+    }
+    // A 7z block the reader cannot decode says why at once.
+    if let (CompressionMethod::SevenZip(_), Some(refusal)) = (member.method, member.method_refusal()) {
+        return Err(refusal);
     }
     let is_regular = matches!(
         member.file_type(),
@@ -166,16 +218,29 @@ fn create_preview_folder(root: &Path) -> Result<PathBuf, ArchiveError> {
     Ok(folder)
 }
 
-/// Decompresses the member at `index` into a new file at `copy_path` and
-/// makes it read-only.
+/// Decompresses `member` into a new file at `copy_path` and makes it
+/// read-only.
 fn write_copy(
-    archive: &mut OpenedArchive,
-    index: usize,
+    member: &mut MemberData<'_>,
     copy_path: &Path,
+    declared_size: u64,
     cancel: &Cancellation,
 ) -> Result<(), ArchiveError> {
     let mut copy = create_copy_file(copy_path)?;
-    let mut member = archive.open_member(index)?;
+    copy_member(member, &mut copy, declared_size, MAX_PREVIEW_BYTES, cancel)?;
+    copy.set_permissions(Permissions::from_mode(READ_ONLY_COPY_MODE))?;
+    Ok(())
+}
+
+/// Decompresses `member` into `copy`, at most `limit` bytes whatever it
+/// declares.
+fn copy_member(
+    member: &mut MemberData<'_>,
+    copy: &mut impl Write,
+    declared_size: u64,
+    limit: u64,
+    cancel: &Cancellation,
+) -> Result<(), ArchiveError> {
     let mut buffer = vec![0u8; CHUNK_BYTES];
     let mut total = 0u64;
     loop {
@@ -185,12 +250,16 @@ fn write_copy(
             break;
         }
         total += count as u64;
-        if total > MAX_PREVIEW_BYTES {
+        if total > limit {
             return Err(ArchiveError::PreviewLimitReached);
         }
         copy.write_all(&buffer[..count])?;
     }
-    copy.set_permissions(Permissions::from_mode(READ_ONLY_COPY_MODE))?;
+    // ARC-017: a member that ends early is damaged or forged, and its copy
+    // would be silently cut short.
+    if total != declared_size {
+        return Err(ArchiveError::TruncatedMember);
+    }
     Ok(())
 }
 
@@ -204,6 +273,30 @@ fn create_copy_file(copy_path: &Path) -> Result<File, ArchiveError> {
         .open(copy_path)?;
     copy.set_permissions(Permissions::from_mode(WRITABLE_COPY_MODE))?;
     Ok(copy)
+}
+
+/// Removes the copies in the preview root `root` older than `lifetime`:
+/// at each new copy, and when the app starts and quits. Best effort and
+/// blocking; only preview folders are touched.
+pub fn remove_old_previews(root: &Path, lifetime: Duration) {
+    super::copies::remove_old_folders(root, |name| name.starts_with(PREVIEW_FOLDER_PREFIX), lifetime);
+}
+
+/// Removes the copy at `path` with its private folder, once the
+/// application it was opened in has had time to read it. Anything but a
+/// copy in a preview folder is left alone.
+pub fn remove_preview_copy(path: &Path) {
+    let Some(folder) = path.parent() else {
+        return;
+    };
+    let is_preview_folder = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(PREVIEW_FOLDER_PREFIX));
+    let is_folder = folder.symlink_metadata().is_ok_and(|metadata| metadata.is_dir());
+    if is_preview_folder && is_folder {
+        let _ = fs::remove_dir_all(folder);
+    }
 }
 
 /// Removes a failed copy and its folder. The first error is the one the

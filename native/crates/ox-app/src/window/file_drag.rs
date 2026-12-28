@@ -12,16 +12,31 @@
 //! after its end, so the gesture never opens or reselects an item. Screen
 //! readers hear the drag start, with what it carries, and end (ACC-002).
 //!
+//! Escape while the button is still held calls the drag off, as in
+//! Windows 11 File Explorer, so the release that follows drops nothing
+//! (DND-029). GTK's X11 drag does not see that Escape, which reaches the
+//! window with the keyboard instead, so every window of the app takes it
+//! for the drag in progress, from whichever window it started in, and
+//! cancels it as GTK cancels a drag on Escape.
+//!
 //! Safety rule "a drag out never deletes" (DND-008): a drag started
-//! without a modifier offers Copy (and Ask, the drop menu) only, so no app
-//! moves the items unasked; holding Shift or Ctrl+Shift as it starts adds
-//! Move or Link, as those keys do in Windows Explorer. Copy is always
+//! without a modifier offers Copy only, so no app moves the items unasked
+//! and none asks what to do, as no app asks on a plain Windows drag;
+//! holding Shift or Ctrl+Shift as it starts adds Move or Link, as those
+//! keys do in Windows Explorer. Copy is always
 //! offered, so a receiver can always finish the drop as a copy. The window
 //! never deletes what it offered, whatever the receiver answers, and
 //! nothing is mounted or downloaded during the gesture. No drag starts
-//! from blank space, with the secondary button, while a file operation
-//! runs or is being planned, or while a dialog or a menu is open.
+//! from blank space, with the middle button, while a file operation runs
+//! or is being planned, or while a dialog or a menu is open.
+//!
+//! A drag with the secondary button is Windows Explorer's right-button
+//! drag (DND-027): it offers Copy and Ask whatever keys are held, and its
+//! drop in any window of this app asks with the right-drag menu. Pressing
+//! the secondary button selects the item, and the context menu opens only
+//! when it is released without dragging.
 
+mod label;
 mod payload;
 
 use std::collections::HashSet;
@@ -37,8 +52,12 @@ use crate::announcement::announce;
 use crate::folder_view::item::FileItem;
 use crate::icons::{Art, ArtImage};
 
+use super::zip_copies::ZipDragContent;
 use super::BrowserWindow;
 
+pub(crate) use label::{show_drag_label, DragLabel, DragVerb};
+#[cfg(test)]
+pub(crate) use label::{shown_drag_glyph, shown_drag_label};
 use payload::dragged_uris;
 pub(crate) use payload::{is_draggable_location, DragPayload, DragRefusal, DraggedItems};
 
@@ -71,7 +90,10 @@ fn drag_announcement(uris: &[String]) -> String {
                 .map_or_else(|| uri.clone(), |name| name.to_string_lossy().into_owned());
             ox_core::i18n::format_message("Dragging {name}", &[("name", &name)])
         }
-        _ => ox_core::i18n::format_message("Dragging {len} items", &[("len", &uris.len().to_string())]),
+        _ => ox_core::i18n::format_message(
+            "Dragging {len} items",
+            &[("len", &ox_core::format::group_digits(uris.len() as u64))],
+        ),
     }
 }
 
@@ -82,37 +104,273 @@ pub(crate) struct OutgoingDrag {
     payload: DragPayload,
     /// The art of the first item, for the drag icon.
     art: Art,
+    /// Whether anything dragged is not a folder, which cannot be pinned
+    /// (DND-014).
+    has_files: bool,
 }
 
-/// The actions a file drag offers, from the modifiers held as it starts
-/// (see the module's safety rule). Copy and Ask are always offered, so a
-/// receiver can finish as a copy and the desktop's "ask" modifier opens
-/// the drop menu.
-fn offered_actions(modifiers: gdk::ModifierType) -> gdk::DragAction {
+/// The mouse button a drag of files is made with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DragButton {
+    /// The primary button: the drop does what the keys ask (DND-017).
+    Primary,
+    /// The secondary button: the drop asks with Windows Explorer's
+    /// right-drag menu (DND-027).
+    Secondary,
+}
+
+impl DragButton {
+    /// The drag button GDK numbers `button`; `None` for the middle and
+    /// other buttons, which drag nothing.
+    pub(crate) fn of(button: u32) -> Option<Self> {
+        match button {
+            gdk::BUTTON_PRIMARY => Some(Self::Primary),
+            gdk::BUTTON_SECONDARY => Some(Self::Secondary),
+            _ => None,
+        }
+    }
+}
+
+thread_local! {
+    /// The button of the drag being prepared, kept for its start: GTK no
+    /// longer reports the pressed button once the drag begins.
+    static PREPARED_BUTTON: std::cell::Cell<Option<DragButton>> = const { std::cell::Cell::new(None) };
+
+    /// The drag of this process made with the secondary button, while it
+    /// lasts. A drop in any window of the process reads it, so the drop
+    /// asks with the menu wherever it lands.
+    static SECONDARY_DRAG: std::cell::RefCell<glib::WeakRef<gdk::Drag>> =
+        std::cell::RefCell::new(glib::WeakRef::new());
+}
+
+thread_local! {
+    /// The file drag of this process in progress, from any of its
+    /// windows, while it lasts; Escape calls it off.
+    static FILE_DRAG: std::cell::RefCell<glib::WeakRef<gdk::Drag>> =
+        std::cell::RefCell::new(glib::WeakRef::new());
+}
+
+thread_local! {
+    /// The items this process drags now, from any of its windows. They
+    /// take no drop while they are dragged, as in Windows Explorer: a drop
+    /// on one of them goes to the folder shown.
+    static DRAGGED: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
+    /// Whether the items this process drags now include a file, which a
+    /// drop between Quick access pins cannot pin (DND-014).
+    static DRAGGED_FILES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+thread_local! {
+    /// Counts the changes to [`DRAGGED`], so what is read from the dragged
+    /// items once per drag can tell when they changed.
+    static DRAG_GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A number that changes each time the items this process drags change:
+/// as a drag starts and as it ends.
+pub(crate) fn drag_generation() -> u64 {
+    DRAG_GENERATION.with(std::cell::Cell::get)
+}
+
+/// Replaces the items this process drags with `dragged`.
+fn set_dragged(dragged: HashSet<String>) {
+    DRAGGED.with(|now| now.replace(dragged));
+    DRAG_GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1)));
+}
+
+/// Makes `uris` the items this process drags, as a drag's start does, for
+/// tests.
+#[cfg(test)]
+pub(crate) fn set_dragged_for_tests(uris: &[&str]) {
+    set_dragged(uris.iter().map(|uri| (*uri).to_owned()).collect());
+}
+
+/// Remembers `drag`, which just began from a folder view, the navigation
+/// pane or This PC's tiles, as the file drag Escape calls off.
+fn remember_file_drag(drag: &gdk::Drag) {
+    FILE_DRAG.with(|now| now.borrow().set(Some(drag)));
+}
+
+/// The file drag ended: Escape has nothing to call off.
+fn forget_file_drag() {
+    FILE_DRAG.with(|now| now.borrow().set(None));
+}
+
+/// Calls off the file drag in progress, as GTK calls a drag off on
+/// Escape: its `cancel` signal, which lets the pointer go and tells the
+/// drop target it left, and the drag source ends the drag without a drop.
+/// False when no file drag is in progress.
+fn cancel_file_drag() -> bool {
+    let Some(drag) = FILE_DRAG.with(|now| now.borrow().upgrade()) else {
+        return false;
+    };
+    forget_file_drag();
+    drag.emit_by_name::<()>("cancel", &[&gdk::DragCancelReason::UserCancelled]);
+    true
+}
+
+/// True while the item at `uri` is being dragged by this process.
+pub(crate) fn is_being_dragged(uri: &str) -> bool {
+    DRAGGED.with(|dragged| dragged.borrow().contains(uri))
+}
+
+/// True while this process drags anything that is not a folder: such a
+/// drag cannot pin, so over a pinned folder it only goes into it.
+pub(crate) fn drags_files() -> bool {
+    DRAGGED_FILES.with(std::cell::Cell::get)
+}
+
+/// The items this process drags now, from any of its windows.
+pub(crate) fn dragged_now() -> Vec<String> {
+    DRAGGED.with(|dragged| dragged.borrow().iter().cloned().collect())
+}
+
+/// The button `drag`, a drag of this process, was made with.
+pub(crate) fn drag_button(drag: &gdk::Drag) -> DragButton {
+    let is_secondary = SECONDARY_DRAG.with(|secondary| secondary.borrow().upgrade().as_ref() == Some(drag));
+    if is_secondary {
+        DragButton::Secondary
+    } else {
+        DragButton::Primary
+    }
+}
+
+/// The actions a file drag with `button` offers, from the modifiers held
+/// as it starts (see the module's safety rule). Copy is always offered, so
+/// a receiver can finish as a copy. Only a right-button drag offers Ask,
+/// whatever the keys, as its drop asks: a receiver such as Thunar asks on
+/// every drop whose drag offers Ask, which a plain drag must not do.
+fn offered_actions(button: DragButton, modifiers: gdk::ModifierType) -> gdk::DragAction {
     let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
     let control = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
-    let chosen = match (shift, control) {
-        (true, true) => gdk::DragAction::LINK,
-        (true, false) => gdk::DragAction::MOVE,
-        (false, _) => gdk::DragAction::empty(),
+    let chosen = match (button, shift, control) {
+        (DragButton::Secondary, _, _) => gdk::DragAction::ASK,
+        (DragButton::Primary, false, _) => gdk::DragAction::empty(),
+        (DragButton::Primary, true, true) => gdk::DragAction::LINK,
+        (DragButton::Primary, true, false) => gdk::DragAction::MOVE,
     };
-    gdk::DragAction::COPY | gdk::DragAction::ASK | chosen
+    gdk::DragAction::COPY | chosen
+}
+
+/// The button `source`'s gesture is pressed with now, while its drag is
+/// prepared, remembered for the drag's start; `None` for one that drags
+/// nothing.
+fn pressed_button(source: &gtk::DragSource) -> Option<DragButton> {
+    let button = DragButton::of(source.current_button());
+    PREPARED_BUTTON.with(|prepared| prepared.set(button));
+    button
+}
+
+/// Marks `drag`, as it starts, as made with the secondary button when its
+/// preparation said so (see [`PREPARED_BUTTON`]).
+fn mark_drag_button(drag: &gdk::Drag) {
+    let button = PREPARED_BUTTON.with(std::cell::Cell::take);
+    let secondary = (button == Some(DragButton::Secondary)).then_some(drag);
+    SECONDARY_DRAG.with(|marked| marked.borrow().set(secondary));
+}
+
+/// The actions a drag of `content` with `button` offers with `modifiers`
+/// held as it starts: [`offered_actions`], except that items inside a ZIP
+/// are only copied or moved. Their copies are removed after a day, so
+/// nothing may link to them, and asking would offer links (ARC-026).
+pub(super) fn drag_actions(
+    content: &gdk::ContentProvider,
+    button: DragButton,
+    modifiers: gdk::ModifierType,
+) -> gdk::DragAction {
+    let offered = offered_actions(button, modifiers);
+    if content.is::<ZipDragContent>() {
+        offered & (gdk::DragAction::COPY | gdk::DragAction::MOVE)
+    } else {
+        offered
+    }
 }
 
 /// The icon that follows the pointer: the first item's art, with the
-/// number of items beside it when there are several.
+/// number of items beside it when there are several, and under them the
+/// label that says what a release would do ([`label`]).
 fn drag_icon(art: Art, count: usize) -> gtk::Widget {
-    let icon = gtk::Box::builder().spacing(4).css_classes(["drag-icon"]).build();
-    icon.append(&ArtImage::new(art, DRAG_ICON_SIZE));
+    let pictures = gtk::Box::builder().spacing(4).build();
+    pictures.append(&ArtImage::new(art, DRAG_ICON_SIZE));
     if count > 1 {
         let badge = gtk::Label::builder()
-            .label(count.to_string())
+            .label(ox_core::format::group_digits(count as u64))
             .valign(gtk::Align::Start)
             .css_classes(["drag-count"])
             .build();
-        icon.append(&badge);
+        pictures.append(&badge);
     }
+    let icon = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .css_classes(["drag-icon"])
+        .build();
+    icon.append(&pictures);
+    icon.append(&label::drag_label());
     icon.upcast()
+}
+
+/// A drag source for files, pressed with either button: the prepare
+/// handlers refuse the others ([`pressed_button`]), as the middle button
+/// opens items in a new tab.
+fn file_drag_source() -> gtk::DragSource {
+    let source = gtk::DragSource::new();
+    source.set_button(0);
+    source
+}
+
+/// What a drag of a drive offers, from This PC or the sidebar: a link
+/// alone, as a drive's drop effect in Windows Explorer is a link. Another
+/// app is never offered a copy or a move of a whole drive; this app's own
+/// right-button drag still asks with its drop menu, which offers drives
+/// "Create shortcuts here" alone.
+pub(super) const DRIVE_DRAG_ACTIONS: gdk::DragAction = gdk::DragAction::LINK;
+
+/// Lets the drive tiles of This PC, drawn in `page`, be dragged, as
+/// Windows Explorer lets a drive be dragged into a folder to make a
+/// shortcut to it there ("Create link in Documents"). `drive_at` names
+/// the drive whose tile is at a point of `page`; a press anywhere else
+/// drags nothing, so the tile box's rubber band starts there. The source
+/// is on the page, in the capture phase, so it sees a drag before the
+/// tile box, whose own rubber band would take a drag that starts on a
+/// tile. The page finds its window when the drag starts.
+pub(super) fn attach_drive_tile_drag(
+    page: &gtk::Box,
+    drive_at: impl Fn(&gtk::Box, f64, f64) -> Option<String> + 'static,
+) {
+    let source = file_drag_source();
+    source.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let window_of = |source: &gtk::DragSource| {
+        source
+            .widget()
+            .and_then(|widget| widget.root())
+            .and_downcast::<BrowserWindow>()
+    };
+    source.connect_prepare(move |source, x, y| {
+        let page = source.widget().and_downcast::<gtk::Box>()?;
+        let uri = drive_at(&page, x, y)?;
+        pressed_button(source)?;
+        let content = window_of(source)?.drive_tile_drag_content(uri)?;
+        source.set_actions(DRIVE_DRAG_ACTIONS);
+        Some(content)
+    });
+    source.connect_drag_begin(move |source, drag| {
+        mark_drag_button(drag);
+        remember_file_drag(drag);
+        if let Some(window) = window_of(source) {
+            window.begin_file_drag(drag);
+        }
+    });
+    source.connect_drag_end(move |source, drag, _| {
+        super::drag_surface::keep_finished_drag(drag);
+        SECONDARY_DRAG.with(|secondary| secondary.borrow().set(None));
+        forget_file_drag();
+        label::forget_drag_label();
+        if let Some(window) = window_of(source) {
+            window.end_file_drag();
+        }
+    });
+    page.add_controller(source);
 }
 
 /// True when a menu or other popover inside `widget` is open.
@@ -131,7 +389,7 @@ pub(super) fn has_open_popover(widget: &gtk::Widget) -> bool {
 impl BrowserWindow {
     /// Lets items of `view` be dragged out to other windows and apps.
     pub(super) fn attach_file_drag(&self, view: &gtk::Widget) {
-        let source = gtk::DragSource::new();
+        let source = file_drag_source();
         // Before the gestures of the rows inside the view, which could
         // take the press first.
         source.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -143,9 +401,15 @@ impl BrowserWindow {
             #[upgrade_or]
             None,
             move |source, x, y| {
+                let button = pressed_button(source)?;
+                // The empty part of a details row is no item to drag: a
+                // primary press there draws a rubber band (SEL-012).
+                if button == DragButton::Primary && window.is_blank_space(&view, x, y) {
+                    return None;
+                }
                 let position = window.folder_pane().owners().position_at(&view, x, y)?;
                 let content = window.drag_content_for(position)?;
-                source.set_actions(offered_actions(source.current_event_state()));
+                source.set_actions(drag_actions(&content, button, source.current_event_state()));
                 Some(content)
             }
         ));
@@ -156,16 +420,24 @@ impl BrowserWindow {
     /// Lets the sidebar's folders be dragged out: to pin them, or to copy
     /// them into another folder or app.
     pub(super) fn attach_sidebar_file_drag(&self) {
-        let source = gtk::DragSource::new();
+        let source = file_drag_source();
         source.connect_prepare(glib::clone!(
             #[weak(rename_to = window)]
             self,
             #[upgrade_or]
             None,
             move |source, _, y| {
+                let button = pressed_button(source)?;
                 let uri = window.sidebar().location_at(y)?;
+                let is_drive = window.are_all_drives(std::slice::from_ref(&uri));
                 let content = window.sidebar_drag_content(uri)?;
-                source.set_actions(offered_actions(source.current_event_state()));
+                // A drive is only ever linked to, by this app or another.
+                let actions = if is_drive {
+                    DRIVE_DRAG_ACTIONS
+                } else {
+                    offered_actions(button, source.current_event_state())
+                };
+                source.set_actions(actions);
                 Some(content)
             }
         ));
@@ -173,18 +445,99 @@ impl BrowserWindow {
         self.sidebar().list().add_controller(source);
     }
 
+    /// Lets the address bar's crumbs be dragged out like the folders
+    /// they name, as a sidebar folder is: into another folder, the
+    /// sidebar or another app. A drop in this app follows the usual drop
+    /// rules (on the same drive it moves, Ctrl copies, and the label says
+    /// which); another app is offered Copy, as by any drag out of the app
+    /// (DND-008). The crumb of search results, a page and the address
+    /// being edited drag nothing.
+    pub(super) fn attach_crumb_file_drag(&self) {
+        let source = file_drag_source();
+        // Before the crumb buttons' own click, which would take the press.
+        source.set_propagation_phase(gtk::PropagationPhase::Capture);
+        source.connect_prepare(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            None,
+            move |source, x, y| {
+                let button = pressed_button(source)?;
+                let uri = window.address_bar().crumb_location_at(x, y)?;
+                let is_drive = window.are_all_drives(std::slice::from_ref(&uri));
+                let content = window.crumb_drag_content_at(x, y)?;
+                let actions = if is_drive {
+                    DRIVE_DRAG_ACTIONS
+                } else {
+                    offered_actions(button, source.current_event_state())
+                };
+                source.set_actions(actions);
+                Some(content)
+            }
+        ));
+        self.follow_file_drag(&source);
+        self.address_bar().add_controller(source);
+    }
+
+    /// What dragging the crumb at (`x`, `y`) of the address bar offers:
+    /// its folder, as the sidebar offers one; `None` off a crumb, for a
+    /// page or the search results, and while an operation runs.
+    pub(super) fn crumb_drag_content_at(&self, x: f64, y: f64) -> Option<gdk::ContentProvider> {
+        let uri = self.address_bar().crumb_location_at(x, y)?;
+        self.sidebar_drag_content(uri)
+    }
+
+    /// What dragging This PC's tile of the drive at `uri` offers: the
+    /// drive, which a drop into a folder makes a shortcut to
+    /// ([`super::drive_shortcuts`]); `None` while an operation runs.
+    fn drive_tile_drag_content(&self, uri: String) -> Option<gdk::ContentProvider> {
+        if !(is_draggable_location(&uri) && self.may_start_drag()) {
+            return None;
+        }
+        self.offer_drag(
+            DragPayload::new(vec![uri], local_path),
+            Art::Glyph(crate::icons::Icon::HardDrive),
+            false,
+        )
+    }
+
     /// Shows the feedback of `source`'s drags as they start and end.
     fn follow_file_drag(&self, source: &gtk::DragSource) {
         source.connect_drag_begin(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, drag| window.begin_file_drag(drag)
+            move |_, drag| {
+                mark_drag_button(drag);
+                remember_file_drag(drag);
+                window.begin_file_drag(drag);
+            }
         ));
         source.connect_drag_end(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, _, _| window.end_file_drag()
+            move |_, drag, _| {
+                super::drag_surface::keep_finished_drag(drag);
+                SECONDARY_DRAG.with(|secondary| secondary.borrow().set(None));
+                forget_file_drag();
+                label::forget_drag_label();
+                window.end_file_drag();
+            }
         ));
+    }
+
+    /// Escape in this window, while a file drag of the app is in
+    /// progress with its button held, calls the drag off (DND-029).
+    pub(super) fn install_drag_escape(&self) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(|_, key, _, _| {
+            if key == gdk::Key::Escape && cancel_file_drag() {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        self.add_controller(keys);
     }
 
     /// What dragging the item at `position` offers, selecting only it
@@ -201,8 +554,29 @@ impl BrowserWindow {
         let items = model.selected_items();
         let entries: Vec<&Entry> = items.iter().map(FileItem::entry).collect();
         let art = items.first().map_or(Art::Folder, FileItem::art);
+        let has_files = entries.iter().any(|entry| !entry.is_dir);
+        let uris: Vec<String> = entries.iter().map(|entry| entry.uri.clone()).collect();
+        // Inside a ZIP opened like a folder, the drop gets copies, made
+        // when it asks for them (ARC-026).
+        if let Some(inside) = super::zip_copies::zip_items(&uris) {
+            let content = self.zip_drag_content(inside);
+            // The drag's icon and feedback count the items; the drop reads
+            // only the copies the content makes.
+            let payload = DragPayload {
+                uris,
+                exported: Vec::new(),
+                text: String::new(),
+                remote_only: 0,
+            };
+            self.imp().outgoing_drag.replace(Some(OutgoingDrag {
+                payload,
+                art,
+                has_files,
+            }));
+            return Some(content);
+        }
         let prepared = dragged_uris(&entries).and_then(|uris| DragPayload::new(uris, local_path));
-        self.offer_drag(prepared, art)
+        self.offer_drag(prepared, art, has_files)
     }
 
     /// What dragging the sidebar's folder at `uri` offers; `None` for a
@@ -212,7 +586,14 @@ impl BrowserWindow {
         if !may_leave {
             return None;
         }
-        self.offer_drag(DragPayload::new(vec![uri], local_path), Art::Folder)
+        // A drive is dragged as a drive, as This PC's tiles drag it.
+        let is_drive = !self.split_drives(std::slice::from_ref(&uri)).drives.is_empty();
+        let art = if is_drive {
+            Art::Glyph(crate::icons::Icon::HardDrive)
+        } else {
+            Art::Folder
+        };
+        self.offer_drag(DragPayload::new(vec![uri], local_path), art, false)
     }
 
     /// True while nothing holds drags back: no file operation runs or is
@@ -224,19 +605,23 @@ impl BrowserWindow {
             && !has_open_popover(self.upcast_ref())
     }
 
-    /// Remembers the drag `prepared` describes and returns its content, or
-    /// shows why it cannot start.
+    /// Remembers the drag `prepared` describes, which `has_files` when an
+    /// item is not a folder, and returns its content, or shows why it
+    /// cannot start.
     fn offer_drag(
         &self,
         prepared: Result<DragPayload, DragRefusal>,
         art: Art,
+        has_files: bool,
     ) -> Option<gdk::ContentProvider> {
         match prepared {
             Ok(payload) => {
                 let content = payload.content();
-                self.imp()
-                    .outgoing_drag
-                    .replace(Some(OutgoingDrag { payload, art }));
+                self.imp().outgoing_drag.replace(Some(OutgoingDrag {
+                    payload,
+                    art,
+                    has_files,
+                }));
                 Some(content)
             }
             Err(refusal) => {
@@ -265,6 +650,9 @@ impl BrowserWindow {
         self.reset_typeahead();
         self.pause_item_clicks(CLICKS_PAUSE_AFTER_START);
         let dragged: HashSet<String> = outgoing.payload.uris.iter().cloned().collect();
+        set_dragged(dragged.clone());
+        DRAGGED_FILES.with(|files| files.set(outgoing.has_files));
+        self.quiet_tooltips_for_drag(true);
         self.folder_pane().owners().show_dragged_items(dragged);
         if outgoing.payload.remote_only > 0 {
             self.show_message(ox_core::i18n::gettext_static(REMOTE_ONLY_MESSAGE));
@@ -286,6 +674,9 @@ impl BrowserWindow {
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
         }
+        set_dragged(HashSet::new());
+        DRAGGED_FILES.with(|files| files.set(false));
+        self.quiet_tooltips_for_drag(false);
         for pane in self.folder_panes() {
             pane.owners().show_dragged_items(HashSet::new());
         }
@@ -319,32 +710,97 @@ mod tests {
         offered: gdk::DragAction,
     }
 
+    /// A plain drag offers Copy, never Ask, so another app finishes it as
+    /// a copy without asking: Thunar asks on every drop whose drag offers
+    /// Ask ("when the option to ask the user is set, make it the preferred
+    /// action", `thunar_file_accepts_drop`), which a plain Windows drag
+    /// never does. Shift or Ctrl+Shift held as it starts adds Move or
+    /// Link.
+    ///
     /// parity: DND-008, DND-017
     #[test]
-    fn a_plain_drag_offers_copy_and_modifiers_as_it_starts_add_move_or_link() {
-        let copy_or_ask = gdk::DragAction::COPY | gdk::DragAction::ASK;
+    fn a_plain_drag_offers_copy_without_asking_and_modifiers_add_move_or_link() {
+        let copy = gdk::DragAction::COPY;
         let cases = [
             ModifierCase {
                 held: gdk::ModifierType::empty(),
-                offered: copy_or_ask,
+                offered: copy,
             },
             ModifierCase {
                 held: gdk::ModifierType::CONTROL_MASK,
-                offered: copy_or_ask,
+                offered: copy,
+            },
+            ModifierCase {
+                held: gdk::ModifierType::ALT_MASK,
+                offered: copy,
             },
             ModifierCase {
                 held: gdk::ModifierType::SHIFT_MASK,
-                offered: copy_or_ask | gdk::DragAction::MOVE,
+                offered: copy | gdk::DragAction::MOVE,
             },
             ModifierCase {
                 held: gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK,
-                offered: copy_or_ask | gdk::DragAction::LINK,
+                offered: copy | gdk::DragAction::LINK,
             },
         ];
 
         for case in cases {
-            assert_eq!(offered_actions(case.held), case.offered, "{:?}", case.held);
+            assert_eq!(
+                offered_actions(DragButton::Primary, case.held),
+                case.offered,
+                "{:?}",
+                case.held
+            );
         }
+    }
+
+    /// A right-button drag offers Copy and Ask whatever keys are held, as
+    /// its drop asks (DND-027); the middle button drags nothing.
+    ///
+    /// parity: DND-008, DND-027
+    #[test]
+    fn a_right_button_drag_offers_copy_and_ask_whatever_the_keys() {
+        let copy_or_ask = gdk::DragAction::COPY | gdk::DragAction::ASK;
+        for held in [
+            gdk::ModifierType::empty(),
+            gdk::ModifierType::SHIFT_MASK,
+            gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK,
+        ] {
+            assert_eq!(
+                offered_actions(DragButton::Secondary, held),
+                copy_or_ask,
+                "{held:?}"
+            );
+        }
+        assert_eq!(DragButton::of(gdk::BUTTON_PRIMARY), Some(DragButton::Primary));
+        assert_eq!(DragButton::of(gdk::BUTTON_SECONDARY), Some(DragButton::Secondary));
+        assert_eq!(DragButton::of(gdk::BUTTON_MIDDLE), None);
+    }
+
+    /// The folder views and the sidebar start drags with either button.
+    ///
+    /// parity: DND-027
+    #[gtk::test]
+    fn items_and_sidebar_folders_can_be_dragged_with_either_button() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let buttons = |widget: &gtk::Widget| -> Vec<u32> {
+            widget
+                .observe_controllers()
+                .iter::<glib::Object>()
+                .filter_map(Result::ok)
+                .filter_map(|controller| controller.downcast::<gtk::DragSource>().ok())
+                .map(|source| source.button())
+                .collect()
+        };
+        let view = test.window.folder_pane().input_widget();
+
+        assert_eq!(
+            buttons(view.upcast_ref()),
+            [0],
+            "any button, the middle one refused as it starts"
+        );
+        assert_eq!(buttons(test.window.sidebar().list().upcast_ref()), [0]);
     }
 
     /// parity: DND-001, DND-003, SIDE-016
@@ -383,6 +839,7 @@ mod tests {
         test.window.imp().outgoing_drag.replace(Some(OutgoingDrag {
             payload,
             art: Art::Folder,
+            has_files: true,
         }));
 
         test.window.show_file_drag_feedback();

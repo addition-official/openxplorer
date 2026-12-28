@@ -11,33 +11,91 @@
 
 use std::cell::OnceCell;
 use std::path::Path;
+use std::rc::Rc;
 
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
-use ox_core::location::parent_location;
+use ox_core::location::{
+    is_archive_location, is_cloud_location, is_smb_share_root, normalise_item, parent_location, scheme,
+    LocationContext,
+};
 use ox_core::search::display_path;
 
 use crate::folder_view::filter::Visibility;
+use crate::folder_view::groups::{Group, GroupClocks, Grouping};
 use crate::folder_view::sorting::{SortKey, SortName};
 use crate::icons::{Art, Emblems};
 use crate::properties::FolderSizeState;
 
-/// A listed entry with what the views compute from it once, when its
-/// [`FileItem`] is created.
+/// A listed entry with what the views compute from it once: its sort key
+/// when its [`FileItem`] is created, the rest when first asked.
 #[derive(Debug)]
 struct PreparedEntry {
     name_sort_key: SortKey,
-    type_sort_key: SortKey,
-    lowercase_name: String,
-    art: Art,
-    emblems: Emblems,
+    type_sort_key: OnceCell<SortKey>,
+    /// Worked out the first time a search or a group reads it.
+    lowercase_name: OnceCell<Box<str>>,
+    /// The art with no icon chosen in File icons, and the emblems over it,
+    /// worked out the first time the item is shown: a large folder shows
+    /// few of its items.
+    looks: OnceCell<(Art, Emblems)>,
     entry: Entry,
     /// Worked out the first time a search shows the item's folder.
     folder_path: OnceCell<FolderPath>,
     /// Worked out the first time the Recycle Bin shows where the item
     /// was deleted from.
     original_location: OnceCell<FolderPath>,
+    /// Worked out the first time the file commands ask.
+    address_facts: OnceCell<AddressFacts>,
+    /// Canonicalised URI matching [`ox_core::clipboard::ClipboardFiles`],
+    /// worked out once when first needed; `None` when [`Entry::uri`]
+    /// already matches or has no canonical form.
+    canonical_uri: OnceCell<Option<String>>,
+}
+
+/// What the file commands read from an item's address (`canOperate` and
+/// `readonlyLocation` in app.js). Reading it means splitting and decoding
+/// the address, about five microseconds an item: with 100,000 items
+/// selected, worked out again whenever the commands were updated, it froze
+/// the window for seconds after Select all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AddressFacts {
+    /// A whole SMB server or share, which cannot be moved, renamed or
+    /// trashed.
+    pub smb_share_root: bool,
+    /// Read-only by its path alone: a snapshot component (`.snapshot`,
+    /// `@GMT-…`), inside a ZIP or on Google Drive or `OneDrive` (DEV-013).
+    /// A configured snapshot root is the window's to check, as it can
+    /// change while the item is listed.
+    pub read_only_by_path: bool,
+    /// A row of Recent files.
+    pub recent_row: bool,
+}
+
+impl AddressFacts {
+    /// The facts of the item at `uri`.
+    pub(crate) fn of(uri: &str) -> Self {
+        #[cfg(test)]
+        ADDRESS_READS.with(|reads| reads.set(reads.get() + 1));
+        if uri.starts_with("file:///") {
+            // An item of this computer is none of the others, which their
+            // schemes tell.
+            return Self {
+                smb_share_root: false,
+                read_only_by_path: LocationContext::default().is_snapshot_location(uri),
+                recent_row: false,
+            };
+        }
+        Self {
+            smb_share_root: is_smb_share_root(uri),
+            // With no snapshot roots configured, only the path decides.
+            read_only_by_path: LocationContext::default().is_snapshot_location(uri)
+                || is_archive_location(uri)
+                || is_cloud_location(uri),
+            recent_row: scheme(uri).as_deref() == Some("recent"),
+        }
+    }
 }
 
 /// Where an item is, as the Folder path column of a search shows it.
@@ -53,6 +111,11 @@ pub(crate) struct FolderPath {
 impl FolderPath {
     /// The folder `entry` is in.
     fn of(entry: &Entry) -> Self {
+        // A Recycle Bin item found by a search is where it was deleted
+        // from, not in the Recycle Bin's own "/".
+        if entry.trash_orig_path.is_some() {
+            return Self::original_of(entry);
+        }
         let folder = parent_location(&entry.uri).unwrap_or_else(|| entry.uri.clone());
         Self::shown_as(display_path(&folder))
     }
@@ -78,16 +141,20 @@ impl PreparedEntry {
     fn new(entry: Entry) -> Self {
         Self {
             name_sort_key: SortKey::new(&entry.name),
-            type_sort_key: SortKey::new(&entry.type_label),
-            lowercase_name: entry.name.to_lowercase(),
-            art: Art::for_entry(&entry),
-            emblems: Emblems::for_entry(&entry),
+            type_sort_key: OnceCell::new(),
+            lowercase_name: OnceCell::new(),
+            looks: OnceCell::new(),
             entry,
             folder_path: OnceCell::new(),
             original_location: OnceCell::new(),
+            address_facts: OnceCell::new(),
+            canonical_uri: OnceCell::new(),
         }
     }
 }
+
+/// A group worked out for an item, kept with what it was worked out under.
+type KeptGroup = (Grouping, GroupClocks, Rc<Group>);
 
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
@@ -109,6 +176,12 @@ mod imp {
         pub(super) folder_size: RefCell<Option<FolderSizeState>>,
         /// How many items a folder holds, once counted (VIEW-037).
         pub(super) item_count: Cell<Option<u32>>,
+        /// What Git says of the item, while its folder's Git status is
+        /// known and the item is not clean.
+        pub(super) git_status: Cell<Option<ox_core::git::GitStatus>>,
+        /// The group the item was last put in, with the grouping and the
+        /// clocks it was put in under.
+        pub(super) group: RefCell<Option<super::KeptGroup>>,
     }
 
     #[glib::object_subclass]
@@ -148,6 +221,20 @@ impl FileItem {
         &self.prepared().entry
     }
 
+    /// The item's address in the canonical form
+    /// [`ox_core::clipboard::ClipboardFiles`] stores (escaping path
+    /// sub-delimiters such as `+` that `gio::File::uri()` leaves literal),
+    /// worked out once when first needed.
+    pub(crate) fn canonical_uri(&self) -> &str {
+        let prepared = self.prepared();
+        let entry_uri = &prepared.entry.uri;
+        prepared
+            .canonical_uri
+            .get_or_init(|| normalise_item(entry_uri).ok().filter(|uri| uri != entry_uri))
+            .as_deref()
+            .unwrap_or(entry_uri)
+    }
+
     /// The name with its natural-order key, as the Name column sorts it.
     pub(crate) fn sort_name(&self) -> SortName<'_> {
         let prepared = self.prepared();
@@ -159,12 +246,18 @@ impl FileItem {
 
     /// Natural-order key of the type label.
     pub(crate) fn type_sort_key(&self) -> &SortKey {
-        &self.prepared().type_sort_key
+        let prepared = self.prepared();
+        prepared
+            .type_sort_key
+            .get_or_init(|| SortKey::new(&prepared.entry.type_label))
     }
 
     /// Lower-cased name for the search filter.
     pub(crate) fn lowercase_name(&self) -> &str {
-        &self.prepared().lowercase_name
+        let prepared = self.prepared();
+        prepared
+            .lowercase_name
+            .get_or_init(|| prepared.entry.name.to_lowercase().into())
     }
 
     /// Whether GIO marks the item hidden, for the filter.
@@ -195,14 +288,32 @@ impl FileItem {
             .get_or_init(|| FolderPath::original_of(&prepared.entry))
     }
 
-    /// The icon art for the item.
+    /// What the file commands read from the item's address, worked out
+    /// once.
+    pub(crate) fn address_facts(&self) -> AddressFacts {
+        let prepared = self.prepared();
+        *prepared
+            .address_facts
+            .get_or_init(|| AddressFacts::of(&prepared.entry.uri))
+    }
+
+    /// The icon art for the item, as File icons now has it (LOOK-029).
     pub(crate) fn art(&self) -> Art {
-        self.prepared().art
+        crate::icons::file_icons::art_for(&self.entry().name, self.looks().0)
+    }
+
+    /// The art and the emblems, worked out once.
+    fn looks(&self) -> (Art, Emblems) {
+        let prepared = self.prepared();
+        let entry = &prepared.entry;
+        *prepared
+            .looks
+            .get_or_init(|| (Art::usual_for_entry(entry), Emblems::for_entry(entry)))
     }
 
     /// The emblems over the item's icon: a link, a lock.
     pub(crate) fn emblems(&self) -> Emblems {
-        self.prepared().emblems
+        self.looks().1
     }
 
     /// The size of a file; `None` for folders and for files of unknown
@@ -210,7 +321,8 @@ impl FileItem {
     /// total.
     pub(crate) fn file_size(&self) -> Option<u64> {
         let entry = self.entry();
-        if entry.is_dir {
+        // A shortcut to a folder has a size of its own, as a `.lnk` has.
+        if entry.is_dir && !entry.is_shortcut() {
             return None;
         }
         entry.size
@@ -224,6 +336,32 @@ impl FileItem {
     /// Records what a folder-size scan found for this folder.
     pub(crate) fn set_folder_size(&self, state: FolderSizeState) {
         self.imp().folder_size.replace(Some(state));
+        // Its size group may have changed.
+        self.imp().group.replace(None);
+    }
+
+    /// The group of the item under `grouping` with `clocks`, worked out by
+    /// `work_out` the first time and kept while they stay the same.
+    ///
+    /// Sorting 100,000 items into groups compares about two million pairs;
+    /// working both items' groups out for each comparison (a title, often
+    /// normalized text) froze the window for about a second.
+    pub(crate) fn group_in(
+        &self,
+        grouping: Grouping,
+        clocks: &GroupClocks,
+        work_out: impl FnOnce() -> Group,
+    ) -> Rc<Group> {
+        if let Some((kept_grouping, kept_clocks, group)) = self.imp().group.borrow().as_ref() {
+            if *kept_grouping == grouping && kept_clocks == clocks {
+                return Rc::clone(group);
+            }
+        }
+        let group = Rc::new(work_out());
+        self.imp()
+            .group
+            .replace(Some((grouping, *clocks, Rc::clone(&group))));
+        group
     }
 
     /// How many items the folder holds, once counted.
@@ -234,6 +372,21 @@ impl FileItem {
     /// Records how many items the folder holds.
     pub(crate) fn set_item_count(&self, count: u32) {
         self.imp().item_count.set(Some(count));
+        self.imp().group.replace(None);
+    }
+
+    /// What Git says of the item; `None` when it is clean or unknown.
+    pub(crate) fn git_status(&self) -> Option<ox_core::git::GitStatus> {
+        self.imp().git_status.get()
+    }
+
+    /// Records what Git says of the item; true when that changed it.
+    pub(crate) fn set_git_status(&self, status: Option<ox_core::git::GitStatus>) -> bool {
+        let changed = self.imp().git_status.replace(status) != status;
+        if changed {
+            self.imp().group.replace(None);
+        }
+        changed
     }
 
     /// The size the Size column sorts by: a file's size, a folder's
@@ -251,6 +404,12 @@ impl FileItem {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many addresses [`AddressFacts::of`] read, for tests.
+    pub(crate) static ADDRESS_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// A tab's store holding a file called each of `names`, for tests of the
 /// models built over it.
 #[cfg(test)]
@@ -260,4 +419,26 @@ pub(crate) fn store_of_files(names: &[&str]) -> gtk::gio::ListStore {
         store.append(&FileItem::new(crate::test_support::file_entry(name)));
     }
     store
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    /// parity: VIEW-062
+    #[test]
+    fn a_recycle_bin_item_s_folder_path_is_where_it_was_deleted_from() {
+        let mut entry = crate::test_support::file_entry("Budget.ods");
+        entry.uri = String::from("trash:///Budget.ods");
+        entry.trash_orig_path = Some(PathBuf::from("/home/user/Documents/Budget.ods"));
+        let other = crate::test_support::file_entry("Notes.txt");
+
+        assert_eq!(FolderPath::of(&entry).text, "/home/user/Documents");
+        assert_eq!(
+            FolderPath::of(&other).text,
+            FolderPath::shown_as(display_path(&parent_location(&other.uri).unwrap())).text
+        );
+    }
 }

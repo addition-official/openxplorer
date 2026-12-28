@@ -48,8 +48,8 @@
                   </object>
                 </child>
                 <child>
-                  <object class="GtkLabel" id="i18n_1">
-                    <property name="label" translatable="yes">OpenXplorer Security</property>
+                  <!-- The dialog's title, set by the code. -->
+                  <object class="GtkLabel" id="caption_label">
                     <property name="hexpand">true</property>
                     <property name="xalign">0</property>
                   </object>
@@ -173,7 +173,7 @@
                             </child>
                             <child>
                               <object class="GtkLabel" id="i18n_3">
-                                <property name="label" translatable="yes">Username</property>
+                                <property name="label" translatable="yes">User name</property>
                                 <property name="xalign">0</property>
                                 <property name="mnemonic-widget">username_entry</property>
                                 <style>
@@ -183,12 +183,12 @@
                             </child>
                             <child>
                               <object class="GtkEntry" id="username_entry">
-                                <property name="placeholder-text" translatable="yes">Your network username</property>
+                                <property name="placeholder-text" translatable="yes">User name</property>
                                 <property name="max-length">512</property>
                                 <property name="activates-default">true</property>
                                 <property name="input-hints">no-spellcheck</property>
                                 <accessibility>
-                                  <property name="label" translatable="yes">Username</property>
+                                  <property name="label" translatable="yes">User name</property>
                                 </accessibility>
                               </object>
                             </child>
@@ -318,26 +318,35 @@
                             </child>
                             <child>
                               <!-- The server's question keeps its line breaks,
-                                   as `white-space: pre-wrap` did. -->
-                              <object class="GtkLabel" id="question_label">
-                                <property name="xalign">0</property>
-                                <property name="wrap">true</property>
-                                <property name="wrap-mode">word-char</property>
-                                <property name="max-width-chars">60</property>
-                                <property name="selectable">true</property>
-                                <style>
-                                  <class name="dialog-message"/>
-                                  <class name="sign-in-description"/>
-                                </style>
+                                   as `white-space: pre-wrap` did. A long one,
+                                   such as an SSH host key's, scrolls, so the
+                                   answers below always show (B2). -->
+                              <object class="GtkScrolledWindow" id="question_scroller">
+                                <property name="hscrollbar-policy">never</property>
+                                <property name="propagate-natural-height">true</property>
+                                <property name="max-content-height">260</property>
+                                <property name="child">
+                                  <object class="GtkLabel" id="question_label">
+                                    <property name="xalign">0</property>
+                                    <property name="yalign">0</property>
+                                    <property name="wrap">true</property>
+                                    <property name="wrap-mode">word-char</property>
+                                    <property name="max-width-chars">60</property>
+                                    <property name="selectable">true</property>
+                                    <style>
+                                      <class name="dialog-message"/>
+                                      <class name="sign-in-description"/>
+                                    </style>
+                                  </object>
+                                </property>
                               </object>
                             </child>
                             <child>
-                              <object class="GtkFlowBox" id="choices">
-                                <property name="selection-mode">none</property>
+                              <!-- The answers, at the end of one row that
+                                   is always shown under the message. -->
+                              <object class="GtkBox" id="choices">
                                 <property name="halign">end</property>
-                                <property name="column-spacing">10</property>
-                                <property name="row-spacing">10</property>
-                                <property name="max-children-per-line">4</property>
+                                <property name="spacing">10</property>
                                 <style>
                                   <class name="sign-in-choices"/>
                                 </style>
@@ -370,7 +379,7 @@
                 </child>
                 <child>
                   <object class="GtkButton" id="connect_button">
-                    <property name="label" translatable="yes">Connect</property>
+                    <property name="label" translatable="yes">OK</property>
                     <style>
                       <class name="accent"/>
                     </style>

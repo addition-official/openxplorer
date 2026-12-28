@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Dialogs, the transfer panel and the Windows 11 context menu
-   (ui-spec.md §4.9, §4.11, §4.15; style.css .modal, .transfer, .menu.win11
+/* Dialogs, the progress window and the Windows 11 context menu
+   (ui-spec.md §4.9, §4.11, §4.15, §4.17; style.css .modal, .menu.win11
    and .context-strip). */
 
 /* ---- Dialogs (§4.11, E02; src/dialog/window.rs, src/update/dialog.rs
@@ -19,13 +19,35 @@ window.ox.ox-dialog.solid-csd {
   box-shadow: inset 0 0 0 3px @ox_border;
 }
 window.ox.ox-dialog .dialog-content { padding: 24px 24px 18px 24px; }
+/* A dialog window with a title bar of its own (Dialog::with_title_bar):
+   Format and Map network drive, as Windows draws them,
+   with the title and a full-height close button on the dialog's colour,
+   like the Properties window's. Its content starts under the bar. */
+window.ox.ox-dialog.titled .dialog-titlebar {
+  min-height: 32px;
+  padding-left: 12px;
+  background-color: @ox_bg;
+  border-radius: 8px 8px 0 0;
+}
+window.ox.ox-dialog.titled.solid-csd .dialog-titlebar { border-radius: 0; }
+window.ox.ox-dialog.titled:backdrop .dialog-titlebar { background-color: @ox_bg; color: @ox_text_tertiary; }
+window.ox.ox-dialog.titled .dialog-titlebar button.caption {
+  min-width: 46px;
+  min-height: 32px;
+  border-radius: 0 8px 0 0;
+}
+window.ox.ox-dialog.titled .dialog-content { padding-top: 12px; }
 window.ox.ox-dialog .dialog-title {
   font-size: 20px;
   font-weight: 600;
   margin-bottom: 12px;
 }
 window.ox.ox-dialog .dialog-message { color: @ox_muted; margin-bottom: 12px; }
+/* A heading under a title bar of its own, as Windows' "Network Error"
+   draws its main instruction, is blue. */
+window.ox.ox-dialog.main-instruction .dialog-title { color: @ox_command_blue; font-weight: 400; }
 window.ox.ox-dialog .field-label { color: @ox_text; margin: 8px 0 4px 0; }
+
 /* A text input: 35 high, 4px corners, the chrome fill and the stronger
    bottom edge that turns into a 2px accent line on focus. */
 window.ox.ox-dialog entry {
@@ -65,11 +87,62 @@ window.ox.ox-dialog .dialog-actions {
 /* The dialog frame in a window (src/dialog/window.rs): the body a little
    under the message, and the buttons 8 apart. */
 window.ox.ox-dialog ox-dialog-frame .dialog-body { margin-top: 3px; }
+/* A dialog body taller than the dialog takes the keyboard itself, so the
+   keys scroll it, and shows it with the app's ring (src/modal.rs,
+   update_body_tab_stop): no Tab stop is invisible. */
+/* :focus as well: GTK 4.14 marks the focused widget's ancestors
+   :focus-visible too, which would ring the body around a field in it. */
+ox-dialog-frame scrolledwindow.dialog-body-scroller:focus:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 window.ox.ox-dialog ox-dialog-frame .dialog-actions { border-spacing: 8px; }
 window.ox.ox-dialog button.dialog-button {
   min-height: 30px;
   min-width: 90px;
   padding: 0 17px;
+}
+/* A Windows message box (DialogFrame::make_message_box), in a window of
+   its own (the Rename question about an extension) or on a dialog layer
+   (Confirm Save As): a caption with the title and a close button, the
+   warning icon beside the words in the text colour, and a footer sized to
+   its buttons. The box is as large as its content: no heading, no body
+   and no empty room. One style for both hosts, so these rules start at
+   the frame. */
+window.ox ox-dialog-frame.message-box .message-box-caption {
+  padding-left: 12px;
+  background-color: @ox_bg;
+  border-radius: 8px 8px 0 0;
+}
+window.ox ox-dialog-frame.message-box .message-box-caption .dialog-window-title { font-size: 12px; }
+window.ox ox-dialog-frame.message-box .message-box-caption button.caption {
+  min-width: 46px;
+  min-height: 32px;
+  border-radius: 0 8px 0 0;
+}
+window.ox.solid-csd ox-dialog-frame.message-box .message-box-caption,
+window.ox.solid-csd ox-dialog-frame.message-box .message-box-caption button.caption { border-radius: 0; }
+window.ox ox-dialog-frame.message-box .dialog-content { padding: 8px 24px 20px 16px; }
+/* The words start right of the 32-pixel icon, 12 pixels from it, and are
+   never shorter than it. */
+window.ox ox-dialog-frame.message-box .dialog-message {
+  color: @ox_text;
+  margin: 0 0 0 44px;
+  min-height: 32px;
+}
+/* Right to left, the icon sits at the start, on the right (its overlay's
+   halign is start), so the room for it and the paddings mirror too. */
+window.ox ox-dialog-frame.message-box .dialog-content:dir(rtl) { padding: 8px 16px 20px 24px; }
+window.ox ox-dialog-frame.message-box .dialog-message:dir(rtl) { margin: 0 44px 0 0; }
+window.ox ox-dialog-frame.message-box .dialog-actions {
+  padding: 12px 12px;
+  border-spacing: 8px;
+}
+/* Buttons 88 wide with their padding and border, in a window and on a
+   layer alike: the class outranks the window's (network-dialogs.css) and
+   the layer's (in-window-dialogs.css) footer button rules. Their height,
+   32 at 100% with the border, follows the text size (theme/fonts.rs),
+   as the caption's does. */
+window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.message-box-button {
+  min-width: 64px;
+  padding: 0 11px;
 }
 /* The red button of a destructive question. */
 window.ox button.danger {
@@ -80,35 +153,97 @@ window.ox button.danger {
 window.ox button.danger:hover { background-color: alpha(@ox_critical_fill, .9); }
 window.ox button.danger:active { background-color: alpha(@ox_critical_fill, .8); color: @ox_on_critical; }
 
-/* ---- Transfer panel of every write: file operations, extraction,
-   compression (§4.15 "Transfer", E08; src/window/transfer_panel.rs) ---- */
-.transfer {
+/* ---- Progress window: every running write of the application, each an
+   action with Pause and Cancel, as Windows Explorer shows them
+   (§4.17 "Progress window"; src/window/progress_window.rs,
+   src/window/transfer_panel.rs). The bar and the graph change only when
+   the operation reports, and Pause or Resume recolours the whole action
+   at once, with no fade (ACC-010). ---- */
+window.progress-window { background-color: @ox_bg; color: @ox_text; }
+.progress-action { padding: 14px 20px 14px 20px; }
+.progress-action + .progress-action { border-top: 1px solid @ox_border; }
+.progress-header { font-size: 12px; }
+/* Folder links as in Windows: accent text, underlined only on hover. */
+.progress-header link,
+.file-conflicts-sides link { color: @ox_accent; text-decoration-line: none; }
+.progress-header link:hover,
+.file-conflicts-sides link:hover { text-decoration-line: underline; }
+.progress-percent { font-size: 18px; }
+/* "Verifying…" and "Limited to 10 MB/s" under the percentage, in the
+   secondary text colour: only with "Verify copied files" or "Copy speed
+   limit" on, which Windows lacks. */
+.progress-note { color: @ox_muted; font-size: 12px; }
+window.ox button.progress-control { min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; }
+.progress-action progressbar > trough {
+  min-height: 14px;
   background-color: @ox_chrome;
   border: 1px solid @ox_border;
-  border-radius: 8px;
-  padding: 14px;
-  margin: 0 12px 13px 12px;
-  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+  border-radius: 2px;
 }
-.transfer image { color: @ox_accent; }
-.transfer progressbar > trough { min-height: 4px; background-color: @ox_border; border-radius: 2px; border: none; }
-.transfer progressbar > trough > progress {
-  min-height: 4px;
+.progress-action progressbar > trough > progress {
+  min-height: 14px;
   min-width: 0;
   margin: 0;
   background-color: @ox_accent;
-  border-radius: 2px;
   border: none;
+  border-radius: 1px;
 }
-/* The current file's bar under the batch bar (OPS-020): thinner and
-   muted, so the batch bar stays the one that says how far the job is. */
-.transfer progressbar.transfer-file { margin-top: -4px; }
-.transfer progressbar.transfer-file > trough,
-.transfer progressbar.transfer-file > trough > progress { min-height: 2px; }
-.transfer progressbar.transfer-file > trough > progress { background-color: @ox_muted; }
-window.ox .transfer button.bordered { padding: 4px 12px; }
+/* A paused action turns the caution colour (Windows UX guidance:
+   "Turn the progress bar yellow to indicate that the user has paused"). */
+.progress-action.paused progressbar > trough > progress { background-color: @ox_caution; }
+/* The speed graph of More details (src/window/transfer_panel/speed_graph.rs):
+   drawn into a picture at the device's scale in these colours, which it
+   reads from hidden swatches, redrawn at once when the action pauses or
+   resumes. */
+speedgraph { border: 1px solid @ox_border; background-color: @ox_bg; color: @ox_text; }
+speedgraph .speed-line { color: @ox_text; }
+.progress-action.paused speedgraph .speed-line { color: @ox_caution; }
+speedgraph .speed-area { color: alpha(@ox_accent, .6); }
+speedgraph .speed-reached { color: alpha(@ox_accent, .12); }
+speedgraph .speed-grid { color: alpha(@ox_text, .07); }
+.progress-action.paused speedgraph .speed-area { color: alpha(@ox_caution, .65); }
+.progress-action.paused speedgraph .speed-reached { color: alpha(@ox_caution, .14); }
+speedgraph .speed-label { font-size: 11px; }
+.progress-footer { padding: 6px 12px 10px 12px; border-top: 1px solid @ox_border; }
+/* "Replace or Skip Files": what the action found in the percentage's
+   place, then three command rows, each a flat button with Windows'
+   glyph colours: a green check, accent arrows (src/window/transfer_panel/
+   question.rs). Hover changes the row's fill at once, with no fade. */
+.progress-action.asking .progress-percent { font-size: 16px; }
+.progress-action.asking .conflict-question { margin-top: 6px; }
+.progress-action.asking .space-question { margin-top: 2px; }
+/* A question about a failed item in place of the progress, as Windows'
+   "1 Interrupted Action" (src/window/transfer_panel/failure.rs): its words,
+   the item, the progress window's More details (where the item is and
+   where it was going), Do this for all current items and the buttons. */
+.progress-action.asking .failure-question { margin-top: 2px; }
+.progress-action .failure-question grid.failure-details { border-spacing: 16px 4px; }
+.progress-action .failure-question grid.failure-details .property-name { color: @ox_muted; }
+.progress-action .space-drive { color: @ox_muted; }
+window.ox button.conflict-command { min-height: 32px; padding: 3px 8px 3px 16px; border-radius: 4px; }
+window.ox button.conflict-command label { font-size: 15px; }
+button.conflict-command.replace image { color: @ox_success; }
+button.conflict-command.skip image,
+button.conflict-command.decide image { color: @ox_accent; }
+
+/* ---- The File Conflict window of the progress window (§4.17,
+   src/window/conflict_window.rs): "Which files do you want to keep?",
+   the two sides' check boxes, one row per file, then "Skip … same date
+   and size", Continue and Cancel. ---- */
+window.file-conflicts { background-color: @ox_bg; color: @ox_text; }
+.file-conflicts-top { padding: 12px 16px 14px 16px; }
+.file-conflicts-heading { font-size: 16px; color: @ox_accent; }
+.file-conflicts-sides { padding: 0 16px 10px 16px; border-bottom: 1px solid @ox_border; }
+.file-conflict { padding: 8px 16px 10px 16px; border-bottom: 1px solid @ox_border; }
+.file-conflict-name { font-size: 12px; color: @ox_muted; }
+.file-conflict-side check { margin-top: 4px; }
+.file-conflicts-footer { padding: 10px 12px 10px 12px; border-top: 1px solid @ox_border; }
+window.ox button.file-conflicts-button { min-width: 88px; min-height: 26px; padding: 0 8px; border-radius: 4px; }
 
 /* ---- Windows 11 style context menu (§4.9, CMD-008) ---- */
+/* In the dark theme a light 1px edge around the fill, as Windows 11's
+   context menu draws it (#3b3b3b around #2c2c2c, ref-04 and ref-06). */
+popover.ox-menu.compact > contents { border-color: @ox_compact_menu_stroke; }
 popover.ox-menu.compact > contents {
   border-radius: 8px;
   padding: 2px 0;
@@ -120,12 +255,68 @@ popover.ox-menu.compact list > row {
   padding: 0 11px;
   border-radius: 4px;
 }
-popover.ox-menu.compact list > separator { margin: 1px 0; }
-/* Five 34-high icon buttons, 20% of the width each, 2px apart. */
-popover.ox-menu .context-strip { padding: 2px; border-bottom: 1px solid @ox_border; margin-bottom: 2px; }
+/* 9px from row to row across a line, as Windows 11's context menu
+   spaces its groups (41px row to row there, 32px within a group). */
+popover.ox-menu.compact list > separator { margin: 4px 0; }
+/* Windows 11's labeled strip: buttons of one fixed width, each an icon
+   with its label under it, set apart by 1px lines and packed from the
+   left, the rest of the strip empty (reference/ref-04, a file's menu at
+   1x, measured by script from the menu's outer edge: buttons 65px apart,
+   the first divider at 66, five buttons filling a 328px menu): 65px each,
+   a next button's divider, its left border, included. */
+popover.ox-menu .context-strip { padding: 2px 0; border-bottom: 1px solid @ox_border; margin-bottom: 2px; }
 window.ox popover.ox-menu .context-strip button,
 popover.ox-menu .context-strip button {
-  min-height: 34px;
-  margin: 0 1px;
+  min-height: 44px;
+  min-width: 61px;
+  padding: 3px 2px;
+  margin: 0;
   border-radius: 4px;
 }
+window.ox popover.ox-menu .context-strip button:not(:first-child),
+popover.ox-menu .context-strip button:not(:first-child) {
+  min-width: 60px;
+  border-left: 1px solid alpha(@ox_border, 0.7);
+}
+popover.ox-menu .context-strip .strip-label { font-size: 0.85em; }
+/* Below the rows when the menu opened above the pointer, as Windows 11
+   keeps the strip on the side nearest the pointer. */
+popover.ox-menu .context-strip.at-bottom {
+  border-bottom: none;
+  margin-bottom: 0;
+  border-top: 1px solid @ox_border;
+  margin-top: 2px;
+}
+
+/* A plain dialog's drop-down (Add action's Show for) as Windows' combo
+   box, as the Compress dialog draws its own. */
+.ox-dialog dropdown.dialog-choice > button {
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  border: 1px solid @ox_control_stroke;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  box-shadow: none;
+}
+.ox-dialog dropdown.dialog-choice > button:hover { background-color: @ox_control_fill_hover; }
+.ox-dialog dropdown.dialog-choice > button:checked,
+.ox-dialog dropdown.dialog-choice > button:active { background-color: @ox_control_fill_pressed; }
+.ox-dialog dropdown.dialog-choice > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
+
+/* The file organizer's dialog (src/window/organizer_dialog.rs): its two
+   tabs as WinUI's pivot, the selected one underlined in the accent colour
+   on the dialog's own background, over lists of two-line rows. */
+notebook.organizer-tabs { background: none; }
+notebook.organizer-tabs > header {
+  background: none;
+  border: none;
+  border-bottom: 1px solid @ox_border;
+  box-shadow: none;
+}
+notebook.organizer-tabs > stack { background: none; }
+.organizer-list { background: none; }
+.organizer-list > row { padding: 2px 4px; }
+.organizer-row-title { font-weight: 600; }
+.organizer-skipped .organizer-row-title { color: @ox_muted; font-weight: normal; }

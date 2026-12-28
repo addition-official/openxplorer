@@ -2,11 +2,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!--
   The browsing window's frame: the static layout of v2.0.0:desktop/ui/index.html,
-  top to bottom. src/window/mod.rs binds the parts it updates by id. On
-  the Settings tab the Settings page takes the place of the navigation
-  row, the command bar, the workspace and the status bar
-  (src/window/settings_tab.rs). The status bar follows the settings
-  mockup, which has none; `.settings-open` in style.css kept it.
+  top to bottom. src/window/mod.rs binds the parts it updates by id.
+  Settings is a location like a folder: its page is shown where the
+  folder's files and the details pane are otherwise, under the same
+  navigation row (src/window/settings_tab.rs); the navigation pane hides
+  meanwhile, and beside a category a column of categories takes its slot.
+  The command bar and the status bar, which are about files, hide there.
 
   Buttons name no action here: Rust sets every action name from
   WindowAction, so a misspelt name is a compile error, and draws the
@@ -27,20 +28,23 @@
     </style>
     <!--
       header.titlebar: caption buttons, the tabs, "+" right after the last
-      tab, the drag area taking the rest, the open-windows button and the
-      caption buttons. The whole bar is a GtkWindowHandle, so dragging or
+      tab, the drag area taking the rest and the caption buttons. Windows
+      11 has no open-windows button there, so neither has this bar: the
+      tab menu, Settings and the launcher open that list from the tab in
+      front (src/window/tab_menu.rs). The whole bar is a GtkWindowHandle, so dragging or
       double-clicking any empty part moves or maximises the window as the
-      desktop expects.
+      desktop expects; the tabs' drag source on the handle claims a dragged
+      tab first, so a tab drag never moves the window.
     -->
     <property name="titlebar">
-      <object class="GtkWindowHandle">
+      <object class="GtkWindowHandle" id="tab_bar">
         <property name="child">
           <object class="GtkBox">
             <style>
               <class name="ox-titlebar"/>
             </style>
             <child>
-              <object class="OxCaptionButtons">
+              <object class="OxCaptionButtons" id="start_caption_buttons">
                 <property name="side">start</property>
               </object>
             </child>
@@ -62,7 +66,7 @@
             <child>
               <!-- .title-drag: the empty part of the bar, which keeps its
                    CSS minimum width so the window can always be grabbed. -->
-              <object class="GtkBox">
+              <object class="GtkBox" id="title_drag">
                 <property name="hexpand">true</property>
                 <style>
                   <class name="title-drag"/>
@@ -70,20 +74,7 @@
               </object>
             </child>
             <child>
-              <!-- #windows-button: the open windows, New window and Quit. -->
-              <object class="GtkMenuButton" id="open_windows_button">
-                <property name="tooltip-text" translatable="yes">Open windows</property>
-                <property name="valign">center</property>
-                <style>
-                  <class name="windows-button"/>
-                </style>
-                <accessibility>
-                  <property name="label" translatable="yes">Open windows</property>
-                </accessibility>
-              </object>
-            </child>
-            <child>
-              <object class="OxCaptionButtons">
+              <object class="OxCaptionButtons" id="end_caption_buttons">
                 <property name="side">end</property>
               </object>
             </child>
@@ -92,7 +83,7 @@
       </object>
     </property>
     <property name="child">
-      <object class="GtkBox">
+      <object class="GtkBox" id="content_box">
         <property name="orientation">vertical</property>
         <child>
           <!-- section.navigation: the history buttons, the address and the
@@ -116,10 +107,28 @@
               </object>
             </child>
             <child>
-              <object class="OxAddressBar" id="address_bar"/>
-            </child>
-            <child>
-              <object class="OxSearchBox" id="search_box"/>
+              <!-- The address bar and the search box, with the divider
+                   between them that sets the search box's width
+                   (src/window/search_divider.rs). The address bar takes
+                   what the window gains or loses; the search box keeps its
+                   width until the address bar is at its least. -->
+              <object class="GtkPaned" id="address_search">
+                <property name="orientation">horizontal</property>
+                <property name="hexpand">true</property>
+                <property name="resize-start-child">true</property>
+                <property name="shrink-start-child">false</property>
+                <property name="resize-end-child">false</property>
+                <property name="shrink-end-child">false</property>
+                <style>
+                  <class name="address-search"/>
+                </style>
+                <property name="start-child">
+                  <object class="OxAddressBar" id="address_bar"/>
+                </property>
+                <property name="end-child">
+                  <object class="OxSearchBox" id="search_box"/>
+                </property>
+              </object>
             </child>
           </object>
         </child>
@@ -127,19 +136,10 @@
           <object class="OxCommandBar" id="command_bar"/>
         </child>
         <child>
-          <!-- The toast lies over the workspace or the Settings page, at
-               its bottom centre. -->
+          <!-- The toast lies over the workspace, at its bottom centre. -->
           <object class="GtkOverlay">
             <property name="vexpand">true</property>
             <property name="child">
-              <!-- Only the surface shown counts towards the window's size. -->
-              <object class="GtkStack" id="surfaces">
-                <property name="hhomogeneous">false</property>
-                <property name="vhomogeneous">false</property>
-                <child>
-                  <object class="GtkStackPage">
-                    <property name="name">browsing</property>
-                    <property name="child">
                       <!-- The sidebar and the panes beside it, split by the 6-pixel
                            .sidebar-resizer. -->
                       <object class="GtkPaned" id="workspace">
@@ -153,7 +153,34 @@
                           <class name="workspace"/>
                         </style>
                         <property name="start-child">
-                          <object class="OxSidebar" id="sidebar"/>
+                          <!-- The navigation pane's slot. Beside a Settings
+                               category it holds the column of categories
+                               instead, at the same width
+                               (src/window/settings_column.rs). -->
+                          <object class="GtkStack" id="side_slot">
+                            <property name="hhomogeneous">false</property>
+                            <property name="vhomogeneous">false</property>
+                            <child>
+                              <object class="OxSidebar" id="sidebar"/>
+                            </child>
+                            <child>
+                              <object class="GtkScrolledWindow" id="settings_column">
+                                <property name="hscrollbar-policy">never</property>
+                                <style>
+                                  <class name="sidebar"/>
+                                  <class name="settings-column"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkListBox" id="settings_list">
+                                    <property name="selection-mode">none</property>
+                                    <style>
+                                      <class name="places"/>
+                                    </style>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
                         </property>
                         <property name="end-child">
                           <object class="GtkBox">
@@ -168,6 +195,12 @@
                               </object>
                             </child>
                             <child>
+                              <!-- What a folder shows: its files and the
+                                   details pane. Hidden while the tab is
+                                   at Settings. -->
+                              <object class="GtkBox" id="folder_area">
+                                <property name="hexpand">true</property>
+                            <child>
                               <!-- The search strip sits above the columns
                                    (#search-info in index.html). -->
                               <object class="GtkBox">
@@ -177,33 +210,33 @@
                                   <object class="OxSearchInfoStrip" id="search_strip"/>
                                 </child>
                                 <child>
-                                  <!-- The transfer panel floats over the bottom
-                                       of the folder pane, between the sidebar
-                                       and the details pane (`.transfer`). -->
-                                  <object class="GtkOverlay">
-                                    <property name="child">
-                                      <!-- The folder pane, and a second one
-                                           beside it while the tab is split
-                                           (VIEW-059, split_view.rs). -->
-                                      <object class="GtkPaned" id="pane_split">
-                                        <style>
-                                          <class name="pane-split"/>
-                                        </style>
-                                        <property name="shrink-start-child">false</property>
-                                        <property name="shrink-end-child">false</property>
-                                        <property name="start-child">
-                                          <object class="GtkBox" id="start_pane_column">
-                                            <property name="orientation">vertical</property>
-                                            <child>
-                                              <object class="GtkLabel" id="start_pane_caption">
-                                                <property name="visible">false</property>
-                                                <property name="xalign">0</property>
-                                                <property name="ellipsize">middle</property>
-                                                <style>
-                                                  <class name="pane-caption"/>
-                                                </style>
-                                              </object>
-                                            </child>
+                                  <!-- The folder pane, and a second one
+                                       beside it while the tab is split
+                                       (VIEW-059, split_view.rs). -->
+                                  <object class="GtkPaned" id="pane_split">
+                                    <style>
+                                      <class name="pane-split"/>
+                                    </style>
+                                    <property name="shrink-start-child">false</property>
+                                    <property name="shrink-end-child">false</property>
+                                    <property name="start-child">
+                                      <object class="GtkBox" id="start_pane_column">
+                                        <property name="orientation">vertical</property>
+                                        <child>
+                                          <object class="GtkLabel" id="start_pane_caption">
+                                            <property name="visible">false</property>
+                                            <property name="xalign">0</property>
+                                            <property name="ellipsize">middle</property>
+                                            <style>
+                                              <class name="pane-caption"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <!-- The panes of this side, one shown: tabs keep their
+                                               pane, so going back to one rebuilds no rows
+                                               (pane_pool.rs). -->
+                                          <object class="GtkStack" id="start_pane_stack">
                                             <child>
                                               <object class="OxFolderPane" id="folder_pane">
                                                 <style>
@@ -212,20 +245,27 @@
                                               </object>
                                             </child>
                                           </object>
-                                        </property>
-                                        <property name="end-child">
-                                          <object class="GtkBox" id="end_pane_column">
-                                            <property name="orientation">vertical</property>
-                                            <property name="visible">false</property>
-                                            <child>
-                                              <object class="GtkLabel" id="end_pane_caption">
-                                                <property name="xalign">0</property>
-                                                <property name="ellipsize">middle</property>
-                                                <style>
-                                                  <class name="pane-caption"/>
-                                                </style>
-                                              </object>
-                                            </child>
+                                        </child>
+                                      </object>
+                                    </property>
+                                    <property name="end-child">
+                                      <object class="GtkBox" id="end_pane_column">
+                                        <property name="orientation">vertical</property>
+                                        <property name="visible">false</property>
+                                        <child>
+                                          <object class="GtkLabel" id="end_pane_caption">
+                                            <property name="xalign">0</property>
+                                            <property name="ellipsize">middle</property>
+                                            <style>
+                                              <class name="pane-caption"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <!-- The panes of this side, one shown: tabs keep their
+                                               pane, so going back to one rebuilds no rows
+                                               (pane_pool.rs). -->
+                                          <object class="GtkStack" id="end_pane_stack">
                                             <child>
                                               <object class="OxFolderPane" id="split_pane">
                                                 <style>
@@ -234,17 +274,9 @@
                                               </object>
                                             </child>
                                           </object>
-                                        </property>
+                                        </child>
                                       </object>
                                     </property>
-                                    <child type="overlay">
-                                      <object class="GtkBox" id="transfer_panels">
-                                        <property name="orientation">vertical</property>
-                                        <property name="valign">end</property>
-                                        <property name="spacing">4</property>
-                                        <child><object class="OxTransferPanel" id="transfer_panel"/></child>
-                                      </object>
-                                    </child>
                                   </object>
                                 </child>
                               </object>
@@ -252,24 +284,46 @@
                             <child>
                               <object class="OxDetailsPane" id="details_pane"/>
                             </child>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- Settings, shown in place of the files
+                                   while the tab is at one of its
+                                   locations. -->
+                              <object class="OxSettingsPage" id="settings_page">
+                                <property name="visible">false</property>
+                                <property name="hexpand">true</property>
+                              </object>
+                            </child>
                           </object>
                         </property>
                       </object>
-                    </property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkStackPage">
-                    <property name="name">settings</property>
-                    <property name="child">
-                      <object class="OxSettingsPage" id="settings_page"/>
-                    </property>
-                  </object>
-                </child>
-              </object>
             </property>
             <child type="overlay">
               <object class="OxToast" id="toast"/>
+            </child>
+            <child type="overlay">
+              <!-- The update notice lies at the top right, under the
+                   command bar. -->
+              <object class="OxUpdateNotice" id="update_notice"/>
+            </child>
+            <child type="overlay">
+              <!-- The GitHub star prompt lies there too; it stays away
+                   while the update notice shows. -->
+              <object class="OxStarPrompt" id="star_prompt"/>
+            </child>
+            <child type="overlay">
+              <!-- The one-time hint that the settings search moved to
+                   the search box above it (src/window/settings_column.rs). -->
+              <object class="GtkBox" id="search_hint">
+                <property name="visible">false</property>
+                <property name="halign">end</property>
+                <property name="valign">start</property>
+                <property name="accessible-role">group</property>
+                <style>
+                  <class name="search-tip"/>
+                </style>
+              </object>
             </child>
           </object>
         </child>

@@ -41,7 +41,7 @@ pub struct Usershare {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UsershareError {
     /// Samba is missing or user shares are not permitted for this user.
-    #[error("{}", crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. {error}", &[("error", .0.as_str())]))]
+    #[error("{}", unavailable_text(sharing_group().as_deref(), .0))]
     Unavailable(String),
     /// Samba's `net` command is not installed.
     #[error(
@@ -67,6 +67,38 @@ pub enum UsershareError {
         crate::i18n::gettext("This share name is already used for another folder.")
     )]
     NameInUse,
+}
+
+/// Where Samba keeps the user shares: only the group that owns the folder
+/// may share folders.
+const USERSHARE_FOLDER: &str = "/var/lib/samba/usershares";
+
+/// The group whose members may share folders: `sambashare` on Debian and
+/// Ubuntu, `usershares` on Fedora; `None` when the system does not say.
+fn sharing_group() -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = std::fs::metadata(USERSHARE_FOLDER).ok()?;
+    let groups = std::fs::read_to_string("/etc/group").ok()?;
+    group_named(folder.gid(), &groups)
+}
+
+/// The name of the group `gid` in `groups`, the text of `/etc/group`;
+/// `None` for root's own, which users do not join.
+fn group_named(gid: u32, groups: &str) -> Option<String> {
+    let gid = (gid != 0).then(|| gid.to_string())?;
+    groups.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        (fields.nth(1) == Some(gid.as_str())).then(|| name.to_owned())
+    })
+}
+
+/// Why folders cannot be shared, `error`, naming the `group` that may.
+fn unavailable_text(group: Option<&str>, error: &str) -> String {
+    match group {
+        Some(group) => crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}", &[("group", group), ("error", error)]),
+        None => crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}", &[("error", error)]),
+    }
 }
 
 /// Why running `net` failed.
@@ -115,7 +147,9 @@ impl Usershares {
     /// are not permitted.
     pub fn list(&self) -> Result<Vec<Usershare>, UsershareError> {
         let listed = self
-            .run(["usershare", "info", "-l"])
+            // `--long`, not `-l`: Samba 4.15 and newer read `-l` as
+            // `--log-basename`, which wants a value.
+            .run(["usershare", "info", "--long"])
             .map_err(|error| error.into_error(UsershareError::Unavailable))?;
         Ok(parse_info(&listed))
     }
@@ -199,7 +233,7 @@ impl Usershares {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     RunError::Missing
                 } else {
-                    RunError::Said(error.to_string())
+                    RunError::Said(crate::system_error::describe_io(&error))
                 }
             })?;
         if output.status.success() {
@@ -234,7 +268,13 @@ pub fn validate_share_name(name: &str) -> Result<(), UsershareError> {
     }
 }
 
-/// Parses `net usershare info -l`: an INI section per share.
+/// Parses `net usershare info --long`: an INI section per share.
+/// Reads `text` as `net usershare info` prints it, for the fuzz targets.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz_info(text: &str) {
+    let _ = parse_info(text);
+}
+
 fn parse_info(text: &str) -> Vec<Usershare> {
     let mut shares: Vec<Usershare> = Vec::new();
     for line in text.lines().map(str::trim) {
@@ -329,6 +369,19 @@ mod tests {
         );
     }
 
+    /// The group that may share folders has the name the system gives it.
+    #[test]
+    fn the_sharing_group_is_named_as_the_system_names_it() {
+        let groups = "root:x:0:\nusers:x:100:ada\nusershares:x:978:\n";
+        assert_eq!(group_named(978, groups).as_deref(), Some("usershares"));
+        assert_eq!(group_named(0, groups), None);
+        assert_eq!(group_named(5, groups), None);
+        assert!(
+            unavailable_text(Some("usershares"), "Refused.").contains("in the usershares group. Refused.")
+        );
+        assert!(unavailable_text(None, "Refused.").contains("the group that may share folders. Refused."));
+    }
+
     /// parity: NET-035
     #[test]
     fn sharing_is_unavailable_without_permitted_user_shares() {
@@ -365,5 +418,28 @@ mod tests {
         assert!(calls(folder.path())
             .iter()
             .all(|call| !call.contains("usershare add")));
+    }
+
+    /// Samba 4.15 and newer read `-l` as `--log-basename`, which takes a
+    /// value, so `net usershare info -l` fails there with "Invalid option
+    /// -l: missing argument" and folder sharing would always read as
+    /// unavailable. The long spelling, `--long`, works on every Samba.
+    ///
+    /// parity: NET-035
+    #[test]
+    fn shares_are_listed_with_the_long_option_newer_samba_takes() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let program = folder.path().join("net");
+        let script = "#!/bin/sh\nfor argument in \"$@\"; do\n  if [ \"$argument\" = -l ]; then echo 'Invalid option -l: \
+                      missing argument' >&2; exit 1; fi\ndone\nprintf '[Projects]\\npath=/home/anna/Projects\\n\
+                      comment=\\nusershare_acl=Everyone:R,\\nguest_ok=n\\n'\n";
+        fs::write(&program, script).expect("the fake net");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("executable");
+        let net = Usershares::with_program(program);
+
+        let listed = net.list().expect("listed with --long");
+
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].path, Path::new("/home/anna/Projects"));
     }
 }

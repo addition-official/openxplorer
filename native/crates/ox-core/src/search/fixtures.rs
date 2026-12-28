@@ -24,8 +24,8 @@ use super::index::SearchIndex;
 use super::limits::ServiceLimits;
 use super::query::{SearchHit, SearchQuery};
 use super::reader::GioFolderReader;
-use super::root::{Caching, HiddenItems, IndexRoot, ScanGeneration};
-use super::scan::{ListedItem, ScanOutcome};
+use super::root::{Caching, HiddenItems, IndexRoot};
+use super::scan::{ListedItem, RunningScan, ScanOutcome};
 use super::service::{IndexService, IndexSettings};
 use crate::entry::EntryKind;
 use crate::location::file_uri;
@@ -110,7 +110,7 @@ pub(super) struct ScannedShare {
     /// Keeps the cache until the test ends.
     pub(super) directory: TempDir,
     pub(super) index: SearchIndex,
-    pub(super) generation: ScanGeneration,
+    pub(super) generation: RunningScan,
 }
 
 impl ScannedShare {
@@ -141,7 +141,10 @@ impl ScannedShare {
     /// Makes the cached children of `folder` exactly `items` and returns
     /// the new folders among them (`replace_directory` in Python).
     pub(super) fn replace(&self, folder: &str, items: &[ListedItem]) -> Vec<String> {
-        let new_folders = self.index.replace_folder_contents(SHARE, folder, items);
+        let root = root_state(&self.index, SHARE);
+        let new_folders = self
+            .index
+            .replace_folder_contents(&root, folder, items, &gio::Cancellable::new());
         new_folders.expect("the folder's children are replaced")
     }
 

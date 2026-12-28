@@ -14,13 +14,13 @@
     "split-view.png"
   ],
   "sha256": {
-    "cached-search.png": "0b5550e41b06da22a2f8fa95eefd797889a2371907a37fba21f2c4b24becde87",
-    "explorer-dark.png": "b9b609d60757fc5c86113991a5a0fe58b055cdddd38838672354e4c4d22206df",
-    "explorer-light.png": "181c19064d7615942ad00d9eca8bd02299bd114bfcc582dc033935fe50bf7bab",
-    "network-path.png": "863026abda79587921af9696389598bac98c26e62becd2609b96c8c6ffbf3cb1",
-    "pinned-sidebar.png": "d3542f8ce886e5e745cedf8e15091d1aceee48b8a64c9676e52913e9a2262c6e",
-    "previous-versions.png": "47c0c71326bd2aa22998007bed32b17603d784beb624ac1361b19d83cfa22721",
-    "snapshot-tab.png": "9c64d1b61e135193228798d7a40cd2bd1138b0f191bc914d3652737a0f3c81b3",
-    "split-view.png": "91821ae45e7b4a24cfaae8789d2b041aa84d4e9d11a063683e93a5ba1a953386"
+    "cached-search.png": "bed0f1aaa8031ce23443768ebdab5f15c060561135bb90a715a42c655a675e01",
+    "explorer-dark.png": "a1322bcc53f2fa4359372a7afde7cdffc8e833471215560ba942f08ccf1031bd",
+    "explorer-light.png": "956d9ea98b31b74ec9457e515a787f089aad468c5c09b266ef5c45b0df85c60c",
+    "network-path.png": "e13ff556fe11cdd75c1c6db7818f1cc9205a3bec63e6c03f174bcfd0377672b5",
+    "pinned-sidebar.png": "1d1c48ef23124fd8779063ad9cf0a7fa3524e699e9b5f7e6d4ef913b0ec64325",
+    "previous-versions.png": "21354a9865d47a6ffa7c185643f7d42714c01fd394c2d4fa0ebdefa10706666e",
+    "snapshot-tab.png": "a26d54cffe2725982ae21b7cfbd653727db1432e791a58e6d77d70ceee2b4076",
+    "split-view.png": "fd2f99a246b0fe69878e707ee2ae281a8c62a4b989b1bde743b75c360a0090d3"
   }
 }

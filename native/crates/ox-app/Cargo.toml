@@ -12,19 +12,43 @@ publish.workspace = true
 name = "openxplorer-native"
 path = "src/main.rs"
 
+[features]
+# Entry points for the fuzz targets in native/fuzz (`ox_app::fuzzing`).
+# Off in every build of the app.
+fuzzing = ["ox-core/fuzzing"]
+
 [dependencies]
 async-channel.workspace = true
 gtk.workspace = true
+gdk-wayland.workspace = true
 gio.workspace = true
 glib.workspace = true
 ox-core.workspace = true
+gstreamer.workspace = true
+gstreamer-pbutils.workspace = true
+kamadak-exif.workspace = true
+# The Details tab's reader writes what it read as JSON to the app.
+serde.workspace = true
+serde_json.workspace = true
+# The Details tab's reader, the details pane's player and the picture
+# decoders limit their own resources; the player moves its events off
+# standard output, and the vector picture drawer reads its own processor time.
+rustix = { workspace = true, features = ["process", "stdio", "time"] }
 thiserror.workspace = true
+# Quick preview (Space): code colours, CSV tables and font specimens, all
+# pure Rust.
+syntect.workspace = true
+csv.workspace = true
+ttf-parser.workspace = true
+ab_glyph.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Writes the .tar.zst fixtures of the archive tests.
+ruzstd.workspace = true
 
 [build-dependencies]
 glib-build-tools.workspace = true

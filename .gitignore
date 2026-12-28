@@ -51,6 +51,9 @@ apps/web/public/tour/scenes.js
 # Built packages and archives, in any directory.
 *.deb
 *.zip
+*.rpm
+*.pkg.tar.zst
+*.flatpak
 
 # Virtual environments, tool caches and coverage data.
 .venv/
@@ -99,3 +102,7 @@ private-terms.json
 
 # Rust build output.
 native/target/
+
+# A fixture folder of the administrator-deletion tests, which a test run
+# that was killed can leave behind in the crate it was built from.
+openxplorer-parent-path-*/

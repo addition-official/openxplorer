@@ -1,25 +1,80 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Higher contrast, loaded only while GNOME's accessibility setting asks
-   for it (src/theme/contrast.rs): the `@media (prefers-contrast: more)`
+/* Higher contrast, loaded only while the desktop asks for it (GNOME's
+   setting, the portal's contrast or a HighContrast GTK theme,
+   src/theme/contrast.rs): the `@media (prefers-contrast: more)`
    rules of style.css and ui-spec.md §4.13. The current location in the
    sidebar gets an accent outline, drop targets draw 3px instead of 2px
-   (`.quick-access.pin-drop-active{border-width:2px}`), and keyboard focus
-   inside rows, tiles and menus draws 2px instead of 1px. */
+   (`.quick-access.pin-drop-active{border-width:2px}`), keyboard focus
+   inside menus draws 2px instead of 1px, the focused row's or tile's
+   outline is 2px in the text colour, a selected item is ringed 1px in
+   the text color, and the two-tone ring of rows,
+   tiles and the navigation pane is drawn opaque in the text and
+   background colours. */
 
-.sidebar list > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }
-.sidebar list > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }
-.sidebar list > row.drop-before { box-shadow: inset 0 3px @ox_accent; }
-.sidebar list > row.drop-end { box-shadow: inset 0 -3px @ox_accent; }
-columnview.files.file-drop-active, gridview.files.file-drop-active,
+.sidebar list.places > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }
+/* A selected item is ringed 1px in the text color: Windows 11's
+   selection fill alone is #3d3d3d on #191919 in dark (1.7 to 1) and
+   #cce8ff on white in light (1.2 to 1), close to the fill under the
+   pointer. The keyboard's ring below draws over it on the focused item. */
+columnview.files > listview > row:selected,
+gridview.files > child:selected,
+gridview.files.tiles > child:selected > .item-cell:not(.group-slot),
+gridview.files.content > child:selected > .item-cell:not(.group-slot) { box-shadow: inset 0 0 0 1px @ox_text; }
+gridview.files > child .icon-name > .name-backdrop { box-shadow: inset 1px -1px @ox_text, inset -1px 0 @ox_text; }
+popover.ox-menu list.address-suggestions > row:selected { outline: 1px solid @ox_accent; outline-offset: -1px; }
+.sidebar list.places > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }
+.folder-tree listview > row.file-drop-active { box-shadow: inset 0 0 0 3px @ox_accent; }
+.sidebar list.places > row.drop-before { box-shadow: inset 0 3px @ox_accent; }
+.sidebar list.places > row.drop-end { box-shadow: inset 0 -3px @ox_accent; }
+columnview.files.file-drop-active > listview, gridview.files.file-drop-active,
+.empty-folder-area.file-drop-active,
 columnview.files > listview > row.file-drop-active,
 gridview.files > child.file-drop-active,
 .tab.file-drop-active { outline-width: 3px; outline-offset: -3px; }
-.sidebar list > row:focus-visible,
+/* The separators between inactive tabs in the tertiary text colour, as
+   strong as the breadcrumb dividers (src/window/tab_strip/edges.rs). */
+.ox-titlebar .tab-separator { background-color: @ox_text_tertiary; }
+columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) { outline: 2px solid @ox_text; outline-offset: -2px; }
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) .icon-name > .name-backdrop { box-shadow: inset 2px -2px @ox_text, inset -2px 0 @ox_text; }
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) { outline: none; box-shadow: inset 2px 2px @ox_text, inset -2px 0 @ox_text; }
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
+.sidebar list.places > row:focus-visible,
+.folder-tree listview > row:focus-visible,
 columnview.files > listview > row:focus-visible,
 gridview.files > child:focus-visible,
-popover.ox-menu list > row:focus-visible {
-  box-shadow: inset 0 0 0 2px @ox_focus_outer;
+gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot),
+gridview.files.content > child:focus-visible > .item-cell:not(.group-slot),
+gridview.files.icon-groups > child:focus-visible > box:not(.group-slot) {
+  outline: 2px solid @ox_text;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_bg;
 }
+/* The keyboard's ring stays open at the bottom of an item whose whole
+   name shows, and goes on around the name's lines past it. */
+gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 3px 3px @ox_bg, inset -3px 0 @ox_bg, inset 2px 2px @ox_text, inset -2px 0 @ox_text;
+}
+gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 3px -3px @ox_bg, inset -3px 0 @ox_bg, inset 2px -2px @ox_text, inset -2px 0 @ox_text;
+}
+gridview.files .item-cell.heading-row.row-focus.row-start.row-end { box-shadow: inset 0 0 0 1px @ox_text; }
+columnview.files > listview > row.heading-row:focus-within { outline-color: @ox_text; }
+columnview.files > listview > row.heading-row:focus-within > cell > .group-slot .group-header { box-shadow: inset 0 0 0 1px @ox_text; }
+/* Tiles, Content and the icon sizes ring the focused item's cell or box
+   above, not the grid's slot around it: this provider outranks the base
+   rule that clears the slot's ring, so it clears it here too, or the item
+   had two rings, the slot's across an icon's whole name. */
+gridview.files.tiles > child:focus-visible,
+gridview.files.content > child:focus-visible,
+gridview.files.icon-groups > child:focus-visible { outline: none; box-shadow: none; }
+popover.ox-menu list > row:focus-visible { box-shadow: inset 0 0 0 2px @ox_focus_outer; }
 
 /* Place glyphs drop their own colours for the text colour, whose contrast
    with the sidebar is always high enough (src/icons/tint.rs). */
@@ -30,3 +85,10 @@ popover.ox-menu list > row:focus-visible {
 .settings-categories image { color: @ox_text; }
 window.ox .settings switch { border-color: @ox_text; }
 .settings .group-rows { border-color: @ox_text_tertiary; }
+/* This PC's capacity bar in the appearance's own colors, as Windows'
+   high contrast themes draw a progress bar in the system's: the
+   background with a border in the text color, the used part in the
+   accent, red when nearly full. */
+.landing .capacity > trough { background-color: @ox_bg; border-color: @ox_text; }
+.landing .capacity > trough > progress { background-color: @ox_accent; }
+.landing .capacity.full > trough > progress { background-color: @ox_critical_fill; }

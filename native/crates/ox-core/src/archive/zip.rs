@@ -7,10 +7,12 @@
 //! central directory in order (duplicates included, which general-purpose
 //! ZIP crates merge), the name before and after `zipfile`'s clean-up, and
 //! the raw Unix mode, flags and method. Decompression uses the `flate2`,
-//! `bzip2` and `lzma-rust2` crates.
+//! `bzip2` and `lzma-rust2` crates. Password-protected members are read
+//! with `ZipCrypto` or `WinZip` AES, which Python's `zipfile` lacks.
 //!
 //! | Module | Responsibility |
 //! |---|---|
+//! | `aes` | `WinZip` AES encryption (AE-1 and AE-2): decrypting and encrypting |
 //! | `directory` | Finding and reading the central directory (`_RealGetContents`) |
 //! | `extra` | ZIP64 sizes and Info-ZIP Unicode names (`_decodeExtra`) |
 //! | `member` | One member's metadata (`ZipInfo`) |
@@ -20,6 +22,8 @@
 //! | `records` | The fixed-size ZIP records and their fields |
 //! | `error` | [`ZipFormatError`]: damaged or unsupported archives |
 
+pub(in crate::archive) mod aes;
+mod crypto;
 mod directory;
 mod error;
 mod extra;
@@ -32,10 +36,13 @@ mod records;
 use std::io::{Read, Seek};
 
 pub use error::{Zip64Field, ZipFormatError};
-pub(crate) use member::{CompressionMethod, DosDateTime, MemberFileType, ZipMember};
+pub(crate) use member::{
+    CompressionMethod, DosDateTime, Encryption, MemberFileType, SevenZipCoding, ZipMember,
+};
+use reader::raw_data;
 pub(crate) use reader::MemberReader;
 
-use crate::archive::ArchiveError;
+use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 use directory::read_directory;
 
@@ -47,6 +54,8 @@ pub(crate) struct ZipArchive<S> {
     members: Vec<ZipMember>,
     /// Added to a recorded offset, gives the file position.
     shift: i128,
+    /// The archive's own comment, as stored.
+    comment: Vec<u8>,
     cancel: Cancellation,
 }
 
@@ -65,6 +74,7 @@ impl<S: Read + Seek> ZipArchive<S> {
             source,
             members: directory.members,
             shift: directory.shift,
+            comment: directory.comment,
             cancel: cancel.clone(),
         })
     }
@@ -74,8 +84,14 @@ impl<S: Read + Seek> ZipArchive<S> {
         &self.members
     }
 
+    /// The archive's own comment, as stored; empty when it has none.
+    pub(crate) fn comment(&self) -> &[u8] {
+        &self.comment
+    }
+
     /// Starts reading the data of the member at `index` in
-    /// [`Self::members`].
+    /// [`Self::members`], decrypting it with `password` when it is
+    /// encrypted.
     ///
     /// # Errors
     ///
@@ -85,10 +101,32 @@ impl<S: Read + Seek> ZipArchive<S> {
     /// # Panics
     ///
     /// When `index` is not an index of [`Self::members`].
-    pub(crate) fn open_member(&mut self, index: usize) -> Result<MemberReader<'_>, ArchiveError> {
+    pub(crate) fn open_member(
+        &mut self,
+        index: usize,
+        password: Option<&ArchivePassword>,
+    ) -> Result<MemberReader<'_>, ArchiveError> {
         let member = &self.members[index];
         let position = i128::from(member.header_offset) + self.shift;
         let header_position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
-        MemberReader::open(&mut self.source, member, header_position, &self.cancel)
+        MemberReader::open(&mut self.source, member, header_position, password, &self.cancel)
+    }
+
+    /// The compressed bytes of the member at `index`, exactly as stored,
+    /// after the checks [`Self::open_member`] makes of its local header.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::open_member`].
+    ///
+    /// # Panics
+    ///
+    /// When `index` is not an index of [`Self::members`].
+    pub(crate) fn open_raw(&mut self, index: usize) -> Result<std::io::Take<&mut S>, ArchiveError> {
+        let member = &self.members[index];
+        let position = i128::from(member.header_offset) + self.shift;
+        let header_position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
+        raw_data(&mut self.source, member, header_position)
+            .map_err(|error| error.unless_cancelled(&self.cancel))
     }
 }

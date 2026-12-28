@@ -122,11 +122,13 @@ fn trash_and_permanent_delete_remove_folders_with_names_that_are_not_utf8() {
     }
 }
 
-/// A Replace merge moves single children into the existing folder. Like the
-/// Python app, whose `require_item_uri` refuses the escaped name, it stops
-/// at a Latin-1 name, and the existing file under that name survives.
+/// A Replace merge moves single children into the existing folder, a
+/// Latin-1 name too: it replaces the file of that exact name, as Replace
+/// asks, and leaves the existing folder's other files alone. (Until
+/// 2026-11-08 it stopped there, as the Python app's `require_item_uri`
+/// refused the escaped name; an item already listed is no typed address.)
 #[test]
-fn replace_merge_stops_at_a_latin1_name_without_losing_the_existing_file() {
+fn replace_merge_replaces_a_latin1_name_and_keeps_the_other_files() {
     let fixture = Fixture::new();
     let album = latin1_album(&fixture.source_folder);
     let existing = fixture.destination_folder.join("album");
@@ -140,11 +142,12 @@ fn replace_merge_stops_at_a_latin1_name_without_losing_the_existing_file() {
         Request::Copy(ConflictPolicy::Replace),
     );
 
-    assert!(result.done.is_empty(), "{result:?}");
-    assert!(result.errors[0].contains("valid UTF-8"), "{result:?}");
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(result.done, [file_uri(&album)]);
     let song = fs::read(existing.join(OsStr::from_bytes(LATIN1_NAME))).expect("read");
-    assert_eq!(song, b"old song");
+    assert_eq!(song, b"song", "replaced by the copied song");
     assert_eq!(read(&existing.join("keep.txt")), "keep");
+    assert_eq!(read(&existing.join("ok.txt")), "ok");
     assert_latin1_album(&album);
     fixture.assert_no_staging();
 }
@@ -163,7 +166,7 @@ fn keep_both_copies_folders_with_names_that_are_not_utf8() {
     );
 
     assert!(result.errors.is_empty(), "{result:?}");
-    assert_latin1_album(&fixture.destination_folder.join("album (copy 2)"));
+    assert_latin1_album(&fixture.destination_folder.join("album - Copy"));
     assert!(list(&fixture.destination_folder.join("album")).is_empty());
     fixture.assert_no_staging();
 }
@@ -189,7 +192,7 @@ fn a_selected_item_named_in_latin1_is_copied_under_exactly_that_name() {
     fixture.assert_no_staging();
 }
 
-/// Keep both cannot make a text "(copy N)" name from a name that is not
+/// Keep both cannot make a text "- Copy" name from a name that is not
 /// UTF-8, so it says so instead of renaming the item lossily, and the item
 /// that holds the name is untouched.
 #[test]
@@ -261,7 +264,8 @@ fn a_move_to_another_filesystem_copies_then_removes_the_source() {
 
 /// An unreadable item asks what to do: Retry runs it again once it can be
 /// read, "Skip all" leaves it and every later failure out without asking,
-/// and what failed is still reported.
+/// and each failure left out counts as answered, so none is reported
+/// afterwards.
 ///
 /// parity: OPS-047
 #[test]
@@ -269,7 +273,7 @@ fn a_failed_item_is_retried_or_skipped_as_answered() {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::{Arc, Mutex};
 
-    use ox_core::transfer::{FailedItem, FailureAnswer};
+    use ox_core::transfer::{FailedItem, FailureAnswer, FailureCause};
 
     let fixture = Fixture::new();
     let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
@@ -290,6 +294,12 @@ fn a_failed_item_is_retried_or_skipped_as_answered() {
     let log = Arc::clone(&asked);
     let first = paths[0].clone();
     let mut engine = gio_engine().with_failure_question(move |item: &FailedItem| {
+        assert_eq!(
+            item.cause,
+            FailureCause::AccessDenied,
+            "an unreadable file: {item:?}"
+        );
+        assert!(item.uri.ends_with(&item.name), "the item's own URI: {item:?}");
         let mut asked = log.lock().expect("question log");
         asked.push(item.name.clone());
         if asked.len() == 1 {
@@ -306,7 +316,123 @@ fn a_failed_item_is_retried_or_skipped_as_answered() {
     assert_eq!(*asked.lock().expect("question log"), ["a.txt", "b.txt"]);
     assert_eq!(result.done, [file_uri(&paths[0]), file_uri(&paths[2])]);
     assert_eq!(result.errors.len(), 2, "{result:?}");
+    assert_eq!(
+        result.presented, result.errors,
+        "Skip for all current items answered d.txt too"
+    );
     assert!(!result.cancelled);
     assert_eq!(list(&fixture.destination_folder), ["a.txt", "c.txt"]);
     fixture.assert_no_staging();
+}
+
+/// An entry inside a folder that cannot be copied is asked about by
+/// itself, by its path, as in Windows Explorer: Retry copies it again once
+/// it can be read, Skip leaves only it out, and the rest of the folder is
+/// still copied and published; what was left out is reported.
+///
+/// parity: OPS-047
+#[test]
+fn an_entry_inside_a_folder_is_asked_about_by_itself() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Arc, Mutex};
+
+    use ox_core::transfer::{FailedItem, FailureAnswer};
+
+    let fixture = Fixture::new();
+    let tree = fixture.source_folder.join("tree");
+    fs::create_dir_all(tree.join("inner")).expect("folders");
+    write(&tree.join("a.txt"), "a");
+    write(&tree.join("locked.txt"), "locked");
+    write(&tree.join("inner").join("c.txt"), "c");
+    make_fifo(&tree.join("inner").join("pipe"));
+    let locked = tree.join("locked.txt");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+    // As root, which reads anything, only the pipe is asked about.
+    let as_root = fs::read(&locked).is_ok();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    let unlock = locked.clone();
+    let mut engine = gio_engine().with_failure_question(move |item: &FailedItem| {
+        log.lock().expect("question log").push(item.name.clone());
+        if item.name.ends_with("locked.txt") {
+            fs::set_permissions(&unlock, fs::Permissions::from_mode(0o644)).expect("chmod");
+            FailureAnswer::Retry
+        } else {
+            FailureAnswer::Skip
+        }
+    });
+
+    let result = fixture.run(&mut engine, &[&tree], Request::Copy(ConflictPolicy::Skip));
+
+    let mut asked = asked.lock().expect("question log").clone();
+    asked.sort();
+    let expected: &[&str] = if as_root {
+        &["tree/inner/pipe"]
+    } else {
+        &["tree/inner/pipe", "tree/locked.txt"]
+    };
+    assert_eq!(asked, expected);
+    assert_eq!(result.done, [file_uri(&tree)], "{result:?}");
+    assert!(!result.cancelled);
+    assert_eq!(result.errors.len(), 1, "{result:?}");
+    assert!(result.errors[0].starts_with("tree/inner/pipe: "), "{result:?}");
+    assert_eq!(result.presented, result.errors, "the pipe was asked about");
+    let copy = fixture.destination_folder.join("tree");
+    assert_eq!(list(&copy), ["a.txt", "inner", "locked.txt"]);
+    assert_eq!(read(&copy.join("locked.txt")), "locked");
+    assert_eq!(list(&copy.join("inner")), ["c.txt"]);
+    fixture.assert_no_staging();
+}
+
+/// "Skip all" about an entry inside a folder leaves out every later entry
+/// that cannot be copied without asking again, all of them answered, and
+/// "Cancel" stops the run:
+/// nothing of the cancelled folder is published and its staging is gone.
+///
+/// parity: OPS-047
+#[test]
+fn skip_all_and_cancel_about_an_entry_inside_a_folder() {
+    use std::sync::{Arc, Mutex};
+
+    use ox_core::transfer::{FailedItem, FailureAnswer};
+
+    let fixture = Fixture::new();
+    let tree = fixture.source_folder.join("tree");
+    fs::create_dir(&tree).expect("folder");
+    write(&tree.join("a.txt"), "a");
+    for pipe in ["one", "two", "three"] {
+        make_fifo(&tree.join(pipe));
+    }
+    let asked = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&asked);
+    let mut engine = gio_engine().with_failure_question(move |_: &FailedItem| {
+        *count.lock().expect("count") += 1;
+        FailureAnswer::SkipAll
+    });
+    let result = fixture.run(&mut engine, &[&tree], Request::Copy(ConflictPolicy::Skip));
+    assert_eq!(*asked.lock().expect("count"), 1, "asked once");
+    assert_eq!(result.errors.len(), 3, "{result:?}");
+    assert_eq!(
+        result.presented, result.errors,
+        "Skip all answered the later pipes too"
+    );
+    assert_eq!(list(&fixture.destination_folder.join("tree")), ["a.txt"]);
+    fixture.assert_no_staging();
+
+    let cancelled = Fixture::new();
+    let tree = cancelled.source_folder.join("tree");
+    fs::create_dir(&tree).expect("folder");
+    write(&tree.join("a.txt"), "a");
+    make_fifo(&tree.join("pipe"));
+    let later = cancelled.source_folder.join("later.txt");
+    write(&later, "later");
+    let mut engine = gio_engine().with_failure_question(|_: &FailedItem| FailureAnswer::Cancel);
+    let result = cancelled.run(&mut engine, &[&tree, &later], Request::Copy(ConflictPolicy::Skip));
+    assert!(result.cancelled, "{result:?}");
+    assert!(result.done.is_empty(), "{result:?}");
+    assert!(
+        list(&cancelled.destination_folder).is_empty(),
+        "nothing published, not even later.txt"
+    );
+    cancelled.assert_no_staging();
 }

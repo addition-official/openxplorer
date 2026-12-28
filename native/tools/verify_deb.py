@@ -25,8 +25,9 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 
 from build_deb import (DEBIAN_DATA, GTK_PACKAGE, MAINTAINER_SCRIPTS_REFRESHING_CACHES,
+                       STABLE_SCRIPT_PREFIXES, maintainer_script_text,
                        PackageIdentity, build_architecture, cargo_version, package_identity)
-from package_data import Channel, Layout
+from package_data import HOST_CHANNELS, Channel, Layout
 import updater_compatibility
 from verify_layout import InstalledTree, Report, VerificationError, verify_tree
 
@@ -86,9 +87,13 @@ def check_dependencies(report: Report, fields: dict[str, str], channel: Channel)
     report.check('GVfs, a Secret Service, xdg-utils and a terminal are recommended',
                  all(name in recommends for name in
                      ('gvfs-backends', 'gvfs-fuse', 'gnome-keyring', 'xdg-utils', 'terminal')))
+    report.check("Share's Email portal backend is recommended",
+                 'xdg-desktop-portal-gtk' in recommends
+                 and 'xdg-desktop-portal-gtk' not in depends)
+    report.check('pkexec, which updates and admin:// deletions ask for, is recommended',
+                 'pkexec' in recommends)
     if channel is Channel.STABLE:
-        report.check('Updates and the mount helper have their programs recommended',
-                     all(name in recommends for name in ('pkexec', 'cifs-utils')))
+        report.check('The mount helper has its program recommended', 'cifs-utils' in recommends)
     report.check('Python is neither required nor recommended',
                  not any(name.strip().startswith('python')
                          for field in (depends, recommends)
@@ -135,14 +140,21 @@ def check_maintainer_scripts(report: Report, channel: Channel, control: Path) ->
     expected = sorted([*MAINTAINER_SCRIPTS_REFRESHING_CACHES,
                        *(['preinst'] if channel is Channel.STABLE else [])])
     report.check('Only the expected maintainer scripts are installed', scripts == expected)
-    refresh = (DEBIAN_DATA / 'refresh-caches').read_bytes()
-    report.check('postinst and postrm only refresh caches',
-                 all((control / name).read_bytes() == refresh
+    report.check("postinst and postrm refresh caches and change only the update setting's files",
+                 all((control / name).read_text(encoding='utf-8')
+                     == maintainer_script_text(name, channel)
                      for name in MAINTAINER_SCRIPTS_REFRESHING_CACHES))
+    # The stable scripts' handling of the update rule is the fixed text just
+    # checked; the rest must change nothing else.
+    prefixes = [(DEBIAN_DATA / prefix).read_text(encoding='utf-8')
+                for prefix in STABLE_SCRIPT_PREFIXES.values()]
     for name in scripts:
         script = control / name
         subprocess.run(['sh', '-n', str(script)], check=True)
-        commands = script_commands(script.read_text(encoding='utf-8'))
+        text = script.read_text(encoding='utf-8')
+        for prefix in prefixes:
+            text = text.replace(prefix, '')
+        commands = script_commands(text)
         report.check(f'{name} changes no defaults, mounts or user data',
                      not any(forbidden in commands for forbidden in FORBIDDEN_SCRIPT_COMMANDS))
 
@@ -198,7 +210,7 @@ def check_unpacked(report: Report, tree: InstalledTree, architecture: str) -> No
 
 def channel_of(fields: dict[str, str]) -> Channel:
     """Return the channel whose package name the control fields carry."""
-    for channel in Channel:
+    for channel in HOST_CHANNELS:
         if channel.package == fields.get('Package'):
             return channel
     raise VerificationError(f'Unknown package name {fields.get("Package")!r}')

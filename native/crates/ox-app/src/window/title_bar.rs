@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The title bar: tabs, the new-tab button, an empty drag area, the
-//! open-windows button and the caption buttons.
+//! The title bar: tabs, the new-tab button, an empty drag area and the
+//! caption buttons, as in Windows 11's File Explorer.
 //!
 //! Ports `header.titlebar` in `v2.0.0:desktop/ui/index.html` and `windowsMenu` in
 //! `v2.0.0:desktop/ui/app.js`. The window template (`resources/ui/window.ui`)
 //! lays the bar out: the "+" right after the last tab, the drag area taking
 //! the rest of the width, and the whole bar a `GtkWindowHandle`, so
 //! dragging or double-clicking any empty part moves or maximises the
-//! window as the desktop expects. This module gives the bar's buttons
-//! their glyphs, the new-tab action and the open-windows menu.
+//! window as the desktop expects. A tab that is dragged is the tab drag's
+//! instead: its drag source on the handle claims the press first
+//! (`tab_moves::drag`). This module gives "+" its glyph and the new-tab
+//! action, and builds the open-windows menu. Windows 11 has no
+//! open-windows button in its title bar, so the app's is gone from it: the
+//! tab menu's "Open windows…", the launcher's and Settings' open the menu
+//! (TAB-044).
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -17,33 +22,157 @@ use gtk::subclass::prelude::*;
 use crate::application::AppAction;
 use crate::icons::{self, Icon};
 
-use super::menu_popover::{name_menu_button, ItemCheck, MenuEntry, MenuItem, MenuPopover};
+use super::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
 /// The "+" glyph of the new-tab button (`.newtab svg{width:14px}`).
 const NEW_TAB_GLYPH: i32 = 14;
-/// The open-windows button's glyph, at app.js's default icon size
-/// (`icon(name, size=18)`).
-const OPEN_WINDOWS_GLYPH: i32 = 18;
+
+/// A browsing window's title for `place`: `Documents - OpenXplorer`, with
+/// a hyphen and spaces, as Windows 11 writes `Documents - File Explorer`
+/// (LOOK-033).
+pub(crate) fn window_title(place: &str) -> String {
+    ox_core::i18n::format_message("{place} - OpenXplorer", &[("place", place)])
+}
 
 impl BrowserWindow {
-    /// Gives the template's title bar buttons their glyphs, the new-tab
-    /// action and the open-windows menu.
-    pub(super) fn finish_title_bar(&self) {
+    /// Chooses the frame before the window is shown: the desktop's title
+    /// bar and borders when Settings or the window menu ask for them
+    /// ([`Self::follow_window_decorations`] switches an open window).
+    pub(super) fn configure_window_decorations(&self) {
+        if self
+            .context()
+            .settings_data()
+            .preferences
+            .system_window_decorations
+        {
+            self.lay_out_window_decorations(true);
+        }
+    }
+
+    /// Switches an open window to the frame the settings ask for now, as
+    /// Chrome's "Use system title bar and borders" does at once. GTK asks
+    /// the desktop for a frame (xdg-decoration or KDE's server decoration
+    /// protocol on Wayland, the window manager's hints on X11) only as it
+    /// makes the window's surface, so a shown window is hidden, gets a new
+    /// surface in the new layout and is shown again, maximized or full
+    /// screen as it was, with keyboard focus where it was. Its tabs,
+    /// listings and file operations go on: they belong to the window, not
+    /// to its surface. A file dialog keeps the frame it opened with, and a
+    /// window whose tabs are being dragged switches once they land.
+    pub(super) fn follow_window_decorations(&self) {
+        let wanted = self
+            .context()
+            .settings_data()
+            .preferences
+            .system_window_decorations;
+        if wanted == self.uses_system_decorations() || self.is_picking() {
+            return;
+        }
+        let tabs_move = self.imp().outgoing_tab.borrow().is_some()
+            || self.tab_strip().is_following()
+            || self.tab_strip().live_tab().is_some();
+        if tabs_move {
+            glib::timeout_add_local_once(
+                std::time::Duration::from_millis(250),
+                glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move || window.follow_window_decorations()
+                ),
+            );
+            return;
+        }
+        if !self.is_realized() {
+            self.lay_out_window_decorations(wanted);
+            return;
+        }
+        let shown = self.is_visible();
+        // Remapping keeps which window is active and which are minimized:
+        // only the active one is presented, which may activate it.
+        let active = self.is_active();
+        let minimized = self
+            .surface()
+            .and_downcast::<gtk::gdk::Toplevel>()
+            .is_some_and(|toplevel| toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED));
+        let maximized = self.is_maximized();
+        let fullscreen = self.is_fullscreen();
+        let (width, height) = (self.width(), self.height());
+        let focus = GtkWindowExt::focus(self);
+        self.set_visible(false);
+        WidgetExt::unrealize(self);
+        self.lay_out_window_decorations(wanted);
+        if width > 0 && height > 0 && !maximized && !fullscreen {
+            self.set_default_size(width, height);
+        }
+        if maximized {
+            self.maximize();
+        }
+        if fullscreen {
+            self.fullscreen();
+        }
+        if shown && active {
+            self.present();
+        } else if shown {
+            self.set_visible(true);
+        }
+        if shown && minimized {
+            self.minimize();
+        }
+        if let Some(focus) = focus.filter(|focus| focus.is_ancestor(self)) {
+            focus.grab_focus();
+        }
+    }
+
+    /// Puts the tab row where the frame wants it: with `system`, the first
+    /// row of the content under the desktop's title bar, without the app's
+    /// caption buttons; else the window's own title bar. The same handle
+    /// and strip (and their drag and click controllers) serve either
+    /// layout. With no title bar of the app's GTK negotiates the desktop's
+    /// frame, or draws its standard header where the desktop draws none.
+    fn lay_out_window_decorations(&self, system: bool) {
         let imp = self.imp();
-        let new_tab = &*imp.new_tab_button;
+        let bar = imp.tab_bar.get();
+        if system {
+            self.set_titlebar(None::<&gtk::Widget>);
+            bar.remove_css_class("titlebar");
+            if bar.parent().is_none() {
+                imp.content_box.prepend(&bar);
+            }
+            self.add_css_class("system-window-decorations");
+        } else {
+            if bar.parent().is_some_and(|parent| parent == *imp.content_box) {
+                imp.content_box.remove(&bar);
+            }
+            self.set_titlebar(Some(&bar));
+            self.remove_css_class("system-window-decorations");
+        }
+        imp.start_caption_buttons.set_visible(!system);
+        imp.end_caption_buttons.set_visible(!system);
+    }
+
+    /// True when the desktop draws this window's frame and its tabs are
+    /// a row of the content ([`Self::configure_window_decorations`]).
+    pub(super) fn uses_system_decorations(&self) -> bool {
+        self.has_css_class("system-window-decorations")
+    }
+
+    /// Gives the template's "+" its glyph and the new-tab action.
+    pub(super) fn finish_title_bar(&self) {
+        let new_tab = &*self.imp().new_tab_button;
         new_tab.set_child(Some(&icons::image(Icon::Add, NEW_TAB_GLYPH)));
         WindowAction::NewTab.assign_to(new_tab);
-        let open_windows = &*imp.open_windows_button;
-        open_windows.set_child(Some(&icons::image(Icon::Desktop, OPEN_WINDOWS_GLYPH)));
-        name_menu_button(open_windows, &ox_core::i18n::gettext("Open windows"));
-        list_open_windows_on_click(open_windows);
+        // 中键点击 "+" 复制当前标签页而非打开主文件夹；middle_click 会 claim 按下事件，防止触发 GtkWindowHandle 的标题栏中键动作
+        new_tab.add_controller(super::gestures::middle_click(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _, _| window.duplicate_active_tab()
+        )));
     }
 }
 
-/// Makes the monitor button (`#windows-button`), or Settings' "Open
-/// windows…", open the list of open windows.
+/// Makes Settings' "Open windows…" open the list of open windows.
 pub(crate) fn list_open_windows_on_click(button: &gtk::MenuButton) {
     let popover = MenuPopover::new(Vec::new());
     button.set_popover(Some(&popover));
@@ -58,7 +187,8 @@ pub(crate) fn list_open_windows_on_click(button: &gtk::MenuButton) {
 /// Every browser window by title, this one checked, then New window and
 /// Quit (`windowsMenu`). The tabs closed in this window come before New
 /// window, most recent first, as Dolphin's "Recently Closed Tabs" (TAB-016).
-pub(super) fn open_windows_menu(anchor: &gtk::MenuButton) -> Vec<MenuEntry> {
+/// `anchor` is in the window whose menu opens.
+pub(super) fn open_windows_menu(anchor: &impl IsA<gtk::Widget>) -> Vec<MenuEntry> {
     let Some(this_window) = anchor.root().and_downcast::<BrowserWindow>() else {
         return Vec::new();
     };
@@ -86,7 +216,7 @@ pub(super) fn open_windows_menu(anchor: &gtk::MenuButton) -> Vec<MenuEntry> {
         Icon::Dismiss,
         AppAction::Quit,
     )
-    .with_shortcut("Ctrl+Q");
+    .with_extra_shortcut("Ctrl+Q");
     entries.push(quit.into());
     entries
 }
@@ -109,7 +239,7 @@ fn closed_tab_items(window: &BrowserWindow) -> Vec<MenuEntry> {
             index.to_variant(),
         );
         let item = if index == 0 {
-            item.with_shortcut("Ctrl+Shift+T")
+            item.with_extra_shortcut("Ctrl+Shift+T")
         } else {
             item
         };
@@ -168,14 +298,14 @@ mod tests {
             .expect("a named folder")
             .to_string_lossy();
 
-        let entries = open_windows_menu(&test.window.imp().open_windows_button);
+        let entries = open_windows_menu(&test.window);
 
-        assert_eq!(test.window.title().as_deref(), Some("Documents — OpenXplorer"));
+        assert_eq!(test.window.title().as_deref(), Some("Documents - OpenXplorer"));
         let listed = items(&entries);
         let (windows, rest) = listed.split_at(listed.len() - 3);
         let windows: Vec<_> = windows.iter().flatten().cloned().collect();
-        assert!(windows.contains(&("Documents — OpenXplorer".to_owned(), true)));
-        assert!(windows.contains(&(format!("{root_name} — OpenXplorer"), false)));
+        assert!(windows.contains(&("Documents - OpenXplorer".to_owned(), true)));
+        assert!(windows.contains(&(format!("{root_name} - OpenXplorer"), false)));
         assert_eq!(
             windows.iter().filter(|(_, checked)| *checked).count(),
             1,
@@ -259,5 +389,24 @@ mod tests {
             .filter(glib::object::ObjectExt::is::<gtk::GestureClick>)
             .count();
         assert_eq!(own_clicks, 0, "the blank area leaves its clicks to the handle");
+    }
+
+    /// Every window is titled with a hyphen and spaces, as Windows 11
+    /// writes "Documents - File Explorer": `Documents - OpenXplorer`,
+    /// `Settings - OpenXplorer` and an archive's `Photos.zip - Compressed
+    /// folder`.
+    ///
+    /// parity: LOOK-033
+    #[gtk::test]
+    fn window_titles_take_windows_hyphen() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri_of("Documents"));
+
+        assert_eq!(test.window.title().as_deref(), Some("Documents - OpenXplorer"));
+        assert_eq!(super::window_title("Settings"), "Settings - OpenXplorer");
+        assert_eq!(
+            crate::archive_view::compressed_folder_title("Photos.zip"),
+            "Photos.zip - Compressed folder"
+        );
     }
 }

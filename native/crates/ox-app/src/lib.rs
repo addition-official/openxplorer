@@ -12,37 +12,57 @@
 //! `pub(crate)` or narrower on every item, so the declared visibility is
 //! the real one.
 #![warn(unreachable_pub)]
+// The test harness lists every unit test in one generated array, and with
+// more than 2,048 tests that array passes Clippy's 16 KiB stack limit.
+#![cfg_attr(test, allow(clippy::large_stack_arrays))]
 
+mod accessible_names;
 mod announcement;
 mod app_context;
 pub mod application;
 mod archive_view;
+mod arguments;
+mod bounded_io;
 mod config;
+mod crash_guard;
 mod devices;
 mod dialog;
 mod dialogs;
+mod disk_usage;
 mod folder_view;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 mod history;
 mod i18n;
 mod icons;
 mod integration;
 mod launcher_progress;
 mod locations;
+mod media_details;
+mod media_player;
 mod modal;
 mod network;
 mod operation_session;
+mod photo_rotate;
+mod picture_guard;
 mod places;
+mod progress_ring;
 mod properties;
+mod resize_edges;
 mod resizer_control;
 mod search;
 mod settings_page;
 mod settings_store;
 mod snapshot;
+mod startup_trace;
 mod text_size;
 mod theme;
 mod thumbnails;
+mod tooltip_guard;
 mod typeahead;
 mod update;
+mod volume_monitor;
 mod volumes;
 mod window;
 mod write_inhibitor;

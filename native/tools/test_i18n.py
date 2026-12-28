@@ -55,7 +55,7 @@ class I18nTest(unittest.TestCase):
                     <property name="text">A user's Settings filename</property>
                     </object></interface>'''
         properties = list(i18n.template_properties(source))
-        self.assertEqual(properties, [('label', 'label', False, 'Windows & tabs')])
+        self.assertEqual(properties, [('label', 'label', False, None, 'Windows & tabs')])
 
     def test_messages_are_extracted_and_a_compiled_catalogue_reads_as_gettext_reads_it(self) -> None:
         messages = list(i18n.messages_in(SOURCE, 'example.rs'))
@@ -72,6 +72,15 @@ class I18nTest(unittest.TestCase):
         self.assertEqual(catalogue.pgettext('menu', 'Open "here"'), 'Otwórz "tutaj"')
         self.assertEqual(catalogue.gettext('Terminal'), 'Terminal', 'fuzzy messages stay English')
 
+
+    def test_the_zip_line_without_a_handler_is_one_whole_message(self) -> None:
+        # The ZIP line for "the desktop choice" is a sentence of its own,
+        # extracted from the sources whole, so a translation never gets an
+        # untranslated English phrase put into it.
+        line = 'ZIP opening uses the desktop choice. Opening a download is not Show in folder.'
+        msgids = [message.msgid for message in i18n.extract()]
+        self.assertIn(line, msgids)
+        self.assertNotIn('the desktop choice', msgids)
 
 if __name__ == '__main__':
     unittest.main()

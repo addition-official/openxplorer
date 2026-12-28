@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::contents::SearchIn;
 use super::error::SearchError;
 use super::query::MAX_QUERY_CHARS;
-use crate::location::{normalise, safe_label};
+use crate::location::{normalise_kept, safe_label};
 use crate::private_storage::{
     private_directory, private_file_if_present, read_limited_text, replace_file_atomically,
     PrivateFileOptions,
@@ -66,14 +66,17 @@ impl SavedSearch {
         Self::checked(
             folder,
             text,
-            &format!("Search for {} in {folder_name}", text.trim()),
+            &crate::i18n::format_message(
+                "Search for {query} in {folder}",
+                &[("query", text.trim()), ("folder", folder_name)],
+            ),
         )
     }
 
     /// A search as given or read back, with its folder, text and label
     /// checked.
     fn checked(folder: &str, text: &str, label: &str) -> Result<Self, SearchError> {
-        let folder = normalise(folder)?;
+        let folder = normalise_kept(folder)?;
         let text = text.trim();
         if text.is_empty() {
             return Err(SearchError::EmptySearch);
@@ -84,7 +87,7 @@ impl SavedSearch {
         Ok(Self {
             folder,
             text: text.to_owned(),
-            label: safe_label(label, "Saved search")?,
+            label: safe_label(label, &crate::i18n::gettext("Saved search"))?,
             search_in: SearchIn::default(),
             all_cached_folders: false,
         })

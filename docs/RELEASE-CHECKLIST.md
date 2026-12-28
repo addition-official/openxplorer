@@ -1,6 +1,6 @@
 # Release checklist
 
-**Current status: this source tree prepares 2.0.1 of the native GTK 4 app
+**Current status: this source tree prepares 2.1.11 of the native GTK 4 app
 (`native/`) that replaces the retired Python app (last released as tag
 v1.1.4, no longer in the tree or shipped).** The remaining parity items, known gaps and owed hardware
 acceptance are in [native/BACKLOG.md](../native/BACKLOG.md). Built packages,
@@ -51,7 +51,10 @@ in `native/packaging/data/`, `package.json`, `apps/web/package.json`,
 starts with the release's entry (the workflow publishes its first section as
 the release notes). On `main`, `checks.yml` builds the stable `.deb` (Ubuntu
 24.04), the RPMs (Fedora, openSUSE), the Arch package and the Flatpak bundle on
-hosted runners, and the self-hosted release job verifies and publishes them.
+hosted runners, and the release job verifies them, attests each asset's build
+provenance with `actions/attest-build-provenance`, and publishes them.
+After downloading an asset, check its provenance with
+`gh attestation verify <file> --repo AKolenda/openxplorer`.
 
 ## Native desktop gate (owner task on real hardware)
 
@@ -89,7 +92,7 @@ checksums via a trusted channel; checksums alone are not a signature. Create a
 signing/release process without embedding keys in the repo. Re-run current
 upstream advisories/system package updates before signing.
 
-The release version is `2.0.1`. For each later release, bump every version
+The release version is `2.1.11`. For each later release, bump every version
 listed above, rebuild, verify source correspondence, and publish the packages,
 the corresponding-source archive and `SHA256SUMS` together. Do not present this
 checklist or a limited source sweep as independent security certification.

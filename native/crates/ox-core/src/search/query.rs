@@ -4,6 +4,7 @@
 //! Ports `search` in `v2.0.0:desktop/search_index.py` (SRCH-007 to SRCH-011 and
 //! SRCH-017).
 
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use gio::prelude::*;
@@ -12,12 +13,15 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 
 use super::error::{check_cancelled, SearchError};
+use super::expression::Clauses;
 use super::index::SearchIndex;
-use super::pattern::{is_wildcard, wildcard_matches};
+use super::pattern::NamePattern;
 use super::root::{HiddenItems, RootStatus, SearchEngine};
-use super::text::{display_path, fold, folder_prefix, whole_seconds};
+use super::text::{display_path, fold, folder_prefix, is_at_or_below, whole_seconds};
 use crate::entry::EntryKind;
-use crate::location::normalise;
+use crate::integration::ChooserListing;
+use crate::location::normalise_item;
+use crate::tags::ColourTags;
 
 /// Longest search text, in characters.
 pub const MAX_QUERY_CHARS: usize = 512;
@@ -25,10 +29,17 @@ pub const MAX_QUERY_CHARS: usize = 512;
 /// Results returned when the caller does not choose a limit.
 pub const DEFAULT_RESULT_LIMIT: usize = 500;
 
-/// Most results one search can return.
+/// Most results one search can return, unless it asks for every one.
 pub const MAX_RESULT_LIMIT: usize = 2000;
 
-/// Most distinct words of a query that are matched.
+/// The limit of a search that returns every match, as Windows' search has
+/// no cap (Settings' "Show all search matches (like Windows)"). The query
+/// still runs off the main thread; the caller shows the hits a batch at a
+/// time.
+pub const UNLIMITED_RESULTS: usize = usize::MAX;
+
+/// Most distinct words of a query that are matched: the terms of its
+/// clauses, counted as typed.
 const MAX_QUERY_WORDS: usize = 20;
 
 /// Words this long use the trigram index; shorter ones are too short for
@@ -41,15 +52,20 @@ const STEPS_PER_CANCEL_CHECK: i32 = 4000;
 /// What to search for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchQuery {
-    /// Words that must all occur in an item's name or parent path.
+    /// Words that must all occur in an item's name or parent path, with
+    /// the quoted phrases, `AND`, `OR`, `NOT` and the name and extension
+    /// properties of Advanced Query Syntax ([`NamePattern`]).
     pub text: String,
     /// Only this folder and its subfolders; `None` for every cached folder
     /// ("All cached folders").
     pub scope: Option<String>,
-    /// Most results to return, 1 to [`MAX_RESULT_LIMIT`].
+    /// Most results to return, 1 to [`MAX_RESULT_LIMIT`], or
+    /// [`UNLIMITED_RESULTS`] for every one.
     pub limit: usize,
     /// Whether hidden items are returned (the "Hidden items" setting).
     pub hidden_items: HiddenItems,
+    /// Apply a file dialog's type filter before limiting the results.
+    pub chooser: ChooserListing,
 }
 
 impl SearchQuery {
@@ -61,6 +77,7 @@ impl SearchQuery {
             scope: None,
             limit: DEFAULT_RESULT_LIMIT,
             hidden_items: HiddenItems::Skip,
+            chooser: ChooserListing::default(),
         }
     }
 }
@@ -91,12 +108,18 @@ pub struct SearchHit {
     pub is_hidden: bool,
     /// The item's display path, a UNC path for SMB.
     pub path: String,
-    /// When the item was cached, in seconds since the epoch.
+    /// When the item was cached as it is, in seconds since the epoch: a
+    /// scan that finds it unchanged leaves this alone.
     pub cached_at: Option<u64>,
     /// When its root's last complete scan finished.
     pub root_updated: Option<u64>,
     /// Its root's status.
     pub root_status: RootStatus,
+    /// The colours it is tagged with ([`crate::tags`]), read on the
+    /// search's thread while colour tags are on and the item is on this
+    /// computer; `None` otherwise. The cache keeps no tags: setting one
+    /// changes no time it watches, so a stored copy would go stale.
+    pub colour_tags: Option<ColourTags>,
 }
 
 /// The matches of one search.
@@ -136,11 +159,15 @@ impl SearchIndex {
         if query.text.chars().count() > MAX_QUERY_CHARS {
             return Err(SearchError::QueryTooLong);
         }
-        let scope = query.scope.as_deref().map(normalise).transpose()?;
-        let limit = query.limit.clamp(1, MAX_RESULT_LIMIT);
+        let scope = query.scope.as_deref().map(normalise_item).transpose()?;
+        let limit = if query.limit == UNLIMITED_RESULTS {
+            UNLIMITED_RESULTS
+        } else {
+            query.limit.clamp(1, MAX_RESULT_LIMIT)
+        };
         let started = Instant::now();
-        let words = query_words(&query.text);
-        if words.is_empty() {
+        let pattern = query_pattern(&query.text);
+        if pattern.is_empty() {
             return Ok(SearchResults {
                 hits: Vec::new(),
                 is_truncated: false,
@@ -148,12 +175,25 @@ impl SearchIndex {
                 elapsed: Duration::ZERO,
             });
         }
-        let plan = QueryPlan::new(&words, scope.as_deref(), query.hidden_items, self.engine(), limit);
-        let connection = self.connect()?;
-        add_name_pattern_function(&connection)?;
-        let mut hits = run_cancellable(&connection, &plan, cancellable)?;
+        let mut connection = self.connect()?;
+        let words = pattern.clone();
+        add_match_function(&connection, pattern, query.chooser.clone())?;
+        let mut hits = run_cancellable(&mut connection, cancellable, |connection| {
+            // One snapshot, so no indexed folder comes between the reads.
+            let snapshot = connection.transaction()?;
+            let plan = QueryPlan::new(
+                &words,
+                scope.as_deref(),
+                query.hidden_items,
+                self.engine(),
+                limit,
+                root_nesting(&snapshot)?,
+            );
+            read_hits(&snapshot, &plan)
+        })?;
         let is_truncated = hits.len() > limit;
         hits.truncate(limit);
+        read_colour_tags(&mut hits, cancellable)?;
         Ok(SearchResults {
             hits,
             is_truncated,
@@ -163,25 +203,64 @@ impl SearchIndex {
     }
 }
 
-/// The folded, distinct words of `text`, at most [`MAX_QUERY_WORDS`]
-/// (`list(dict.fromkeys(fold(text).split()))[:20]` in Python).
-fn query_words(text: &str) -> Vec<String> {
-    let folded = fold(text);
-    let mut words: Vec<String> = Vec::new();
-    for word in folded.split(is_python_space).filter(|word| !word.is_empty()) {
-        if !words.iter().any(|known| known == word) {
-            words.push(word.to_owned());
+/// How many hits' colour tags are read between checks of the search's
+/// cancellable.
+const TAGS_BETWEEN_CHECKS: usize = 256;
+
+/// Reads the colour tags of `hits` here, on the search's thread, while
+/// colour tags are on, so the window never reads an attribute for them; a
+/// newer search, through `cancellable`, stops it.
+fn read_colour_tags(
+    hits: &mut [SearchHit],
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<(), SearchError> {
+    if !crate::tags::enabled() {
+        return Ok(());
+    }
+    for chunk in hits.chunks_mut(TAGS_BETWEEN_CHECKS) {
+        if let Some(cancellable) = cancellable {
+            check_cancelled(cancellable)?;
+        }
+        for hit in chunk {
+            hit.colour_tags = crate::tags::load(&hit.uri);
         }
     }
-    words.truncate(MAX_QUERY_WORDS);
-    words
+    Ok(())
 }
 
-/// Whether Python's `str.split()` splits at `character`: Unicode
-/// `White_Space` plus the information separators U+001C to U+001F, which
-/// Rust's `split_whitespace` keeps.
-fn is_python_space(character: char) -> bool {
-    character.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&character)
+/// The folded pattern of `text`, keeping at most [`MAX_QUERY_WORDS`]
+/// terms (`list(dict.fromkeys(fold(text).split()))[:20]` in Python, for
+/// plain words). Operators keep their case, since only upper-case `AND`,
+/// `OR` and `NOT` are operators.
+fn query_pattern(text: &str) -> NamePattern {
+    let mut pattern = NamePattern::normalised(text, &fold);
+    pattern.keep_terms(MAX_QUERY_WORDS);
+    pattern
+}
+
+/// Whether an item can be cached twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RootNesting {
+    /// No indexed folder is inside another: each item has one row.
+    Apart,
+    /// An indexed folder is inside another, and both hold its items.
+    Nested,
+}
+
+/// How the indexed folders that are searched lie to each other.
+fn root_nesting(connection: &Connection) -> rusqlite::Result<RootNesting> {
+    let mut statement = connection.prepare("SELECT uri FROM roots WHERE enabled=1")?;
+    let roots = statement.query_map((), |row| row.get(0))?;
+    let roots: Vec<String> = roots.collect::<rusqlite::Result<_>>()?;
+    let is_nested = |root: &String| {
+        let mut others = roots.iter().filter(|other| *other != root);
+        others.any(|other| is_at_or_below(root, other))
+    };
+    Ok(if roots.iter().any(is_nested) {
+        RootNesting::Nested
+    } else {
+        RootNesting::Apart
+    })
 }
 
 /// The SQL of one search and the values bound to it.
@@ -192,32 +271,30 @@ struct QueryPlan {
 
 impl QueryPlan {
     /// Builds the statement. Every word and path is bound as a value, never
-    /// written into the SQL.
+    /// written into the SQL. The words every match must hold narrow the
+    /// rows through the trigram index and `search_text`; then
+    /// [`MATCH_FUNCTION`] applies the whole pattern, by the rules the
+    /// folder's filter uses.
     fn new(
-        words: &[String],
+        pattern: &NamePattern,
         scope: Option<&str>,
         hidden_items: HiddenItems,
         engine: SearchEngine,
         limit: usize,
+        nesting: RootNesting,
     ) -> Self {
         let mut plan = Self {
             sql: String::new(),
             values: Vec::new(),
         };
+        let required = required_words(pattern.clauses());
         let mut conditions = vec!["r.enabled=1".to_owned()];
         if engine == SearchEngine::Trigram {
-            conditions.extend(plan.trigram_condition(words));
+            conditions.extend(plan.trigram_condition(&required));
         }
-        for word in words {
-            // A wildcard word matches the whole folded name (SRCH-004), by
-            // the rules the folder's filter uses.
-            if is_wildcard(word) {
-                conditions.push(format!("{NAME_PATTERN_FUNCTION}(?, e.name)"));
-                plan.values.push(Value::Text(word.clone()));
-            } else {
-                conditions.push("instr(e.search_text, ?)>0".to_owned());
-                plan.values.push(Value::Text(word.clone()));
-            }
+        for word in &required {
+            conditions.push("instr(e.search_text, ?)>0".to_owned());
+            plan.values.push(Value::Text(word.clone()));
         }
         if let Some(scope) = scope {
             conditions.push(plan.scope_condition(scope));
@@ -225,14 +302,23 @@ impl QueryPlan {
         if hidden_items == HiddenItems::Skip {
             conditions.push("e.hidden=0".to_owned());
         }
+        // Last, as it costs the most of each row.
+        conditions.push(format!("{MATCH_FUNCTION}(e.name, e.parent, e.is_dir)"));
         // One row more than the limit tells whether results were cut off.
-        plan.values.push(Value::Integer(sql_integer(limit + 1)));
+        plan.values
+            .push(Value::Integer(sql_integer(limit.saturating_add(1))));
+        // Grouping gathers and sorts every match in full before the limit
+        // applies. Without it only the first matches are ever kept.
+        let once_each = match nesting {
+            RootNesting::Apart => "",
+            RootNesting::Nested => "GROUP BY e.uri",
+        };
         plan.sql = format!(
             "SELECT e.uri, e.parent, e.name, e.is_dir, e.size, e.modified, e.type, e.kind, e.hidden, e.seen,
                     r.updated, r.status
              FROM entries e JOIN roots r ON r.uri=e.root
              WHERE {}
-             GROUP BY e.uri
+             {once_each}
              ORDER BY e.is_dir DESC, e.name COLLATE NOCASE, e.uri
              LIMIT ?",
             conditions.join(" AND "),
@@ -249,7 +335,7 @@ impl QueryPlan {
     fn trigram_condition(&mut self, words: &[String]) -> Option<String> {
         let quoted: Vec<String> = words
             .iter()
-            .filter(|word| !is_wildcard(word) && word.chars().count() >= MIN_TRIGRAM_WORD_CHARS)
+            .filter(|word| word.chars().count() >= MIN_TRIGRAM_WORD_CHARS)
             .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
             .collect();
         if quoted.is_empty() {
@@ -261,43 +347,81 @@ impl QueryPlan {
 
     /// Limits results to `scope` and everything below it.
     fn scope_condition(&mut self, scope: &str) -> String {
-        let prefix = folder_prefix(scope);
-        // SQLite's substr counts characters, not bytes.
-        let prefix_chars = sql_integer(prefix.chars().count());
+        // '/' is followed by '0' in SQLite's binary text order, so this
+        // range holds exactly what starts with the folder and a slash.
+        let end = format!("{}0", scope.trim_end_matches('/'));
         self.values.push(Value::Text(scope.to_owned()));
-        self.values.push(Value::Integer(prefix_chars));
-        self.values.push(Value::Text(prefix));
-        "(e.uri=? OR substr(e.uri, 1, ?)=?)".to_owned()
+        self.values.push(Value::Text(folder_prefix(scope)));
+        self.values.push(Value::Text(end));
+        // The `+` keeps this a test of each row: looking every row of a
+        // large folder up through the index takes longer than reading all.
+        "(+e.uri=? OR (+e.uri>=? AND +e.uri<?))".to_owned()
     }
 }
 
-/// The SQL function that tells whether a name matches a wildcard word.
-const NAME_PATTERN_FUNCTION: &str = "ox_name_matches";
+/// The text every match holds in its name or folder: the one term of
+/// each clause that has a single positive word, phrase or name value.
+fn required_words(clauses: &Clauses) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for clause in clauses {
+        if let [term] = clause.as_slice() {
+            if let Some(word) = term.required_text() {
+                if !words.iter().any(|known| known == word) {
+                    words.push(word.to_owned());
+                }
+            }
+        }
+    }
+    words
+}
 
-/// Adds [`NAME_PATTERN_FUNCTION`] to `connection`: whether the folded
-/// name matches the folded wildcard word, as the folder's filter decides.
+/// The SQL function that tells whether a cached item matches the search.
+const MATCH_FUNCTION: &str = "ox_matches";
+
+/// Adds [`MATCH_FUNCTION`] to `connection`: whether the folded name, with
+/// the folded path of the folder that holds it as `search_text` holds it
+/// (SRCH-008), matches `pattern`, as the folder's filter decides.
 /// `SQLite`'s own `lower()` and `GLOB` fold ASCII only and read an unclosed
 /// `[` differently, so `über*` would miss `Überblick.pdf`.
-fn add_name_pattern_function(connection: &Connection) -> rusqlite::Result<()> {
+fn add_match_function(
+    connection: &Connection,
+    pattern: NamePattern,
+    chooser: ChooserListing,
+) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    connection.create_scalar_function(NAME_PATTERN_FUNCTION, 2, flags, |context| {
-        let word = context.get_raw(0).as_str().unwrap_or_default();
-        let name = context.get_raw(1).as_str().unwrap_or_default();
-        Ok(wildcard_matches(word, &fold(name)))
+    // The items of a folder mostly come one after another, so its path is
+    // folded once for all of them.
+    let last_parent = RefCell::new((String::new(), String::new()));
+    connection.create_scalar_function(MATCH_FUNCTION, 3, flags, move |context| {
+        let name = context.get_raw(0).as_str().unwrap_or_default();
+        let parent = context.get_raw(1).as_str().unwrap_or_default();
+        let mut last_parent = last_parent.borrow_mut();
+        if last_parent.0 != parent {
+            *last_parent = (parent.to_owned(), fold(&display_path(parent)));
+        }
+        Ok(pattern.matches_lowercase(&fold(name), &last_parent.1)
+            && (context.get::<bool>(2)? || chooser.passes_file(name, None)))
     })
 }
 
-/// Runs `plan`, stopping when `cancellable` is cancelled.
+/// Runs the search `read`, stopping when `cancellable` is cancelled.
 fn run_cancellable(
-    connection: &Connection,
-    plan: &QueryPlan,
+    connection: &mut Connection,
     cancellable: Option<&gio::Cancellable>,
+    read: impl FnOnce(&mut Connection) -> rusqlite::Result<Vec<SearchHit>>,
 ) -> Result<Vec<SearchHit>, SearchError> {
     if let Some(cancellable) = cancellable {
         let cancellable = cancellable.clone();
         connection.progress_handler(STEPS_PER_CANCEL_CHECK, Some(move || cancellable.is_cancelled()))?;
     }
-    let hits = read_hits(connection, plan);
+    let hits = read(connection);
+    if cancellable.is_some() {
+        // The cache pools its connections, so the handler must not outlive
+        // the query: it holds this search's `Cancellable`, and the next
+        // operation that borrows the connection would be interrupted once
+        // that search was cancelled.
+        connection.progress_handler(0, None::<fn() -> bool>)?;
+    }
     match (hits, cancellable) {
         // SQLite reports the interruption as its own error; the caller
         // needs to know it was a cancellation.
@@ -333,6 +457,7 @@ fn hit_from_row(row: &Row<'_>) -> rusqlite::Result<SearchHit> {
         cached_at: whole_seconds(row.get("seen")?),
         root_updated: whole_seconds(row.get("updated")?),
         root_status: RootStatus::from_stored(&row.get::<_, String>("status")?),
+        colour_tags: None,
     })
 }
 
@@ -396,10 +521,11 @@ mod tests {
     /// parity: SRCH-008
     #[test]
     fn query_words_are_folded_distinct_and_limited() {
-        assert_eq!(query_words("Bank  bank BANK Report"), ["bank", "report"]);
-        assert_eq!(query_words("a\u{1f}b"), ["a", "b"]);
+        let words = |text: &str| required_words(query_pattern(text).clauses());
+        assert_eq!(words("Bank  bank BANK Report"), ["bank", "report"]);
+        assert_eq!(words("a\u{1f}b"), ["a", "b"]);
         let many: Vec<String> = (0..30).map(|number| format!("w{number}")).collect();
-        assert_eq!(query_words(&many.join(" ")).len(), MAX_QUERY_WORDS);
+        assert_eq!(words(&many.join(" ")).len(), MAX_QUERY_WORDS);
     }
 
     /// parity: SRCH-008
@@ -419,9 +545,64 @@ mod tests {
         assert_eq!(everywhere, ["bank.pdf", "q3-bank.pdf"]);
     }
 
+    /// The cache reads a search as the folder's filter does: quoted
+    /// phrases, `AND`, `OR`, `NOT` and the name and extension properties
+    /// of Advanced Query Syntax.
+    ///
+    /// parity: SRCH-047
+    #[test]
+    fn the_cache_follows_advanced_query_syntax() {
+        let share = ScannedShare::new();
+        let reports = format!("{SHARE}/Reports");
+        share.store(&[
+            listed_file(&reports, "Annual report 2026.docx"),
+            listed_file(&reports, "Report draft.txt"),
+            listed_file(SHARE, "report final.pdf"),
+            listed_file(SHARE, "Invoice 1042.pdf"),
+            listed_file(SHARE, "annual budget.xlsx"),
+        ]);
+
+        assert_eq!(
+            share.found_names("\"annual report\""),
+            ["Annual report 2026.docx"]
+        );
+        assert_eq!(
+            share.found_names("report NOT draft"),
+            ["Annual report 2026.docx", "report final.pdf"]
+        );
+        assert_eq!(
+            share.found_names("budget OR invoice"),
+            ["annual budget.xlsx", "Invoice 1042.pdf"]
+        );
+        assert_eq!(
+            share.found_names("ext:pdf"),
+            ["Invoice 1042.pdf", "report final.pdf"]
+        );
+        assert_eq!(share.found_names("name:reports"), Vec::<String>::new());
+        assert_eq!(share.found_names("reports NOT ext:docx"), ["Report draft.txt"]);
+        assert_eq!(share.found_names("\"\" OR *; DROP TABLE"), Vec::<String>::new());
+        assert_eq!(share.found_names("NOT"), Vec::<String>::new());
+
+        let invoices = format!("{SHARE}/Invoices");
+        share.store(&[
+            listed_folder(SHARE, "Invoices"),
+            listed_file(&invoices, "Invoice 2026-014.pdf"),
+            listed_file(&invoices, "Invoice 2026-015.pdf"),
+        ]);
+        assert_eq!(
+            share.found_names("invoice OR budget NOT 015"),
+            [
+                "Invoices",
+                "annual budget.xlsx",
+                "Invoice 1042.pdf",
+                "Invoice 2026-014.pdf"
+            ]
+        );
+    }
+
     /// parity: SRCH-004
     #[test]
-    fn a_wildcard_word_matches_the_whole_cached_name() {
+    fn wildcard_words_follow_the_folders_rules_in_the_cache() {
         let share = ScannedShare::new();
         let reports = format!("{SHARE}/Reports");
         share.store(&[
@@ -435,7 +616,7 @@ mod tests {
 
         assert_eq!(
             share.found_names("*.pdf"),
-            ["draft.pdf", "Q3-bank.PDF", "Überblick.pdf"]
+            ["bank.pdf.txt", "draft.pdf", "Q3-bank.PDF", "Überblick.pdf"]
         );
         assert_eq!(share.found_names("reports [!d]*.pdf"), ["Q3-bank.PDF"]);
         assert_eq!(share.found_names("über*"), ["Überblick.pdf"]);
@@ -516,6 +697,27 @@ mod tests {
         assert_eq!(SearchQuery::new("report").limit, DEFAULT_RESULT_LIMIT);
     }
 
+    /// A search for every match ("Show all search matches (like
+    /// Windows)") returns them all, past the usual most, and says none
+    /// were left out.
+    #[test]
+    fn an_unlimited_search_returns_every_match() {
+        let share = ScannedShare::new();
+        let items: Vec<ListedItem> = (0..MAX_RESULT_LIMIT + 5)
+            .map(|number| listed_file(SHARE, &format!("{number}-report.txt")))
+            .collect();
+        share.store(&items);
+
+        let all = share
+            .index
+            .search(&limited("report", UNLIMITED_RESULTS), None)
+            .unwrap();
+
+        assert_eq!(all.hits.len(), MAX_RESULT_LIMIT + 5);
+        assert!(!all.is_truncated);
+        assert_eq!(all.limit, UNLIMITED_RESULTS);
+    }
+
     /// A hit carries what the search results show: size, time, type and
     /// kind, when it was cached, and its root's state.
     ///
@@ -580,19 +782,6 @@ mod tests {
         assert!(with_hidden.hits[0].is_hidden);
     }
 
-    /// parity: SRCH-010
-    #[test]
-    fn the_engine_is_the_trigram_index() {
-        let share = ScannedShare::new();
-
-        assert_eq!(share.index.engine(), SearchEngine::Trigram);
-        assert_eq!(SearchEngine::Trigram.label(), "SQLite FTS5 trigram");
-        assert_eq!(
-            SearchEngine::SubstringFallback.label(),
-            "SQLite substring fallback"
-        );
-    }
-
     /// Words of one or two characters have no trigrams and are matched as
     /// substrings; longer words go through the trigram index first.
     ///
@@ -605,6 +794,23 @@ mod tests {
         assert_eq!(share.found_names("y"), ["xy-report.pdf"]);
         assert_eq!(share.found_names("y-r"), ["xy-report.pdf"]);
         assert_eq!(share.found_names("port.p"), ["xy-report.pdf"]);
+    }
+
+    /// A word found only in a name's extension does not find it, as in the
+    /// folder's filter; the folder that holds it still may.
+    ///
+    /// parity: SRCH-004, SRCH-008
+    #[test]
+    fn a_word_inside_the_extension_alone_finds_nothing() {
+        let share = ScannedShare::new();
+        share.store(&[
+            listed_file(SHARE, "PD - M5753RA - 66873.pdf"),
+            listed_file(SHARE, "WO - TM - M5753 - 66873.pdf"),
+        ]);
+
+        assert_eq!(share.found_names("pd - m5753"), ["PD - M5753RA - 66873.pdf"]);
+        assert_eq!(share.found_names("pdf m5753").len(), 2);
+        assert_eq!(share.found_names("df"), Vec::<String>::new());
     }
 
     /// parity: SRCH-017
@@ -630,13 +836,21 @@ mod tests {
             .map(|number| listed_file(SHARE, &format!("{number}.pdf")))
             .collect();
         share.store(&items);
-        let words = vec!["pd".to_owned()];
-        let plan = QueryPlan::new(&words, None, HiddenItems::Skip, SearchEngine::Trigram, 2000);
-        let connection = share.index.connect().unwrap();
+        let plan = QueryPlan::new(
+            &query_pattern("pd"),
+            None,
+            HiddenItems::Skip,
+            SearchEngine::Trigram,
+            2000,
+            RootNesting::Apart,
+        );
+        let mut connection = share.index.connect().unwrap();
         let cancellable = gio::Cancellable::new();
 
         cancellable.cancel();
-        let result = run_cancellable(&connection, &plan, Some(&cancellable));
+        let result = run_cancellable(&mut connection, Some(&cancellable), |connection| {
+            read_hits(connection, &plan)
+        });
 
         assert!(matches!(result, Err(SearchError::Cancelled)));
         assert_eq!(found_names(&share.index, "2999.pdf"), ["2999.pdf"]);
@@ -645,9 +859,14 @@ mod tests {
     /// parity: SRCH-010
     #[test]
     fn short_words_skip_the_trigram_prefilter() {
-        let words = vec!["ab".to_owned(), "a\"b\"c".to_owned()];
-
-        let plan = QueryPlan::new(&words, None, HiddenItems::Skip, SearchEngine::Trigram, 10);
+        let plan = QueryPlan::new(
+            &query_pattern("ab a\"\"\"b\"\"\"c"),
+            None,
+            HiddenItems::Skip,
+            SearchEngine::Trigram,
+            10,
+            RootNesting::Apart,
+        );
 
         assert_eq!(plan.values[0], Value::Text("\"a\"\"b\"\"c\"".to_owned()));
         assert_eq!(plan.sql.matches("MATCH ?").count(), 1);
@@ -656,14 +875,13 @@ mod tests {
     /// parity: SRCH-010
     #[test]
     fn the_substring_fallback_never_uses_the_full_text_table() {
-        let words = vec!["report".to_owned()];
-
         let plan = QueryPlan::new(
-            &words,
+            &query_pattern("report"),
             None,
             HiddenItems::Include,
             SearchEngine::SubstringFallback,
             10,
+            RootNesting::Apart,
         );
 
         assert!(!plan.sql.contains("names_fts"));

@@ -11,7 +11,7 @@ use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::icons::{Art, FileType};
 use crate::test_support::harness::{
-    application, descendants, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+    application, descendants, shown_texts, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
 use crate::text_size::Step;
 use crate::theme::Skin;
@@ -84,13 +84,17 @@ fn the_sort_menu_leaves_one_arrow_on_the_sorted_column() {
 }
 
 /// The sorted column shows the current app's chevron, up while
-/// ascending, and no other column shows an arrow (`renderColumns`).
+/// ascending, and no other column shows an arrow (`renderColumns`). A
+/// sort other than Name ascending is drawn in the accent, and both stay
+/// on the sorted column's own title when the column moves.
 /// parity: VIEW-014
 #[gtk::test]
 fn only_the_sorted_column_shows_the_apps_arrow() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let details = test.window.folder_pane().details().column_view();
+    let pane = test.window.folder_pane();
+    let view = pane.details();
+    let details = view.column_view();
     assert_eq!(
         column_titles::shown_carets(details),
         [Some(SortDirection::Ascending), None, None, None]
@@ -100,6 +104,56 @@ fn only_the_sorted_column_shows_the_apps_arrow() {
     assert_eq!(
         column_titles::shown_carets(details),
         [None, None, None, Some(SortDirection::Descending)]
+    );
+
+    // Date modified, which the view moves behind the search and Recycle
+    // Bin columns as it is built, shows its chevron too.
+    test.activate("sort", Some("modified"));
+    test.activate("direction", Some("ascending"));
+    assert_eq!(
+        column_titles::shown_carets(details),
+        [None, Some(SortDirection::Ascending), None, None]
+    );
+    let titles = view.titles_by_column();
+    let title = |column| titles.title(column).expect("a title for every column");
+    assert!(column_titles::is_custom_sort(title(SortColumn::Modified)));
+
+    // Moved one place right, as a drag does, past Type.
+    let modified = view.column(SortColumn::Modified).expect("a Date modified column");
+    let place_of = |column| view.column_order().iter().position(|shown| *shown == column);
+    let type_place = place_of(SortColumn::Type).expect("a Type column");
+    details.insert_column(u32::try_from(type_place).expect("a small place"), &modified);
+    wait_until("Date modified to follow Type", || {
+        place_of(SortColumn::Modified) > place_of(SortColumn::Type)
+    });
+    assert_eq!(
+        column_titles::caret_of(title(SortColumn::Modified)),
+        Some(SortDirection::Ascending)
+    );
+    assert_eq!(column_titles::caret_of(title(SortColumn::Type)), None);
+    assert!(column_titles::is_custom_sort(title(SortColumn::Modified)));
+    assert!(!column_titles::is_custom_sort(title(SortColumn::Type)));
+    assert!(
+        column_titles::title_buttons(details).contains(title(SortColumn::Modified)),
+        "the moved column keeps its title in the header"
+    );
+    test.activate("direction", Some("descending"));
+    assert_eq!(
+        column_titles::caret_of(title(SortColumn::Modified)),
+        Some(SortDirection::Descending)
+    );
+
+    test.activate("sort", Some("name"));
+    test.activate("direction", Some("ascending"));
+    assert_eq!(
+        column_titles::caret_of(title(SortColumn::Name)),
+        Some(SortDirection::Ascending)
+    );
+    assert!(
+        SortColumn::ALL
+            .into_iter()
+            .all(|column| !column_titles::is_custom_sort(title(column))),
+        "Name ascending is drawn as the default"
     );
 }
 
@@ -124,8 +178,9 @@ fn switching_views_keeps_the_selection_and_shows_the_active_view() {
     assert_eq!(status_bar.active_view_buttons(), ["Details view"]);
 }
 
-/// The command-bar toggle, View › Details pane and the pane's own close
-/// button all run `win.details-pane`, which is saved.
+/// The command-bar toggle and View › Details pane run
+/// `win.details-pane`, which is saved; like Windows' pane, the pane has
+/// no close button of its own.
 ///
 /// parity: VIEW-027
 #[gtk::test]
@@ -146,17 +201,18 @@ fn the_details_button_shows_whether_the_pane_is_open() {
     });
     test.activate("details-pane", None);
     assert_eq!(toggle.is_active(), pane.is_visible());
-    let runs_the_toggle = descendants::<gtk::Button>(pane)
+    let closes_itself = descendants::<gtk::Button>(pane)
         .into_iter()
         .any(|button| button.action_name().as_deref() == Some("win.details-pane"));
-    assert!(runs_the_toggle, "the pane's close button runs the same toggle");
+    assert!(!closes_itself, "like Windows' pane, it has no close button");
 }
 
 #[gtk::test]
 fn both_views_show_each_name_with_its_icon() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    for view in ["details", "large"] {
+    super::support::show_file_name_extensions(&test);
+    for view in ["details", "large", "tiles", "content"] {
         test.activate("view", Some(view));
         let view_widget = test.window.folder_pane().view_widget();
         wait_until("the cells to be bound", || {
@@ -168,6 +224,60 @@ fn both_views_show_each_name_with_its_icon() {
         let text_icon = Some(Art::File(FileType::Text));
         assert_eq!(notes.art(), text_icon, "the {view} view shows the item's icon");
     }
+}
+
+/// An icon chosen in Settings > Appearance > Icons for ZIP archives,
+/// or for a name ending, takes the place of the usual one in the open
+/// folder at once, and Reset brings the usual one back.
+///
+/// parity: LOOK-029
+#[gtk::test]
+fn icons_chosen_in_file_icons_replace_the_usual_ones_at_once() {
+    let fixture = Fixture::standard();
+    fixture.write("Photos 2026.zip");
+    fixture.write("Disc.iso");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let art_of = |name: &str| {
+        let view_widget = test.window.folder_pane().view_widget();
+        descendants::<FileCell>(&view_widget)
+            .into_iter()
+            .find(|cell| cell.name() == name)
+            .and_then(|cell| cell.art())
+    };
+    let choose = |kind: &str, icon: Option<&str>| {
+        let (kind, icon) = (kind.to_owned(), icon.map(str::to_owned));
+        test.context.change_settings(
+            Box::new(move |settings| settings.set_file_icon(&kind, icon.as_deref()).map(|_| ())),
+            |result| result.expect("the icon is saved"),
+        );
+    };
+    wait_until("the archive to be listed", || art_of("Photos 2026.zip").is_some());
+    assert_eq!(
+        art_of("Photos 2026.zip"),
+        Some(Art::ZipFolder),
+        "the usual folder with a zipper"
+    );
+    assert_eq!(art_of("Disc.iso"), Some(Art::File(FileType::Document)));
+
+    choose("zip", Some("zip-document"));
+    choose(".iso", Some("zip-folder"));
+    wait_until("the archive to show the document with a zipper", || {
+        art_of("Photos 2026.zip") == Some(Art::ZipDocument)
+    });
+    wait_until("the .iso file to show its ending's icon", || {
+        art_of("Disc.iso") == Some(Art::ZipFolder)
+    });
+    assert_eq!(
+        art_of("Notes 2.txt"),
+        Some(Art::File(FileType::Text)),
+        "other types keep theirs"
+    );
+
+    choose("zip", None);
+    wait_until("the archive to show the usual icon again", || {
+        art_of("Photos 2026.zip") == Some(Art::ZipFolder)
+    });
 }
 
 /// A real symbolic link carries the link emblem and a file without write
@@ -185,7 +295,8 @@ fn listed_links_and_read_only_files_carry_their_emblems() {
     let locked = std::fs::Permissions::from_mode(0o444);
     std::fs::set_permissions(fixture.path("Locked.txt"), locked).expect("make it read-only");
     let test = TestWindow::open(&fixture.uri());
-    for view in ["details", "large"] {
+    super::support::show_file_name_extensions(&test);
+    for view in ["details", "large", "tiles", "content"] {
         test.activate("view", Some(view));
         let view_widget = test.window.folder_pane().view_widget();
         wait_until("the cells to be bound", || {
@@ -204,18 +315,19 @@ fn listed_links_and_read_only_files_carry_their_emblems() {
 
 /// Regression: after a merge the Documents folder's Type column read
 /// GIO's "Word 2007 document", "Excel 2007 spreadsheet" and "Plain text
-/// document". The files are real, so GIO names their types, the app's
-/// loader lists them and the details view draws the cells read here.
+/// document"; it shows the names Windows 11 gives these types. The files
+/// are real, so GIO names their types, the app's loader lists them and
+/// the details view draws the cells read here.
 ///
 /// parity: VIEW-002
 #[gtk::test]
-fn the_type_column_shows_the_interface_names_for_documents() {
+fn the_type_column_shows_the_windows_names_for_documents() {
     let fixture = Fixture::standard();
     let documents = [
-        ("Meeting notes.docx", "Word document"),
-        ("Project budget.xlsx", "Excel worksheet"),
-        ("Q3 presentation.pptx", "PowerPoint presentation"),
-        ("Website assets.zip", "Compressed folder"),
+        ("Meeting notes.docx", "Microsoft Word Document"),
+        ("Project budget.xlsx", "Microsoft Excel Worksheet"),
+        ("Q3 presentation.pptx", "Microsoft PowerPoint Presentation"),
+        ("Website assets.zip", "Compressed (zipped) Folder"),
     ];
     for (name, _) in documents {
         fixture.write(name);
@@ -224,17 +336,86 @@ fn the_type_column_shows_the_interface_names_for_documents() {
     test.activate("view", Some("details"));
     let column_view = test.window.folder_pane().details().column_view().clone();
     let shown_texts = || -> Vec<String> {
-        let labels = descendants::<gtk::Label>(&column_view);
-        labels.iter().map(|label| label.text().into()).collect()
+        shown_texts(&column_view)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect()
     };
     wait_until("the Type cells to be bound", || {
-        shown_texts().iter().any(|text| text == "Word document")
+        shown_texts().iter().any(|text| text == "Microsoft Word Document")
     });
     let texts = shown_texts();
     for (name, type_label) in documents {
         assert!(texts.iter().any(|text| text == type_label), "{name}: {texts:?}");
     }
-    assert!(texts.iter().any(|text| text == "Text document"), "{texts:?}");
+    assert!(texts.iter().any(|text| text == "Text Document"), "{texts:?}");
+}
+
+/// The texts the details view of `test` shows, in its rows and titles.
+fn details_texts(test: &TestWindow) -> Vec<String> {
+    let column_view = test.window.folder_pane().details().column_view().clone();
+    shown_texts(&column_view)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect()
+}
+
+/// Whether the details view of `test` shows a folder of one item counted.
+fn shows_one_item(test: &TestWindow) -> bool {
+    details_texts(test).contains(&"1 item".to_owned())
+}
+
+/// Saves "Show the number of items in folders" as `on`, for every window.
+fn save_item_counts(test: &TestWindow, on: bool) {
+    let mut options = test.context.settings_data().preferences.view_options;
+    options.count_folder_items = on;
+    let update = ox_core::settings::PreferencesUpdate {
+        view_options: Some(options),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(update, |result| result.expect("saved"));
+    wait_until("the setting to be saved", || {
+        test.context
+            .settings_data()
+            .preferences
+            .view_options
+            .count_folder_items
+            == on
+    });
+}
+
+/// Turning "Show the number of items in folders" off empties a counted
+/// folder's Size at once in every open window, without reloading the
+/// folder; turning it back on shows the count kept from before.
+///
+/// parity: VIEW-037
+#[gtk::test]
+fn turning_item_counts_off_empties_counted_folder_sizes_at_once() {
+    let fixture = Fixture::standard();
+    fixture.write("Documents/Plan.txt");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("view", Some("details"));
+    save_item_counts(&test, true);
+    let beside = test.open_beside(&fixture.uri());
+    beside.activate("view", Some("details"));
+    for window in [&test, &beside] {
+        wait_until("the folder to be counted", || shows_one_item(window));
+        window.select_named("Documents");
+    }
+    let folder = test.window.folder_model().selected_items()[0].clone();
+
+    save_item_counts(&test, false);
+    for window in [&test, &beside] {
+        wait_until("the count to go", || !shows_one_item(window));
+        assert!(!window.window.folder_pane().owners().counts_items());
+    }
+    assert_eq!(folder.item_count(), Some(1), "the count is kept for later");
+
+    save_item_counts(&test, true);
+    for window in [&test, &beside] {
+        wait_until("the count to show again", || shows_one_item(window));
+    }
 }
 
 #[gtk::test]
@@ -284,6 +465,8 @@ fn a_double_click_on_the_handle_resets_the_sidebar_to_210_and_saves_it() {
 fn changed_view_preferences_are_saved_for_new_windows() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    // The Python app's view key is saved while every folder shares one.
+    test.share_one_view();
     test.activate("view", Some("large"));
     test.activate("hidden", None);
     wait_until("the preferences to be saved", || {
@@ -351,6 +534,11 @@ fn text_size_steps_stay_between_80_and_200_percent() {
     assert_eq!(skin.text_size().percent(), 80);
     test.activate("text-reset", None);
     assert_eq!(skin.text_size().percent(), 100);
+    assert_eq!(
+        test.window.shown_message(),
+        "",
+        "a step shows no message, as Windows Explorer"
+    );
     skin.set_text_size(before);
 }
 
@@ -364,8 +552,6 @@ fn a_theme_chosen_in_one_window_reaches_every_window() {
     first.activate("theme", Some("dark"));
     assert_eq!(skin().appearance(), Appearance::Dark);
     assert_eq!(second.action_state("theme").as_deref(), Some("dark"));
-    let button = second.window.command_bar().appearance_tooltip();
-    assert_eq!(button.as_deref(), Some("Appearance: dark. Click to change."));
 }
 
 /// Each theme's settings value is also the `win.theme` target: choosing it
@@ -405,63 +591,69 @@ fn closing_a_window_disconnects_it_from_the_shared_skin() {
     assert!(shared.has_listeners());
     assert!(lone.has_listeners());
     drop(third);
-    assert!(!lone.has_listeners(), "the closed window left no handler");
+    // Work still under way may hold a closed window a moment longer.
+    wait_until("the closed window to leave no handler", || !lone.has_listeners());
     drop(second);
     assert!(shared.has_listeners(), "the open window still follows the skin");
     drop(first);
-    assert!(!shared.has_listeners(), "the last window left no handler");
-}
-
-/// Where the icon view's tiles are, relative to the view's scroller.
-fn tile_bounds(test: &TestWindow) -> (i32, Vec<Bounds>) {
-    let grid = test.window.folder_pane().icon_view().grid();
-    let scroll = grid.parent().expect("the icon view scrolls");
-    let cells = descendants::<FileCell>(grid);
-    let bounds = cells
-        .iter()
-        .filter_map(WidgetExt::parent)
-        .filter_map(|tile| tile.compute_bounds(&scroll))
-        .map(|rect| Bounds::from_rect(&rect))
-        .collect();
-    (scroll.width(), bounds)
+    wait_until("the last window to leave no handler", || !shared.has_listeners());
 }
 
 /// A window that opened in the icon view used to keep one column, because
-/// GTK ignored the column count set while it allocated the view. Tiles sit
-/// where `renderRows` in app.js puts them: `floor(width / 135)` columns
-/// sharing the width less 20 pixels, the first 10 pixels in and 5 down,
-/// 4 pixels apart, 128 pixels tall on a 130-pixel pitch.
+/// GTK ignored the column count set while it allocated the view. Large
+/// icons stand as Windows 11's do (measured on its Large icons capture at
+/// 100%): columns 109 pixels apart, as many as fit, with the rest of the
+/// width free at the right; each item's box 101 pixels wide, 8 from the
+/// next; rows as tall as the icon, two lines of name and 2 pixels above
+/// and below (129); the name right under the icon, as Windows 11's
+/// (measured on its Large icons capture).
 ///
 /// parity: VIEW-005, LOOK-014
 #[gtk::test]
 fn a_window_that_opens_in_the_icon_view_lays_tiles_out_as_render_rows() {
     let fixture = Fixture::with_files(12);
     let test = TestWindow::without_tabs();
+    // The window keeps the view it shows while every folder shares one.
+    test.share_one_view();
     test.window.show_view(FolderView::Icons(IconSize::LARGE));
     test.show(&fixture.uri());
     wait_for_frames(&test.window, 4);
-    let (width, tiles) = tile_bounds(&test);
-    let columns = width / 135;
+    let grid = test.window.folder_pane().icon_view().grid().clone();
+    let scroll = grid.parent().expect("the icon view scrolls");
+    let width = scroll.width();
+    let boxes: Vec<Bounds> = descendants::<FileCell>(&grid)
+        .iter()
+        .filter_map(|cell| cell.compute_bounds(&scroll))
+        .map(|rect| Bounds::from_rect(&rect))
+        .collect();
+    let columns = (width - 20) / 109;
     assert!(columns >= 2, "a {width}-pixel pane holds several columns");
-    let tile_width = (width - 20) / columns - 4;
-    assert_eq!(tiles[0], Bounds::new(10, 5, tile_width, 128), "the first tile");
-    let first_row: Vec<_> = tiles.iter().filter(|tile| tile.y == 5).collect();
+    let first = boxes
+        .iter()
+        .find(|tile| tile.x < 20 && tile.y < 20)
+        .expect("the first box");
+    assert_eq!((first.x, first.width), (12, 101), "the first box");
+    let first_row: Vec<_> = boxes.iter().filter(|tile| tile.y == first.y).collect();
     assert_eq!(first_row.len(), usize::try_from(columns).expect("a few columns"));
-    let next_row = tiles.iter().find(|tile| tile.y != 5).expect("a second row");
-    assert_eq!(next_row.y, 5 + 130, "rows are 130 pixels apart");
-    let first_cell = descendants::<FileCell>(test.window.folder_pane().icon_view().grid())
-        .into_iter()
-        .next()
-        .expect("a tile");
+    assert!(
+        first_row.iter().any(|tile| tile.x == first.x + 109),
+        "columns are 109 pixels apart"
+    );
+    let next_row = boxes.iter().find(|tile| tile.y != first.y).expect("a second row");
+    assert_eq!(next_row.y, first.y + 129, "rows are 129 pixels apart");
+    let first_cell = descendants::<FileCell>(&grid).into_iter().next().expect("a tile");
     let name = descendants::<gtk::Label>(&first_cell)
         .into_iter()
         .next()
         .expect("a name");
     let name_top = name.compute_bounds(&first_cell).map(|rect| pixels(rect.y()));
-    assert_eq!(name_top, Some(56 + 8), "the name starts 8 pixels under the icon");
+    assert_eq!(name_top, Some(96), "the name starts right under the icon");
 }
 
-/// Choosing a view starts it from the top and saves it; Explorer's keys
+/// Choosing a view while the keyboard is on no item but the first, and
+/// nothing is selected, starts it from the top and saves it (an item
+/// that has the keyboard stays in view: `selection.rs`,
+/// `changing_the_view_keeps_the_focused_item_in_view`); Explorer's keys
 /// choose Details (Ctrl+Shift+6) and the icon sizes (Ctrl+Shift+1 to 4),
 /// and Alt+Shift+P opens the details pane.
 ///
@@ -470,10 +662,15 @@ fn a_window_that_opens_in_the_icon_view_lays_tiles_out_as_render_rows() {
 fn a_chosen_view_starts_at_the_top_and_has_explorers_keys() {
     let fixture = Fixture::with_files(300);
     let test = TestWindow::open(&fixture.uri());
+    // The Python app's view key is saved while every folder shares one.
+    test.share_one_view();
     let pane = test.window.folder_pane();
-    let last = pane.model().n_items() - 1;
-    pane.reveal(last);
+    pane.restore_scroll_position(2000.0);
     wait_until("the list to scroll", || pane.scroll_position() > 0.0);
+    assert!(
+        matches!(pane.focused_position(), None | Some(0)),
+        "the keyboard is on no item but the first"
+    );
     test.activate("view", Some("small"));
     wait_until("the icons to start at the top", || pane.scroll_position() == 0.0);
     wait_until("the view to be saved", || {
@@ -518,8 +715,8 @@ fn ctrl_h_shows_hidden_files_outside_text_fields() {
         owners.is_shown_hidden(test.position_of("Notes 2.txt")),
         Some(false)
     );
-    // A cut hidden item carries both classes; the stylesheet fades it
-    // further (`.hidden-item.cut`), so the cut still shows.
+    // A cut hidden item carries both classes; its icon fades further
+    // (`.cut .item-art` inside `.hidden-item`), so the cut still shows.
     let private = test.position_of(".private");
     test.window.folder_pane().model().select_only(private);
     test.activate("cut", None);
@@ -552,8 +749,9 @@ fn ctrl_h_shows_hidden_files_outside_text_fields() {
 /// The text-size keys work inside modal dialogs too, which the
 /// application's accelerators do not reach: they change the size of the
 /// window the dialog belongs to. The window's dialogs, Rename and Map
-/// network location among them, are checked; Open with, the
-/// update and the Brave dialogs install the same keys.
+/// network location among them, and a Properties window, which has no
+/// parent, are checked; Open with, the update and the Brave dialogs
+/// install the same keys.
 ///
 /// parity: VIEW-043
 #[gtk::test]
@@ -563,8 +761,11 @@ fn text_size_keys_work_inside_dialogs() {
     let _theme = ThemeGuard::keep();
     let before = test.window.skin().text_size();
     let rename = crate::dialog::Dialog::new(&test.window, "Rename", "");
-    let map = crate::dialogs::map_network_dialog(&test.window, |_, _| {});
-    let dialogs: [&gtk::Window; 2] = [rename.upcast_ref(), map.upcast_ref()];
+    let map = crate::dialogs::map_network_dialog(&test.window, &[], |_, _| {});
+    test.select_named("Notes 2.txt");
+    test.activate("properties", None);
+    let properties = test.wait_for_properties("Notes 2 Properties");
+    let dialogs: [&gtk::Window; 3] = [rename.upcast_ref(), map.upcast_ref(), properties.upcast_ref()];
     let plus = gtk::ShortcutTrigger::parse_string("<Control>plus").expect("a trigger");
     let mut expected = before;
     for dialog in dialogs {
@@ -588,20 +789,23 @@ fn text_size_keys_work_inside_dialogs() {
     }
     rename.destroy();
     map.destroy();
+    properties.close();
     test.window.change_text_size(before);
 }
 
 /// Ctrl+wheel zooming changes the view, its menu state and the saved
 /// preference, as choosing the view does: past Details and List it steps
-/// through every icon size, which the status bar's slider shows and sets.
+/// through every icon size.
 ///
-/// parity: VIEW-010, VIEW-011, VIEW-012
+/// parity: VIEW-010, VIEW-011
 #[gtk::test]
 fn zooming_changes_and_saves_the_view() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    // The Python app's view key is saved while every folder shares one.
+    test.share_one_view();
     test.window.folder_pane().model().select_only(3);
-    test.window.zoom_view(6);
+    test.window.zoom_view(7);
     assert_eq!(
         test.window.folder_pane().view(),
         FolderView::Icons(IconSize::MEDIUM)
@@ -611,8 +815,93 @@ fn zooming_changes_and_saves_the_view() {
         test.context.settings_data().preferences.view == View::Grid
     });
     assert_eq!(test.selected_names().len(), 1, "zooming keeps the selection");
-    let slider = test.window.status_bar().zoom_slider();
-    assert!(slider.is_visible());
-    slider.set_value(slider.value() + 1.0);
-    assert_eq!(test.window.folder_pane().view().as_str(), "icons-48");
+    test.window.zoom_view(1);
+    assert_eq!(test.window.folder_pane().view().as_str(), "icons-56");
+}
+
+#[gtk::test]
+fn sorting_folder_shortcuts_with_folders_follows_the_setting() {
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("Zebra")).expect("fixture folder");
+    fixture.write("alpha.txt");
+    std::os::unix::fs::symlink(fixture.path("Zebra"), fixture.path("beta-link")).expect("folder symlink");
+
+    let test = TestWindow::open(&fixture.uri());
+    assert_eq!(test.names(), ["Zebra", "alpha.txt", "beta-link"]);
+
+    super::view_styles::change_preferences(
+        &test,
+        &ox_core::settings::PreferencesUpdate {
+            sort_folder_shortcuts_with_folders: Some(true),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+    );
+    wait_until("folder shortcut to sort with folders", || {
+        test.names() == ["beta-link", "Zebra", "alpha.txt"]
+    });
+
+    super::view_styles::change_preferences(
+        &test,
+        &ox_core::settings::PreferencesUpdate {
+            sort_folder_shortcuts_with_folders: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+    );
+    wait_until("folder shortcut to sort among files again", || {
+        test.names() == ["Zebra", "alpha.txt", "beta-link"]
+    });
+}
+
+/// Sorting descending places files before folders (each sorted descending),
+/// while sorting ascending keeps folders before files, matching Windows 11
+/// File Explorer.
+#[gtk::test]
+fn descending_sort_puts_files_before_folders_like_windows() {
+    let fixture = Fixture::empty();
+    let old_folder = fixture.path("01 - Accounts");
+    let new_folder = fixture.path("03 - Year End");
+    std::fs::create_dir(&old_folder).expect("old folder");
+    std::fs::create_dir(&new_folder).expect("new folder");
+    fixture.write("old.txt");
+    fixture.write("new.txt");
+
+    let set_mtime = |path: &std::path::Path, seconds: u64| {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        let file = std::fs::File::open(path).expect("open item for mtime");
+        file.set_modified(time).expect("set mtime");
+    };
+    set_mtime(&old_folder, 1_700_000_100);
+    set_mtime(&fixture.path("old.txt"), 1_700_000_200);
+    set_mtime(&fixture.path("new.txt"), 1_700_000_300);
+    set_mtime(&new_folder, 1_700_000_400);
+
+    let test = TestWindow::open(&fixture.uri());
+    assert_eq!(
+        test.names(),
+        ["01 - Accounts", "03 - Year End", "new.txt", "old.txt"],
+        "Name ascending puts folders first"
+    );
+
+    // Date modified descending: files newest-first at top, folders newest-first at bottom.
+    test.activate("sort", Some("modified"));
+    test.activate("direction", Some("descending"));
+    assert_eq!(
+        test.names(),
+        ["new.txt", "old.txt", "03 - Year End", "01 - Accounts"]
+    );
+
+    // Date modified ascending: folders oldest-first at top, files oldest-first at bottom.
+    test.activate("direction", Some("ascending"));
+    assert_eq!(
+        test.names(),
+        ["01 - Accounts", "03 - Year End", "old.txt", "new.txt"]
+    );
+
+    // Name descending: files Z-A at top, folders Z-A at bottom.
+    test.activate("sort", Some("name"));
+    test.activate("direction", Some("descending"));
+    assert_eq!(
+        test.names(),
+        ["old.txt", "new.txt", "03 - Year End", "01 - Accounts"]
+    );
 }

@@ -61,16 +61,17 @@ use self::answer::{accept_choice, accept_sign_in};
 use self::operation::{connect_signals, send_reply, MountReply};
 use self::state::{Candidate, Inner, PendingRequest};
 use super::session_credentials::SessionCredentials;
-use crate::location::{normalise, LocationError};
+use crate::location::{normalise_item, LocationError};
 
 /// How long an unanswered challenge stays open before its mount is
 /// aborted.
-pub(super) const CHALLENGE_LIFETIME: Duration = Duration::from_secs(180);
+pub(super) const CHALLENGE_LIFETIME: Duration = Duration::from_mins(3);
 
 /// Shown when a credential that worked could not be saved.
-pub const KEYRING_SAVE_NOTICE: &str =
+pub const KEYRING_SAVE_NOTICE: &str = crate::i18n::message_id(
     "Credentials work in this window, but could not be saved in the system \
-     keyring. Session reuse after closing OpenXplorer is not available until the keyring works.";
+     keyring. Session reuse after closing OpenXplorer is not available until the keyring works.",
+);
 
 /// The window's sign-in dialog, supplied by the interface.
 pub trait SignInPrompter {
@@ -81,6 +82,17 @@ pub trait SignInPrompter {
     fn dismiss_challenge(&self, id: ChallengeId);
     /// Shows a passing notice, such as [`KEYRING_SAVE_NOTICE`].
     fn show_notice(&self, message: &str);
+}
+
+/// Which account a mount signs in with when `GVfs` asks for one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CredentialChoice {
+    /// A known account first, else the sign-in dialog.
+    #[default]
+    Known,
+    /// The sign-in dialog at once, even for a server with a known account,
+    /// as Map network drive's "Connect using different credentials" asks.
+    Different,
 }
 
 /// Whether the mount that used an operation succeeded.
@@ -128,9 +140,23 @@ impl MountPrompts {
     ///
     /// The [`LocationError`] of an address that is not a supported location.
     pub fn create(&self, uri: &str) -> Result<gio::MountOperation, LocationError> {
-        let uri = normalise(uri)?;
+        self.create_with(uri, CredentialChoice::Known)
+    }
+
+    /// [`MountPrompts::create`], signing in with the account `choice`
+    /// names.
+    ///
+    /// # Errors
+    ///
+    /// The [`LocationError`] of an address that is not a supported location.
+    pub fn create_with(
+        &self,
+        uri: &str,
+        choice: CredentialChoice,
+    ) -> Result<gio::MountOperation, LocationError> {
+        let uri = normalise_item(uri)?;
         let operation = gio::MountOperation::new();
-        self.inner.track(&operation, uri);
+        self.inner.track(&operation, uri, choice);
         connect_signals(&operation, &self.inner);
         Ok(operation)
     }

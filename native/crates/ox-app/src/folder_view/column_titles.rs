@@ -1,122 +1,168 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The details view's column titles, drawn as the current app draws them.
+//! The details view's column titles, drawn as Windows 11 File Explorer
+//! draws them.
 //!
-//! Ports the title part of `renderColumns` in `v2.0.0:desktop/ui/app.js` and the
-//! `.column-head` rules of `v2.0.0:desktop/ui/style.css`: the Size title is
-//! right-aligned, and only the sorted column shows an arrow, the app's own
-//! 10-pixel chevron (`icon('down')`, turned up while ascending) rather
-//! than GTK's filled triangle (ui-spec.md §4.5, §7.2).
+//! Every title is left-aligned, Size's too, while the sizes under it stay
+//! right-aligned. Only the sorted column shows an arrow: a chevron right
+//! after its title, up while ascending and down while descending, rather
+//! than GTK's filled triangle. Sorted any other way than
+//! [`SortOrder::DEFAULT`], the title turns the accent with a line under it
+//! (ui-spec.md §4.5, §7.2). `resources/skin/folder-views.css` draws both
+//! from the classes this module gives the sorted title.
 //!
 //! GTK 4.14 builds column titles itself and has no API for their layout.
 //! Each title is a button holding a box with the title's label and GTK's
-//! sort indicator, in column order; this module works on that box, and
-//! warns once if a GTK release changes it.
+//! sort indicator, in column order; this module works on those buttons,
+//! and warns once if a GTK release changes them.
 
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::LOG_DOMAIN;
 
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
-use crate::icons::{self, Icon};
 
-/// The arrow's edge (`.column-head svg{width:10px;height:10px}`).
-const CARET_SIZE: i32 = 10;
+/// The class of Name's title, which keeps Name's minimum width wherever
+/// Choose Details moves it.
+const NAME_TITLE_CLASS: &str = "name-title";
 
-/// The CSS class of the arrow; `resources/skin/folder-views.css` places
-/// it and turns it up for [`SortDirection::Ascending`].
-const CARET_CLASS: &str = "sort-caret";
+/// The class of the sorted title while the view sorts any other way than
+/// [`SortOrder::DEFAULT`], which draws it in the accent.
+const CUSTOM_SORT_CLASS: &str = "custom-sort";
 
-/// Aligns the titles and gives each a hidden sort arrow, the current
-/// app's, for [`show_sort_caret`] to show. Returns the arrows in column
-/// order, or none, after a warning, if GTK built the titles differently.
-pub(crate) fn style_titles(view: &gtk::ColumnView) -> Vec<gtk::Image> {
-    let titles = title_boxes(view);
-    if titles.len() != SortColumn::ALL.len() {
-        glib::g_warning!(LOG_DOMAIN, "The column titles have an unexpected structure");
-        return Vec::new();
+/// Each column's title, found by its column. They are read once, while
+/// the titles stand in the order the columns were added in
+/// ([`SortColumn::ALL`]): GTK keeps a column's title as the column moves,
+/// but after a column moves to the right the header's children no longer
+/// follow the columns' order (GTK 4.14), so a title is never found by its
+/// place.
+#[derive(Debug, Default)]
+pub(crate) struct ColumnTitles(Vec<(SortColumn, gtk::Widget)>);
+
+impl ColumnTitles {
+    /// The titles of `view`, whose columns must still be in the order of
+    /// [`SortColumn::ALL`], with Name's marked by its own class; none,
+    /// after a warning, if GTK built the titles differently.
+    pub(crate) fn new(view: &gtk::ColumnView) -> Self {
+        let titles = title_buttons(view);
+        let boxes = titles
+            .iter()
+            .filter(|title| title.first_child().and_downcast::<gtk::Box>().is_some())
+            .count();
+        if titles.len() != SortColumn::ALL.len() || boxes != titles.len() {
+            glib::g_warning!(LOG_DOMAIN, "The column titles have an unexpected structure");
+            return Self::default();
+        }
+        let titles: Vec<_> = SortColumn::ALL.into_iter().zip(titles).collect();
+        for (column, title) in &titles {
+            if *column == SortColumn::Name {
+                title.add_css_class(NAME_TITLE_CLASS);
+            }
+        }
+        Self(titles)
     }
-    let size = SortColumn::ALL
-        .iter()
-        .position(|column| *column == SortColumn::Size);
-    if let Some(size_title) = size.and_then(|size| titles.get(size)) {
-        // `.column:last-child .column-label{justify-content:flex-end}`,
-        // with the arrow kept beside the text.
-        size_title.set_halign(gtk::Align::End);
+
+    /// The title of `column`.
+    pub(crate) fn title(&self, column: SortColumn) -> Option<&gtk::Widget> {
+        self.0
+            .iter()
+            .find(|(titled, _)| *titled == column)
+            .map(|(_, title)| title)
     }
-    titles.iter().map(append_caret).collect()
+
+    /// The box inside the title of `column`, which holds its label.
+    pub(crate) fn title_box(&self, column: SortColumn) -> Option<gtk::Box> {
+        self.title(column)?.first_child().and_downcast::<gtk::Box>()
+    }
+
+    /// Marks the title of the column the view sorts by with the way it
+    /// sorts, which shows its chevron, and as a custom sort unless that is
+    /// [`SortOrder::DEFAULT`], and clears the others (`aria-sort` in
+    /// `renderColumns`). An unsorted view (`None`) shows no chevron. The
+    /// sorted title's label ends in an ellipsis when it is too long for
+    /// its column, so the chevron after it keeps its room, as in File
+    /// extension's 90-pixel default; the others overflow as before.
+    pub(crate) fn show_sort(&self, sorted_by: Option<SortOrder>) {
+        let hint = crate::folder_view::column_keys::title_hint();
+        for (column, title) in &self.0 {
+            let order = sorted_by.filter(|order| order.column == *column);
+            point_caret(title, order.map(|order| order.direction));
+            // GTK's sort property never reaches AT-SPI, so the sorted
+            // title says how it sorts before its keys.
+            let description = match order.map(|order| order.direction) {
+                Some(SortDirection::Ascending) => {
+                    format!("{} {hint}", ox_core::i18n::gettext("Sorted ascending."))
+                }
+                Some(SortDirection::Descending) => {
+                    format!("{} {hint}", ox_core::i18n::gettext("Sorted descending."))
+                }
+                None => hint.clone(),
+            };
+            title.update_property(&[gtk::accessible::Property::Description(&description)]);
+            if let Some(label) = self.title_box(*column).and_then(|title_box| label_in(&title_box)) {
+                label.set_ellipsize(if order.is_some() {
+                    gtk::pango::EllipsizeMode::End
+                } else {
+                    gtk::pango::EllipsizeMode::None
+                });
+            }
+            if order.is_some_and(|order| order != SortOrder::DEFAULT) {
+                title.add_css_class(CUSTOM_SORT_CLASS);
+            } else {
+                title.remove_css_class(CUSTOM_SORT_CLASS);
+            }
+        }
+    }
 }
 
-/// Each column title, in column order.
+/// The label in a title's box, after Name's Select all box.
+fn label_in(title_box: &gtk::Box) -> Option<gtk::Label> {
+    std::iter::successors(title_box.first_child(), WidgetExt::next_sibling)
+        .find_map(|child| child.downcast::<gtk::Label>().ok())
+}
+
+/// Each column title, in the header's order.
 pub(crate) fn title_buttons(view: &gtk::ColumnView) -> Vec<gtk::Widget> {
     let header = view.first_child().filter(|child| child.css_name() == "header");
     let first_title = header.and_then(|header| header.first_child());
     std::iter::successors(first_title, WidgetExt::next_sibling).collect()
 }
 
-/// The box inside each column title, in column order.
-fn title_boxes(view: &gtk::ColumnView) -> Vec<gtk::Box> {
-    title_buttons(view)
-        .into_iter()
-        .filter_map(|title| title.first_child().and_downcast::<gtk::Box>())
+/// Gives `title` the class of `direction`, or none for `None`.
+fn point_caret(title: &gtk::Widget, direction: Option<SortDirection>) {
+    for other in SortDirection::ALL {
+        if Some(other) != direction {
+            title.remove_css_class(other.css_class());
+        }
+    }
+    if let Some(direction) = direction {
+        title.add_css_class(direction.css_class());
+    }
+}
+
+/// The direction each shown title's chevron shows, in column order:
+/// `None` where no chevron is drawn. A hidden column's title is left out.
+#[cfg(test)]
+pub(crate) fn shown_carets(view: &gtk::ColumnView) -> Vec<Option<SortDirection>> {
+    let shown_titles = title_buttons(view).into_iter().filter(WidgetExt::is_visible);
+    shown_titles
+        .map(|title| {
+            SortDirection::ALL
+                .into_iter()
+                .find(|direction| title.has_css_class(direction.css_class()))
+        })
         .collect()
 }
 
-/// Adds a hidden arrow after the title's label and GTK's indicator,
-/// which the skin hides.
-fn append_caret(title: &gtk::Box) -> gtk::Image {
-    let caret = icons::image(Icon::ChevronDown16, CARET_SIZE);
-    caret.add_css_class(CARET_CLASS);
-    caret.set_visible(false);
-    title.append(&caret);
-    caret
-}
-
-/// Shows the arrow, among the titles' `carets`, of the column the view
-/// sorts by, pointing its way, and hides the others (`aria-sort` in
-/// `renderColumns`). An unsorted view (`None`) shows no arrow.
-pub(crate) fn show_sort_caret(carets: &[gtk::Image], sorted_by: Option<SortOrder>) {
-    for (column, caret) in SortColumn::ALL.into_iter().zip(carets) {
-        let direction = sorted_by
-            .filter(|order| order.column == column)
-            .map(|order| order.direction);
-        point_caret(caret, direction);
-    }
-}
-
-/// Shows `caret` pointing `direction`, or hides it for `None`.
-fn point_caret(caret: &gtk::Image, direction: Option<SortDirection>) {
-    caret.set_visible(direction.is_some());
-    for other in SortDirection::ALL {
-        caret.remove_css_class(other.css_class());
-    }
-    if let Some(direction) = direction {
-        caret.add_css_class(direction.css_class());
-    }
-}
-
-/// The direction each shown title's arrow shows, in column order: `None`
-/// where no arrow is visible. A hidden column's title is left out.
+/// Whether `title` is drawn as a sort other than the default.
 #[cfg(test)]
-pub(crate) fn shown_carets(view: &gtk::ColumnView) -> Vec<Option<SortDirection>> {
-    let shown_titles = title_boxes(view).into_iter().filter(|title| {
-        let button = title.parent();
-        button.is_some_and(|button| button.is_visible())
-    });
-    let carets = shown_titles.filter_map(|title| {
-        title
-            .last_child()
-            .filter(|child| child.has_css_class(CARET_CLASS))
-    });
-    carets.map(|caret| shown_direction(&caret)).collect()
+pub(crate) fn is_custom_sort(title: &gtk::Widget) -> bool {
+    title.has_css_class(CUSTOM_SORT_CLASS)
 }
 
-/// The direction a visible caret points; `None` for a hidden one.
+/// The direction `title`'s chevron shows, or `None` without one.
 #[cfg(test)]
-fn shown_direction(caret: &gtk::Widget) -> Option<SortDirection> {
-    if !caret.is_visible() {
-        return None;
-    }
+pub(crate) fn caret_of(title: &gtk::Widget) -> Option<SortDirection> {
     SortDirection::ALL
         .into_iter()
-        .find(|direction| caret.has_css_class(direction.css_class()))
+        .find(|direction| title.has_css_class(direction.css_class()))
 }

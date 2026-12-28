@@ -9,34 +9,47 @@
 //! channel, and the panel shows them until the user cancels. When the
 //! operation ends, the panel hides, the folder is listed again with the
 //! items the operation created selected (the Python app cleared the
-//! selection), Undo remembers how to reverse it, and a toast or the
-//! "Operation result" dialog says what happened.
+//! selection) and Undo remembers how to reverse it. As in Windows
+//! Explorer, nothing more is said: every item that failed was asked about
+//! in the progress window while it ran (OPS-047).
+
+use std::time::Duration;
 
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use ox_core::ops::{
-    run_transfer, starting_label, summarize, OperationContext, OperationSummary, OpsError, TransferOutcome,
-    TransferRequest, UndoRecord, RESULT_TITLE, STOPPED_TITLE,
+    run_transfer, starting_label, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
+    TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, Progress, TransferMode};
+use ox_core::transfer::{Cancellation, CopyOptions, Progress};
+
+use crate::app_context::WriteHold;
 
 use super::unfinished::mark_unfinished;
 use crate::dialog;
 use crate::search::changed_folders;
-use crate::window::background_notice::Destination;
 use crate::window::loading::LoadMode;
 use crate::window::transfer_panel::{TransferKind, TransferPanel};
-use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
 
-/// The label of the toast's button that reverses the operation it reports.
-const UNDO_BUTTON: &str = "Undo";
+/// How long a quick write runs before its panel shows, as Windows shows
+/// progress only for an operation that takes a while.
+const QUICK_WRITE_PANEL_DELAY: Duration = Duration::from_secs(1);
+
+/// A write [`BrowserWindow::begin_quick_write`] started.
+#[derive(Debug)]
+pub(super) struct QuickWrite {
+    /// The timer that shows its panel whenever the panel is free.
+    panel_timer: glib::SourceId,
+}
+
+/// Why files are not written while a drive is formatted.
+const FORMATTING_A_DRIVE: &str =
+    crate::i18n::message_id("Wait until the drive is formatted, then try again.");
 
 /// What a finished operation leaves behind.
 #[derive(Debug)]
 pub(super) struct FinishedOperation {
-    /// The toast or report that says what happened.
-    pub(super) summary: OperationSummary,
     /// How Undo reverses it, when it can.
     pub(super) undo: Option<UndoRecord>,
     /// The items to select once the folder is listed again: where its new
@@ -46,10 +59,9 @@ pub(super) struct FinishedOperation {
 }
 
 impl FinishedOperation {
-    /// What a finished `mode` run of the transfer engine leaves behind.
-    pub(super) fn of_transfer(mode: TransferMode, outcome: TransferOutcome) -> Self {
+    /// What a finished run of the transfer engine leaves behind.
+    pub(super) fn of_transfer(outcome: TransferOutcome) -> Self {
         Self {
-            summary: summarize(mode, &outcome.result),
             undo: outcome.undo,
             select_after: outcome.created,
         }
@@ -60,7 +72,10 @@ impl BrowserWindow {
     /// The primary panel, used by an exclusive operation or one transfer job.
     /// Concurrent jobs use additional panels managed by `jobs`.
     pub(in crate::window) fn transfer_panel(&self) -> &TransferPanel {
-        &self.imp().transfer_panel
+        self.imp()
+            .transfer_panel
+            .get()
+            .expect("the window makes its panel when constructed")
     }
 
     /// Whether this window writes files now: a file operation runs or is
@@ -74,16 +89,66 @@ impl BrowserWindow {
     }
 
     /// True, after saying why, once an application update installed files
-    /// and waits for its restart (UPD-006). Every writer asks before it
-    /// starts: file operations, extraction, compression, a restored
-    /// version, rename and new items, as the Python app refused every
-    /// file request in that state.
-    pub(in crate::window) fn refuses_writes_during_update(&self) -> bool {
-        let Some(refusal) = self.context().updates().file_refusal() else {
+    /// and waits for its restart (UPD-006), or while a drive is formatted
+    /// (DEV-012). Every writer asks before it starts: file operations,
+    /// extraction, compression, a restored version, rename and new items,
+    /// as the Python app refused every file request during an update.
+    pub(in crate::window) fn refuses_writes(&self) -> bool {
+        let Some(refusal) = self.write_refusal() else {
             return false;
         };
         self.show_message(&refusal);
         true
+    }
+
+    /// Why no write may start now (see [`Self::refuses_writes`]), or
+    /// `None` when one may.
+    pub(in crate::window) fn write_refusal(&self) -> Option<String> {
+        if self.context().formats_a_drive() {
+            return Some(ox_core::i18n::gettext_static(FORMATTING_A_DRIVE).to_owned());
+        }
+        self.context().updates().file_refusal()
+    }
+
+    /// Admits a write outside the operation panel (a new folder, file or
+    /// link, a rename or a permission change) right before it starts,
+    /// after its questions: a hold that counts it as writing until
+    /// dropped, so no drive is formatted meanwhile (DEV-012). The error
+    /// says why it may not start.
+    pub(crate) fn hold_write(&self) -> Result<WriteHold, String> {
+        match self.write_refusal() {
+            Some(refusal) => Err(refusal),
+            None => Ok(self.context().hold_write()),
+        }
+    }
+
+    /// [`Self::hold_write`], with the context the write runs with.
+    pub(in crate::window) fn admit_write(&self) -> Result<(OperationContext, WriteHold), String> {
+        let hold = self.hold_write()?;
+        Ok((OperationContext::new(self.context().write_protection()), hold))
+    }
+
+    /// What Replace does with the file it replaces: by default it goes to
+    /// the Recycle Bin; with Settings > Files & folders' "When replacing a
+    /// file, move the old one to the Recycle Bin" off, it is overwritten,
+    /// as in Windows 11.
+    pub(crate) fn replaced_files(&self) -> ReplacedFiles {
+        if self.context().settings_data().preferences.recycle_replaced_files {
+            ReplacedFiles::RecycleBin
+        } else {
+            ReplacedFiles::Overwrite
+        }
+    }
+
+    /// Whether copied files are checked before they are published, and
+    /// the copy speed limit: Settings > Files & folders' "Verify copied
+    /// files" and "Copy speed limit", both off by default, as in Windows.
+    pub(crate) fn copy_options(&self) -> CopyOptions {
+        let preferences = &self.context().settings_data().preferences;
+        CopyOptions {
+            verify: preferences.copy_verify,
+            speed_limit_mib: preferences.copy_speed_limit_mib,
+        }
     }
 
     /// Starts an exclusive operation whose panel reads `label` until the first
@@ -95,7 +160,7 @@ impl BrowserWindow {
         if self.is_writing_files() {
             return None;
         }
-        if self.refuses_writes_during_update() {
+        if self.refuses_writes() {
             return None;
         }
         let mut context = OperationContext::new(self.context().write_protection());
@@ -107,18 +172,98 @@ impl BrowserWindow {
         context.move_by_copying = Some(self.move_by_copying_asker());
         // OPS-047: an item that fails asks whether to retry, skip or
         // cancel.
-        context.item_failure = Some(self.failure_asker());
-        {
-            let mut operations = self.imp().file_operations.borrow_mut();
-            if operations.is_running() {
-                return None;
-            }
-            operations.running = Some(context.cancel.clone());
+        context.item_failure = Some(self.failure_asker(&context.cancel));
+        context.replaced_files = self.replaced_files();
+        context.copy_options = self.copy_options();
+        if !self.claim_transfer_panel(TransferKind::Files, label, &context.cancel) {
+            return None;
         }
-        self.transfer_panel()
-            .start(TransferKind::Files, label, context.cancel.clone());
+        self.imp().file_operations.borrow_mut().running = Some(context.cancel.clone());
         self.update_file_commands();
         Some(context)
+    }
+
+    /// Counts a short write, New ▸ Text document, as the window's running
+    /// operation, which `cancel` stops: other file commands wait, Cancel
+    /// stops it, and closing or Quit asks or waits as for any running
+    /// operation (OPS-024, TAB-049). As in Windows, its panel, reading
+    /// `label` with its Cancel button, shows only once it has run for
+    /// [`QUICK_WRITE_PANEL_DELAY`], so a quick one looks instant, its
+    /// progress window then showing at once rather than waiting again, and
+    /// once no other write holds the panel: it looks again each
+    /// [`QUICK_WRITE_PANEL_DELAY`] while it runs, so it shows again after
+    /// an archive operation took the panel and finished. `None`, as
+    /// [`Self::begin_operation`] refuses, while any write runs, an
+    /// extraction or compression on the panel included. End it with
+    /// [`Self::end_quick_write`].
+    pub(super) fn begin_quick_write(&self, label: &'static str, cancel: &Cancellation) -> Option<QuickWrite> {
+        if self.is_writing_files() {
+            return None;
+        }
+        self.imp().file_operations.borrow_mut().running = Some(cancel.clone());
+        // The file and archive commands wait while it writes.
+        self.update_file_commands();
+        self.update_archive_actions();
+        let panel_timer = glib::timeout_add_local(
+            QUICK_WRITE_PANEL_DELAY,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[strong]
+                cancel,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    // An archive operation that checked before this write
+                    // began may hold the panel, or take it from this
+                    // write later; it keeps it, and the panel shows this
+                    // write again once it is free.
+                    let panel = window.transfer_panel();
+                    if !panel.is_busy() && !cancel.is_cancelled() {
+                        // It waited its moment already: the window shows
+                        // at once.
+                        panel.start_after_waiting(TransferKind::Create, label, cancel.clone());
+                    }
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
+        Some(QuickWrite { panel_timer })
+    }
+
+    /// Forgets the write of [`Self::begin_quick_write`] and hides its
+    /// panel, if it showed and is still its own. The file and archive
+    /// commands, which wait while it writes, are enabled again for what
+    /// is shown, which may be another tab by now.
+    pub(super) fn end_quick_write(&self, write: QuickWrite, cancel: &Cancellation) {
+        write.panel_timer.remove();
+        if self.transfer_panel().runs(cancel) {
+            self.transfer_panel().finish();
+        }
+        self.imp().file_operations.borrow_mut().running = None;
+        self.update_file_commands();
+        self.update_archive_actions();
+    }
+
+    /// The one way an operation that runs alone (a file operation, an
+    /// extraction, a compression or a restored copy) takes the primary
+    /// panel. Refuses, leaving the panel to its owner, while this window
+    /// writes files; otherwise shows the panel reading `label`, whose
+    /// Cancel stops `cancel`. Callers that check and then await must
+    /// claim after the await, so nothing started meanwhile loses its
+    /// panel. Transfer jobs take their panels in `begin_transfer`, and a
+    /// quick write shows its own late in `begin_quick_write`.
+    pub(in crate::window) fn claim_transfer_panel(
+        &self,
+        kind: TransferKind,
+        label: &str,
+        cancel: &Cancellation,
+    ) -> bool {
+        if self.is_writing_files() {
+            return false;
+        }
+        self.transfer_panel().start(kind, label, cancel.clone());
+        true
     }
 
     /// Forgets the running operation and hides its panel.
@@ -131,33 +276,23 @@ impl BrowserWindow {
     /// A progress sink for the worker thread of the operation that
     /// `cancel` stops. Its reports reach the panel on the main loop until
     /// the user cancels; after that the panel keeps saying "Cancelling…".
-    pub(super) fn progress_reporter(&self, cancel: &Cancellation) -> impl FnMut(Progress) + Send + 'static {
-        let (reports, report_queue) = async_channel::unbounded::<Progress>();
-        let panel = self.panel_for_operation(cancel);
-        let cancel = cancel.clone();
-        glib::spawn_future_local(glib::clone!(
-            #[weak]
-            panel,
-            async move {
-                // The loop ends when the worker drops its sender.
-                while let Ok(progress) = report_queue.recv().await {
-                    if !cancel.is_cancelled() && panel.tracks(&cancel) {
-                        panel.show_progress(&progress);
-                    }
-                }
-            }
-        ));
-        move |progress| {
-            // Fails only once the window has gone and stopped listening.
-            let _ = reports.try_send(progress);
-        }
+    pub(in crate::window) fn progress_reporter(
+        &self,
+        cancel: &Cancellation,
+    ) -> impl FnMut(Progress) + Send + 'static {
+        super::progress::report_to(&self.panel_for_operation(cancel), cancel.clone())
     }
 
     /// Stops every running operation between steps; each panel's Cancel
     /// button stops only its own job. Finished work remains (OPS-022).
     pub(in crate::window) fn cancel_operation(&self) {
         self.transfer_panel().cancel();
-        for job in &self.imp().file_operations.borrow().jobs {
+        let operations = self.imp().file_operations.borrow();
+        // A write without a panel has only its token.
+        if let Some(running) = &operations.running {
+            running.cancel();
+        }
+        for job in &operations.jobs {
             job.panel.cancel();
         }
     }
@@ -176,7 +311,19 @@ impl BrowserWindow {
             &request.uris,
             request.destination_folder.as_deref(),
         )?;
+        // A player of a file the job moves, deletes or may overwrite stops
+        // before the job starts.
+        let _players = crate::media_player::hold_players_within(&super::jobs::changed_locations(
+            request.mode,
+            &request.uris,
+            request.destination_folder.as_deref(),
+        ))
+        .await;
         let progress = self.progress_reporter(&context.cancel);
+        let verb = crate::window::transfer_panel::Verb::of_mode(request.mode);
+        let destination = request.destination_folder.as_deref();
+        let action = crate::window::transfer_panel::Action::of(verb, &request.uris, destination);
+        self.describe_operation(&context.cancel, action);
         let mark = mark_unfinished(request.destination_folder.as_deref());
         let outcome = run_transfer(request, &context, progress).await;
         drop(mark);
@@ -195,18 +342,22 @@ impl BrowserWindow {
         let Some(outcome) = self.run_request(request).await else {
             return;
         };
+        if let Ok(outcome) = &outcome {
+            // Only the items that went: a failed, skipped or cancelled
+            // one keeps its row.
+            self.remove_from_search(&outcome.result.done);
+        }
         let finished = outcome.map(|outcome| FinishedOperation {
             select_after: next.map(str::to_owned).into_iter().collect(),
-            ..FinishedOperation::of_transfer(request.mode, outcome)
+            ..FinishedOperation::of_transfer(outcome)
         });
         self.conclude_operation_in(finished, origin.as_deref()).await;
     }
 
-    /// Concludes an ended operation: Undo remembers it, the folder is
-    /// listed again with its items selected, and the user is told what
-    /// happened ("Operation stopped" for a request refused before it
-    /// started). The toast of an operation Undo can reverse has an Undo
-    /// button (OPS-032).
+    /// Concludes an ended operation: Undo remembers it and the folder is
+    /// listed again with its items selected. Nothing more is said, as in
+    /// Windows Explorer, except "Operation stopped" for a request refused
+    /// before it started.
     pub(super) async fn conclude_operation(&self, outcome: Result<FinishedOperation, OpsError>) {
         let origin = self.current_uri();
         self.conclude_operation_in(outcome, origin.as_deref()).await;
@@ -221,27 +372,21 @@ impl BrowserWindow {
         let still_here = self.current_uri().as_deref() == origin;
         match outcome {
             Ok(finished) => {
-                let is_undoable = finished.undo.is_some();
                 if let Some(record) = finished.undo {
                     self.context().record_operation(record);
                 }
-                let destination = Destination::items(finished.select_after.clone());
                 if still_here {
                     self.reload_selecting(finished.select_after);
-                }
-                match finished.summary {
-                    OperationSummary::Toast(text) if is_undoable => {
-                        // The toast has Undo; the desktop hears it too while
-                        // no window has focus (INT-026).
-                        self.notify_if_in_background(&OperationSummary::Toast(text.clone()), destination);
-                        self.show_message_with_undo(&text);
-                    }
-                    summary => self.report(summary, destination).await,
                 }
             }
             Err(error) => {
                 if still_here {
                     self.reload_selecting(Vec::new());
+                }
+                // Cancelled before any item ran, as during the free-space
+                // check: nothing to say.
+                if error.is_cancelled() {
+                    return;
                 }
                 dialog::show_message(
                     self,
@@ -249,35 +394,6 @@ impl BrowserWindow {
                     &error.to_string(),
                 )
                 .await;
-            }
-        }
-    }
-
-    /// Shows `text` in the toast with an Undo button, which reverses the
-    /// newest operation while it still is the one the toast is about: a
-    /// later change to the undo journal takes the button away (OPS-032).
-    pub(in crate::window) fn show_message_with_undo(&self, text: &str) {
-        self.imp()
-            .toast
-            .show_with_action(text, UNDO_BUTTON, WindowAction::Undo);
-    }
-
-    /// Takes the toast's Undo button away once the operation it would
-    /// reverse is no longer the newest.
-    pub(super) fn withdraw_toast_undo(&self) {
-        self.imp().toast.withdraw_action();
-    }
-
-    /// Shows `summary`: a toast for complete success, otherwise the
-    /// "Operation result" dialog.
-    /// A desktop notification says it too while no window has focus
-    /// (INT-026), whose Show button opens `destination`.
-    pub(super) async fn report(&self, summary: OperationSummary, destination: Destination) {
-        self.notify_if_in_background(&summary, destination);
-        match summary {
-            OperationSummary::Toast(text) => self.show_message(&text),
-            OperationSummary::Report(text) => {
-                dialog::show_message(self, ox_core::i18n::gettext_static(RESULT_TITLE), &text).await;
             }
         }
     }
@@ -299,5 +415,40 @@ impl BrowserWindow {
             tab.selected = uris;
         }
         self.load_tab(id, LoadMode::Reload);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use gtk::glib;
+    use ox_core::ops::OpsError;
+
+    use crate::test_support::harness::{wait_for, Fixture, TestWindow};
+    use crate::window::tests::file_ops_support::{dialog_over, open_dialog};
+
+    /// A request the user cancelled before any item ran, as during the
+    /// free-space check of a large copy, ends without a word, as in
+    /// Windows Explorer; a refused one still says why.
+    ///
+    /// parity: OPS-023
+    #[gtk::test]
+    fn a_request_cancelled_before_it_started_says_nothing() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let conclude = |error: OpsError| {
+            let window = test.window.clone();
+            glib::spawn_future_local(async move { window.conclude_operation(Err(error)).await });
+        };
+
+        conclude(OpsError::Cancelled);
+        wait_for(Duration::from_millis(300));
+        assert!(dialog_over(&test).is_none(), "nothing is said after Cancel");
+
+        conclude(OpsError::Failed("Not enough free space.".to_owned()));
+        let stopped = open_dialog(&test);
+        assert_eq!(stopped.title_text(), "Operation stopped");
+        stopped.press("OK");
     }
 }

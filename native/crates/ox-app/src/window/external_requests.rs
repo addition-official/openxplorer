@@ -10,7 +10,14 @@
 //! shows it, lists it again, selects exactly the requested items and
 //! scrolls to the first; a file is never opened as a folder.
 //! `ShowItemProperties` opens the item's folder in a new tab with the
-//! item selected, and the item's Properties over it.
+//! item selected, and the item's Properties over it. When Settings opens
+//! folders from other apps in a new window, the application gives the
+//! request a window of its own, whose tabs are only the request's.
+//!
+//! Any program on the session bus can send a request, so a share it names
+//! is never mounted for it: the tab says the share is not mounted, and
+//! connects, signing in with a saved password if there is one, only when
+//! the user chooses Try again (NET-004).
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -42,6 +49,15 @@ pub(super) fn items_by_folder(uris: &[String], home: &str) -> Vec<(String, Vec<S
 impl BrowserWindow {
     /// Shows a checked `FileManager1` request or `--select`.
     pub(crate) fn show_file_manager_request(&self, request: &FileManagerRequest) {
+        self.open_request_tabs(request);
+        self.open_request_properties(request);
+    }
+
+    /// The tabs of a checked `FileManager1` request: each folder, or each
+    /// item's folder with the items selected. A window opened for the
+    /// request (INT-014, NAV-042) takes them before it is shown, as its
+    /// only tabs; it is left without a tab when none could be opened.
+    pub(crate) fn open_request_tabs(&self, request: &FileManagerRequest) {
         let home = self.imp().locations.borrow().home_uri();
         match request.method() {
             FileManagerMethod::ShowFolders => {
@@ -59,28 +75,39 @@ impl BrowserWindow {
                 for (folder, items) in items_by_folder(first, &home) {
                     self.select_in_new_tab(&folder, items);
                 }
-                self.open_properties_of(&first[0], PropertiesTab::General);
             }
         }
     }
 
-    /// The Show button of a background operation's notification
-    /// (INT-026): `items` revealed in their folders, as `ShowItems`
-    /// does, or, with none, `folder` in the tab that shows it or a new
-    /// one. With neither the window only comes to the front.
-    pub(crate) fn show_destination(&self, folder: Option<&str>, items: &[String]) {
-        self.present();
-        if !items.is_empty() {
-            let home = self.imp().locations.borrow().home_uri();
-            for (folder, items) in items_by_folder(items, &home) {
-                self.reveal_items(&folder, items);
-            }
-        } else if let Some(folder) = folder {
-            match self.tab_showing(folder) {
-                Some(id) => self.switch_tab(id),
-                None => self.open_folder_tab(folder),
-            }
+    /// The Properties of a checked `ShowItemProperties` request's item,
+    /// over the window once it is shown; nothing for the other methods.
+    /// Properties mount an unmounted share first, which a request does
+    /// only while Settings connects to such shares right away: otherwise
+    /// an item on such a share gets no Properties, and its tab says the
+    /// share is not mounted.
+    pub(crate) fn open_request_properties(&self, request: &FileManagerRequest) {
+        if request.method() != FileManagerMethod::ShowItemProperties {
+            return;
         }
+        let uri = request.uris()[0].clone();
+        gtk::glib::spawn_future_local(gtk::glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let probe = gtk::gio::File::for_uri(&uri)
+                    .query_info_future(
+                        "standard::type",
+                        gtk::gio::FileQueryInfoFlags::NONE,
+                        gtk::glib::Priority::DEFAULT,
+                    )
+                    .await;
+                let not_mounted =
+                    matches!(&probe, Err(error) if error.matches(gtk::gio::IOErrorEnum::NotMounted));
+                if !not_mounted || window.connects_requested_shares() {
+                    window.open_properties_of(&uri, PropertiesTab::General);
+                }
+            }
+        ));
     }
 
     /// Opens `folder` in a new tab in front, saying in the message line
@@ -88,7 +115,48 @@ impl BrowserWindow {
     fn open_folder_tab(&self, folder: &str) {
         if let Err(error) = self.add_tab(folder) {
             self.show_message(&error.to_string());
+            return;
         }
+        let active = self.imp().session.borrow().active_id();
+        if let Some(id) = active {
+            self.wait_to_mount_for_request(id);
+        }
+        self.focus_first_item_when_listed();
+    }
+
+    /// Whether a share another application opens here is connected to
+    /// at once, as Windows Explorer connects to a UNC path another program
+    /// opens: Settings' "Connect to shares opened by other apps right away
+    /// (like Windows)", off by default (#191).
+    fn connects_requested_shares(&self) -> bool {
+        self.context().settings_data().preferences.connect_external_shares
+    }
+
+    /// Makes tab `id`, opened for another application, wait to mount its
+    /// share until the user asks to connect, unless Settings connects to
+    /// such shares right away.
+    fn wait_to_mount_for_request(&self, id: TabId) {
+        if !self.connects_requested_shares() {
+            self.wait_to_mount(id);
+        }
+    }
+
+    /// Makes tab `id`'s listings, the one running included, leave its
+    /// share unmounted until the user asks to connect.
+    pub(super) fn wait_to_mount(&self, id: TabId) {
+        if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
+            tab.waits_to_mount = true;
+        }
+    }
+
+    /// Shows the folder of the item at `uri` with the item selected, in
+    /// front, as a shortcut's Open File Location does.
+    pub(crate) fn show_item_in_folder(&self, uri: &str) {
+        let Some(folder) = parent_location(uri) else {
+            return;
+        };
+        self.reveal_items(&folder, vec![uri.to_owned()]);
+        self.present();
     }
 
     /// Shows `folder` with exactly `items` selected and the first in view:
@@ -101,6 +169,7 @@ impl BrowserWindow {
         };
         self.switch_tab(id);
         self.mark_selection_to_reveal(id, items);
+        self.wait_to_mount_for_request(id);
         self.load_tab(id, LoadMode::Reload);
     }
 
@@ -113,6 +182,7 @@ impl BrowserWindow {
         }
         let active = self.imp().session.borrow().active_id();
         if let Some(id) = active {
+            self.wait_to_mount_for_request(id);
             self.mark_selection_to_reveal(id, items);
         }
     }
@@ -141,8 +211,7 @@ impl BrowserWindow {
             self,
             async move {
                 for uri in &uris {
-                    let result = super::activation::query_entry(uri).await;
-                    window.open_incoming(uri, IncomingTab::New, result);
+                    window.look_up_incoming(uri, IncomingTab::New).await;
                 }
             }
         ));

@@ -7,7 +7,9 @@
 //! Browse opens a snapshot folder in a new foreground tab tagged with the
 //! snapshot; a tab inside a snapshot, tagged or found by its location,
 //! gets the amber edge and "Previous version" badge, and the banner under
-//! the command bar describes it while its tab is in front.
+//! the command bar describes it while its tab is in front. Settings ›
+//! Appearance can leave both out (`markPreviousVersions`), as Windows 11
+//! shows a previous version as a plain folder; it stays read-only.
 
 use gtk::subclass::prelude::*;
 use ox_core::versions::{snapshot_location, SnapshotLocation};
@@ -18,13 +20,10 @@ use super::session::{TabId, TabPlacement};
 use super::tab_strip::TabView;
 use super::BrowserWindow;
 
-/// Added to the tooltip of a tab whose Properties dialog is open.
-const PROPERTIES_OPEN: &str = crate::i18n::message_id(" · Properties open");
-
 impl BrowserWindow {
     /// Opens a snapshot folder in a new tab, tagged with its snapshot
     /// (Browse).
-    pub(super) fn browse_snapshot(&self, target: SnapshotTarget) {
+    pub(crate) fn browse_snapshot(&self, target: SnapshotTarget) {
         self.refresh_snapshot_roots();
         if let Err(error) = self.open_tab(&target.uri, TabPlacement::Foreground) {
             self.show_message(&error.to_string());
@@ -60,9 +59,16 @@ impl BrowserWindow {
         tagged.or_else(|| snapshot_location(uri, &self.imp().locations.borrow().snapshot_roots))
     }
 
-    /// Adds `· Properties open` to the tooltips of tabs with Properties,
-    /// and marks the tabs that show a previous version.
-    pub(super) fn mark_tabs_with_dialogs_and_snapshots(&self, views: &mut [TabView]) {
+    /// Whether Settings marks the tabs that show a previous version.
+    fn marks_previous_versions(&self) -> bool {
+        self.context().settings_data().preferences.mark_previous_versions
+    }
+
+    /// Marks the tabs that show a previous version.
+    pub(super) fn mark_snapshot_tabs(&self, views: &mut [TabView]) {
+        if !self.marks_previous_versions() {
+            return;
+        }
         let uris: Vec<(TabId, String)> = {
             let session = self.imp().session.borrow();
             session
@@ -72,17 +78,16 @@ impl BrowserWindow {
                 .collect()
         };
         for view in views.iter_mut() {
-            if self.has_properties(view.id) {
-                view.tooltip
-                    .push_str(ox_core::i18n::gettext_static(PROPERTIES_OPEN));
-            }
             let uri = uris
                 .iter()
                 .find(|(id, _)| *id == view.id)
                 .map(|(_, uri)| uri.as_str());
             let snapshot = uri.and_then(|uri| self.snapshot_of_tab(view.id, uri));
             if let Some(snapshot) = snapshot {
-                view.tooltip.push_str(" · Previous version · ");
+                view.tooltip.push_str(" · ");
+                view.tooltip
+                    .push_str(ox_core::i18n::gettext_static("Previous version"));
+                view.tooltip.push_str(" · ");
                 view.tooltip.push_str(snapshot.label());
                 view.previous_version = Some(snapshot.label().to_owned());
             }
@@ -97,7 +102,9 @@ impl BrowserWindow {
             .borrow()
             .active()
             .map(|tab| (tab.id, tab.uri().to_owned()));
-        let snapshot = active.and_then(|(id, uri)| self.snapshot_of_tab(id, &uri));
+        let snapshot = active
+            .filter(|_| self.marks_previous_versions())
+            .and_then(|(id, uri)| self.snapshot_of_tab(id, &uri));
         self.snapshot_banner().show_snapshot(snapshot.as_ref());
     }
 

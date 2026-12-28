@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The folder tree's context menu (SIDE-028), as Dolphin's
 //! `TreeViewContextMenu` offers it: open the folder in a tab or a window,
-//! Cut, Copy, Paste into it, Rename…, Move to Trash, Delete permanently,
+//! Cut, Copy, Paste into it, Rename…, Delete, Delete permanently,
 //! Open in Terminal and Properties, each acting on the folder clicked;
 //! then the tree's own options with check marks: Show hidden folders,
-//! Limit to home folder and Scroll to the folder shown.
+//! Limit to home folder, Scroll to the folder shown and Windows' Expand
+//! to open folder.
 
 use gtk::prelude::*;
 use ox_core::i18n::gettext;
@@ -21,6 +22,9 @@ use crate::window::BrowserWindow;
 const SHOW_HIDDEN: &str = "show-hidden";
 const LIMIT_TO_HOME: &str = "limit-to-home";
 const AUTO_SCROLL: &str = "auto-scroll";
+/// Windows' "Expand to current folder", which the navigation pane's own
+/// menu offers too.
+pub(in crate::window) const EXPAND_TO_CURRENT: &str = "expand-to-current";
 
 /// What the menu of a folder may offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +45,7 @@ pub(super) fn toggled(mut options: FolderTreeOptions, name: &str) -> Option<Fold
         SHOW_HIDDEN => options.show_hidden = !options.show_hidden,
         LIMIT_TO_HOME => options.limit_to_home = !options.limit_to_home,
         AUTO_SCROLL => options.auto_scroll = !options.auto_scroll,
+        EXPAND_TO_CURRENT => options.expand_to_current = !options.expand_to_current,
         _ => return None,
     }
     Some(options)
@@ -55,7 +60,7 @@ fn folder_item(label: &str, glyph: Icon, action: WindowAction, uri: &str, allowe
 }
 
 /// A checkable item for the option `name`.
-fn option_item(label: &str, glyph: Icon, name: &str, is_on: bool) -> MenuEntry {
+pub(in crate::window) fn option_item(label: &str, glyph: Icon, name: &str, is_on: bool) -> MenuEntry {
     let item = MenuItem::with_text_target(label, glyph, WindowAction::FolderTreeOption, name);
     MenuEntry::Item(MenuItem {
         check: ItemCheck::Fixed(is_on),
@@ -66,7 +71,13 @@ fn option_item(label: &str, glyph: Icon, name: &str, is_on: bool) -> MenuEntry {
 /// The menu of the folder `uri` with `facts`, then the tree's options.
 fn entries(uri: &str, facts: FolderFacts, options: FolderTreeOptions) -> Vec<MenuEntry> {
     vec![
-        MenuItem::with_text_target(&gettext("Open in new tab"), Icon::Add, WindowAction::OpenTab, uri).into(),
+        MenuItem::with_text_target(
+            &gettext("Open in new tab"),
+            Icon::OpenInNewTab,
+            WindowAction::OpenTab,
+            uri,
+        )
+        .into(),
         MenuItem::with_text_target(
             &gettext("Open in new window"),
             Icon::WindowNew,
@@ -104,7 +115,7 @@ fn entries(uri: &str, facts: FolderFacts, options: FolderTreeOptions) -> Vec<Men
             facts.changeable,
         ),
         folder_item(
-            &gettext("Move to Trash"),
+            &gettext("Delete"),
             Icon::Delete,
             WindowAction::TrashFolder,
             uri,
@@ -151,7 +162,19 @@ fn entries(uri: &str, facts: FolderFacts, options: FolderTreeOptions) -> Vec<Men
             AUTO_SCROLL,
             options.auto_scroll,
         ),
+        expand_to_current_item(options),
     ]
+}
+
+/// Windows' "Expand to current folder", checked while the tree opens down to
+/// the folder shown.
+pub(in crate::window) fn expand_to_current_item(options: FolderTreeOptions) -> MenuEntry {
+    option_item(
+        &gettext("Expand to current folder"),
+        Icon::ChevronDown16,
+        EXPAND_TO_CURRENT,
+        options.expand_to_current,
+    )
 }
 
 impl FolderTree {

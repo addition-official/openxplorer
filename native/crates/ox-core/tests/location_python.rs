@@ -149,6 +149,10 @@ fn typed_addresses_are_normalised_like_core_py() {
     });
 }
 
+/// The folder a relative name is typed in may be one `core.py` could not
+/// name, as its path is not UTF-8. One deliberate difference: the name goes
+/// into that very folder, where `core.py` refused it or took another one.
+///
 /// parity: NAV-034
 #[test]
 fn relative_names_resolve_against_their_folder_like_core_py() {
@@ -160,7 +164,14 @@ fn relative_names_resolve_against_their_folder_like_core_py() {
         .filter(|case| !is_native_gain(&case.input))
     {
         let actual = location::normalise_location(&case.input, Some(&case.base), &fixture.home);
-        mismatches.expect_outcome((&case.input, &case.base), &case.outcome, &actual);
+        let is_unreadable =
+            location::normalise(&case.base).is_err() && location::normalise_item(&case.base).is_ok();
+        if is_unreadable {
+            let inside = Ok(format!("{}/{}", case.base, case.input));
+            mismatches.expect_equal((&case.input, &case.base), &inside, &actual);
+        } else {
+            mismatches.expect_outcome((&case.input, &case.base), &case.outcome, &actual);
+        }
     }
     mismatches.assert_none();
 }
@@ -176,9 +187,14 @@ fn file_names_are_validated_like_core_py() {
 /// parity: XFER-008
 #[test]
 fn copy_names_are_chosen_like_core_py() {
+    // The app names copies as Windows Explorer does (`name - Copy (2)`);
+    // the Python app's `name (copy 2)` marker is given here, so the rest of
+    // the rule (where the marker goes, how a long stem is shortened, which
+    // names are refused) is still checked against core.py.
     let mut mismatches = Mismatches::new("new_copy_name");
     for case in &fixture().copies {
-        let actual = location::new_copy_name(&case.name, case.number, case.kind());
+        let marker = format!(" (copy {})", case.number);
+        let actual = location::name_with_copy_marker(&case.name, &marker, case.kind());
         let input = (&case.name, case.number, case.is_dir);
         mismatches.expect_outcome(input, &case.outcome, &actual);
     }

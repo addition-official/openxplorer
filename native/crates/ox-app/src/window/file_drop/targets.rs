@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The parts of the window that take dropped files (DND-011, DND-014,
-//! DND-016, DND-021, DND-025, TAB-018): each zone's drop target, which
+//! DND-016, DND-025, DND-028, TAB-018): each zone's drop target, which
 //! asks [`spot`] where a drop at a point goes, [`highlight`] to show it,
-//! [`spring`] to open a folder the drag stays over and [`autoscroll`] to
-//! scroll a zone the drag hovers near the edge of.
+//! [`label`] to say on the drag icon what a release would do, and
+//! [`autoscroll`] to scroll a zone the drag hovers near the edge of. As in
+//! Windows Explorer, a folder a drag stays over never opens (DND-021).
 //!
 //! Ports `publishFileDragLayout` and `showFileDropHint` of
 //! `v2.0.0:desktop/ui/app.js`. The web app published rectangles for the native
@@ -13,8 +14,8 @@
 
 mod autoscroll;
 mod highlight;
+mod label;
 mod spot;
-mod spring;
 #[cfg(test)]
 mod tests;
 
@@ -22,12 +23,21 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
 
-pub(in crate::window) use autoscroll::DragScroll;
+pub(in crate::window) use autoscroll::{scroll_step, DragScroll, TICK as SCROLL_TICK};
+pub(in crate::window) use label::DropLabels;
 
 use spot::DropSpot;
 
+use ox_core::location::is_archive_location;
+
+use super::action::OfferedDrop;
 use crate::window::file_drag::DraggedItems;
 use crate::window::BrowserWindow;
+
+/// Why a ZIP opened like a folder takes no drop, in the words of its
+/// disabled Paste.
+const ARCHIVE_IS_READ_ONLY: &str =
+    crate::i18n::message_id("An archive is read-only. Extract it to add items.");
 
 /// A part of the window that takes dropped files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +52,8 @@ pub(crate) enum DropZone {
     Tabs,
     /// A crumb's subfolder menu a drag opened (NAV-021).
     CrumbMenu,
+    /// The navigation pane's folder tree (SIDE-028).
+    FolderTree,
 }
 
 /// The formats a file drop target takes: this process's own dragged
@@ -95,7 +107,7 @@ impl BrowserWindow {
         &self,
         zone: DropZone,
         target: &gtk::DropTargetAsync,
-        drop: &gdk::Drop,
+        drop: &impl OfferedDrop,
         x: f64,
         y: f64,
     ) -> gdk::DragAction {
@@ -116,27 +128,41 @@ impl BrowserWindow {
                 self.open_subfolders_after_hover(x, y);
             }
             DropZone::CrumbMenu => self.keep_drag_crumb_menu(),
-            DropZone::FolderView | DropZone::Sidebar | DropZone::Tabs => self.close_drag_crumb_menu(),
+            DropZone::Sidebar => {
+                self.close_drag_crumb_menu();
+                self.hover_sidebar_during_drag(Some(y));
+            }
+            DropZone::FolderTree => {
+                self.close_drag_crumb_menu();
+                let position = self.folder_tree().folder_at(y).map(|(position, _)| position);
+                self.folder_tree().expand_after_drag_hover(position);
+            }
+            DropZone::FolderView | DropZone::Tabs => self.close_drag_crumb_menu(),
         }
-        let action = self.drop_action(drop);
-        match (spot, action) {
-            (Some(_), Some(action)) => action.as_drag_action(),
-            _ => gdk::DragAction::empty(),
+        // Asked at every motion, even where nothing takes the drop, so the
+        // first offer is remembered as the drag reaches the window.
+        if spot.is_none() && zone == DropZone::FolderView {
+            self.explain_refused_drop(drop);
+        }
+        let action = self.hover_action(drop);
+        self.show_drop_label(drop, spot.as_ref(), self.drop_run(drop));
+        match spot {
+            Some(_) => action,
+            None => gdk::DragAction::empty(),
         }
     }
 
     /// A drag is at (`x`, `y`) of `widget`, the window's `zone`: scrolls
-    /// the zone near its edge, and highlights where a drop would go. While
-    /// the zone scrolls, the folder under the pointer changes without the
-    /// pointer moving, so no folder opens by staying under it (DND-021).
+    /// the zone near its edge, and highlights where a drop would go.
     fn hover_drop_at(&self, zone: DropZone, widget: &gtk::Widget, x: f64, y: f64) -> Option<DropSpot> {
-        let scrolls =
-            matches!(zone, DropZone::FolderView | DropZone::Sidebar) && self.scroll_drag_near_edge(widget, y);
+        if matches!(
+            zone,
+            DropZone::FolderView | DropZone::Sidebar | DropZone::FolderTree
+        ) {
+            self.scroll_drag_near_edge(widget, y);
+        }
         let spot = self.drop_spot(zone, widget, x, y);
         self.show_drop_spot(zone, spot.as_ref());
-        if scrolls {
-            self.open_folder_after_hover(None);
-        }
         spot
     }
 
@@ -145,12 +171,18 @@ impl BrowserWindow {
     /// forgotten, as they may change before the next drag.
     fn leave_drop_zone(&self, zone: DropZone) {
         self.show_drop_spot(zone, None);
+        self.hide_drop_label();
         self.stop_drag_scroll();
         match zone {
             DropZone::FolderView => self.forget_program_checks(),
             DropZone::Breadcrumbs => self.leave_crumbs_during_drag(),
             DropZone::CrumbMenu => self.close_drag_crumb_menu(),
-            DropZone::Sidebar | DropZone::Tabs => {}
+            DropZone::Sidebar => self.hover_sidebar_during_drag(None),
+            DropZone::FolderTree => self.folder_tree().expand_after_drag_hover(None),
+            // GTK can leave its own drop outline on the strip after a drop,
+            // a thin line behind every tab but the one in front. The tab
+            // under the drag has the strip's own highlight instead.
+            DropZone::Tabs => self.tab_strip().unset_state_flags(gtk::StateFlags::DROP_ACTIVE),
         }
     }
 
@@ -170,7 +202,7 @@ impl BrowserWindow {
         let spot = self.drop_spot(zone, &widget, x, y);
         self.leave_drop_zone(zone);
         self.close_drag_crumb_menu();
-        let (Some(spot), Some(action)) = (spot, self.drop_action(drop)) else {
+        let (Some(spot), Some(run)) = (spot, self.drop_run(drop)) else {
             return false;
         };
         if let Err(refusal) = self.check_ready() {
@@ -185,10 +217,39 @@ impl BrowserWindow {
             #[strong]
             drop,
             async move {
-                window.receive_drop(drop, destination, action).await;
+                window.receive_drop(drop, destination, run).await;
             }
         ));
         true
+    }
+
+    /// A drag is at `y` of the sidebar's list, or left it with `None`: a
+    /// collapsed section held under it expands.
+    /// Says once per drag why a folder view that shows a ZIP takes no
+    /// drop: Windows adds dropped items to a zipped folder, this app's
+    /// ZIPs are read-only (ARC-026), and GTK delivers no drop to a place
+    /// that takes none, so the window says it while the drag hovers. A
+    /// drag of the ZIP's own items, which starts over it, says nothing.
+    fn explain_refused_drop(&self, drop: &impl OfferedDrop) {
+        let shows_zip = self.current_uri().is_some_and(|uri| {
+            is_archive_location(&uri) && !crate::window::archive_edit::is_editable_archive_folder(&uri)
+        });
+        if !shows_zip || drop.carries_archive_items() {
+            return;
+        }
+        let identity = drop.identity();
+        let said = self
+            .imp()
+            .explained_drop
+            .replace(Some(identity.downgrade()))
+            .and_then(|said| said.upgrade());
+        if said.as_ref() != Some(&identity) {
+            self.show_message(ox_core::i18n::gettext_static(ARCHIVE_IS_READ_ONLY));
+        }
+    }
+
+    pub(in crate::window) fn hover_sidebar_during_drag(&self, y: Option<f64>) {
+        self.sidebar().expand_after_drag_hover(y);
     }
 
     /// Keeps where a drop happened, in the folder pane's coordinates, for

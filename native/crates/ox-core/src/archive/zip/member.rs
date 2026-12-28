@@ -2,8 +2,14 @@
 //! One member of a ZIP archive, as its central directory describes it: the
 //! fields of Python's `zipfile.ZipInfo` that the archive services use.
 
+use super::aes::{AesMethod, AES_METHOD};
+
 /// General purpose flag bit 0: the member is encrypted.
 const ENCRYPTED_FLAG: u16 = 1;
+/// General purpose flag bit 3: the sizes and CRC-32 follow the data.
+const DATA_DESCRIPTOR_FLAG: u16 = 1 << 3;
+/// General purpose flag bit 6: PKWARE strong encryption.
+const STRONG_ENCRYPTION_FLAG: u16 = 1 << 6;
 /// The file type bits of a Unix mode (`S_IFMT`).
 const FILE_TYPE_MASK: u32 = 0o170_000;
 /// A regular file (`S_IFREG`).
@@ -24,6 +30,28 @@ pub(crate) enum CompressionMethod {
     Lzma,
     /// Any other method, which only an archive manager can read.
     Other(u16),
+    /// A 7z member, and whether the built-in reader decodes its block.
+    SevenZip(SevenZipCoding),
+    /// A RAR member, which a program of the system decodes.
+    Rar,
+    /// Method 99: encrypted with `WinZip` AES, which the reader decrypts
+    /// with a password; the field holds the method under the encryption.
+    Aes(AesMethod),
+}
+
+/// How the block of a 7z member is coded, as far as the built-in reader
+/// is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SevenZipCoding {
+    /// LZMA, LZMA2, Copy, Delta, a branch filter or `BZip2`: decoded.
+    Readable,
+    /// Encrypted with AES (7-Zip's only encryption) over a coding the
+    /// reader decodes: read with a password.
+    Encrypted,
+    /// Another method (`PPMd`, Deflate and others).
+    Unsupported,
+    /// A dictionary over the reader's memory limit.
+    TooMuchMemory,
 }
 
 impl CompressionMethod {
@@ -38,10 +66,48 @@ impl CompressionMethod {
         }
     }
 
-    /// True for the four methods Python's `zipfile` can read.
-    pub(crate) fn is_supported(self) -> bool {
-        !matches!(self, CompressionMethod::Other(_))
+    /// The method's number in the ZIP specification; `None` for a 7z or
+    /// RAR member, which has none.
+    pub(crate) fn number(self) -> Option<u16> {
+        match self {
+            CompressionMethod::Stored => Some(0),
+            CompressionMethod::Deflated => Some(8),
+            CompressionMethod::Bzip2 => Some(12),
+            CompressionMethod::Lzma => Some(14),
+            CompressionMethod::Other(number) => Some(number),
+            CompressionMethod::Aes(_) => Some(AES_METHOD),
+            CompressionMethod::SevenZip(_) | CompressionMethod::Rar => None,
+        }
     }
+
+    /// True for the four methods Python's `zipfile` can read, also under
+    /// AES encryption.
+    pub(crate) fn is_supported(self) -> bool {
+        if let CompressionMethod::Aes(aes) = self {
+            return Self::from_number(aes.method).is_supported();
+        }
+        !matches!(
+            self,
+            CompressionMethod::Other(_)
+                | CompressionMethod::SevenZip(SevenZipCoding::Unsupported | SevenZipCoding::TooMuchMemory)
+        )
+    }
+}
+
+/// How a member is encrypted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Encryption {
+    /// Not encrypted.
+    None,
+    /// The traditional PKWARE encryption (`ZipCrypto`), which the reader
+    /// decrypts with a password.
+    Traditional,
+    /// AES: `WinZip`'s in a ZIP, or 7-Zip's in a 7z, which the reader
+    /// decrypts with a password.
+    Aes,
+    /// PKWARE strong encryption or an AES variant the reader does not
+    /// know, left to an archive manager.
+    Unsupported,
 }
 
 /// The Unix file type an archive records for a member, in the upper half
@@ -68,6 +134,10 @@ pub(crate) struct DosDateTime {
 }
 
 impl DosDateTime {
+    /// No time at all: day 0 of month 0, which no calendar has, so
+    /// [`Self::to_unix_seconds`] reads it as `None`.
+    pub(crate) const UNKNOWN: Self = Self { date: 0, time: 0 };
+
     /// The MS-DOS form of `seconds` since the Unix epoch in local time,
     /// for archives that record Unix times; times before 1980 or after 2107
     /// are clamped to the range the format can hold.
@@ -84,6 +154,11 @@ impl DosDateTime {
             date: field(year - 1980) << 9 | field(local.month()) << 5 | field(local.day_of_month()),
             time: field(local.hour()) << 11 | field(local.minute()) << 5 | field(local.second() / 2),
         }
+    }
+
+    /// The date and time fields exactly as stored: `(date, time)`.
+    pub(crate) fn fields(self) -> (u16, u16) {
+        (self.date, self.time)
     }
 
     /// Seconds since the Unix epoch, reading the time as local time like
@@ -128,6 +203,10 @@ pub(crate) struct ZipMember {
     pub(crate) data_limit: u64,
     /// Unix mode and MS-DOS attributes.
     pub(crate) external_attributes: u32,
+    /// The central directory's "version made by": its host (the high
+    /// byte) says whether the external attributes hold a Unix mode, so a
+    /// member copied into another ZIP keeps it. 0 outside ZIPs.
+    pub(crate) version_made_by: u16,
     /// The modification time.
     pub(crate) modified: DosDateTime,
 }
@@ -142,6 +221,62 @@ impl ZipMember {
     /// True when the member is encrypted.
     pub(crate) fn is_encrypted(&self) -> bool {
         self.flags & ENCRYPTED_FLAG != 0
+    }
+
+    /// How the member is encrypted.
+    pub(crate) fn encryption(&self) -> Encryption {
+        if !self.is_encrypted() {
+            Encryption::None
+        } else if matches!(
+            self.method,
+            CompressionMethod::Aes(_) | CompressionMethod::SevenZip(SevenZipCoding::Encrypted)
+        ) {
+            Encryption::Aes
+        } else if self.flags & STRONG_ENCRYPTION_FLAG != 0
+            || self.method == CompressionMethod::Other(AES_METHOD)
+        {
+            Encryption::Unsupported
+        } else {
+            Encryption::Traditional
+        }
+    }
+
+    /// The byte the decrypted encryption header ends with: the high byte
+    /// of the modification time when the sizes follow the data, else of
+    /// the CRC-32 (`_ZipDecrypter` in `zipfile`).
+    /// ARC-016: the error opening or extracting this member gives when
+    /// its encryption is one the reader cannot decrypt, in the words of
+    /// its format.
+    pub(crate) fn encryption_refusal(&self) -> Option<crate::archive::ArchiveError> {
+        use crate::archive::ArchiveError;
+        let refusal = match self.method {
+            CompressionMethod::SevenZip(_) => ArchiveError::SevenZipEncryption,
+            CompressionMethod::Rar => ArchiveError::RarEncryption,
+            _ => ArchiveError::UnsupportedEncryption,
+        };
+        (self.encryption() == Encryption::Unsupported).then_some(refusal)
+    }
+
+    /// ARC-016: the error opening or extracting this member gives when
+    /// the reader cannot decompress it, in the words of its format.
+    pub(crate) fn method_refusal(&self) -> Option<crate::archive::ArchiveError> {
+        use crate::archive::ArchiveError;
+        match self.method {
+            CompressionMethod::SevenZip(SevenZipCoding::Unsupported) => Some(ArchiveError::SevenZipMethod),
+            CompressionMethod::SevenZip(SevenZipCoding::TooMuchMemory) => {
+                Some(ArchiveError::DecoderMemoryLimit)
+            }
+            method if !method.is_supported() => Some(ArchiveError::UnsupportedCompression),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn encryption_check_byte(&self) -> u8 {
+        if self.flags & DATA_DESCRIPTOR_FLAG != 0 {
+            self.modified.time.to_be_bytes()[0]
+        } else {
+            self.crc32.to_be_bytes()[0]
+        }
     }
 
     /// True when the cleaned-up name is the name the archive records. A NUL
@@ -179,6 +314,7 @@ mod tests {
             header_offset: 0,
             data_limit: 0,
             external_attributes,
+            version_made_by: 0,
             modified: DosDateTime { date: 0, time: 0 },
         }
     }

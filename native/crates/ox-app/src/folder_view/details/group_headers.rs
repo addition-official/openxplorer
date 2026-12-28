@@ -1,85 +1,148 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The title above each group of a grouped listing (VIEW-022).
+//! The heading above each group of a grouped listing (VIEW-022).
 //!
-//! Windows Explorer heads each group with its name, its item count and a
-//! line to the right edge ("Today (3) ———"); Dolphin draws the same. GTK
-//! 4.12 gives a column view a header per section of its model, which the
-//! folder model makes one per group.
+//! Windows 11 heads each group with a chevron, its name and a line to the
+//! right edge ("Today ———"; since 22H2 without the item count); the
+//! chevron collapses the group under its heading and expands it again. The details view
+//! lists the folder through a [`GroupedSelection`] in one column while it
+//! is grouped, as Content does: each heading is a row of its own, which
+//! the keyboard can rest on, and a collapsed group lists no rows. The
+//! Name column's cell draws the chevron, the title and the start of the
+//! line; the other columns' cells carry the line on. GTK's own section
+//! headers take no keyboard focus, so they could not be collapsed from
+//! the keyboard as Windows' headings are.
 
 use std::rc::Rc;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use super::DetailsView;
+use crate::folder_view::grid::GroupedSelection;
 use crate::folder_view::item::FileItem;
+use crate::folder_view::row_reuse::RowModel;
+
+/// The CSS class of a view that heads the folder's groups.
+pub(crate) const GROUPED_CLASS: &str = "grouped";
 
 /// Names the group an item is in, `None` while the items are not grouped.
-pub(crate) type GroupTitle = Rc<dyn Fn(&FileItem) -> Option<String>>;
-
-/// "Today (3)": a group's title and how many items it holds.
-fn header_text(title: &str, count: u32) -> String {
-    ox_core::i18n::format_message(
-        "{title} ({count})",
-        &[("title", title), ("count", &count.to_string())],
-    )
-}
-
-/// Headers showing `title` of their group's first item and its count, with
-/// a line to the edge.
-fn header_factory(title: GroupTitle) -> gtk::SignalListItemFactory {
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, object| {
-        let Some(header) = object.downcast_ref::<gtk::ListHeader>() else {
-            return;
-        };
-        let label = gtk::Label::builder()
-            .xalign(0.0)
-            .css_classes(["group-title"])
-            .build();
-        let line = gtk::Separator::builder()
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-        let row = gtk::Box::builder()
-            .spacing(10)
-            .css_classes(["group-header"])
-            .build();
-        row.append(&label);
-        row.append(&line);
-        header.set_child(Some(&row));
-    });
-    factory.connect_bind(move |_, object| {
-        let Some(header) = object.downcast_ref::<gtk::ListHeader>() else {
-            return;
-        };
-        let item = header.item().and_downcast::<FileItem>();
-        let label = header
-            .child()
-            .and_then(|row| row.first_child())
-            .and_downcast::<gtk::Label>();
-        if let (Some(item), Some(label)) = (item, label) {
-            let text = title(&item).unwrap_or_default();
-            label.set_text(&header_text(&text, header.n_items()));
-        }
-    });
-    factory
-}
+pub(crate) type GroupTitle = Rc<dyn Fn(&FileItem) -> Option<Rc<str>>>;
 
 impl DetailsView {
-    /// Heads each group of the listing with its title, or shows no headers
-    /// with `None`.
-    pub(crate) fn show_group_headers(&self, title: Option<GroupTitle>) {
-        let factory = title.map(header_factory);
-        self.column_view().set_header_factory(factory.as_ref());
+    /// Shows the folder's `items`, or nothing.
+    pub(crate) fn set_model(&self, items: Option<&gtk::MultiSelection>) {
+        let imp = self.imp();
+        let shown = self.row_model().shows_items();
+        if imp.items.borrow().as_ref() == items && shown == items.is_some() {
+            return;
+        }
+        imp.items.replace(items.cloned());
+        self.show_model();
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    /// Heads each group of the listing with its title, or shows no groups
+    /// with `None`.
+    pub(crate) fn set_group_titles(&self, title: Option<super::GroupTitle>) {
+        let grouped_now = title.is_some();
+        let was_grouped = self.imp().group_title.replace(title).is_some();
+        match self.grouped() {
+            // Grouped anew: the groups may have moved.
+            Some(grouped) if grouped_now => grouped.regroup(),
+            _ if was_grouped || grouped_now => self.show_model(),
+            _ => {}
+        }
+    }
 
-    #[test]
-    fn a_header_counts_its_items() {
-        assert_eq!(header_text("Today", 3), "Today (3)");
+    /// Whether the groups are headed.
+    pub(crate) fn heads_groups(&self) -> bool {
+        self.imp().group_title.borrow().is_some()
+    }
+
+    /// The grouped model the rows show, while the folder is grouped.
+    pub(crate) fn grouped(&self) -> Option<GroupedSelection> {
+        self.imp().grouping.borrow().clone()
+    }
+
+    /// The listing position of the item the row at `row` shows.
+    pub(crate) fn item_at(&self, row: u32) -> Option<u32> {
+        match self.grouped() {
+            Some(grouped) => grouped.item_at(row),
+            None => Some(row),
+        }
+    }
+
+    /// Moves to the item at the listing's `position` with `flags`,
+    /// scrolling as `scroll` allows.
+    pub(crate) fn scroll_to(
+        &self,
+        position: u32,
+        flags: gtk::ListScrollFlags,
+        scroll: Option<gtk::ScrollInfo>,
+    ) {
+        let row = match self.grouped() {
+            Some(grouped) => grouped.slot_of(position),
+            None => Some(position),
+        };
+        if let Some(row) = row {
+            self.scroll_to_row(row, flags, scroll);
+        }
+    }
+
+    /// Moves to the row at `row`, as [`Self::scroll_to`] does.
+    pub(crate) fn scroll_to_row(
+        &self,
+        row: u32,
+        flags: gtk::ListScrollFlags,
+        scroll: Option<gtk::ScrollInfo>,
+    ) {
+        self.row_model().reach(row);
+        self.column_view().scroll_to(row, None, flags, scroll);
+    }
+
+    /// Has every item's row in the list, not only those on screen: a
+    /// scroll position further down is about to be set.
+    pub(crate) fn show_all_rows(&self) {
+        self.row_model().show_rest();
+    }
+
+    /// Whether the view shows the folder's items, for tests.
+    #[cfg(test)]
+    pub(crate) fn shows_items(&self) -> bool {
+        self.row_model().shows_items()
+    }
+
+    /// The model the rows show.
+    pub(super) fn row_model(&self) -> &RowModel {
+        self.imp()
+            .row_model
+            .get()
+            .expect("DetailsView::new makes the rows' model")
+    }
+
+    /// Gives the column view the folder's items, grouped under headings
+    /// while the folder is grouped.
+    fn show_model(&self) {
+        let imp = self.imp();
+        let items = imp.items.borrow().clone();
+        let title = imp.group_title.borrow().clone();
+        let grouped = match (items.as_ref(), title) {
+            (Some(items), Some(title)) => {
+                let collapsed = Rc::clone(&imp.collapsed.borrow());
+                Some(GroupedSelection::new(items, title, &collapsed, 1))
+            }
+            _ => None,
+        };
+        imp.grouping.replace(grouped.clone());
+        let column_view = self.column_view();
+        // The stylesheet spaces a grouped list's headings evenly from the
+        // column titles down.
+        crate::window::widget_tree::toggle_class(column_view, GROUPED_CLASS, grouped.is_some());
+        let shown = grouped.map(Cast::upcast::<gtk::SelectionModel>);
+        let shown = shown.or_else(|| items.map(Cast::upcast));
+        let rows = self.row_model();
+        rows.show(shown.as_ref());
+        if shown.is_some() && column_view.model().is_none() {
+            column_view.set_model(Some(rows));
+        }
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! ZIP archives in the window: the archive browser, Extract all…, Extract
-//! here and Compress to ZIP file.
+//! here and Compress to ZIP, 7z and TAR file, the first two with an
+//! optional password.
 //!
 //! Ports `archiveDialog`, the `extractDialog` flow after its dialog and
 //! the `isZipEntry` item of `entryMenu` in `v2.0.0:desktop/ui/app.js`: opening a
@@ -18,33 +19,33 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{
-    default_preview_root, lift_single_folder, ArchiveBrowser, ArchiveError, CompressionRequest,
-    ExtractionRequest, GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
+    lift_single_folder, ArchiveError, ArchivePassword, CompressionRequest, CreatedArchive, ExtractionRequest,
+    GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
 };
 use ox_core::entry::Entry;
 use ox_core::gio_node::GioNode;
 use ox_core::integration::Activation;
-use ox_core::location::{is_smb_server, parent_location};
-use ox_core::ops::OperationSummary;
-use ox_core::transfer::{Cancellation, Node, NodeFactory, Progress};
+use ox_core::location::{is_archive_location, is_smb_server, parent_location, ItemKind};
+use ox_core::ops::CreatedItem;
+use ox_core::transfer::{Cancellation, Node, NodeFactory};
 use ox_core::versions::snapshot_location;
 
 use crate::archive_view::{
-    archive_dialog, compressed_file_name, compression_failure_text, compression_success_text, extract_dialog,
+    archive_browser, archive_dialog, compressed_file_name, compression_failure_text, extract_dialog,
     extraction_failure_text, extraction_success_text, unique_folder_names, ArchiveDialogActions,
-    ArchiveTarget, ExtractDialogSetup, ExtractionChoice, COMPRESSION_STOPPED, EXTRACTION_STOPPED,
+    ArchiveTarget, ExtractDialogSetup, COMPRESSION_STOPPED, EXTRACTION_STOPPED, SEVEN_ZIP_ENDING, TAR_ENDING,
+    ZIP_ENDING,
 };
 use crate::locations::Page;
 
 use super::actions::plain_action;
-use super::background_notice::Destination;
 use super::session::TabId;
 use super::transfer_panel::TransferKind;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
 /// Shown when an archive operation is asked for while one runs.
-const OPERATION_RUNNING: &str =
+pub(super) const OPERATION_RUNNING: &str =
     crate::i18n::message_id("Finish the current file operation before extracting.");
 /// The panel's first label of an extraction.
 const PREPARING: &str = crate::i18n::message_id("Preparing extraction…");
@@ -61,7 +62,15 @@ impl BrowserWindow {
                 }
             }),
             plain_action(WindowAction::ExtractHere, BrowserWindow::extract_here),
-            plain_action(WindowAction::CompressToZip, BrowserWindow::compress_selection),
+            plain_action(WindowAction::CompressToZip, |window| {
+                window.compress_selection(ZIP_ENDING);
+            }),
+            plain_action(WindowAction::CompressToTar, |window| {
+                window.compress_selection(TAR_ENDING);
+            }),
+            plain_action(WindowAction::CompressToSevenZip, |window| {
+                window.compress_selection(SEVEN_ZIP_ENDING);
+            }),
             plain_action(WindowAction::CompressTo, BrowserWindow::ask_compress_to),
         ]);
     }
@@ -71,6 +80,14 @@ impl BrowserWindow {
         for (action, refusal) in self.archive_command_refusals() {
             self.set_action_enabled(action, refusal.is_none());
         }
+        self.show_extract_button();
+    }
+
+    /// Shows Extract all in the command bar, as Explorer does, while one
+    /// ZIP is selected or the tab shows the inside of one.
+    pub(super) fn show_extract_button(&self) {
+        self.command_bar()
+            .show_extract_all(self.selected_archive().is_some());
     }
 
     /// Why the archive command `action` is disabled, when it is one.
@@ -84,20 +101,24 @@ impl BrowserWindow {
     /// Each archive command with why it is disabled, `None` when it is
     /// enabled: the one rule both the enabled state and the explanation
     /// come from.
-    fn archive_command_refusals(&self) -> [(WindowAction, Option<&'static str>); 4] {
-        let busy = self
-            .is_writing_files()
-            .then_some("Wait for the running file operation to finish.");
+    fn archive_command_refusals(&self) -> [(WindowAction, Option<&'static str>); 6] {
+        let busy = self.is_writing_files().then_some(ox_core::i18n::gettext_static(
+            "Wait for the running file operation to finish.",
+        ));
         let no_archive = self
             .selected_archive()
             .is_none()
-            .then_some("Select one ZIP archive.");
-        let nothing_selected =
-            (self.folder_pane().model().summary().count == 0).then_some("Select the items to compress.");
-        let read_only = !self
-            .current_uri()
-            .is_some_and(|uri| self.is_writable_folder(&uri));
-        let read_only = read_only.then_some("This folder is read-only.");
+            .then_some(ox_core::i18n::gettext_static("Select one ZIP archive."));
+        // A row selected on Home is compressed beside its file (HOME-036).
+        let home_file = self.selected_home_file();
+        let nothing_selected = (self.folder_pane().model().summary().count == 0 && home_file.is_none())
+            .then_some(ox_core::i18n::gettext_static("Select the items to compress."));
+        let destination = home_file
+            .as_deref()
+            .and_then(ox_core::location::parent_location)
+            .or_else(|| self.current_uri());
+        let read_only = !destination.is_some_and(|uri| self.is_writable_folder(&uri));
+        let read_only = read_only.then_some(ox_core::i18n::gettext_static("This folder is read-only."));
         [
             (WindowAction::ExtractAll, busy.or(no_archive)),
             (WindowAction::ExtractHere, busy.or(no_archive).or(read_only)),
@@ -105,17 +126,28 @@ impl BrowserWindow {
                 WindowAction::CompressToZip,
                 busy.or(nothing_selected).or(read_only),
             ),
+            (
+                WindowAction::CompressToTar,
+                busy.or(nothing_selected).or(read_only),
+            ),
+            (
+                WindowAction::CompressToSevenZip,
+                busy.or(nothing_selected).or(read_only),
+            ),
             (WindowAction::CompressTo, busy.or(nothing_selected).or(read_only)),
         ]
     }
 
-    /// The one selected item, when it is a ZIP archive.
+    /// The one selected item, when it is a ZIP archive, else the ZIP the
+    /// tab shows the inside of (ARC-026). A ZIP inside a ZIP is not one
+    /// here: it has no file of its own to extract.
     fn selected_archive(&self) -> Option<ArchiveTarget> {
         let selected = self.folder_pane().model().selected_items();
-        let [item] = selected.as_slice() else {
-            return None;
+        let one = match selected.as_slice() {
+            [item] if !is_archive_location(&item.entry().uri) => archive_target(item.entry()),
+            _ => None,
         };
-        archive_target(item.entry())
+        one.or_else(|| self.shown_zip())
     }
 
     /// True for a folder the user may write into: not a page, a server
@@ -130,7 +162,7 @@ impl BrowserWindow {
             return;
         };
         let shown_path = self.imp().locations.borrow().display_location(&archive.uri);
-        let browser = ArchiveBrowser::new(Arc::new(GioArchiveOpener), default_preview_root());
+        let browser = archive_browser();
         let actions = ArchiveDialogActions {
             extract_all: Box::new(glib::clone!(
                 #[weak(rename_to = window)]
@@ -149,7 +181,19 @@ impl BrowserWindow {
             open_copy: Rc::new(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |uri: String| window.open_externally(&uri)
+                move |uri: String| {
+                    window.open_externally(&uri);
+                    if let Some(path) = gio::File::for_uri(&uri).path() {
+                        super::zip_folder::remove_copy_later(path);
+                    }
+                }
+            )),
+            open_protected: Rc::new(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[strong(rename_to = uri)]
+                archive.uri,
+                move |member: String| window.open_archive_member(uri.clone(), member)
             )),
         };
         let frame = archive_dialog(&archive, browser, &shown_path, actions);
@@ -158,24 +202,47 @@ impl BrowserWindow {
 
     /// Opens `uri` in the desktop's application for its type: an archive
     /// in the archive manager, a member's private copy in its viewer.
-    fn open_externally(&self, uri: &str) {
-        let on_error = glib::clone!(
+    /// `OpenXplorer` is never chosen, even when it is the default for
+    /// ZIPs: asking the desktop for the default would reopen the archive
+    /// here (ARC-021).
+    pub(super) fn open_externally(&self, uri: &str) {
+        let uri = uri.to_owned();
+        glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |error: glib::Error| window.show_message(&error.to_string())
-        );
-        self.context().open_uri(uri, self.upcast_ref(), on_error);
+            async move {
+                let opened = window
+                    .context()
+                    .open_uri_in_application(uri, window.upcast_ref())
+                    .await;
+                if let Err(message) = opened {
+                    window.show_message(&message);
+                }
+            }
+        ));
     }
 
-    /// True when no write runs in this window and no update waits for its
-    /// restart; otherwise says why, as one operation runs at a time
-    /// (OPS-024) and writes wait for the restart (UPD-006).
+    /// True when no write runs in this window, no update waits for its
+    /// restart and no drive is formatted; otherwise says why, as one
+    /// operation runs at a time (OPS-024) and writes wait for the restart
+    /// (UPD-006) and the format (DEV-012).
     pub(super) fn may_start_archive_operation(&self) -> bool {
-        if self.is_writing_files() {
-            self.show_message(ox_core::i18n::gettext_static(OPERATION_RUNNING));
-            return false;
+        match self.archive_operation_refusal() {
+            Some(refusal) => {
+                self.show_message(&refusal);
+                false
+            }
+            None => true,
         }
-        !self.refuses_writes_during_update()
+    }
+
+    /// Why an archive operation cannot start now (see
+    /// [`Self::may_start_archive_operation`]), or `None` when it can.
+    pub(super) fn archive_operation_refusal(&self) -> Option<String> {
+        if self.is_writing_files() {
+            return Some(ox_core::i18n::gettext_static(OPERATION_RUNNING).to_owned());
+        }
+        self.write_refusal()
     }
 
     /// Asks where to extract `archive` (Extract all…).
@@ -233,79 +300,10 @@ impl BrowserWindow {
     }
 
     /// An extractor over GIO that the write guard protects (ARC-020).
-    fn zip_extractor(&self) -> ZipExtractor {
+    pub(super) fn zip_extractor(&self) -> ZipExtractor {
         let factory: NodeFactory = Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>));
         ZipExtractor::new(Arc::new(GioArchiveOpener), factory, Arc::new(GioExtractionOutput))
-            .with_write_guard(self.context().previous_versions().write_guard())
-    }
-
-    /// Extracts `archive` as the user chose, with the transfer panel, then
-    /// shows the result in `origin` if it is still in front, else in a new
-    /// tab, or lists the destination again (ARC-011).
-    fn extract_archive(&self, archive: &ArchiveTarget, choice: ExtractionChoice, origin: Option<TabId>) {
-        // The dialog may have stayed open while another write or an
-        // update began.
-        if !self.may_start_archive_operation() {
-            return;
-        }
-        let cancel = Cancellation::new();
-        self.transfer_panel().start(
-            TransferKind::Archive,
-            ox_core::i18n::gettext_static(PREPARING),
-            cancel.clone(),
-        );
-        self.update_archive_actions();
-        let request = ExtractionRequest {
-            archive_uri: archive.uri.clone(),
-            destination_uri: choice.destination_uri.clone(),
-            folder_name: choice.folder_name.clone(),
-        };
-        let extractor = self
-            .zip_extractor()
-            .with_progress(self.operation_progress_sender());
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            async move {
-                let extracted = extractor.extract_in_background(request, cancel).await;
-                window.finish_archive_operation();
-                match extracted {
-                    Ok(folder) => {
-                        // Listing a folder hides the toast, so it comes last.
-                        window.show_extracted(&folder.uri, &choice, origin);
-                        let text = extraction_success_text(&folder);
-                        let destination = Destination::items(vec![folder.uri.clone()]);
-                        window.notify_if_in_background(&OperationSummary::Toast(text.clone()), destination);
-                        window.show_message(&text);
-                    }
-                    Err(error) => {
-                        let text = extraction_failure_text(&error);
-                        window.notify_if_in_background(
-                            &OperationSummary::Report(text.clone()),
-                            Destination::default(),
-                        );
-                        window.show_result_dialog(ox_core::i18n::gettext_static(EXTRACTION_STOPPED), &text);
-                    }
-                }
-            }
-        ));
-    }
-
-    /// Shows the extracted folder, or lists its destination again.
-    fn show_extracted(&self, folder_uri: &str, choice: &ExtractionChoice, origin: Option<TabId>) {
-        if !choice.show_result {
-            self.reload_tabs_showing(&choice.destination_uri);
-            return;
-        }
-        let active = self.imp().session.borrow().active_id();
-        let opened = if origin.is_some() && origin == active {
-            self.navigate(folder_uri)
-        } else {
-            self.add_tab(folder_uri)
-        };
-        if let Err(error) = opened {
-            self.show_message(&error.to_string());
-        }
+            .with_write_guard(self.context().write_guard())
     }
 
     /// Extract here: into a new folder beside the archive, named after it,
@@ -319,11 +317,10 @@ impl BrowserWindow {
             return;
         }
         let cancel = Cancellation::new();
-        self.transfer_panel().start(
-            TransferKind::Archive,
-            ox_core::i18n::gettext_static(PREPARING),
-            cancel.clone(),
-        );
+        let label = ox_core::i18n::gettext_static(PREPARING);
+        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel) {
+            return;
+        }
         self.update_archive_actions();
         let base_name = ox_core::archive::suggested_folder_name(&archive.name).unwrap_or_default();
         glib::spawn_future_local(glib::clone!(
@@ -331,9 +328,15 @@ impl BrowserWindow {
             self,
             async move {
                 let extracted = window
-                    .extract_into_free_name(&archive, &folder, &base_name, &cancel)
+                    .with_archive_password(&archive.uri, |password| {
+                        window.extract_into_free_name(&archive, &folder, &base_name, &cancel, password)
+                    })
                     .await;
                 window.finish_archive_operation();
+                // Windows Explorer says nothing after Cancel.
+                if extracted.as_ref().is_err_and(ArchiveError::is_cancelled) {
+                    return;
+                }
                 let outcome = extracted.map_err(|error| extraction_failure_text(&error));
                 window.report_in_folder(
                     &folder,
@@ -345,13 +348,15 @@ impl BrowserWindow {
     }
 
     /// Extracts `archive` into `folder` under the first free name based on
-    /// `base_name`; the extractor refuses a taken name without writing.
+    /// `base_name`, decrypting with `password`; the extractor refuses a
+    /// taken name without writing.
     async fn extract_into_free_name(
         &self,
         archive: &ArchiveTarget,
         folder: &str,
         base_name: &str,
         cancel: &Cancellation,
+        password: Option<ArchivePassword>,
     ) -> Result<String, ArchiveError> {
         for name in unique_folder_names(base_name) {
             let request = ExtractionRequest {
@@ -359,15 +364,18 @@ impl BrowserWindow {
                 destination_uri: folder.to_owned(),
                 folder_name: name,
             };
-            let extractor = self
-                .zip_extractor()
-                .with_progress(self.operation_progress_sender());
+            let mut extractor = self.zip_extractor().with_progress(self.progress_reporter(cancel));
+            if let Some(password) = password.clone() {
+                extractor = extractor.with_password(password);
+            }
+            self.describe_extraction(cancel, &request);
             match extractor.extract_in_background(request, cancel.clone()).await {
                 Err(ArchiveError::DestinationExists) => {}
                 Ok(extracted) => {
                     // A lone top-level folder becomes the output (ARC-025).
                     let lifted = gio::spawn_blocking(move || lift_single_folder(extracted)).await;
                     let lifted = lifted.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                    self.remember_extraction(&lifted.uri);
                     return Ok(extraction_success_text(&lifted));
                 }
                 Err(error) => return Err(error),
@@ -378,85 +386,177 @@ impl BrowserWindow {
 
     /// Compress to ZIP file: the selection into a new ZIP in the folder,
     /// named after the first item (ARC-023).
-    fn compress_selection(&self) {
+    fn compress_selection(&self, ending: &'static str) {
+        // A row selected on Home compresses its file beside it (HOME-036).
+        if let Some(uri) = self.selected_home_file() {
+            if let Some(folder) = ox_core::location::parent_location(&uri) {
+                let name = self.imp().locations.borrow().base_name(&uri);
+                self.compress_items(vec![uri], folder, name, ending);
+            }
+            return;
+        }
         let selected = self.folder_pane().model().selected_items();
         let (Some(first), Some(folder)) = (selected.first(), self.current_uri()) else {
             return;
         };
+        let uris: Vec<String> = selected.iter().map(|item| item.entry().uri.clone()).collect();
+        let first_name = first.entry().name.clone();
+        self.compress_items(uris, folder, first_name, ending);
+    }
+
+    /// Compresses `uris` into a new archive in `folder`, named after
+    /// `first_name`, the first item's name, with `ending`: a ZIP for
+    /// `.zip`, a 7z for `.7z`, a plain TAR for `.tar`. A ZIP or 7z first
+    /// asks for an optional password while the setting says so; Cancel
+    /// there compresses nothing.
+    pub(super) fn compress_items(
+        &self,
+        uris: Vec<String>,
+        folder: String,
+        first_name: String,
+        ending: &'static str,
+    ) {
         if !self.may_start_archive_operation() {
             return;
         }
-        let uris: Vec<String> = selected.iter().map(|item| item.entry().uri.clone()).collect();
-        let first_name = first.entry().name.clone();
+        if !self.asks_archive_password(ending) {
+            self.start_compression(uris, folder, first_name, ending, None);
+            return;
+        }
+        let name = compressed_file_name(&first_name, ending)
+            .next()
+            .unwrap_or_default();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let Some(password) = window.ask_new_archive_password(&name).await else {
+                    return;
+                };
+                // Another operation may have started while the dialog was open.
+                if window.may_start_archive_operation() {
+                    window.start_compression(uris, folder, first_name, ending, password);
+                }
+            }
+        ));
+    }
+
+    /// True when a new archive with `ending` asks for a password first:
+    /// a ZIP or a 7z, while Settings says so.
+    pub(super) fn asks_archive_password(&self, ending: &str) -> bool {
+        let can_have_one = ending == ZIP_ENDING || ending == SEVEN_ZIP_ENDING;
+        can_have_one && self.context().settings_data().preferences.ask_archive_password
+    }
+
+    /// Runs the compression of [`Self::compress_items`], encrypting with
+    /// `password` when there is one.
+    fn start_compression(
+        &self,
+        uris: Vec<String>,
+        folder: String,
+        first_name: String,
+        ending: &'static str,
+        password: Option<ArchivePassword>,
+    ) {
         let cancel = Cancellation::new();
-        self.transfer_panel().start(
-            TransferKind::Archive,
-            ox_core::i18n::gettext_static(PREPARING_COMPRESSION),
-            cancel.clone(),
-        );
+        let label = ox_core::i18n::gettext_static(PREPARING_COMPRESSION);
+        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel) {
+            return;
+        }
         self.update_archive_actions();
+        let origin = self.imp().session.borrow().active_id();
+        let generation = self.imp().input_generation.get();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
                 let created = window
-                    .compress_into_free_name(uris, &folder, &first_name, &cancel)
+                    .compress_into_free_name(uris, &folder, (&first_name, ending), &cancel, password)
                     .await;
                 window.finish_archive_operation();
-                let outcome = created.map_err(|error| compression_failure_text(&error));
-                window.report_in_folder(
-                    &folder,
-                    outcome,
-                    ox_core::i18n::gettext_static(COMPRESSION_STOPPED),
-                );
+                match created {
+                    Err(error) if error.is_cancelled() => {}
+                    Err(error) => window.report_in_folder(
+                        &folder,
+                        Err(compression_failure_text(&error)),
+                        ox_core::i18n::gettext_static(COMPRESSION_STOPPED),
+                    ),
+                    Ok(created) => window.conclude_compression(&created, &folder, (origin, generation)),
+                }
             }
         ));
     }
 
-    /// Compresses `uris` into `folder` under the first free ZIP name for
-    /// `first_name`; the compressor refuses a taken name without writing.
+    /// After Compress to › ZIP File or TAR File, as in Windows 11: Undo
+    /// can take the new archive away again (to the Recycle Bin), and,
+    /// when nothing the user did since would be disturbed, it is selected
+    /// and renamed in place, as a new folder is; otherwise the folder is
+    /// only listed again. `(origin, generation)` are the tab and the
+    /// input count when the command was chosen.
+    fn conclude_compression(
+        &self,
+        created: &CreatedArchive,
+        folder: &str,
+        (origin, generation): (Option<TabId>, u64),
+    ) {
+        let item = CreatedItem {
+            uri: created.uri.clone(),
+            kind: ItemKind::File,
+        };
+        // An archive that lacks selected items says so instead of being
+        // renamed in place (ARC-023): the message names what is missing.
+        let left_out = crate::archive_view::left_out_text(created);
+        let undisturbed = origin.is_some_and(|tab| self.is_undisturbed_since(generation, tab, folder));
+        if undisturbed && left_out.is_none() {
+            self.rename_created(Ok(item));
+        } else {
+            self.context().record_operation(item.undo_record());
+            self.reload_tabs_showing(folder);
+        }
+        if let Some(text) = left_out {
+            self.show_result_dialog(
+                &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
+                &text,
+            );
+        }
+    }
+
+    /// Compresses `uris` into `folder` under the first free archive name
+    /// for `first_name` with `ending`, encrypted with `password` when there
+    /// is one; the compressor refuses a taken name without writing.
     async fn compress_into_free_name(
         &self,
         uris: Vec<String>,
         folder: &str,
-        first_name: &str,
+        (first_name, ending): (&str, &str),
         cancel: &Cancellation,
-    ) -> Result<String, ArchiveError> {
-        for archive_name in compressed_file_name(first_name) {
+        password: Option<ArchivePassword>,
+    ) -> Result<CreatedArchive, ArchiveError> {
+        for archive_name in compressed_file_name(first_name, ending) {
             let request = CompressionRequest {
                 uris: uris.clone(),
                 destination_uri: folder.to_owned(),
                 archive_name,
             };
-            let compressor = ZipCompressor::new()
-                .with_write_guard(self.context().previous_versions().write_guard())
-                .with_progress(self.operation_progress_sender());
+            let mut compressor = ZipCompressor::new()
+                .with_write_guard(self.context().write_guard())
+                .with_progress(self.progress_reporter(cancel));
+            if let Some(password) = password.clone() {
+                compressor = compressor.with_password(password);
+            }
+            self.describe_compression(cancel, &request);
             match compressor.compress_in_background(request, cancel.clone()).await {
                 Err(ArchiveError::ArchiveExists) => {}
-                Ok(created) => return Ok(compression_success_text(&created)),
+                Ok(created) => return Ok(created),
                 Err(error) => return Err(error),
             }
         }
         Err(ArchiveError::ArchiveExists)
     }
 
-    /// Where the worker thread sends progress: to this window's operation
-    /// panel, on the main thread.
-    pub(super) fn operation_progress_sender(&self) -> impl FnMut(Progress) + Send + 'static {
-        let window = glib::SendWeakRef::from(self.downgrade());
-        move |progress: Progress| {
-            let window = window.clone();
-            glib::MainContext::default().invoke(move || {
-                if let Some(window) = window.upgrade() {
-                    window.transfer_panel().show_progress(&progress);
-                }
-            });
-        }
-    }
-
-    /// Lists `folder` again, then says how an operation ended: `outcome`'s
-    /// message as a toast, or its failure in the dialog titled
-    /// `stopped_title`. Listing a folder hides the toast, so it comes last.
+    /// Lists `folder` again, then shows a failed operation's message in the
+    /// dialog titled `stopped_title`; success is not mentioned, as in
+    /// Windows Explorer.
     pub(super) fn report_in_folder(
         &self,
         folder: &str,
@@ -464,14 +564,8 @@ impl BrowserWindow {
         stopped_title: &str,
     ) {
         self.reload_tabs_showing(folder);
-        let summary = match &outcome {
-            Ok(message) => OperationSummary::Toast(message.clone()),
-            Err(failure) => OperationSummary::Report(failure.clone()),
-        };
-        self.notify_if_in_background(&summary, Destination::folder(folder));
-        match outcome {
-            Ok(message) => self.show_message(&message),
-            Err(failure) => self.show_result_dialog(stopped_title, &failure),
+        if let Err(failure) = outcome {
+            self.show_result_dialog(stopped_title, &failure);
         }
     }
 
@@ -492,9 +586,14 @@ fn archive_target(entry: &Entry) -> Option<ArchiveTarget> {
 }
 
 /// True for a location the user may extract into (`writableLocation`):
-/// not a page, a server listing or a previous version.
+/// not a page, a server listing, a previous version or a cloud drive,
+/// which is read-only for now (DEV-013).
 fn is_writable_location(uri: &str, snapshot_roots: &[String]) -> bool {
+    if is_archive_location(uri) {
+        // A ZIP opened like a folder is read-only (ARC-026).
+        return false;
+    }
     let is_page = Page::from_uri(uri).is_some();
     let is_previous_version = snapshot_location(uri, snapshot_roots).is_some();
-    !is_page && !is_smb_server(uri) && !is_previous_version
+    !is_page && !is_smb_server(uri) && !is_previous_version && !ox_core::location::is_cloud_location(uri)
 }

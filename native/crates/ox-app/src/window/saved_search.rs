@@ -85,8 +85,10 @@ impl BrowserWindow {
         ]);
     }
 
-    /// Saves the search shown to the sidebar, named after the folder.
-    fn save_search(&self) {
+    /// Saves the search shown to the sidebar, named after the folder: the
+    /// filter bar's Save search, or "…" > Pin to Quick access on results
+    /// in Windows 11's search layout.
+    pub(super) fn save_search(&self) {
         let Some(folder) = self.current_uri() else {
             return;
         };
@@ -109,11 +111,10 @@ impl BrowserWindow {
         let window = self.downgrade();
         self.context().save_search(search, move |result| {
             if let Some(window) = window.upgrade() {
-                let message = result.map_or_else(
-                    |error| error.to_string(),
-                    |()| ox_core::i18n::gettext_static(SEARCH_SAVED).to_owned(),
-                );
-                window.show_message(&message);
+                match result {
+                    Ok(()) => window.show_info(ox_core::i18n::gettext_static(SEARCH_SAVED)),
+                    Err(error) => window.show_message(&error.to_string()),
+                }
             }
         });
     }

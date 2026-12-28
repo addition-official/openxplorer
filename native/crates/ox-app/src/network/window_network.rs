@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! One window's network state: its sign-in prompts, the queue of dialogs
-//! that answers them, and its server discovery.
+//! that answers them, and why discovery could not run, if it could not.
 //!
 //! Ports what `v2.0.0:desktop/winspace.py` creates for each window (`MountPrompts`
 //! over the window's `SessionCredentials`) and the discovery state of
@@ -8,6 +8,7 @@
 //! over the keyring every window shares; closing the window wipes them
 //! (SAFE-011, TAB-050).
 
+use std::cell::RefCell;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -16,7 +17,6 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use ox_core::network::{mount_location, MountPrompts, NetworkError, SessionCredentials, SignInPrompter};
 
-use super::discovery::ServerDiscovery;
 use super::services::NetworkServices;
 use super::sign_in_queue::SignInQueue;
 
@@ -33,8 +33,11 @@ pub(crate) struct WindowNetwork {
     prompts: MountPrompts,
     /// Shows the questions one dialog at a time.
     sign_in: Rc<SignInQueue>,
-    /// Discover servers on the Network page.
-    discovery: Rc<ServerDiscovery>,
+    /// Why the last listing of Network could not discover computers;
+    /// `None` when it could. Network's info bar shows it.
+    discovery_problem: RefCell<Option<String>>,
+    /// Whether the info bar's × hid it until discovery runs again.
+    problem_dismissed: std::cell::Cell<bool>,
     /// Test safety: tests answer mounts themselves, and a test that does
     /// not is refused, so no test mounts a share.
     #[cfg(test)]
@@ -54,7 +57,7 @@ impl std::fmt::Debug for WindowNetwork {
             .debug_struct("WindowNetwork")
             .field("prompts", &self.prompts)
             .field("sign_in", &self.sign_in)
-            .field("discovery", &self.discovery)
+            .field("discovery_problem", &self.discovery_problem)
             .finish_non_exhaustive()
     }
 }
@@ -69,7 +72,8 @@ impl WindowNetwork {
         Self {
             prompts: MountPrompts::new(credentials, prompter),
             sign_in,
-            discovery: Rc::default(),
+            discovery_problem: RefCell::default(),
+            problem_dismissed: std::cell::Cell::new(false),
             #[cfg(test)]
             mount_answer: std::cell::RefCell::new(Some(Rc::new(refuse_test_mount))),
         }
@@ -80,8 +84,12 @@ impl WindowNetwork {
     pub(crate) fn mount(&self, uri: &str) -> Mounting {
         #[cfg(test)]
         if let Some(answer) = self.mount_answer.borrow().as_ref() {
-            let answered = answer();
-            return Box::pin(async move { answered });
+            let answer = Rc::clone(answer);
+            let uri = uri.to_owned();
+            return Box::pin(async move {
+                crate::test_support::held::wait_while_held(&crate::test_support::held::mount_key(&uri)).await;
+                answer()
+            });
         }
         let prompts = self.prompts.clone();
         let uri = uri.to_owned();
@@ -104,16 +112,34 @@ impl WindowNetwork {
         &self.sign_in
     }
 
-    /// The window's server discovery.
-    pub(crate) fn discovery(&self) -> &Rc<ServerDiscovery> {
-        &self.discovery
+    /// What Network's info bar shows: why the last listing could not
+    /// discover computers, unless the bar's × hid it.
+    pub(crate) fn shown_discovery_problem(&self) -> Option<String> {
+        self.discovery_problem().filter(|_| !self.problem_dismissed.get())
+    }
+
+    /// Hides the info bar until discovery runs again.
+    pub(crate) fn dismiss_discovery_problem(&self) {
+        self.problem_dismissed.set(true);
+    }
+
+    /// Why the last listing of Network could not discover computers, or
+    /// `None` when it could.
+    pub(crate) fn discovery_problem(&self) -> Option<String> {
+        self.discovery_problem.borrow().clone()
+    }
+
+    /// Records how the last listing of Network went: `problem` says why
+    /// discovery could not run, or is `None` when it ran.
+    pub(crate) fn set_discovery_problem(&self, problem: Option<String>) {
+        self.problem_dismissed.set(false);
+        self.discovery_problem.replace(problem);
     }
 
     /// The window closes: every open challenge is dismissed and its mount
-    /// aborted, the window's credentials are wiped from memory, and
-    /// discovery stops.
+    /// aborted, and the window's credentials are wiped from memory. A
+    /// listing of Network still running ends with its tab.
     pub(crate) fn close(&self) {
         self.prompts.close();
-        self.discovery.stop();
     }
 }

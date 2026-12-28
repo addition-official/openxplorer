@@ -38,8 +38,10 @@ mod custom_command;
 mod editors;
 mod file_dialog_service;
 mod file_manager_service;
+mod launch_shortcut_service;
 mod mime_backend;
 mod open_with_dialog;
+mod shortcut_backend;
 mod status;
 mod terminal;
 #[cfg(test)]
@@ -53,8 +55,8 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::integration::{
-    BraveIntegration, BravePaths, DefaultApps, FileDialogPaths, FileDialogRegistration, RevealPaths,
-    RevealRegistration, Sandbox, DESKTOP_PORTAL_NAME,
+    BraveIntegration, BravePaths, DefaultApps, FileDialogPaths, FileDialogRegistration, LaunchShortcut,
+    PortalDir, RevealPaths, RevealRegistration, Sandbox, SystemdSession, DESKTOP_PORTAL_NAME,
 };
 
 #[cfg(test)]
@@ -64,16 +66,18 @@ pub(crate) use applications::{
     OpenWithError, PreparedLaunch,
 };
 pub(crate) use brave_dialog::BraveDialog;
-pub(crate) use changes::{IntegrationError, MakeDefaultChoice};
-pub(crate) use editors::{editor_shortcuts_in_background, EditorShortcut};
-pub(crate) use file_dialog_service::FileDialogsStatus;
+pub(crate) use changes::{ChangeOutcome, IntegrationError, MakeDefaultChoice};
+pub(crate) use editors::{editor_shortcuts_in_background, text_editor_for, EditorShortcut};
+pub(crate) use file_dialog_service::{AfterLogin, FileDialogsStatus};
+pub(crate) use launch_shortcut_service::ShortcutStatus;
 pub(crate) use mime_backend::MimeBackend;
 pub(crate) use open_with_dialog::{Launcher, OpenWithDialog, OpenWithSubject};
-pub(crate) use status::{DefaultsReport, IntegrationStatus};
-pub(crate) use terminal::open_terminal;
-pub(crate) use tools::{installed_application, Tool};
+use shortcut_backend::ShortcutBackend;
+pub(crate) use status::{DefaultPromptStatus, DefaultsReport, IntegrationStatus};
+pub(crate) use terminal::{open_terminal, terminal_icon};
+pub(crate) use tools::{installed_application, system_information, Tool};
 pub(crate) use type_associations::{
-    change_type, is_protected, other_applications, type_applications, TypeApplication, TypeChange,
+    change_type, other_applications, type_applications, TypeApplication, TypeChange,
 };
 
 /// Emitted when something the Settings status shows may have changed: the
@@ -98,18 +102,27 @@ pub(crate) struct IntegrationFolders {
     pub(crate) portal_system_dirs: Vec<PathBuf>,
     /// The current desktops, lowercase.
     pub(crate) desktops: Vec<String>,
+    /// Where the one folder the desktop portal may be told to read comes
+    /// from: its service's environment, or none in tests.
+    pub(crate) portal_dir: PortalDir,
+    /// Whether the desktop session is started by the systemd user
+    /// manager: asked of it, or started so in tests.
+    pub(crate) systemd_session: SystemdSession,
 }
 
 impl IntegrationFolders {
     /// The current user's folders, with the records in `settings`.
     pub(crate) fn for_user(settings: &Path) -> Self {
+        let portal = FileDialogPaths::for_user(settings);
         Self {
             settings: settings.to_owned(),
             config_home: glib::user_config_dir(),
             data_home: glib::user_data_dir(),
             home: glib::home_dir(),
-            portal_system_dirs: FileDialogPaths::for_user(settings).system_dirs,
-            desktops: FileDialogPaths::for_user(settings).desktops,
+            portal_system_dirs: portal.system_dirs,
+            desktops: portal.desktops,
+            portal_dir: portal.portal_dir,
+            systemd_session: portal.systemd_session,
         }
     }
 
@@ -124,6 +137,8 @@ impl IntegrationFolders {
             home: root.to_owned(),
             portal_system_dirs: vec![root.join("system")],
             desktops: vec!["kde".to_owned()],
+            portal_dir: PortalDir::Fixed(None),
+            systemd_session: SystemdSession::Known(true),
         }
     }
 }
@@ -141,6 +156,8 @@ struct Services {
     brave: BraveIntegration,
     /// The opt-in that sends Open and Save dialogs to the app.
     file_dialogs: FileDialogRegistration,
+    /// The opt-in that makes Super+E open the app on KDE Plasma.
+    launch_shortcut: LaunchShortcut<ShortcutBackend>,
     /// The settings folder, which keeps the records and backups.
     settings_directory: PathBuf,
     /// The bus name of the desktop portal that starts the Flatpak at login.
@@ -266,8 +283,17 @@ impl DesktopIntegration {
                     config_home: folders.config_home.clone(),
                     system_dirs: folders.portal_system_dirs.clone(),
                     desktops: folders.desktops.clone(),
+                    portal_dir: folders.portal_dir.clone(),
+                    systemd_session: folders.systemd_session,
                 },
                 crate::config::APP_ID,
+                sandbox,
+            ),
+            launch_shortcut: LaunchShortcut::new(
+                ShortcutBackend::session(),
+                &folders.settings,
+                &format!("{}.desktop", crate::config::APP_ID),
+                folders.desktops.clone(),
                 sandbox,
             ),
             settings_directory: folders.settings.clone(),
@@ -280,6 +306,16 @@ impl DesktopIntegration {
             .set(services)
             .expect("a new DesktopIntegration has no services yet");
         integration
+    }
+
+    /// The shortcuts the integration reads and changes, for tests.
+    #[cfg(test)]
+    pub(crate) fn shortcut_table(&self) -> shortcut_backend::ShortcutTable {
+        self.services()
+            .launch_shortcut
+            .shortcuts()
+            .table()
+            .expect("tests use shortcuts in memory")
     }
 
     fn services(&self) -> &Services {

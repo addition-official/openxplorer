@@ -49,13 +49,19 @@ pub enum RootOrigin {
     /// It was added because the folder is pinned to Quick access
     /// (SRCH-040); the folder list shows it with a "Pinned" tag.
     Pin,
+    /// It was added because the folder is opened often, while the
+    /// experimental "Index frequently opened folders" is on; the folder
+    /// list shows it with a "Frequent" tag.
+    Frequent,
 }
 
 impl RootOrigin {
-    /// The origin the `pin_added` column records.
-    pub(crate) fn from_stored(pin_added: bool) -> Self {
+    /// The origin the `pin_added` and `frequent_added` columns record.
+    pub(crate) fn from_stored(pin_added: bool, frequent_added: bool) -> Self {
         if pin_added {
             Self::Pin
+        } else if frequent_added {
+            Self::Frequent
         } else {
             Self::User
         }
@@ -107,6 +113,20 @@ impl RootStatus {
         }
     }
 
+    /// The status as the settings show it, in the interface's language.
+    /// [`RootStatus::as_str`] is the stored word, which never changes.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NotIndexed => crate::i18n::pgettext_static("index status", "Not indexed"),
+            Self::Queued => crate::i18n::pgettext_static("index status", "Queued"),
+            Self::Indexing => crate::i18n::pgettext_static("index status", "Indexing"),
+            Self::Ready => crate::i18n::pgettext_static("index status", "Ready"),
+            Self::Incomplete => crate::i18n::pgettext_static("index status", "Incomplete / offline"),
+            Self::Interrupted => crate::i18n::pgettext_static("index status", "Interrupted"),
+            Self::Disabled => crate::i18n::pgettext_static("index status", "Disabled"),
+        }
+    }
+
     /// The status a stored word names. A word neither app writes reads as
     /// [`RootStatus::NotIndexed`], which a refresh replaces.
     pub(crate) fn from_stored(word: &str) -> Self {
@@ -154,6 +174,21 @@ impl UpdateMode {
             Self::IncrementalNetworkChecks => "Incremental network checks (not push)",
             Self::Paused => "Paused",
             Self::OfflineChecks => "Offline / incomplete checks",
+        }
+    }
+
+    /// The mode as the settings show it, in the interface's language.
+    /// [`UpdateMode::as_str`] is the stored word, which never changes.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NotWatching => crate::i18n::gettext_static("Not watching"),
+            Self::LiveLocalEvents => crate::i18n::gettext_static("Live local events"),
+            Self::LiveWithTimedFallback => crate::i18n::gettext_static("Live + timed fallback"),
+            Self::IncrementalNetworkChecks => {
+                crate::i18n::gettext_static("Incremental network checks (not push)")
+            }
+            Self::Paused => crate::i18n::gettext_static("Paused"),
+            Self::OfflineChecks => crate::i18n::gettext_static("Offline / incomplete checks"),
         }
     }
 
@@ -259,7 +294,7 @@ impl IndexRoot {
             watch_error: non_empty(row.get("watch_error")?),
             last_event: whole_seconds(row.get("last_event")?),
             entry_count: stored_count(row, "entry_count")?,
-            origin: RootOrigin::from_stored(row.get("pin_added")?),
+            origin: RootOrigin::from_stored(row.get("pin_added")?, row.get("frequent_added")?),
         })
     }
 }
@@ -289,6 +324,8 @@ impl SearchEngine {
 /// never file contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CacheStatus {
+    /// Durable content revision, including changes made by other processes.
+    pub contents_revision: u64,
     /// Every root, enabled or not, by label.
     pub roots: Vec<IndexRoot>,
     /// Entries cached for the enabled roots.

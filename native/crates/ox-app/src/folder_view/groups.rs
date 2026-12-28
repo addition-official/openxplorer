@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Groups of the listing by its sort key: "Show in groups" (VIEW-022).
+//! Groups of the listing (VIEW-022): by a key of their own, as Windows
+//! Explorer's Group by, or by the sort key, as Dolphin's "Show in groups".
 //!
-//! Ports the group roles of Dolphin's `KFileItemModel::groups()`
+//! A [`Grouping`] says which. Grouped by a key of its own, the listing is
+//! sorted by its sort key within each group, so a folder grouped by date
+//! modified can list each period by name. Names then fall in Explorer's
+//! letter ranges and dates in its calendar periods, down to "A long time
+//! ago" ([`ox_core::grouping`]); types and sizes in the groups below, in a
+//! fixed order (dates newest first, the rest ascending).
+//!
+//! By the sort key, it ports the group roles of Dolphin's `KFileItemModel::groups()`
 //! (`nameRoleGroups`, `sizeRoleGroups`, `timeRoleGroups`, `permissionRoleGroups`
 //! and the generic role groups): a name groups by its first letter, a size by
 //! Windows Explorer's size buckets, a date by period ("Today", "Yesterday",
@@ -9,13 +17,18 @@
 //! A [`Group`] orders the groups the way the key sorts its items, so the
 //! folder model can sort by group first ([`super::model`]).
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use gtk::glib;
 use ox_core::i18n::{gettext, gettext_static};
 
+use ox_core::grouping::{Calendar, DateRanges, GroupBy, NameGroup};
+
 use crate::folder_view::item::FileItem;
-use crate::folder_view::sort_roles::{extension, SortBy, SortRole};
+use crate::folder_view::sort_roles::{accessed_date, extension, photo_date, SortBy, SortRole, SortState};
 use crate::folder_view::sorting::{SortColumn, SortKey};
 use crate::i18n::message_id;
 
@@ -82,15 +95,10 @@ impl GroupClock {
         })
     }
 
-    /// The clock of the present moment.
-    pub(crate) fn now() -> Option<Self> {
-        Self::at(&glib::DateTime::now_local().ok()?)
-    }
-
     /// The period of `seconds`: its title and the rank that orders the
     /// periods oldest first.
-    fn period(&self, seconds: Option<u64>) -> Group {
-        let Some(time) = seconds.and_then(|seconds| i64::try_from(seconds).ok()) else {
+    fn period(&self, seconds: Option<i64>) -> Group {
+        let Some(time) = seconds else {
             return Group::numbered(&gettext("Unknown date"), i64::MIN);
         };
         let periods = [
@@ -106,24 +114,165 @@ impl GroupClock {
         if let Some((start, title)) = periods.into_iter().find(|(start, _)| time >= *start) {
             return Group::numbered(title, start);
         }
-        let year = glib::DateTime::from_unix_local(time).map_or(0, |date| date.year());
+        let year = ox_core::format::from_unix_local(time).map_or(0, |date| date.year());
         Group::numbered(&year.to_string(), i64::from(year) - i64::from(i32::MAX))
     }
 }
 
+/// What the listing is grouped by, and the sort it is grouped within.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Grouping {
+    /// The key; never [`GroupBy::None`].
+    pub by: GroupBy,
+    /// The sort; the groups follow it with [`GroupBy::SortKey`].
+    pub sort: SortState,
+}
+
+impl Grouping {
+    /// The grouping by `by` within `sort`; `None` for no groups.
+    pub(crate) fn of(by: GroupBy, sort: SortState) -> Option<Self> {
+        by.is_grouped().then_some(Self { by, sort })
+    }
+}
+
+/// Everything grouping by date depends on, worked out once when the
+/// listing is grouped: the sort key's periods and Explorer's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GroupClocks {
+    /// The periods of [`GroupBy::SortKey`].
+    pub clock: GroupClock,
+    /// Explorer's periods of [`GroupBy::Modified`] and [`GroupBy::Created`].
+    pub dates: DateRanges,
+}
+
+impl GroupClocks {
+    /// The clocks of the present moment.
+    pub(crate) fn now() -> Option<Self> {
+        let now = local_now()?;
+        let today = ox_core::grouping::CivilDate::new(
+            now.year(),
+            u32::try_from(now.month()).ok()?,
+            u32::try_from(now.day_of_month()).ok()?,
+        )?;
+        let calendar = Calendar {
+            today,
+            ..Calendar::now()?
+        };
+        Some(Self {
+            clock: GroupClock::at(&now)?,
+            dates: calendar.date_ranges(),
+        })
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The time tests pretend it is, `None` for the real time.
+    static TEST_NOW: std::cell::RefCell<Option<glib::DateTime>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes the groups count from `now` instead of the real time, or from the
+/// real time again with `None`, for tests.
+#[cfg(test)]
+pub(crate) fn set_clock_for_tests(now: Option<glib::DateTime>) {
+    TEST_NOW.with(|shown| shown.replace(now));
+}
+
+/// The local time the groups count from, and the details view's relative
+/// dates ("Today at …") with them.
+pub(crate) fn local_now() -> Option<glib::DateTime> {
+    #[cfg(test)]
+    if let Some(now) = TEST_NOW.with(|shown| shown.borrow().clone()) {
+        return Some(now);
+    }
+    ox_core::format::now_local().ok()
+}
+
+/// The group `item` falls in under `grouping`, kept with the item while
+/// the grouping and the clocks stay the same.
+pub(crate) fn group_in(grouping: Grouping, item: &FileItem, clocks: &GroupClocks) -> Rc<Group> {
+    item.group_in(grouping, clocks, || work_out_group(grouping, item, clocks))
+}
+
+/// The group of `item` under `grouping`, worked out anew.
+fn work_out_group(grouping: Grouping, item: &FileItem, clocks: &GroupClocks) -> Group {
+    #[cfg(test)]
+    GROUPS_WORKED_OUT.with(|count| count.set(count.get() + 1));
+    let entry = item.entry();
+    let period = |time: Option<i64>| {
+        let group = clocks.dates.group_of_time(time);
+        Group::numbered(gettext_static(group.label()), group as i64)
+    };
+    match grouping.by {
+        GroupBy::None | GroupBy::SortKey => group_of(grouping.sort.by, item, &clocks.clock),
+        // Files have no free space, file system or fullness: only This
+        // PC groups by them (`window/this_pc_views.rs`).
+        GroupBy::Name | GroupBy::FreeSpace | GroupBy::FileSystem | GroupBy::PercentFull => {
+            let group = NameGroup::of(&entry.name);
+            Group::numbered(gettext_static(group.label()), group as i64)
+        }
+        GroupBy::Modified => period(entry.modified),
+        GroupBy::Created => period(entry.meta.created),
+        GroupBy::Type => Group::texted(&entry.type_label, 1),
+        GroupBy::Size => size_group(item),
+    }
+}
+
+/// Orders the groups of two items under `grouping`: the sort key's as its
+/// sort runs, Explorer's in their own order.
+pub(crate) fn compare_groups(grouping: Grouping, a: &Group, b: &Group) -> Ordering {
+    let order = a.compare(b);
+    match (grouping.by, grouping.sort.direction) {
+        (GroupBy::None | GroupBy::SortKey, crate::folder_view::sorting::SortDirection::Descending) => {
+            order.reverse()
+        }
+        _ => order,
+    }
+}
+
+/// A group's title and its natural-order key, shared by every item of the
+/// group: a folder has few groups and many items.
+#[derive(Debug, Clone)]
+struct KnownTitle(Rc<str>, Rc<SortKey>);
+
+/// How many titles are kept to be shared.
+const MOST_TITLES: usize = 1024;
+
+thread_local! {
+    static TITLES: RefCell<HashMap<Rc<str>, KnownTitle>> = RefCell::default();
+}
+
+impl KnownTitle {
+    /// The one kept for `title`, worked out the first time.
+    fn of(title: &str) -> Self {
+        TITLES.with_borrow_mut(|titles| {
+            if let Some(known) = titles.get(title) {
+                return known.clone();
+            }
+            if titles.len() >= MOST_TITLES {
+                titles.clear();
+            }
+            let shared: Rc<str> = title.into();
+            let known = Self(Rc::clone(&shared), Rc::new(SortKey::new(title)));
+            titles.insert(shared, known.clone());
+            known
+        })
+    }
+}
+
 /// One group of the listing: its title, and its rank among the groups.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Group {
     /// What the group's header says.
-    pub title: String,
+    pub title: Rc<str>,
     rank: i64,
-    text: Option<SortKey>,
+    text: Option<Rc<SortKey>>,
 }
 
 impl Group {
     fn numbered(title: &str, rank: i64) -> Self {
         Self {
-            title: title.to_owned(),
+            title: KnownTitle::of(title).0,
             rank,
             text: None,
         }
@@ -132,10 +281,11 @@ impl Group {
     /// A group of `text`, ordered by it in natural order after the groups
     /// ranked below `rank`.
     fn texted(title: &str, rank: i64) -> Self {
+        let KnownTitle(title, key) = KnownTitle::of(title);
         Self {
-            title: title.to_owned(),
+            title,
             rank,
-            text: Some(SortKey::new(title)),
+            text: Some(key),
         }
     }
 
@@ -157,7 +307,11 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
         None => Group::numbered(missing, 0),
     };
     match by {
-        SortBy::Column(SortColumn::Name) => name_group(item),
+        // Files have no free space; This PC groups its drives itself.
+        SortBy::Column(SortColumn::Name)
+        | SortBy::Role(
+            SortRole::FreeSpace | SortRole::FileSystem | SortRole::PercentFull | SortRole::NetworkLocation,
+        ) => name_group(item),
         SortBy::Column(SortColumn::Size) => size_group(item),
         SortBy::Column(SortColumn::Modified) => clock.period(entry.modified),
         SortBy::Column(SortColumn::Type) => Group::texted(&entry.type_label, 1),
@@ -168,8 +322,23 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
         SortBy::Column(SortColumn::Extension) => group_of(SortBy::Role(SortRole::Extension), item, clock),
         SortBy::Column(SortColumn::Owner) => group_of(SortBy::Role(SortRole::Owner), item, clock),
         SortBy::Column(SortColumn::Permissions) => group_of(SortBy::Role(SortRole::Permissions), item, clock),
+        SortBy::Column(SortColumn::GitStatus) => match item.git_status() {
+            Some(status) => Group::texted(
+                crate::folder_view::details::column_text::git_status_text(status),
+                1,
+            ),
+            None => Group::numbered(&gettext("Unchanged"), 0),
+        },
+        SortBy::Column(SortColumn::Tags) => {
+            let colours = entry.meta.colour_tags.unwrap_or_default().labels();
+            text_or(
+                Some(colours.as_str()).filter(|text| !text.is_empty()),
+                &gettext("No tags"),
+            )
+        }
         SortBy::Role(SortRole::Created) => clock.period(entry.meta.created),
-        SortBy::Role(SortRole::Accessed) => clock.period(entry.meta.accessed),
+        SortBy::Role(SortRole::Accessed) => clock.period(accessed_date(entry)),
+        SortBy::Role(SortRole::Taken) => clock.period(photo_date(entry)),
         SortBy::Role(SortRole::Extension) => {
             let extension = extension(&entry.name, entry.is_dir).map(str::to_uppercase);
             text_or(extension.as_deref(), &gettext("No extension"))
@@ -210,18 +379,30 @@ fn size_group(item: &FileItem) -> Group {
     if item.entry().is_dir && item.folder_size().is_none() {
         return Group::numbered(&gettext("Folders"), -1);
     }
-    let size = item.sort_size();
+    let (title, rank) = size_bucket(item.sort_size());
+    Group::numbered(&title, rank)
+}
+
+/// The size group `size` bytes fall in, as Windows Explorer groups sizes:
+/// its title and its place among the groups, smallest first.
+pub(crate) fn size_bucket(size: u64) -> (String, i64) {
     if size == 0 {
-        return Group::numbered(&gettext("Empty (0 KB)"), 0);
+        return (gettext("Empty (0 KB)"), 0);
     }
     let bucket = SIZE_GROUPS
         .iter()
         .position(|(_, below)| size < *below)
         .unwrap_or(SIZE_GROUPS.len() - 1);
-    Group::numbered(
-        &gettext(SIZE_GROUPS[bucket].0),
+    (
+        gettext(SIZE_GROUPS[bucket].0),
         i64::try_from(bucket).unwrap_or(0) + 1,
     )
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many groups [`work_out_group`] worked out, for tests.
+    static GROUPS_WORKED_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -229,9 +410,48 @@ mod tests {
     use super::*;
     use crate::test_support::file_entry;
 
+    /// Grouping sorts the items into their groups, comparing each item
+    /// with many others; its group is worked out once, not once per
+    /// comparison, and again only when the grouping changes.
+    ///
+    /// parity: PERF-004
+    #[gtk::test]
+    fn each_items_group_is_worked_out_once_per_grouping() {
+        let worked_out = || GROUPS_WORKED_OUT.with(std::cell::Cell::get);
+        let items: Vec<FileItem> = (0..2000)
+            .map(|number| {
+                FileItem::new(file_entry(&format!(
+                    "{number}.{}",
+                    ["txt", "png", "pdf"][number % 3]
+                )))
+            })
+            .collect();
+        let sort = SortState {
+            by: SortBy::Column(SortColumn::Name),
+            direction: crate::folder_view::sorting::SortDirection::Ascending,
+        };
+        let by_type = Grouping::of(GroupBy::Type, sort).expect("grouped");
+        let clocks = GroupClocks::now().expect("a clock");
+        let before = worked_out();
+        let mut sorted = items.clone();
+        sorted.sort_by(|a, b| {
+            compare_groups(
+                by_type,
+                &group_in(by_type, a, &clocks),
+                &group_in(by_type, b, &clocks),
+            )
+        });
+        assert_eq!(worked_out() - before, 2000, "once per item");
+        assert_eq!(group_in(by_type, &sorted[0], &clocks).title.as_ref(), "PDF File");
+
+        let by_name = Grouping::of(GroupBy::Name, sort).expect("grouped");
+        let _ = group_in(by_name, &items[0], &clocks);
+        assert_eq!(worked_out() - before, 2001, "another grouping works it out again");
+    }
+
     fn modified_at(seconds: i64) -> FileItem {
         let mut entry = file_entry("a.txt");
-        entry.modified = u64::try_from(seconds).ok();
+        entry.modified = Some(seconds);
         FileItem::new(entry)
     }
 
@@ -245,7 +465,11 @@ mod tests {
         let now = glib::DateTime::new(&utc, 2026, 9, 30, 15, 0, 0.0).expect("a date");
         let clock = GroupClock::at(&now).expect("a clock");
         let by_name = SortBy::Column(SortColumn::Name);
-        let group = |name: &str| group_of(by_name, &FileItem::new(file_entry(name)), &clock).title;
+        let group = |name: &str| {
+            group_of(by_name, &FileItem::new(file_entry(name)), &clock)
+                .title
+                .to_string()
+        };
         assert_eq!(
             [group("apple"), group("Égal"), group("7 days"), group("_x")],
             ["A", "É", "0 – 9", "#"]
@@ -254,12 +478,12 @@ mod tests {
         let mut big = file_entry("big.iso");
         big.size = Some(2 * 1024 * 1024 * 1024);
         let big = group_of(SortBy::Column(SortColumn::Size), &FileItem::new(big), &clock);
-        assert_eq!(big.title, "Huge (1 – 4 GB)");
+        assert_eq!(big.title.as_ref(), "Huge (1 – 4 GB)");
 
         let by_date = SortBy::Column(SortColumn::Modified);
         let today = now.to_unix();
         let titles: Vec<String> = [today - 3600, today - DAY, today - 100 * DAY, today - 400 * DAY]
-            .map(|time| group_of(by_date, &modified_at(time), &clock).title)
+            .map(|time| group_of(by_date, &modified_at(time), &clock).title.to_string())
             .into();
         assert_eq!(titles, ["Today", "Yesterday", "Earlier this year", "2025"]);
         let older = group_of(by_date, &modified_at(today - 400 * DAY), &clock);
@@ -278,7 +502,7 @@ mod tests {
             let clock = GroupClock::at(&now).expect("calendar boundaries");
             let late = glib::DateTime::new(&zone, 2026, month, day, 23, 30, 0.0).expect("late today");
             let tomorrow = late.add_days(1).expect("tomorrow");
-            let group = |date: &glib::DateTime| clock.period(u64::try_from(date.to_unix()).ok()).title;
+            let group = |date: &glib::DateTime| clock.period(Some(date.to_unix())).title.to_string();
             assert_eq!(group(&late), "Today");
             assert_eq!(group(&tomorrow), "In the future");
         }

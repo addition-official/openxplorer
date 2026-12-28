@@ -24,8 +24,9 @@ use crate::icons::{self, Icon};
 use super::widget_tree::remove_children;
 use super::window_action::WindowAction;
 
-/// The edge of a caption glyph: thin 12-pixel lines, as index.html draws them.
-const GLYPH_SIZE: i32 = 12;
+/// The square of a caption glyph: 15 pixels, so the app's own glyphs ink
+/// 10 pixels, as Windows 11's caption buttons do (measured at 1x).
+const GLYPH_SIZE: i32 = 15;
 
 /// One caption button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +47,7 @@ pub(crate) enum CaptionSide {
     /// before the colon.
     #[default]
     Start,
-    /// The end, after the open-windows button: the part after the colon.
+    /// The end, after the empty drag area: the part after the colon.
     End,
 }
 
@@ -110,8 +111,8 @@ impl Caption {
         match (self, state) {
             (Caption::Minimize, _) => ox_core::i18n::gettext_static("Minimize"),
             (Caption::Maximize, WindowState::Normal) => ox_core::i18n::gettext_static("Maximize"),
-            (Caption::Maximize, WindowState::Maximized) => ox_core::i18n::gettext_static("Restore"),
-            (Caption::Close, _) => ox_core::i18n::gettext_static("Close window"),
+            (Caption::Maximize, WindowState::Maximized) => ox_core::i18n::gettext_static("Restore Down"),
+            (Caption::Close, _) => ox_core::i18n::gettext_static("Close"),
         }
     }
 
@@ -367,6 +368,14 @@ mod tests {
         assert_eq!(Caption::Maximize.glyph(normal), Icon::Maximize);
         assert_eq!(Caption::Maximize.tooltip(normal), "Maximize");
         assert_eq!(Caption::Maximize.glyph(maximized), Icon::SquareMultiple);
-        assert_eq!(Caption::Maximize.tooltip(maximized), "Restore");
+        assert_eq!(Caption::Maximize.tooltip(maximized), "Restore Down");
+    }
+
+    /// The caption buttons are named as Windows 11 names them.
+    #[test]
+    fn the_caption_buttons_take_windows_names() {
+        let normal = WindowState::Normal;
+        assert_eq!(Caption::Minimize.tooltip(normal), "Minimize");
+        assert_eq!(Caption::Close.tooltip(normal), "Close");
     }
 }

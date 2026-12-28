@@ -19,7 +19,7 @@ impl SearchHit {
     /// icon, is left unknown, as for a backend that does not report them;
     /// the views then pick the icon by name.
     pub fn into_entry(self) -> Entry {
-        Entry {
+        let mut entry = Entry {
             uri: self.uri,
             name: self.name,
             kind: self.kind,
@@ -30,7 +30,7 @@ impl SearchHit {
             size: self.size,
             type_label: self.type_label,
             content_type: None,
-            modified: self.modified,
+            modified: self.modified.and_then(|seconds| i64::try_from(seconds).ok()),
             is_hidden: self.is_hidden,
             is_symlink: false,
             trash_orig_path: None,
@@ -41,7 +41,10 @@ impl SearchHit {
             can_write: None,
             serialized_icon: None,
             meta: Box::default(),
-        }
+        };
+        // Read with the hit, on the search's thread.
+        entry.meta.colour_tags = self.colour_tags;
+        entry
     }
 }
 

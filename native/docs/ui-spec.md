@@ -46,13 +46,13 @@ and does not "improve" them away.
 
 | Area | Keep |
 |---|---|
-| Layout order | Tab strip in the title bar → navigation row (Back, Forward, Up, Refresh, breadcrumb address, search) → command bar (New ▾ │ Cut, Copy, Paste, Rename, Share, Delete │ Sort ▾, View ▾, More ··· ⟶ Appearance, Settings, Details) → sidebar │ content │ details pane → status bar. |
-| Band heights | Title bar 42 (no border), navigation row 62, command bar 55, column header 38, status bar 30 (each of these four includes its 1 px border); row pitch 38. |
+| Layout order | Tab strip in the title bar → navigation row (Back, Forward, Up, Refresh, breadcrumb address, search) → command bar (New ▾ │ Cut, Copy, Paste, Rename, Share, Delete │ Sort ▾, View ▾, More ··· ⟶ Details) → sidebar │ content │ details pane → status bar. |
+| Band heights | Title bar 42 (no border), navigation row 48, command bar 48, column header 32, status bar 30 (each of these four includes its 1 px border); row pitch 32. Windows 11's density (owner decision 2026-11-06, which replaced the identity's navigation row 62, command bar 55, column header 38 and row pitch 38, so about 22 rows fit a 900 px window instead of 17). |
 | Widths | Tab 215, sidebar 210 plus a 6 px resizer, details pane 262, search 235, caption buttons 46. |
-| Palette character | Blue-grey tab strip (`#eff1f4` / `#191919`) standing in for Mica Alt; the active tab merges into a light chrome band; white (or `#202020`) content; soft blue selection `#e8f1fb` / `#263c50` with a faint blue edge. |
+| Palette character | Neutral tab strip (`#f3f3f3` / `#202020`), a flat stand-in for Mica Alt; the active tab merges into a light chrome band; white (or `#202020`) content; soft blue selection `#e8f1fb` / `#263c50` with a faint blue edge. |
 | Artwork | The project's own colour art (`folderIcon`, `appendFolderArt`, `zipFolderIcon`, `fileIcon`, `networkIcon` in `app.js`) and its own stroke glyphs (the `paths` table). Folder art: `#d99a22` back, `#ffce56` / `#f7bd40` front, `#fff0bd` paper. Network pipe: `#23873f` with `#62cf7c` / `#35a854` highlights. |
-| Sizes | Row icons 21, sidebar icons 19, tiles 56, details preview 83. |
-| Behaviour you can see | Breakpoints at 1190 / 960 / 680 px, text sizes 80–200 %, the classic (Windows 10, default) or Windows 11 context menu, the amber snapshot-tab marker, type-to-select feedback in the status bar, drag-to-pin highlighting, reduced-motion support. |
+| Sizes | Row icons 16, sidebar icons 16, Large icons tiles 96, details preview 83. Windows 11's icon sizes (owner decision 2026-11-06; before it 21, 19 and 56). |
+| Behaviour you can see | Breakpoints at 1190 / 960 / 680 px, text sizes 80–200 %, the Windows 11 (default) or classic Windows 10 context menu, the amber snapshot-tab marker, type-to-select feedback in the status bar, drag-to-pin highlighting, reduced-motion support. |
 
 ### 1.2 What "true to spec" means
 
@@ -60,9 +60,95 @@ and does not "improve" them away.
    has, converge on it when the change is *safe*. Queue *visible* changes for
    sign-off in the order given in §5.
 2. Never remove an element or behaviour to match Windows. Rule 1 ("only gain
-   functionality") outranks rule 3.
+   functionality") outranks rule 3. Instead, every difference from Windows 11
+   File Explorer, a gain or a feature Windows lacks included, is a setting
+   whose Windows value is a line of `WINDOWS_SETTINGS`
+   (`native/crates/ox-core/src/settings/windows_mode.rs`); for a feature
+   Windows lacks, that value is off or hidden. Settings → General → Pure
+   Windows mode sets every registered setting
+   to its Windows value at once; it reads Custom while one of them differs,
+   and turned off it puts the earlier values back. Once every difference is
+   registered (the backlog lists those that are not yet), the mode is 1:1
+   with Windows. §1.1's identity and each setting's default stay the app's own
+   choice, and the switch is off by default. A difference with no Windows
+   value to turn to, because Linux cannot do what Windows does, the thing is
+   Windows-proprietary (rule 5), or the owner has decided against it for
+   safety, is listed here with why:
+   - No Segoe fonts, Segoe Fluent Icons or Explorer artwork ship (rule 5,
+     §7): the font stack falls back to Noto Sans where Segoe UI is not
+     installed, icons are the bundled Fluent files, and folder and file art
+     is the project's own. The navigation pane's places take Fluent's colour
+     icons, and the project's own colour icons in their style for Desktop,
+     Downloads, Music and Network, which Fluent has no colour design of,
+     in place of Explorer's shell icons (issue #526).
+   - Running programs and scripts (`askToRunPrograms`) is not set: Windows
+     runs a program or script on a double-click, which OpenXplorer does not do
+     by default for safety, so Pure Windows mode leaves the setting as the user
+     chose it (the owner's decision, 2026-12-01). A binary or AppImage asks
+     "Run this program?" whatever the setting, and never runs without Run.
+   - Disc images (`.iso`) open as a read-only folder in the tab while "Open
+     archives as folders" (`browseArchives`) is on, which is also its Windows
+     value, as RAR, 7z and TAR do. Windows mounts an ISO as a drive on a
+     double-click; Linux mounts one only through a disk-image tool that may
+     be missing and asks for udisks or privileges, so "Mount disk image"
+     stays in the right-click menu beside "Extract all…" instead (the
+     director's WS5 archive-read decision, 2026-12-08).
+   - Changing an archive in place (ARC-030) is not a setting: Windows 11
+     adds, renames, removes and makes folders in a ZIP opened like a folder,
+     and OpenXplorer does the same for TAR (plain, gzip, bzip2, XZ) and 7z
+     archives too, in Pure Windows mode as well, as a common-sense extension
+     of what Windows does for ZIP (the owner's decision, 2026-12-08). RAR,
+     ISO and `.tar.zst` archives, and archives on shares and devices, stay
+     read-only. Every change writes the archive again under a private
+     staging name and replaces it in one rename, and Delete always asks
+     first, as nothing removed from an archive goes to the Recycle Bin.
+   - Copying a folder's small files several at a time is not a setting: it
+     stays on in Pure Windows mode as a quality-of-life gain that changes
+     nothing a person sees but the time a copy takes (the owner's decision,
+     2026-12-08). Only between local solid-state drives or memory, and only
+     for a folder holding at least 8 regular files of 1 MiB or less (2, once
+     the copy has met such a folder), up to 4 files are copied at once; spinning, unknown, network and device storage
+     copy one file at a time as before. The copy, its questions, its
+     progress and its result are those of a copy made one file at a time
+     (`native/crates/ox-core/src/transfer/parallel.rs`).
+   - Resuming an interrupted copy stays on in Pure Windows mode, with no
+     setting (the owner's decision, 2026-12-08, quality of life): Windows
+     forgets a copy or move that stopped with the app, but OpenXplorer keeps
+     a transfer journal while one runs (`transfer::journal`), which changes
+     nothing while it runs. After a crash, the first window's "Unfinished
+     file operation" question offers Resume, Discard staging and Later.
+     After a move, whose staging may hold the only copy of an item, Discard
+     staging is unavailable; Inspect folder opens the destination instead,
+     and Forget forgets the move, leaving every source and staging folder
+     where it is. Resume leaves out the items that ended and
+     continues a local file of 16 MiB or more from its last checkpoint only
+     while the original and the partial copy still match; elsewhere it copies
+     the interrupted file again whole.
+   - Space opens a quick preview (`spaceQuickPreview`, Settings → Files &
+     folders → Previews and thumbnails → "Press Space to quick-preview
+     files") and stays on in Pure Windows mode: Windows 11 File Explorer has
+     no quick preview and its Space only selects, but the owner keeps this
+     everyday convenience there (the owner's decision, 2026-12-08). Space
+     still types into an active type-to-select prefix and Ctrl+Space still
+     toggles the selection, so nothing Windows does with Space is lost; the
+     row turns it off.
+   - Pictures inside an archive opened like a folder show their thumbnails
+     and their previews in the Details pane, the Preview pane and the quick
+     preview, in Pure Windows mode as well: Windows shows only type icons
+     there, but the owner expects a picture to look the same inside a ZIP
+     (the owner's request, 2026-12-28, quality of life). Settings' preview
+     options apply as in any folder. A picture is unpacked into memory only,
+     never into the shared thumbnail cache; an encrypted one keeps its icon,
+     and so do the views' icons in a 7z, a RAR or a compressed TAR, which may
+     have to be unpacked from its start for each picture.
+   - The divider under the details pane's preview (`detailsPreviewHeight`,
+     §4.8) stays in Pure Windows mode: Windows' pane has none, but the owner
+     treats a preview the user can make taller or shorter as common-sense
+     quality of life, not a difference to switch off (the owner's decision,
+     2026-12-08). Until it is moved the preview is as tall as Windows' is.
 3. Where Windows gives no value, keep the current one. Do not invent a
-   Windows-looking number.
+   Windows-looking number. This is about values such as sizes and colours,
+   not about features Windows lacks (rule 2).
 4. New UI such as Dolphin-parity features uses the 4 px grid (§3.5), the
    WinUI state colours (§3.1) and the type ramp (§3.2).
 5. Nothing Windows-proprietary is shipped: no Segoe fonts, no Segoe Fluent
@@ -123,6 +209,16 @@ A citation such as `CT#L243` means the base URL, then the path below, then `#L24
 | FSI | https://github.com/microsoft/fluentui-system-icons (licence: MIT) |
 | GTK-NEWS | https://gitlab.gnome.org/GNOME/gtk/-/blob/main/NEWS |
 | GTK-CSS | https://docs.gtk.org/gtk4/css-properties.html |
+| B8-COPY | Building Windows 8 blog, "Improving our file management basics: copy, move, rename, and delete" (2011), archived at https://learn.microsoft.com/en-us/archive/blogs/b8/improving-our-file-management-basics-copy-move-rename-and-delete, with the Windows team's replies under it |
+| UX-PROG | Windows UX guidance, "Progress Bars": https://learn.microsoft.com/en-us/windows/win32/uxguide/progress-bars (written for Windows 7) |
+| SH-ACT | `SPACTION` in `shobjidl_core.h`: https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/ne-shobjidl_core-spaction |
+| W10-CMN | ContextMenuNormalizer, https://github.com/krlvm/ContextMenuNormalizer at `bae00357aca57447dcfa1efd04d2c5f42d60b0d7`: `.screenshots/before.png`, a Windows 10 21H2 (build 19044.1387) desktop menu and its View submenu at 125 % in light mode, measured here (2026-12-14); and `ContextMenuNormalizer/ContextMenuNormalizer.cpp`, the colours it finds in Windows 10's menu theme bitmaps and replaces: the immersive light menu's hot row `255,255,255` since 1903 (lines 104–110), its separator `145,145,145` (96–102), the dark menus' separators and DarkMode::Menu's POPUPBORDERS `128,128,128` (118–140). Third-party readout, not a Microsoft document. |
+| W10-WA | Winaero, "Get the Preview context menu item for Photo Viewer in Windows 10" (2015): https://winaero.com/blog/wp-content/uploads/2015/08/Photo-Viewer-Context-Menu-WIndows-10-02.png, Windows 10 1507 File Explorer's menu on a picture at 100 %, measured here (2026-12-14). Its light colours are 1507's (white fill, `#e5e5e5` hot row, `#d7d7d7` separators), which 1903 changed (W10-CMN); its geometry is the one 21H2 shows at 125 %. |
+| W10-AVG | AskVG, "[Review] Enable Dark Mode in Windows 10 File Explorer" (1809): https://www.askvg.com/review-enable-dark-mode-in-windows-10-file-explorer/ ("The context menu (right-click menu) is also shown in dark color #2B2B2B") and its picture `Windows_10_File_Explorer_Context_Menu_Dark_Mode.png`, reduced to about 0.82 of 100 %, so only its colours and order are read (2026-12-14) |
+| W10-ACR | AcrylicMenus, https://github.com/krlvm/AcrylicMenus at `81a254bd4250f568404b8a0132692f876ebf37b1`: `AcrylicMenus/AppearanceConfiguration.h` (Windows 10's menu tints `0xEEEEEE` light and `0x2B2B2B` dark, lines 13–14; the dark hot row's opaque grey 65, `#414141`, lines 19 and 25) and `github-images/win10.png` (Windows 10 1903 or later, a file's desktop menu: … Share, Open with; Give access to, Restore previous versions; Send to; Cut, Copy; Create shortcut, Delete, Rename; Properties). Third-party, not a Microsoft document. |
+| L-CLS | Window class styles, `CS_DROPSHADOW`: "Typically, this is enabled for small, short-lived windows such as menus": https://learn.microsoft.com/en-us/windows/win32/winmsg/window-class-styles |
+| L-FONTS | Windows UX guidance, "Fonts": Segoe UI at 9 point is the standard UI font: https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-fonts (written for Windows 7) |
+| L-22H2 | "What's new in Windows 10, version 22H2": a scoped release over 21H2, installed on it as an enablement package: https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-10-version-22h2 |
 
 Local facts checked on the development machine (Zorin OS 18.1, GTK
 4.14.5, Pango 1.52.1):
@@ -160,12 +256,12 @@ flattened onto the named surface. Native targets are written as GTK 4.14
 
 | ID | Token (`@ox_…`) | Current app, light / dark | Windows 11, light / dark (source) | Native target, light / dark | Tag, note |
 |---|---|---|---|---|---|
-| C01 | `title`: tab strip | `#eff1f4` / `#191919` | Mica Alt, tinted by the wallpaper (L-MICA); solid fallback SolidBackgroundFillColorBaseAlt `#DADADA` / `#0A0A0A` (CT#L279 / CT#L75) | `#eff1f4` / `#191919` | Keep. GTK cannot sample the wallpaper (§6.2), and the fallback greys are much darker than the identity. |
-| C02 | `title_backdrop`: tab strip, inactive window | same as C01 | When the window deactivates, Mica falls back to SolidBackgroundFillColorBase and **Mica Alt to SolidBackgroundFillColorBaseAlt** (L-MICA). The tab strip is Mica Alt (C01), so its fallback is `#DADADA` / `#0A0A0A` (CT#L279 / CT#L75). | `@ox_title` (`#eff1f4` / `#191919`) | Keep, for the same reason as C01. The inactive state shows through the labels instead (§4.1). |
-| C03 | `title_hover`: inactive tab, caption, new-tab and windows buttons | `#ffffff55` / `#ffffff0c` on tabs; `#f0f0f0` / `#343434` on caption buttons | TabViewItemHeaderBackgroundPointerOver = LayerOnMicaBaseAltFillColorSecondary `#0A000000` / `#0FFFFFFF` (TV#L9 / TV#L87; CT#L269 / CT#L65) | `alpha(black, .04)` / `alpha(white, .06)` | visible in light: hover darkens instead of lightening. Fixes the caption hover, which is nearly invisible today (`#f0f0f0` on `#eff1f4`). |
+| C01 | `title`: tab strip | `#eff1f4` / `#191919` | Mica Alt, tinted by the wallpaper (L-MICA); solid fallback SolidBackgroundFillColorBaseAlt `#DADADA` / `#0A0A0A` (CT#L279 / CT#L75) | `#f3f3f3` / `#202020` | Applied (2026-11-06): Mica Alt over a neutral wallpaper, drawn flat, as GTK cannot sample the wallpaper (§6.2); the fallback greys are much darker. |
+| C02 | `title_backdrop`: tab strip, inactive window | same as C01 | When the window deactivates, Mica falls back to SolidBackgroundFillColorBase and **Mica Alt to SolidBackgroundFillColorBaseAlt** (L-MICA). The tab strip is Mica Alt (C01), so its fallback is `#DADADA` / `#0A0A0A` (CT#L279 / CT#L75). | `@ox_title` (`#f3f3f3` / `#202020`) | Keep, for the same reason as C01. The inactive state shows through the labels instead (§4.1). |
+| C03 | `title_hover`: inactive tab, caption and new-tab buttons | `#ffffff55` / `#ffffff0c` on tabs; `#f0f0f0` / `#343434` on caption buttons | TabViewItemHeaderBackgroundPointerOver = LayerOnMicaBaseAltFillColorSecondary `#0A000000` / `#0FFFFFFF` (TV#L9 / TV#L87; CT#L269 / CT#L65) | `alpha(black, .04)` / `alpha(white, .06)` | Applied, tabs too (2026-11-06: `ox_tab_hover`): hover darkens in light instead of lightening. Fixes the caption hover, which was nearly invisible (`#f0f0f0` on `#eff1f4`). |
 | C04 | `chrome`: active tab, navigation row, command bar | `#f7f7f7` / `#262626` | TabViewItemHeaderBackgroundSelected = SolidBackgroundFillColorTertiary `#F9F9F9` / `#282828` (TV#L7 / TV#L85; CT#L274 / CT#L70) | `#f9f9f9` / `#282828` | safe |
-| C05 | `bg`: content, details pane, status bar | `#ffffff` / `#202020` | LayerFillColorAlt `#FFFFFF` (CT#L265); SolidBackgroundFillColorBase `#202020` (CT#L68). Explorer content is white, and near `#191919` in dark (observed, unverified). | `#ffffff` / `#202020` | Keep. |
-| C06 | `sidebar` | `#fafafa` / `#252525` | Explorer's navigation pane shares the content surface (observed, unverified); LayerFillColorDefault `#80FFFFFF` on Mica ≈ `#f9f9f9` (CT#L264) | `#fafafa` / `#252525` | Keep. |
+| C05 | `bg`: content, details pane, status bar | `#ffffff` / `#202020` | LayerFillColorAlt `#FFFFFF` (CT#L265); SolidBackgroundFillColorBase `#202020` (CT#L68). Explorer content is white, and `#191919` in dark (measured on reference ref-01). | `#ffffff` / `#191919` | Applied (2026-12-08, issue #526): the dark content takes Explorer's `#191919`, so text stands out as it does in Windows. |
+| C06 | `sidebar` | `#fafafa` / `#252525` | Explorer's navigation pane shares the content surface, `#191919` in dark (reference ref-01); LayerFillColorDefault `#80FFFFFF` on Mica ≈ `#f9f9f9` (CT#L264) | `#fafafa` / `#191919` | Applied in dark (2026-12-08, issue #526), as C05; light keeps `#fafafa`. |
 | C07 | `flyout`: menus and popovers (new; currently `chrome`) | `#f7f7f7` / `#262626` | Acrylic fallback AcrylicBackgroundFillColorDefault `#F9F9F9` / `#2C2C2C` (AC#L95 / AC#L43); MenuFlyoutPresenterBackground is desktop acrylic (MF#L202) | `#f9f9f9` / `#2c2c2c` | visible in dark: menus lift off the content. |
 | C08 | `tooltip` (new) | desktop tooltip (not styled); native `@ox_chrome` | The default ToolTip style paints ToolTipBackgroundBrush (TT#L44) = AcrylicInAppFillColorDefaultBrush, fallback `#F9F9F9` / `#2C2C2C` (TT#L38 / TT#L14; AC#L96 / AC#L44). The `ToolTipBackground` key (SystemChromeMediumLowColor, TT#L32) is not used by that style. | `#f9f9f9` / `#2c2c2c` (same as `flyout`) | safe |
 | C09 | `card`: drive cards, settings sections | drive card `#ffffff` / `#202020` | CardBackgroundFillColorDefault `#B3FFFFFF` / `#0DFFFFFF` → `#ffffff` on white / `#2b2b2b` on `#202020` (CT#L260 / CT#L56) | `#ffffff` / `#2b2b2b` | visible in dark, P3 |
@@ -176,11 +272,13 @@ flattened onto the named surface. Native targets are written as GTK 4.14
 | C14 | `accent` | `#0067c0` / `#74beff` | AccentFillColorDefault = SystemAccentColorDark1 in light, SystemAccentColorLight2 in dark (CT#L329 / CT#L125); for the default blue these are `#0067C0` / `#4CC2FF` (WA) | `#0067c0` / `#4cc2ff` | light already matches; dark visible, P3 |
 | C15 | `accent_hover`, `accent_pressed` (new) | none | AccentFillColorSecondary and Tertiary are the accent at 0.9 and 0.8 opacity (CT#L330–331 / CT#L126–127) | `alpha(@ox_accent, .9)`, `alpha(@ox_accent, .8)` | safe |
 | C16 | `on_accent`: text on primary buttons | `#ffffff` / `#142535` (auth dialog `#112438`) | TextOnAccentFillColorPrimary `#FFFFFF` / `#000000` (CT#L216 / CT#L12) | `#ffffff` / `#000000` | safe |
-| C17 | `hover`: rows, sidebar, commands, menu items | `#f0f0f0` / `#343434` | SubtleFillColorSecondary `#09000000` / `#0FFFFFFF` → `#f0f0f0` on `#f9f9f9`, `#f6f6f6` on white / `#353535` on `#282828` (CT#L230 / CT#L26) | `#f0f0f0` / `#343434` on every surface | Keep. Equals WinUI on the chrome, slightly stronger on white. |
+| C17 | `hover`: rows, sidebar, commands, menu items | `#f0f0f0` / `#343434` | SubtleFillColorSecondary `#09000000` / `#0FFFFFFF` → `#f0f0f0` on `#f9f9f9`, `#f6f6f6` on white / `#353535` on `#282828` (CT#L230 / CT#L26) | `#f0f0f0` / `#343434` on every surface but the items below | Keep. Equals WinUI on the chrome, slightly stronger on white. |
+| C17 items | `item_hover`: file list rows and tiles, navigation pane rows | as C17 | File Explorer's item view: a pale blue tint in light, a subtle neutral grey in dark (observed, unverified) | `#e5f3ff` / `#2d2d2d` (approximations); in light a GNOME accent other than blue gives `mix(@ox_bg, @ox_accent, .1)` | Applied (2026-11-06). |
 | C18 | `pressed` | web `filter: brightness(.96)`; native `#e9e9e9` / `#3a3a3a` | SubtleFillColorTertiary `#06000000` / `#0AFFFFFF` → `#f3f3f3` / `#303030` on chrome (CT#L231 / CT#L27), with the foreground at TextFillColorSecondary (ABB#L83, BT#L121, TTL#L20) | `#f3f3f3` / `#303030` plus `color: @ox_muted` | safe. Windows makes pressed *lighter* than hover. |
-| C19 | `selected` | `#e8f1fb` / `#263c50` | WinUI ListView: SubtleFillColorSecondary plus an accent selection pill (LV#L172, LV#L227; the pill's size is drawn in code, not in LV: 3 × 16 (unverified)). Explorer's item view uses a blue tint instead (observed, unverified). | `#e8f1fb` / `#263c50` | Keep. |
-| C20 | `selected_hover` (new) | none | ListViewItemBackgroundSelectedPointerOver = SubtleFillColorTertiary (LV#L173); Explorer deepens the blue (observed, unverified) | `mix(@ox_selected, @ox_accent, .06)` = `#dae9f7` light (GTK 4.14.5 weights the second colour by the factor; measured) / ≈ `#28445a` dark with `#4cc2ff` | visible (subtle) |
-| C21 | `selected_edge` | rows `#80b4e028`, tiles `#80b4e060` | none in WinUI; GridViewItem draws a 2 px selected border (GV#L111) | rows `alpha(#80b4e0, .16)`, tiles `alpha(#80b4e0, .38)` | Keep. |
+| C19 | `selected` | `#e8f1fb` / `#263c50` | WinUI ListView: SubtleFillColorSecondary plus an accent selection pill (LV#L172, LV#L227; the pill's size is drawn in code, not in LV: 3 × 16 (unverified)); the navigation pane no longer paints the pill (Explorer has none, 2026-11-02). Explorer's item view uses a blue tint instead (observed, unverified). | `#e8f1fb` / `#263c50` for commands, menus and the other surfaces | Keep. |
+| C19 items | `item_selected`: file list rows and tiles, navigation pane rows; a press shows it at once | as C19, with the C21 edge | File Explorer's item view fills a selected item with a light blue in light (classic Explorer about `#cce8ff`, with a 1 px `#99d1ff` edge while focused; Windows 11 draws the rounded fill without the edge) and a neutral grey in dark, about `#444`–`#4c4c4c`, not a blue (observed, unverified) | `#cce8ff` / `#3d3d3d` (approximations), no edge. Dark stays at `#3d3d3d` so `@ox_muted` (`#aaaaaa`) keeps 4.5:1 on it (4.68:1; `#444` gives 4.19:1). In light a GNOME accent other than blue gives `mix(@ox_bg, @ox_accent, .2)`; dark keeps the grey for every accent, as Windows does. | Applied (2026-11-06). |
+| C20 | `item_selected_hover` | none | ListViewItemBackgroundSelectedPointerOver = SubtleFillColorTertiary (LV#L173); whether File Explorer changes a selected item under the pointer is unverified | `@ox_item_selected`, as before | Keep the current behaviour until Windows' value is known. |
+| C21 | `selected_edge` | rows `#80b4e028`, tiles `#80b4e060` | none in WinUI; GridViewItem draws a 2 px selected border (GV#L111) | `alpha(#80b4e0, .16)` on Properties' selected list row; file list rows and tiles draw none (C19 items) | Applied (2026-11-06). |
 | C22 | `border`: pane dividers, band borders | `#e8e8e8` / `#373737` | DividerStrokeColorDefault `#0F000000` / `#15FFFFFF` → `#eaeaea` on `#f9f9f9` / `#3a3a3a` on `#282828` (CT#L257 / CT#L53) | `#e8e8e8` / `#373737` | Keep (within 2 steps). |
 | C23 | `control_stroke`: bordered buttons and fields (new) | `var(--border)` | ControlStrokeColorDefault `#0F000000` / `#12FFFFFF` (CT#L243 / CT#L39) | `alpha(black, .06)` / `alpha(white, .07)` | safe |
 | C24 | `control_stroke_edge`: bottom edge in light, top edge in dark (new) | none | ControlElevationBorderBrush: ControlStrokeColorSecondary `#29000000` at the bottom in light (flipped gradient, CT#L382–389), `#18FFFFFF` at the top in dark (CT#L186–190; CT#L244 / CT#L40) | `alpha(black, .16)` / `alpha(white, .09)` | safe |
@@ -188,16 +286,16 @@ flattened onto the named surface. Native targets are written as GTK 4.14
 | C26 | `field_bg`: address and search | `#ffffff` / `#202020` | TextControlBackground = ControlFillColorDefault → `#fdfdfd` / `#353535` on chrome; focused ControlFillColorInputActive `#FFFFFF` / `#B31E1E1E` (TB#L130–132; CT#L225 / CT#L21) | `#ffffff` / `#202020` | Keep: the recessed dark field is part of the identity. |
 | C27 | `field_bottom`: address and search bottom edge | `#c9c9c9` in **both** themes (a bug in dark) | TextControlElevationBorderBrush uses ControlStrongStrokeColorDefault at the bottom: `#72000000` / `#8BFFFFFF` → `#8d8d8d` / `#9a9a9a` (TB#L155–162; CT#L252 / CT#L48) | `#c9c9c9` / `#5a5a5a` | Softened identity; dark fixes D-A01. |
 | C28 | `input_bottom`: dialog text inputs (new) | `#8e8e8e` (light and dark); auth and network inputs use `var(--muted)` | same as C27: `#8d8d8d` / `#9a9a9a` | `#8d8d8d` / `#9a9a9a` | safe |
-| C29 | `focus_outer` (new) | 2 px `@accent`, drawn inside | FocusStrokeColorOuter `#E4000000` / `#FFFFFF`, 2 px (CT#L258 / CT#L54; L-FOCUS) | `alpha(black, .89)` / `#ffffff` | visible, P2 |
-| C30 | `focus_inner` (new) | none | FocusStrokeColorInner `#B3FFFFFF` / `#B3000000`, 1 px (CT#L259 / CT#L55; L-FOCUS) | `alpha(white, .7)` / `alpha(black, .7)` | visible, P2 |
+| C29 | `focus_outer` (new) | 2 px `@accent`, drawn inside | FocusStrokeColorOuter `#E4000000` / `#FFFFFF`, 2 px (CT#L258 / CT#L54; L-FOCUS) | `alpha(black, .89)` / `#ffffff` | visible, P2. Applied to file list rows and tiles and navigation pane rows as `item_focus_outer` (2026-11-06); buttons and other controls keep the accent. |
+| C30 | `focus_inner` (new) | none | FocusStrokeColorInner `#B3FFFFFF` / `#B3000000`, 1 px (CT#L259 / CT#L55; L-FOCUS) | `alpha(white, .7)` / `alpha(black, .7)` | visible, P2. Applied with C29 as `item_focus_inner` (2026-11-06). |
 | C31 | `text_selection_bg`, `text_selection_fg` (new) | WebKit default | AccentFillColorSelectedTextBackground = SystemAccentColor, `#0078D4` for the default blue (CT#L328 / CT#L124; WA); TextOnAccentFillColorSelectedText `#FFFFFF` (CT#L215 / CT#L11) | `#0078d4`, `#ffffff` in both themes | safe |
 | C32 | `critical`: error text | `#b32323` / `#ff9b96` | SystemFillColorCritical `#C42B1C` / `#FF99A4` (CT#L282 / CT#L78) | `#c42b1c` / `#ff99a4` | safe |
 | C33 | `critical_fill`: close-button hover, danger buttons | close `#c42b1c`, danger `#b52a26` | `#C42B1C` (CT#L282). Caption close hover is the same red in both themes (observed, unverified). | `#c42b1c` in both themes; pressed `alpha(#c42b1c, .9)` (unverified: WinUI has no caption-button resource) | safe |
 | C34 | `success`: "connected" dot | `#16873c` (offline `#929292`) | SystemFillColorSuccess `#0F7B0F` / `#6CCB5F` (CT#L280 / CT#L76) | `#0f7b0f` / `#6ccb5f`; offline `@ox_text_tertiary` | safe |
 | C35 | `caution_*`: snapshot banner, badge and tab marker | banner `#fff7e8` / `#775314` / `#dfcba5`, dark `#302a20` / `#ecc993` / `#51422a`; badge `#fff2d6` / `#714a08`, dark `#443721` / `#f4cc82`; tab top `#c48c2f` | SystemFillColorCautionBackground `#FFF4CE` / `#433519` (CT#L287 / CT#L83) | current values | Keep (identity); within a few steps of WinUI. |
 | C36 | `smoke`: modal scrim | `#0004`, auth `#0006` | SmokeFillColorDefault `#4D000000` (CT#L263 / CT#L59) | `alpha(black, .3)` for both dialogs | safe |
-| C37 | `tab_text_inactive` (new) | same as the active tab (`@text`) | TabViewItemHeaderForeground = TextFillColorSecondary (TV#L12 / TV#L90) | `@ox_muted` | visible, P3 |
-| C38 | `tab_separator` (new) | none | TabViewItemSeparator = DividerStrokeColorDefault (TV#L46 / TV#L124) | `alpha(black, .06)` / `alpha(white, .08)` | visible, P3 |
+| C37 | `tab_text_inactive` (new) | same as the active tab (`@text`) | TabViewItemHeaderForeground = TextFillColorSecondary (TV#L12 / TV#L90) | `@ox_muted` | Applied 2026-11-02 (owner: Explorer fidelity). |
+| C38 | `tab_separator` (new) | none | TabViewItemSeparator = DividerStrokeColorDefault (TV#L46 / TV#L124) | `alpha(black, .06)` / `alpha(white, .08)` | Applied (2026-11-06); the strip draws it (`tab_strip/edges.rs`). |
 | C39 | `tab_strip_line` (new) | none | TabViewBorderBrush = CardStrokeColorDefault `#0F000000` / `#19000000` (TV#L68 / TV#L146). The strip draws it left of the tabs and right of the add button (TVX#L36–37); each tab draws its own bottom line (TVX#L546), hidden on the selected tab (TVX#L337). The selected tab also gets a 1 px outline of the same colour on its top and sides (TV#L72–80, TV#L268; TVX#L344–345). | `alpha(black, .06)` / `alpha(black, .10)` | visible, P3. §1.1 fixes the title bar as having no border, so this ships only if sign-off amends §1.1. |
 | C40 | `scrollbar_thumb` | web `#aaa8`; native `alpha(@ox_text, .35)` | ScrollBarThumbFill = ControlStrongFillColorDefault `#72000000` / `#8BFFFFFF` (SB#L138; CT#L226 / CT#L22) | `alpha(black, .45)` / `alpha(white, .55)` | safe |
 | C41 | `window_stroke` (new) | framed preview `#adb7c54a` | Window stroke 1 px (L-LAYER); SurfaceStrokeColorDefault `#66757575` (CT#L254 / CT#L50) | `alpha(#757575, .4)` | safe |
@@ -206,7 +304,7 @@ flattened onto the named surface. Native targets are written as GTK 4.14
 | C44 | `shadow_ambient`, `shadow_key` (new) | `#0002`, `#0003`, `#0005`, `#20304e26` | Fluent neutral shadows `rgba(0,0,0,.12)` and `.14` in light, `.24` and `.28` in dark (FT `alias/lightColor.js` and `darkColor.js`, lines 179–180) | `alpha(black, .12)`, `alpha(black, .14)` / `alpha(black, .24)`, `alpha(black, .28)` | safe; used in §3.6 |
 | C45 | `rubberband` | none (web) | Explorer: translucent accent rectangle (observed, unverified) | border 1 px `@ox_accent`, fill `alpha(@ox_accent, .15)` | Keep (native). |
 | C46 | `doc_paper`, `doc_fold`, `doc_stroke`: file art | `#fafcfe`, `#e5ecf5`, `#c9d3df` / `#dbe3ec`, `#b7c8dc`, `#94a6bb` | none (Explorer artwork is proprietary) | current values | Keep (identity). |
-| C47 | `capacity`: drive bar | 4 px `@accent` on a `@hover` track | Explorer: accent bar that turns red when nearly full (observed, unverified) | 4 px `@ox_accent` on `@ox_hover`, radius 2; `@ox_critical_fill` at ≥ 90 % full | Keep; red is a gain. Native now uses 6 px `#26a0da` (D-N20). |
+| C47 | `capacity`: drive bar | 4 px `@accent` on a `@hover` track | Explorer: accent bar that turns red when nearly full (observed, unverified) | 4 px `@ox_accent` on `@ox_hover`, radius 2; `@ox_critical_fill` at ≥ 90 % full | Keep; red is a gain. This PC's tiles use 6 px with a 1 px `@ox_border` trough, radius 1, as Windows 11's thin drive bar (§4.16, 2026-11-06); the sidebar keeps 3 px. |
 
 ### 3.2 Typography
 
@@ -245,9 +343,10 @@ unverified). That is why the app's 12 px base is correct.
 | I03 | Tab icon | 17 (colour art) | TabViewItemHeaderIconSize 16 (TV#L246) | 16 colour art | safe |
 | I04 | Caption glyphs | 12 | ChromeMinimize E921, ChromeMaximize E922, ChromeRestore E923, ChromeClose E8BB; the maximize and restore glyphs have rounded corners (L-TITLE); drawn at 10 (observed, unverified) | 10, with a dedicated 10 × 10 path and a 1 px stroke | visible (crisper) |
 | I05 | Menu glyphs | 15 (classic) / 16 (Windows 11) | MenuFlyoutItem icon 16 × 16 (MF#L388); icon column 28 = 16 + 12 (MF#L212) | 16 in both styles | safe |
-| I06 | Sidebar icons | 19 in a 20 × 24 slot | NavigationView icon 16 (NV#L219) | 19 | Keep (identity). |
-| I07 | Row icons, details view | 21 | Explorer details view uses 16 (observed, unverified) | 21 | Keep (identity). |
-| I08 | Tile icons | 56 ("Large icons") | Explorer: Small 16, Medium 48, Large 96, Extra large 256 (observed, unverified) | 56 for Large (identity); native adds 28 / 40 / 96 as a gain | Keep. |
+| I06 | Sidebar icons | 16, the name where it was (19 in a 20 × 24 slot before) | NavigationView icon 16 (NV#L219) | 16 | Applied (owner decision 2026-11-06). |
+| I07 | Row icons, details view | 16 (21 before) | Explorer details view uses 16 (observed, unverified) | 16 | Applied (owner decision 2026-11-06). |
+| I08 | Tile icons | Small 16, Medium 48, Large 96, Extra large 256 (28 / 40 / 56 / 96 before) | Explorer: Small 16, Medium 48, Large 96, Extra large 256 (observed, unverified) | Windows' four; the zoom levels between them (22 to 192) are a gain | Applied (owner decision 2026-11-06). Small icons stay tiles with the name below; Explorer puts the name beside a small icon. |
+| I11 | Tiles and Content icons | none (the views were missing) | Explorer: Tiles 48 beside three lines (name, type, size) in tiles about 250 wide, 8 px apart across and 6 px down; Content 32 in rows 48 tall, 16 px in from each side, a file's name and type beside the icon (a folder's name alone), Date modified and Size at the right, thin lines between rows; a grouped folder keeps its group headings in both (compared side by side with Windows 11, PR #266) | Tiles 48 in 256-pixel cells, 75 tall with padding 8; Content 32 in 48-pixel rows, padding `6 16`, with a 1 px `@ox_border` line under each; both grow with the text size; grouped, each group starts a row under the Details view's heading (VIEW-071) | Applied (2026-11-07). Pictures show Date modified and Size in Content, not Windows' Date taken and Dimensions, which the app does not read for listings. |
 | I09 | Status-bar view toggles | 15 | 16 (observed, unverified) | 16 | safe |
 | I10 | Glyph stroke | `stroke-width: 1.35` in a 24-unit box: 0.68 px at 12, 0.9 px at 16, 1.0 px at 18 | Monoline, a single 1 epx stroke (L-ICON) | 1 logical px at every size (stroke width in path units = 24 / size) | safe at 16 px and above (0.9 → 1.0 px); visible below 16 px (0.68 → 1.0 px at 12 px is about 50 % bolder), P3. It fixes faint 12 px glyphs. |
 
@@ -257,10 +356,10 @@ unverified). That is why the app's 12 px base is correct.
 |---|---|---|---|---|---|
 | R01 | Window | framed preview 10; native CSD 8 | 8 for top-level windows; 0 when snapped or maximized (L-GEO) | 8; 0 for `.maximized`, `.fullscreen` and `.tiled*` | safe. On this machine the user's own `gtk.css` forces 0 at a higher priority (§2); leave that choice winning. |
 | R02 | Menus (Windows 11 style) and popovers | 10 (`.menu.win11`), 8 (base `.menu`) | 8, OverlayCornerRadius (L-GEO; CR#L13–14) | 8 | safe |
-| R03 | Menus (classic style) | 2 | Windows 10 menus are square (observed, unverified) | 2 | Keep (a deliberate option). |
+| R03 | Menus (classic style) and the drop-down menus that share it | 8 (2 before 2026-11-06); the classic right-click menu (`.legacy`) 0 | Windows 11 rounds even its classic menu ("Show more options") by OverlayCornerRadius, 8 (L-GEO; CR#L13–14); Windows 10's context menu is square (W10-WA, W10-CMN) | 8 for the drop-down menus; the classic right-click menu 0, submenus the same. With Settings › Menus & shortcuts › Right-click menu › Windows 10 (`.legacy.win10`), 0 as Windows 10 (2026-12-14) | Applied (2026-11-06, 2026-12-14). The style stays a deliberate option. |
 | R04 | Dialogs | 9 | 8 (L-GEO; CD `CornerRadius` = OverlayCornerRadius) | 8 | safe |
 | R05 | Tab top corners | 8 8 0 0 | TabViewItem CornerRadius = OverlayCornerRadius, top only (TVX#L297, TVX#L562) | 8 8 0 0 | Keep. |
-| R06 | Selected-tab bottom flare | none | 4 × 4 outward arcs at both bottom corners of the selected tab (TVX#L547–548) | 4 px concave arcs in `@ox_chrome` | visible, P3 (§6.2) |
+| R06 | Selected-tab bottom flare | none | 4 × 4 outward arcs at both bottom corners of the selected tab (TVX#L547–548) | 4 px concave arcs in `@ox_chrome` | Applied (2026-11-06); the strip draws them (§6.2). |
 | R07 | Controls: buttons, rows, sidebar entries, crumbs, fields, list backplates | buttons 4, rows 4, fields **5** | 4, ControlCornerRadius (L-GEO; CR#L13; LV#L210) | 4 everywhere | safe (fields 5 → 4) |
 | R08 | Tiles and quick cards | 6 | 4 (GV#L109) | 4 | safe |
 | R09 | Large panels: details preview, drive card, network banner, settings section, integration card, transfer panel, toast | 7 / 7 / 7 / 9 / 7 / 7 / 7 | L-GEO gives 8 only to top-level containers and transient or overlay UI (windows, flyouts, dialogs). In-page elements get 4 (L-GEO). | Overlays (transfer panel, toast): 8. In-page panels (details preview, drive card, network banner, settings section, integration card): keep 7, with the settings section 9 → 7. | Overlays safe. In-page panels: keep. 4 would match L-GEO but a 3 px change is visible, P3. |
@@ -268,7 +367,7 @@ unverified). That is why the app's 12 px base is correct.
 | R11 | Tooltip | desktop default; native 4 | 4 (L-GEO; TT#L52) | 4 | Keep. |
 | R12 | Scrollbar thumb | 8 (web, 9 px bar) | 3 (SB#L190) | 3 | Native already (§4.12). |
 | R13 | Selection pill | 4 | 2 (NV#L222; TRI#L130); 1.5 (LV#L212) | 2 | safe |
-| R14 | Bars: capacity, progress, loading line | 4 / 3 / 0 | 4 for bar-shaped elements (L-GEO) | 2 (half of the 4 px height) / 2 / 0 | Keep; a 4 px-tall bar is already a pill. |
+| R14 | Bars: capacity, progress | 4 / 3 / 0 | 4 for bar-shaped elements (L-GEO) | 2 (half of the 4 px height) / 2 / 0 | Keep; a 4 px-tall bar is already a pill. |
 
 ### 3.5 Spacing
 
@@ -288,7 +387,7 @@ and its label, 12 between content areas, and 16 from a surface's edge to its tex
 | S06 | Tab icon to title | 9 | 10 (TV#L247) | safe |
 | S07 | Command glyph to label | 9 | 8 | safe |
 | S08 | Tab strip top | 7: the tab renders 35 high because `.tab{min-height:max(35px,…)}` overrides `height:34px` (measured: `explorer-light.png` column x = 150, tab rows y = 7–41) | 7 (35-high tabs in the 42 bar). WinUI's TabViewHeaderPadding is `0,8,0,0` (TV#L239). | Keep. 8 would need 34-high tabs (1 px, safe, optional). |
-| S09 | Menu item insets | item margin 0; menu padding 3 (classic) / 5 (Windows 11) | Windows 11 style: menu padding `2px 0`, item margin `2px 4px`, item padding `0 11px` (WinUI: presenter padding `0,2`, MF#L255; item margin `4,2`, MF#L259; item padding `11,4,11,5` for mouse, pen and keyboard, MF#L261); classic unchanged | safe |
+| S09 | Menu item insets | item margin 0; menu padding 3 (classic) / 5 (Windows 11) | Windows 11 style: menu padding `2px 0`, item margin `2px 4px`, item padding `0 11px` (WinUI: presenter padding `0,2`, MF#L255; item margin `4,2`, MF#L259; item padding `11,4,11,5` for mouse, pen and keyboard, MF#L261); classic: Windows 11's classic menu spacing, rows 32 high with `0 12px` padding, menu padding 3 (2026-11-06); the classic right-click menu ("Show more options", Shift+right-click, `.legacy`) as Windows 11's Win32 menu measured on reference/ref-05: rows 24 high, menu padding `3px 4px 4px`, icon 10 px and text 36 px in from the menu's edge, 1 px separators 4 px below a row and 2 px above the next (2026-11-23); the Windows 10 choice (`.legacy.win10`) as Windows 10's context menu at 100 % (W10-WA measured at 100 %, W10-CMN at 125 % and divided by 1.25): 22-high rows, the menu's padding `4px 2px` inside its 1 px border, the icon 11 px and the text 36 px in from the menu's edge, 1 px separators in a 7 px band (3 px below a row, 3 px above the next) from 10 px in at the left to 6 px in at the right, a submenu's chevron about 8 px in from the right edge and the longest label about 76 px before it (2026-12-14) | safe |
 
 ### 3.6 Elevation
 
@@ -301,9 +400,9 @@ stroke. Fluent's CSS shadow ramp (FT `utils/shadows.js`):
 
 | ID | Surface | Current | Native target (GTK CSS) | Tag |
 |---|---|---|---|---|
-| E01 | Window (CSD) | framed preview `0 16px 54px #20304e26`; native uses GTK's own | Leave `box-shadow` to GTK, so the window matches every other GTK window on GNOME (§8); set only `border-radius: 8px`. For `.solid-csd` (no compositor): `border: 1px solid @ox_window_stroke; padding: 4px; box-shadow: none; border-radius: 0`. Do not set `padding: 0`. Without a compositor, GTK 4.14 uses the window's border plus padding as the resize area (GTK-SRC `gtkwindow.c`, `get_edge_for_coordinates` and `get_box_border`), so `padding: 0` would leave a 1 px edge that cannot be grabbed to resize (a rule 1 loss). The 5 px band (1 px stroke plus 4 px padding, the same size GTK's theme uses) shows the window's `@ox_chrome` background instead of GTK's grey frame. | safe |
+| E01 | Window (CSD) | framed preview `0 16px 54px #20304e26`; native uses GTK's own | Keep GTK's own shadow, so the window matches every other GTK window on GNOME (§8), and set `border-radius: 8px`. A window resized from its edges (`.ox-edge-resize`: browser windows, Open and Save dialogs, File Conflicts) restates GTK's shadow (Default theme `window.csd`: `0 3px 9px 1px alpha(black, .5), 0 0 0 1px` GTK's window edge; on `:backdrop` its lighter pair) and adds a clear `0 0 0 16px transparent` ring, first in both states' lists so the backdrop transition never shrinks it, because GTK takes a press to resize only within the shadow, which reached 6 px above the window; maximized, full-screen and tiled windows keep GTK's shadows (§4.1 "Window edges"). For `.solid-csd` (no compositor): `border: 1px solid @ox_window_stroke; padding: 4px; box-shadow: none; border-radius: 0`. Do not set `padding: 0`. Without a compositor, GTK 4.14 uses the window's border plus padding as the resize area (GTK-SRC `gtkwindow.c`, `get_edge_for_coordinates` and `get_box_border`), so `padding: 0` would leave a 1 px edge that cannot be grabbed to resize (a rule 1 loss). The 5 px band (1 px stroke plus 4 px padding, the same size GTK's theme uses) shows the window's `@ox_chrome` background instead of GTK's grey frame. | safe |
 | E02 | Dialog (in-window) | `0 18px 65px #0003`; auth `0 24px 90px #0006` | `box-shadow: 0 0 8px @ox_shadow_ambient, 0 32px 64px @ox_shadow_key;` `border: 1px solid @ox_dialog_stroke` | safe |
-| E03 | Menus and popovers | `0 7px 26px #0002` (classic `0 5px 16px #0003`); native `0 7px 26px @ox_menu_shadow` | Windows 11 style: `box-shadow: 0 0 8px @ox_shadow_ambient, 0 14px 28px @ox_shadow_key; border: 1px solid @ox_flyout_stroke`. Classic style: keep `0 5px 16px alpha(black, .2)`. | safe |
+| E03 | Menus and popovers | `0 7px 26px #0002` (classic `0 5px 16px #0003`); native `0 7px 26px @ox_menu_shadow` | Windows 11 style: `box-shadow: 0 0 8px @ox_shadow_ambient, 0 14px 28px @ox_shadow_key; border: 1px solid @ox_flyout_stroke`. Classic style: keep `0 5px 16px alpha(black, .2)`; the classic right-click menu (`.legacy`) has no shadow, a 1 px `#a0a0a0` border and square corners, as Windows 11's Win32 menu (measured, 2026-11-23). The Windows 10 choice (`.legacy.win10`): Windows' small drop shadow to the right and below only (`CS_DROPSHADOW`, L-CLS), `box-shadow: 3px 3px 3px -1px alpha(black, .6)`, fitted to W10-WA at 100 %, where the shadow covers about 45 %, 34 %, 21 %, 6 % and 3 % of the background 1 to 5 px beyond the border and starts a few pixels in from the far corners (the fit draws 51 %, 38 %, 22 %, 9 %, 3 %; estimated); a 1 px border, `#a0a0a0` light and `#808080` dark (2026-12-14). | safe |
 | E04 | Tooltip | desktop; native `0 2px 8px alpha(black, .15)` | `box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key; border: 1px solid @ox_flyout_stroke` | safe |
 | E05 | Cards and panels | 1 px `@border`, no shadow | Same: stroke only. L-LAYER lists cards at elevation 8 with a 1 px stroke. WinUI's card-style controls draw only CardStrokeColorDefault (CT#L250) over CardBackgroundFillColorDefault, without a shadow (observed, unverified). | Keep. shadow8 would be the L-LAYER value (visible, P3). |
 | E06 | Bordered buttons (dialogs, details "Open", empty-state action) | 1 px `@border`, flat | `border: 1px solid @ox_control_stroke;` then `border-bottom-color: @ox_control_stroke_edge` in light or `border-top-color: @ox_control_stroke_edge` in dark (CT#L382–389 / CT#L186–190) | safe |
@@ -316,13 +415,13 @@ stroke. Fluent's CSS shadow ramp (FT `utils/shadows.js`):
 | ID | Use | Current | Windows 11 (source) | Native target | Tag |
 |---|---|---|---|---|---|
 | M01 | Hover, pressed and selected colour changes | instant | BrushTransition 83 ms (BT#L174); ControlFasterAnimationDuration 83 ms (CT#L606); "Fade – In + Out, Linear, 83ms" (L-MOTION) | `transition: background-color 83ms linear, color 83ms linear, box-shadow 83ms linear;` | safe |
-| M02 | Entrance (surfaces, expanding elements) | none | Fast-in `cubic-bezier(0,0,0,1)`, 167 / 250 / 333 ms (L-MOTION); ControlFastOutSlowInKeySpline `0,0,0,1` (CT#L602); ControlFastAnimationDuration 167 ms, Normal 250 ms (CT#L603–604) | `167ms cubic-bezier(0,0,0,1)` for anything the app animates | n/a |
-| M03 | Exit | none | Fast-out `cubic-bezier(0,0,0,1)`, 167 ms, always with a fade (L-MOTION) | `167ms cubic-bezier(0,0,0,1)` plus `opacity` | n/a |
+| M02 | Entrance (surfaces, expanding elements) | menus (M07); otherwise none | Fast-in `cubic-bezier(0,0,0,1)`, 167 / 250 / 333 ms (L-MOTION); ControlFastOutSlowInKeySpline `0,0,0,1` (CT#L602); ControlFastAnimationDuration 167 ms, Normal 250 ms (CT#L603–604) | `167ms cubic-bezier(0,0,0,1)` for anything the app animates | n/a |
+| M03 | Exit | none | Fast-out `cubic-bezier(0,0,0,1)`, 167 ms, always with a fade (L-MOTION) | `167ms cubic-bezier(0,0,0,1)` plus `opacity`; menus close at once: fading one out keeps its popup, which holds the pointer grab, on screen after the chosen command has opened the next menu ("Show more options"), and Wayland refuses a second grabbing popup that is not the first's child | n/a |
 | M04 | Point to point (moving selection pill) | instant | `cubic-bezier(0.55,0.55,0,1)`, 167 / 250 / 333 ms (L-MOTION) | optional, 167 ms | visible, P3 |
 | M05 | Scrollbar expand and contract | web: none | expand 167 ms after 400 ms; contract 167 ms after 500 ms (SB#L173–176, SB#L188–189); spline `0,0,0,1` (SB#L484) | `transition: min-width 167ms cubic-bezier(0,0,0,1), min-height 167ms cubic-bezier(0,0,0,1);` GTK controls the delays. | safe |
-| M06 | Loading line | 25 % bar, `1s ease-in-out infinite` | none; Fluent duration and curve tokens are in FT `global/durations.js` and `global/curves.js` | Keep. Show it only after 150 ms (Fluent `durationFast`) so fast folders never flash it. | safe |
-| M07 | Popover open | instant (web) | Direct entrance (M02) | GTK 4.14 popovers do not animate; keep them instant. | n/a |
-| M08 | Reduced motion | `@media (prefers-reduced-motion: reduce)` → 0.01 ms | n/a | GTK disables CSS transitions and animations when `gtk-enable-animations` is false (GNOME "Reduce animation" / `enable-animations`). The loading line must then show a static 25 % bar. | must keep (rule 1) |
+| M06 | Loading line | 25 % bar, `1s ease-in-out infinite` | none; Fluent duration and curve tokens are in FT `global/durations.js` and `global/curves.js` | Replaced (VIEW-068): as in Windows Explorer, the address bar's fill is the only progress bar, from the first moment, and no line runs over the items. "Working on it..." and the status bar's "Loading…" wait 300 ms (`slow_delay.rs`) so fast folders never flash them. | safe |
+| M07 | Popover open | menus and submenus appear at once, without a fade or slide (2026-12-03, PR #486). Settings › Appearance › Window and layout › Animate menus when they open (`preferences.animateMenus`; off by default and in Pure Windows mode) makes them fade in while sliding 8 px in from the edge nearest what they open from (down below a button or the pointer, up when GTK flips them above it, sideways beside a submenu's row), 167 ms `cubic-bezier(0,0,0,1)`, a CSS animation of `popover.ox-menu > contents` that each opening restarts (menus.css, `window/menu_popover/motion.rs`). Reduced motion takes precedence: while `gtk-enable-animations` is off (M08) menus appear at once whatever the setting says. The address bar's suggestion lists never animate (2026-11-06) | Direct entrance (M02); Windows 11 File Explorer's menus appear at once (PR #486, 2026-12-03) | as now; with the setting on, 8 px stays inside the room GTK keeps for the menu's shadow, so nothing is cut off. While an animated menu opens its contents keep an opacity of 254/255, because GTK 4.14 tells the compositor a popup is opaque from its background colour alone, ignoring CSS opacity, and Weston then drew the fading menu over black | Applied |
+| M08 | Reduced motion | `@media (prefers-reduced-motion: reduce)` → 0.01 ms | n/a | GTK disables CSS transitions and animations when `gtk-enable-animations` is false (GNOME "Reduce animation" / `enable-animations`). The address bar's progress fill must then stay still, at a third of the field. | must keep (rule 1) |
 
 ### 3.8 Target palette files
 
@@ -331,7 +430,7 @@ names.
 
 ```css
 /* light.css */
-@define-color ox_title #eff1f4;
+@define-color ox_title #f3f3f3;
 @define-color ox_title_backdrop @ox_title;
 @define-color ox_title_hover alpha(black, .04);
 @define-color ox_chrome #f9f9f9;
@@ -351,9 +450,12 @@ names.
 @define-color ox_hover #f0f0f0;
 @define-color ox_pressed #f3f3f3;
 @define-color ox_selected #e8f1fb;
-@define-color ox_selected_hover mix(@ox_selected, @ox_accent, .06);
 @define-color ox_selected_edge alpha(#80b4e0, .16);
-@define-color ox_tile_selected_edge alpha(#80b4e0, .38);
+@define-color ox_item_hover #e5f3ff;
+@define-color ox_item_selected #cce8ff;
+@define-color ox_item_selected_hover @ox_item_selected;
+@define-color ox_item_focus_outer alpha(black, .89);
+@define-color ox_item_focus_inner alpha(white, .7);
 @define-color ox_border #e8e8e8;
 @define-color ox_control_stroke alpha(black, .06);
 @define-color ox_control_stroke_edge alpha(black, .16);
@@ -383,12 +485,12 @@ names.
 
 ```css
 /* dark.css */
-@define-color ox_title #191919;
+@define-color ox_title #202020;
 @define-color ox_title_backdrop @ox_title;
 @define-color ox_title_hover alpha(white, .06);
 @define-color ox_chrome #282828;
-@define-color ox_bg #202020;
-@define-color ox_sidebar #252525;
+@define-color ox_bg #191919;
+@define-color ox_sidebar #191919;
 @define-color ox_flyout #2c2c2c;
 @define-color ox_tooltip #2c2c2c;
 @define-color ox_card #2b2b2b;
@@ -403,9 +505,12 @@ names.
 @define-color ox_hover #343434;
 @define-color ox_pressed #303030;
 @define-color ox_selected #263c50;
-@define-color ox_selected_hover mix(@ox_selected, @ox_accent, .06);
 @define-color ox_selected_edge alpha(#80b4e0, .16);
-@define-color ox_tile_selected_edge alpha(#80b4e0, .38);
+@define-color ox_item_hover #2d2d2d;
+@define-color ox_item_selected #3d3d3d;
+@define-color ox_item_selected_hover @ox_item_selected;
+@define-color ox_item_focus_outer #ffffff;
+@define-color ox_item_focus_inner alpha(black, .7);
 @define-color ox_border #373737;
 @define-color ox_control_stroke alpha(white, .07);
 @define-color ox_control_stroke_edge alpha(white, .09);
@@ -436,7 +541,7 @@ names.
 Staging: *safe* rows can land at once. Until sign-off, the *visible* rows keep
 their current values: `ox_accent` stays `#74beff` in dark, `ox_text` stays
 `#f1f1f1` in dark, `ox_muted` stays `#aaaaaa` in dark, `ox_card` stays
-`#202020` in dark, and the focus colours stay the accent. `ox_title_hover` in
+`#202020` in dark, and the focus colours stay the accent, except the item ring (C29, C30), which file list and navigation pane items draw. `ox_title_hover` in
 light is also *visible*. The file art
 colours (C46) and snapshot colours (C35) live in the art code, not these
 files.
@@ -453,20 +558,22 @@ where it differs; ✓ means the target equals the current app.
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
 | Bar | height 42 (min `max(42, ceil(25·s + 12))`), `padding-left: 9`, background `@ox_title`, **no bottom border** under the active tab ✓ | WinUI TitleBar is 32 (compact) or 48 (tall) (TTL#L77–78); tabs use the title-bar space and keep the caption buttons on the right (L-TITLE) | Keep. |
-| Tab | 35 high (`max(35, ceil(25·s + 7))`; the current app's `height: 34px` loses to this min-height), 7 below the bar top ✓ (S08), natural width 215, shrinking to **100** (80) when crowded, radius 8 8 0 0, padding `0 10 0 13`, 2 px apart | TabView: min height 32, width 100–240, header padding `8,3,4,3` (TV#L240–244) | min-width safe |
-| Active tab | background `@ox_chrome`, label `@ox_text`, joins the navigation row with no seam; 4 px outward flares at the bottom corners (P3) | TabViewItemHeaderBackgroundSelected (TV#L7); flares: the selected background path extends 4 px past each side (TVX#L551) and 4 × 4 arcs stroke its edge in TabViewBorderBrush (TVX#L547–548). WinUI also sets the selected title SemiBold (TVX#L351); not adopted, because the current app keeps the active tab at 400. | flare visible |
-| Inactive tab | transparent; label `@ox_tab_text_inactive`; hover `@ox_title_hover`; pressed `alpha(white, .7)` / `alpha(#3a3a3a, .45)` | Foreground TextFillColorSecondary (TV#L12); pressed LayerOnMicaBaseAltFillColorDefault `#B3FFFFFF` / `#733A3A3A` (TV#L10; CT#L268 / CT#L64) | visible, P3 |
-| Separators | 1 × 19 px `@ox_tab_separator` (the 35 px tab minus WinUI's 8 px top and bottom margins), centred in the gap between two inactive tabs; hidden next to the active or a hovered tab | TabViewItemSeparator, margin `0,8,0,8` (TV#L46, TV#L266) | visible, P3 |
+| Tab | 35 high (`max(35, ceil(25·s + 7))`; the current app's `height: 34px` loses to this min-height), 7 below the bar top ✓ (S08), natural width 215, shrinking to **100** (80) when crowded, or to the icon, about three letters of the title and the close button when that is wider (the title keeps 7 average characters, as Windows 11 with 25 tabs at 1920 px), radius 8 8 0 0, padding `0 10 0 13`, 2 px apart | TabView: min height 32, width 100–240, header padding `8,3,4,3` (TV#L240–244) | min-width safe |
+| Active tab | background `@ox_chrome`, label `@ox_text`, joins the navigation row with no seam; 4 px outward flares at the bottom corners in `@ox_chrome`, drawn by the strip where an edge of the tab shows | TabViewItemHeaderBackgroundSelected (TV#L7); flares: the selected background path extends 4 px past each side (TVX#L551) and 4 × 4 arcs stroke its edge in TabViewBorderBrush (TVX#L547–548). WinUI also sets the selected title SemiBold (TVX#L351); not adopted, because the current app keeps the active tab at 400. | Applied (2026-11-06). |
+| Inactive tab | transparent; label `@ox_tab_text_inactive`; hover `@ox_tab_hover` (`alpha(black, .04)` / `alpha(white, .06)`), rounded with the tab's top corners; no pressed fill, as a press brings the tab to the front at once (TAB-004) | Foreground TextFillColorSecondary (TV#L12); hover LayerOnMicaBaseAltFillColorSecondary (TV#L9); pressed LayerOnMicaBaseAltFillColorDefault `#B3FFFFFF` / `#733A3A3A` (TV#L10; CT#L268 / CT#L64) | Applied (2026-11-06). |
+| Separators | 1 × 19 px `@ox_tab_separator` (the 35 px tab minus WinUI's 8 px top and bottom margins), in the first pixel of the 2 px gap between two inactive tabs, in the order the tabs show (also while they slide); hidden next to the tab in front or a hovered tab, and none before the first tab or after the last | TabViewItemSeparator, margin `0,8,0,8` (TV#L46, TV#L266) | Applied (2026-11-06); the strip draws them. |
 | Tab icon | 16 colour art (folder, drive, network, device), then 10 px to the title | 16 icon, 10 margin (TV#L246–247) | safe |
-| Tab title | 12 px, ellipsis at the end | 12 (TV#L245) | Keep. |
-| Close button | 22 × 22, radius 4, glyph 12, hover `@ox_hover` on the active tab and `@ox_title_hover` elsewhere | 32 × 24, glyph 12 (TV#L248–251); hover SubtleFillColorSecondary (TV#L49) | Keep size. |
-| Snapshot tab | width 330, min 285, `border-top: 2px solid #c48c2f`, badge 10 → 12 px (T05) ✓ | — | Keep. |
+| Tab title | 12 px, one line, filling the room from 10 px after the icon up to the close button (no spacing but the button's own 5 px around its glyph) or the tab's end, cut at the last pixel where it runs out of room, never an ellipsis; at least 7 average characters wide | 12 (TV#L245); Windows 11 cuts the title at the close button, about 4 px before its glyph (2026-11-17) | Windows 11 (2026-11-17) |
+| Close button | 22 × 22, radius 4, glyph 12, hover `@ox_hover` on the active tab and `@ox_title_hover` elsewhere; shown only on the tab in front, a hovered tab, a tab holding the keyboard focus and a dragged tab; elsewhere it takes no room, so the title runs to the tab's end and is cut only where it runs out of room there, as in Windows 11 (2026-11-17; it used to keep its room) | 32 × 24, glyph 12 (TV#L248–251); hover SubtleFillColorSecondary (TV#L49); Explorer shows the × on the selected and the hovered tab (observed) | Keep size; visibility applied (2026-11-06). |
+| Snapshot tab | width 330, min 285, `border-top: 2px solid #c48c2f`, badge 10 → 12 px (T05) ✓. Settings' "Mark tabs that show a previous version" off, as Pure Windows mode sets it, leaves the marker and the banner out | Windows 11 shows a previous version as a plain folder | Keep. |
+| Scroll arrows | while the tabs overflow, a 24 × 28 button at each end of the strip (`chevron_left_16` and `chevron_right_16`, glyph 12, radius 4, hover `@ox_title_hover`, pressed `@ox_title_pressed`, dimmed at its end), scrolling one tab per click without animation; hidden once the tabs fit; Tab skips them; the strip with its arrows and the + grows up to the window buttons, leaving only the 48 px drag area, and the arrows show only once every tab is at its narrowest (it was capped at 70% before 2026-11-17) | Windows 11 shows ◀ and ▶ at the two ends with 25 tabs at 1920 px (build 26200); its glyph, focus and step are not confirmed | Windows 11 (2026-11-17) |
 | New tab (+) | 38 × 34, glyph 14, margin `0 3 0 5`, **directly after the last tab**; hover `@ox_title_hover` | 32 × 24, glyph 12 (TV#L261–263) | Keep size. |
 | Drag area | fills the remaining width, **min 48** (16) | TitleBarMinDragRegionWidth 48 (TTL#L85) | safe |
-| Open-windows button | 35 × 30, glyph 16, `@ox_muted`, before the caption buttons ✓ | — | Keep. |
+| Open-windows button | none (35 × 30 before): the tab menu's Open windows…, Settings > General and the launcher's Open windows open the list below the tab in front, and the drag area reaches the caption buttons | Windows 11's title bar has none | Removed (2026-11-06). |
 | Caption buttons | 46 wide × full bar height (42), radius 0, glyph 10 (I04); hover `@ox_title_hover`; close hover `@ox_critical_fill` with a white glyph; close pressed `alpha(@ox_critical_fill, .9)` with `alpha(white, .7)` | full-bleed backplates; glyphs E921, E922, E923, E8BB (L-TITLE); 46 px width and the close pressed colours (observed, unverified) | glyph visible (crisper) |
 | Inactive window (`:backdrop`) | bar unchanged (`@ox_title_backdrop` = `@ox_title`, C02); inactive tab labels and caption glyphs `@ox_text_tertiary`; active tab unchanged | inactive title-bar elements are semi-transparent (L-TITLE); TitleBarDeactivatedOpacity 0.5, deactivated foreground TextFillColorTertiary (TTL#L86, TTL#L33); Mica Alt's inactive fallback is `#DADADA` / `#0A0A0A` (C02) | safe |
 | Maximized or tiled | window radius 0; caption buttons flush to the top | L-GEO | safe |
+| Window edges | the window resizes from a 4 px band just inside each edge and a 12 × 12 square inside each corner (it covers the 8 px rounded corner), laid over the tabs, panes and caption buttons, and from 16 px outside it (GTK's own is 12); each shows its resize cursor (`nw-resize`, `n-resize`, …) and starts the compositor's resize from its edge (`src/resize_edges.rs`). An edge's band stands aside over a scroll bar (its thumb and its trough) and over a control that takes presses (a button, check box, switch, scale, text field or drop-down), which keep their pixels up to the edge; the corners resize whatever lies under them. None while maximized, full screen, on a tiled edge or on GTK's solid frame (`.solid-csd`, which resizes from its 4 px border and padding). When the desktop names a cursor theme that is not installed, GTK on Wayland finds no named cursor (it does not follow `Inherits`), so the app takes the theme it inherits, `default`'s, or Adwaita (`src/theme/cursor_theme.rs`) | Windows 11 resizes from about 8 px outside its 1 px border and from the border itself (observed, unverified) | Applied (2026-11-10) |
 | Tab strip line | 1 px `@ox_tab_strip_line` at the bar bottom, everywhere except under the active tab | TVX#L36–37, TVX#L546, TVX#L337 (C39) | visible, P3; needs §1.1 amended ("no border") |
 | Narrow (≤ 960) | tab width 180 ✓ | — | Keep. |
 | Narrow (≤ 680) | tab width 150; caption buttons 32 wide; bar `padding-left: 5` ✓ | — | Keep. |
@@ -475,29 +582,37 @@ where it differs; ✓ means the target equals the current app.
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
-| Row | 62 including a 1 px bottom border `@ox_border`; padding `11 16 11 13`; group gap 14; background `@ox_chrome` ✓. Children are **vertically centred**, not stretched (D-N08). | Explorer's address row is about 48 (observed, unverified) | Keep. |
+| Row | **48** (62) including a 1 px bottom border `@ox_border`; padding `6 16 4 13` around a 37 px content box (room for GTK 4.14, which measures it 35), the 34 px fields 7 px down; group gap 14; background `@ox_chrome`. Children are **vertically centred**, not stretched (D-N08). | Explorer's address row is about 48 (observed, unverified) | Applied (owner decision 2026-11-06). |
 | Back, Forward, Up, Refresh | 34 × 34, radius 4, 5 apart, glyph 16; disabled `@ox_text_disabled` | AppBarButton hover and pressed (ABB#L77–79) | safe |
 | Address box | 34 high including borders; radius **4** (5); `border: 1px solid @ox_border; border-bottom-color: @ox_field_bottom`; background `@ox_field_bg`; padding `0 8 0 11`; gap 10; location icon **16** (17) | TextBox: min height 32 (GX#L96), padding `10,5,6,6` (CC#L26), strong bottom stroke (TB#L155–162) | safe |
 | Address focus or edit | bottom edge 2 px `@ox_accent`, drawn as `border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent` (no height change) | Focused border `1,1,1,2` with an accent bottom (CC#L25; TB#L164–171) | Keep. |
 | Crumb | 28 high, padding `0 9`, radius 4, 12 px, `border: 1px solid transparent`; hover `@ox_hover` with a `@ox_border` edge; keyboard focus is the focus ring (§4.13) | BreadcrumbBar: normal weight, hover and pressed change only the text colour (BB#L39–42). Explorer shows a hover backplate (observed, unverified). | Keep. |
 | Crumb divider | chevron glyph 11 in `@ox_text_tertiary`, 1 px padding each side | E974 at 12 px, padding `2,0` (BB#L36–38, BB#L64) | safe (colour) |
-| Crumb overflow | a « button at the start that lists hidden ancestors in a popover (native gain); the web app scrolls instead | BreadcrumbBar ellipsis flyout (BB#L29 / BB#L60) | gain |
+| First chevron | the divider's chevron, 20 wide, right after the location icon and before the first crumb; it lists Home, This PC, Network and the Recycle Bin, the place the crumbs start at in bold; it takes the keyboard as a crumb does (the first stop for Tab and Left; Down, Enter or Space opens its menu) | Explorer's address bar starts with a chevron that lists the top-level places (observed, unverified) | Applied. |
+| Crumb overflow | the crumbs that do not fit collapse, from the first on, into a « button (`chevron_double_left`, 20 wide) in the first chevron's place, decided again whenever the bar's width changes; its menu lists them, the nearest last, then the top-level places; the current folder's crumb always shows in full and nothing scrolls. The « takes the keyboard as the first chevron does, and takes over its focus when it replaces it. The web app scrolled instead. | BreadcrumbBar ellipsis flyout (BB#L29 / BB#L60); Explorer's address bar shows « (observed, unverified) | Applied. |
+| Crumb menus | every subfolder in one menu, scrolling when it is taller than the monitor; no "More" page | Explorer lists all subfolders (observed, unverified) | Applied. |
 | History chevron | 22 × 24, glyph 12, `@ox_muted`, right end | — | Keep. |
 | Edit mode | an entry replaces the crumbs; 13 px; all text selected on entry; selection `@ox_text_selection_bg` / `_fg` | CT#L328 | safe |
+| Suggestion list | the typed history (F4, the chevron, Alt+Down) or completions of the typed path, up to 12 rows under the entry and as wide as the address box; rows **40** at 100 % text (`22 × s + 18`), radius 4, 1 px margin (4 px in from the flyout's sides, 2 apart), text 16 in, ellipsized in the middle; the selected row `@ox_hover` with a 3 × 16 `@ox_accent` bar (radius 2) at its left edge, as the sidebar's; hover the fill alone; high contrast adds a 1 px accent outline. Down with no row selected takes the first, Up the last; past either end no row is selected and the typed text comes back (the next key wraps); the row's address goes into the entry; Enter or a click goes there; Escape puts back the typed text and closes the list, a second Escape ends editing (2026-11-07) | WinUI list rows are 40 high with the selection pill (the user's Windows 11 screenshot typing `c:/inetpub`); keys as the shell's IAutoComplete drop-down (ReactOS `CAutoComplete::OnListUpDown`; not checked on Windows) | visible |
 | Search box | 235 × 34 (195 at ≤ 1190, 175 at ≤ 960, hidden at ≤ 680); radius 4; padding `0 35 0 12`; 12 px; placeholder "Search *folder*" in `@ox_muted`; search glyph 15 in `@ox_muted`, **11 px from the right edge**; focus as the address box | placeholder TextFillColorSecondary (TB#L142); Explorer puts the glyph at the right end (observed, unverified) | Keep. |
+| Search results | once a search runs, a step of the tab's history titled "Search Results in *folder*" in the tab, the window title and the Back and Forward tooltips and menus; the address bar shows the folder's crumbs, then a "Search Results in *folder*" crumb that runs the search again, with the search glyph (`ox-search-20-symbolic`) as the location icon and the tab icon; Back returns to the folder with the box empty | Windows 11 File Explorer's search location ("Documents › Search Results in Documents") | gain |
 
 ### 4.3 Command bar
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
-| Bar | 55 including a 1 px bottom border (min `max(53, ceil(30·s + 12))`); padding `0 15`; gap 4; background `@ox_chrome`; scrolls horizontally when too narrow ✓ | CommandBar compact height 48 (CB#L72); Explorer is about 48 (observed, unverified) | Keep. |
+| Bar | **48** (55) including a 1 px bottom border (min `max(47, ceil(30·s + 12))` + 1); padding `0 15`; gap 4; background `@ox_chrome`; scrolls horizontally when too narrow | CommandBar compact height 48 (CB#L72); Explorer is about 48 (observed, unverified) | Applied (owner decision 2026-11-06). |
 | Icon command | 34 high, min 38 wide, padding `0 10`, radius 4, glyph **16** (18) | I01 | safe |
 | Text command | padding `0 11`, 12 px label, glyph **16** (17), gap **8** (9); dropdown chevron 12 in `@ox_muted`, 4 px after the label | AppBarButton label 12 (ABB#L33) | safe |
 | "New" | padding `0 10 0 8` ✓ | — | Keep. |
 | Separator | 1 × 20, `margin: 0 10`, `@ox_border` | AppBarSeparator 1 px, DividerStrokeColorDefault, margin `2,8,2,8` (ABS#L8, ABS#L14–16) | Keep. |
 | States | hover `@ox_hover`; pressed `@ox_pressed` with `@ox_muted` text; disabled `@ox_text_disabled`; toggled (Details open) `@ox_selected` | ABB#L77–79, ABB#L12 | safe |
-| Right group | Appearance (sun or moon glyph with a "Light" / "Dark" label, `@ox_muted`, text `@ox_text` on hover, label hidden at ≤ 1050), Settings (gear, `@ox_muted`), Details toggle ✓ | — | Keep. |
-| Responsive | ≤ 1190: gap 1, padding `0 10`, separator margin `0 6`; ≤ 960: commands padding `0 8`, min width 32; ≤ 680: hide Copy path, Cut, Rename and the Details toggle (they stay in More) ✓ | CommandBar overflow (CB#L5–8) | Keep. |
+| Right group | Update (accent fill, download glyph and "Update" or "Restart", only while a release waits), Settings (gear) and the Details toggle ✓. The Appearance button (sun or moon glyph with a "Light" / "Dark" label) is built but hidden; Settings › Appearance chooses the theme (2026-11-04). Settings' "Show the Settings button in the command bar" off, as Pure Windows mode sets it, hides the gear and lists OpenXplorer settings after Options in "…" | Windows 11's command bar has no gear | Applied. |
+| See more (…) | Windows 11 File Explorer's "…" (2026-11-03, the user's requests with current Windows 11 screenshots; CMD-007). In a folder: Undo and Redo, each only while it can run and named plainly, as Windows' "…" names them (the folder's own menu names the step), Redo with Undo's arrow mirrored │ Pin to Quick access, also in a pinned folder, where it leaves the pin as it is (Windows' "…" never offers Unpin; the navigation pane's menu does, 2026-12-03) │ Select all · Select none · Invert selection · Select items matching… (the app's) │ Properties (wrench; the selection's, else the folder's) · Options (gear). In This PC and Network, in Windows' order: Add a network location (the connect dialog with a Type list, titled so and starting at Secure WebDAV, as Windows' wizard adds websites and FTP sites; it saves under Network locations) · Map network drive (Windows 11's dialog, §4.11) · Disconnect network drive (a submenu of the network mounts, one per mount and named as the volume monitor names it, each unmounted with `win.disconnect`; a saved share inside a mount is not listed apart, since disconnecting ends the whole mount; disabled, saying "No network drive is connected.", while there is none) │ the selection commands │ Properties · Options; no Pin. This PC's Properties opens the desktop's system information app, as Windows' opens the system's properties: KDE's Info Center on Plasma, else GNOME Settings' About page (`gnome-about-panel.desktop`, `gnome-control-center system about`) or its System page, found by desktop file; where none is installed it is left out, not greyed (the user's decision, 2026-11-04). Network's Properties stays disabled, saying pages have none. Windows' Connect to a media server is left out: GVfs has no UPnP/DLNA backend (`dav+sd` is WebDAV found through DNS-SD, not a media server), so there is nothing it could open. Glyphs (2026-11-04, compared with the user's Windows 11 screenshots): Undo and Redo (`arrow_undo`, Redo mirrored) and Pin (`pin_16`) in Windows' blue (the same two values), as Windows draws them; Select all, Select none, Invert selection, Options and This PC's Add a network location, Map network drive and Disconnect network drive are **custom, not Fluent**: original icons made for OpenXplorer to match Windows 11's command-bar glyphs (a dashed frame with blue squares, four outline squares, a mix of both; a gear with a blue centre; a monitor, a drive and a crossed-out drive on a blue network connector), with no third-party source, under the project's licence, their grey in the text colour and their blue in Windows' blue, #0078d4 in the light theme and Windows' dark-theme accent fill #60cdff in the dark one (`native/icon-sources/`); Properties (`wrench`) is plain. No item shows shortcut text, as in Windows; the keys work and the keyboard shortcuts window lists them. Windows' newer builds also list Filter ▸ on Home, Recent and search results; it is not built yet. Earlier moves (Settings, appearances, Default file explorer, the cache toggle, Keyboard shortcuts, Help, License & source, About this build, Show hidden files) are as before: Settings, Ctrl+, (Folder Options' More settings… left on 2026-11-07, as Windows' dialog has none), and View > Show > Hidden items; since upstream's 2026-11-04 change Settings also has its gear beside Details again. | File Explorer "…" in a folder and in This PC, Windows 11 (the user's screenshots, 2026-11-03) | Applied. |
+| View menu | Extra large icons · Large icons (`rectangle_landscape`) · Medium icons (`desktop`) · Small icons (`grid`) · List (`text_column_two`) · Details (`text_bullet_list_ltr`) · Tiles (`apps_list_detail`) · Content (`content_view`), the chosen view marked with a dot │ Details pane (`panel_right`, Alt+Shift+P) · Preview pane (`panel_right_gallery`, Alt+P), the open one marked with a dot; they share the pane at the right and opening one closes the other, as in Windows; the Preview pane is the details pane showing only its preview, under the heading "Preview" · Show ▸ │ Split view F3 · Folder tree F7 · Terminal │ Larger, Smaller and Reset text. Settings leave out Split view (General ▸ Offer split view), Folder tree and Terminal (Menus & shortcuts ▸ Toolbar and other menus ▸ Show Folder tree and Terminal in the View menu) and the text sizes (Appearance ▸ Theme and text ▸ Theme and text ▸ Show text size in the View menu); Pure Windows mode turns all three off, so View ends with Show, as Windows 11's. Show: Navigation pane (`panel_left`) │ Compact view (`arrow_autofit_height`) │ Item check boxes (`checkbox_checked`) · File name extensions (`document`; off by default, as in Windows: a known type's extension is hidden in the file list, tooltips, the details pane and an opened archive's crumb) · Hidden items (`eye`, Ctrl+H), each with a check mark while on. Split view, Folder tree and Terminal are Dolphin's and stay at the top level, where they were before Show. No item shows shortcut text, as in Windows' View menu (2026-11-04); the keys work and the keyboard shortcuts window lists them. | File Explorer View and View > Show, Windows 11 (the user's screenshots, 2026-11-03) | Applied. |
+| Sort menu | Name · Date modified · Type · More ▸ (Size and the further keys) │ Ascending · Descending │ Group by ▸ │ Folders first (the app's own, a toggle with a check mark). Settings ▸ Menus & shortcuts ▸ Toolbar and other menus ▸ Show more items in the Sort and column menus off (Pure Windows mode) leaves out Folders first, folders then staying separated from files as in Windows 11 (first ascending, last descending), and More's Permissions and User group. As in Windows 11 (the user's screenshot, 2026-11-05), no row has a glyph, in More and Group by either: a dot in the mark column marks the chosen column, direction and grouping. The folder's right-click Sort by shows the same rows. No menu row shows a tooltip, as Windows 11's menus show none: not one repeating its label, not one for a label the menu cuts short, and not one for a disabled row, which tells screen readers why in its accessible description. The compact right-click menu's icon-only strip buttons keep their tooltips, as Windows' do. | File Explorer Sort, Windows 11 (the user's screenshot, 2026-11-05) | Applied. |
+| Recycle Bin | In the Recycle Bin, as in Windows 11 File Explorer: after View, a separator, **Empty Recycle Bin** (`delete_dismiss`) and **Restore all items** (`arrow_counterclockwise`), text commands like Extract all; Restore all items reads **Restore the selected items** while items are selected. Both are greyed while the Recycle Bin is empty. New stays greyed; Cut, Copy, Paste, Rename and Share stay greyed, as before (Windows also offers Cut there). Empty Recycle Bin asks Windows' "Delete Multiple Items" / "Are you sure you want to permanently delete these N items?" with Yes and No. Restoring onto a name taken again in the original folder asks **Replace or Skip Files** in the progress window under "Moving N items to <folder>", as a move does, also when an item restored before it from the same place took the name; Skip leaves the item in the Recycle Bin and says nothing. Any other failure asks in the progress window too, and nothing is said once the restore ends. | File Explorer in the Recycle Bin, Windows 11 | Applied. |
+| Responsive | ≤ 1190: gap 1, padding `0 10`, separator margin `0 6`; ≤ 960: commands padding `0 8`, min width 32; ≤ 680: hide Share, Cut, Rename and the Details toggle (they stay in More) ✓ | CommandBar overflow (CB#L5–8) | Keep. |
 
 ### 4.4 Sidebar
 
@@ -505,86 +620,121 @@ where it differs; ✓ means the target equals the current app.
 |---|---|---|---|
 | Pane | width 210 by default (185 at ≤ 1190, 175 at ≤ 960, 150 at ≤ 680), user-resizable; background `@ox_sidebar`; padding **`12 8 0`** (`13 7 0`) | Explorer pane default width about 200–220 (observed, unverified) | safe |
 | Resizer | 6 px wide, background `@ox_sidebar`, 1 px `@ox_border` right edge; hover or focus: `@ox_selected` with a 2 px `@ox_accent` centre line | — | Keep. |
-| Entry | 35 high (min `ceil(20·s + 15)`), margin `1 0` (37 pitch), radius 4, padding `0 11`, gap 12, 12 px text; icon slot 20 × 24 holding a 19 px icon | NavigationViewItem min height 36 with margin `4,2` (NV#L217, NV#L228); TreeViewItem 28 with margin `4,2` (TR#L79, TR#L82) | Keep. |
-| States | hover `@ox_hover`; pressed `@ox_pressed`; current location `@ox_selected` plus the pill | TreeViewItem hover and selected fills (TR#L47, TR#L50) | safe |
+| Entry | **31** high (min `max(31, ceil(20·s + 11))`), 1 px above (**32** pitch; 35 and 36 before), radius 4, padding `0 11 0 19` (`0 11` before), 12 px text; a **16** px icon 2 px in and 14 px before the name, so every top-level icon (Home, the pinned folders, This PC, Network) sits in one column 28 px into the pane, a chevron's room in, as in Windows 11 (2026-11-06; Home 20, pins 24 and This PC 28 before); pinned rows are full width on the same pitch (the inset Quick access box is gone); Compact view **23** high, **24** pitch (min `max(23, ceil(20·s + 3))`; 24 high and 25 pitch before), a separator keeping its 24, one row's room, and a removable drive's eject button 20 high so its row is no taller, as Windows 11's Compact view (measured by the owner, 2026-11-08) | NavigationViewItem min height 36 with margin `4,2` (NV#L217, NV#L228); TreeViewItem 28 with margin `4,2` (TR#L79, TR#L82); Explorer's navigation pane rows are about 32 apart, about 24 in Compact view (observed, unverified) | Applied (owner decision 2026-11-06). |
+| States | hover `@ox_item_hover`; pressed and current location `@ox_item_selected` (C17 items, C19 items), the pill kept clear (Explorer's navigation pane has none; 2026-11-02); keyboard focus: the two-tone item ring (§4.13); the folder tree's rows the same | File Explorer's navigation pane shares the item view's colours (observed, unverified); TreeViewItem hover and selected fills (TR#L47, TR#L50) | Applied (2026-11-06). |
 | Selection pill | 3 × **16**, radius **2** (3 × 15, radius 4), `@ox_accent`, at the left edge, centred vertically | NavigationView indicator 3 × 16, radius 2 (NV#L220–222); TreeViewItem 3 × 16, radius 2 (TRI#L130) | safe |
-| Indent | child rows `padding-left: 32`; expander chevron 9 in `@ox_muted` | TreeView chevron (TRI#L143–145) | Keep. |
+| Indent | child rows `padding-left: 35`, one 16 px level in from the top-level icons (32 before); expander chevron 9 in `@ox_muted` | TreeView chevron (TRI#L143–145); Windows 11's navigation pane indents a level by about 16 (observed, unverified) | Applied (2026-11-06). |
 | Pin glyph | 11 in `@ox_text_tertiary`, right-aligned, on pinned Quick access rows | Explorer shows a pin on pinned items (observed, unverified) | safe |
-| Group separator | 1 px `@ox_border`, margin `12 13` | NavigationView separator margin `0,3,0,4` (NV#L247) | Keep. |
+| Group separator | 1 px `@ox_border`, margin `12 13`; between the groups of Windows 11's pane only: Home and Gallery │ pinned folders │ This PC and Network │ saved searches, and Recent files, Recent locations and Recycle Bin while Settings' "Show more items in the navigation pane" is on (none between This PC and Network) | NavigationView separator margin `0,3,0,4` (NV#L247); Windows 11's navigation pane divides Home and Gallery, the pins, and This PC with Network (observed, unverified) | Applied (2026-11-06). |
 | Headings | T06 | L-TYPE casing | visible, P3 |
-| Quick access drop | block `border: 1px solid @ox_accent` (2 px in high contrast), background `@ox_selected`, heading in `@ox_accent`; insertion line 2 px `@ox_accent`, radius 2; dashed 30 px tail row when empty ✓ | — | Keep (rule 1). |
-| Bottom area | `border-top: 1px solid @ox_border`; padding `9 0 11`; button 34 high, glyph 17 in `@ox_accent`, "Map network location" at 12 px ✓ | — | Keep. |
+| Quick access drop | block `border: 1px solid @ox_accent` (2 px in high contrast), background `@ox_selected`, heading in `@ox_accent`; insertion line 2 px `@ox_accent`, radius 2; dashed 30 px tail row when empty ✓. With "Show more items in the navigation pane" off, as Pure Windows mode sets it, there is no tail row: the bottom quarter of Gallery pins, with the insertion line | Windows 11's pane has no tail row | Keep (rule 1). |
+| Bottom area | None: the list and the folder tree reach the pane's foot. The Python app's "Map network drive" button (`.sidebar-bottom`) is gone; Map network drive is on This PC's and Network's right-click menus and in their "…" (NET-001, CMD-007) | Windows 11's navigation pane has nothing pinned below its tree; Map network drive is on This PC's and Network's menus and in This PC's "…" (observed, unverified) | Applied (2026-11-07). |
 | Network rows | network art (folder or server glyph on a green pipe, `networkIcon`) ✓ | — | Keep. |
 
 ### 4.5 Details view
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
-| Header | 38 including a 1 px bottom border `@ox_border` (min `max(38, ceil(24·s + 10))`); 12 px `@ox_muted`, weight 400; column padding `0 12`; header row inset `0 14` so labels line up with cell text | Explorer header labels are 12 px secondary text (observed, unverified) | Keep. |
-| Header hover | `@ox_hover` plus a 1 px `@ox_border` right edge | Explorer shows column dividers on hover (observed, unverified) | Keep. |
-| Size header | label **right-aligned**, 17 px right padding | Explorer left-aligns every header (observed, unverified) | Keep (identity). |
+| Header | **32** (38) including a 1 px bottom border `@ox_border` (min `max(32, ceil(24·s + 8))`); 12 px `@ox_muted`, weight 400; column padding `0 12`; header row inset `0 14` so labels line up with cell text | Explorer header labels are 12 px secondary text; the header is about 32 high (observed, unverified) | Applied (owner decision 2026-11-06). |
+| Header hover | the title under the pointer `@ox_hover`; a 1 px divider after each title, `alpha(@ox_text, 0.32)`, shown all the time | Explorer draws them all the time, #636363 on #191919 in dark, the titles' full height (reference capture ref-01, no hover, 2026-11-22) | Applied (2026-11-06). |
+| Size header | label **left-aligned**, as every title, 12 px left padding; the sizes under it stay right-aligned | Explorer left-aligns every header and right-aligns sizes (observed, unverified) | Applied (2026-11-06). |
 | Resize handle | 8 px hit area centred on the column edge; hover `@ox_selected` with a 2 px `@ox_accent` line; column-resize cursor | — | Keep. |
-| Sort indicator | caret glyph 10, `@ox_muted`, 6 px after the label, **primary sort column only** | Explorer draws a small chevron centred above the label (observed, unverified) | Keep; see D-N05. |
+| Sort indicator | chevron glyph 12 (`ox-chevron-up-16` ascending, `ox-chevron-down-16` descending) 6 px after the title, as GTK's own indicator restyled, **primary sort column only**; the sorted title in `@ox_text`; sorted any way but Name ascending, the title, chevron and a 2 px line under it in `@ox_accent` | Explorer draws a small chevron centred on the header's top edge, ^ ascending and v descending (observed, unverified); the owner chose the chevron beside the title and the accent for a non-default sort, as Explorer's was too easy to miss | Applied (2026-11-21, replacing the 2026-11-06 top-edge chevron); see D-N05. |
+| Sort indicator, Windows style | Settings > Appearance > Columns > Column header style set to Windows (`preferences.columnHeaderStyle: "windows"`; the app's own style above stays the default and is not stored): chevron glyph 13 (`ox-chevron-up-16` / `ox-chevron-down-16`), so its stroke is 8 × 5 px at 1×, `@ox_muted`, centered over the column on the title's first row (4 px above it, so the stroke sits on rows 0 to 4) as the title's background, **primary sort column only**; every title's text 2 px higher, its caps 8 px down, the title keeping its height, so 3 px stay clear under the stroke; the title keeps `@ox_muted` and normal weight, no accent, no line, no background change; hover `@ox_hover`, pressed `@ox_pressed`; GTK's own indicator stays hidden | Explorer draws a thin gray chevron 8 × 5 px on the header's first row, centered over the whole column, with the title's caps 8 px down and 3 px clear under the chevron, ^ ascending and v descending, and leaves the title as it is (measured on reference ref-01, Windows 11 at 1920 × 1080, 100%, dark) | Applied (2026-11-22) as an opt-in setting; matched to ref-01 2026-11-23. |
+| Line under the column titles | Settings > Appearance > Columns > Show a line under column titles: on by default (the owner's choice), a 1px `@ox_border` line under the Details titles; off (`preferences.columnTitleLine: false`, stored only when off) draws none, as Windows 11, and the titles keep their height |
 | Columns | Name (flexible, min 170), Date modified 152, Type 135, Size **78** (native 90); at ≤ 1190: 140 / 132 / 112 / 63; at ≤ 680: Name and Size only; user-resized widths persist | — | Keep. |
 | Search-results columns | Name (min 160), Folder (min 210, 1.2×), Type 110, Size 74; folder text 11 → **12** px `@ox_muted` | — | Keep, except T04. |
-| Row, normal | pitch **38** = 36 row + 2 gap (`row = max(38, ceil(24·s + 14)) − 2`); first row 4 below the header (5) | ListViewItem min height 40 (LV#L166); Explorer normal pitch about 30–32 (observed, unverified) | Keep. |
-| Row, compact (new) | pitch **28** = 26 + 2 (`max(28, ceil(20·s + 8)) − 2`), behind a "Compact view" toggle in View | Explorer "Compact view" (`UseCompactMode`); compact pitch about 22–24 (observed, unverified) | gain |
+| Row, normal | pitch **32** = 30 row + 2 gap (`row = max(32, ceil(24·s + 8)) − 2`; 38 before); first row 4 below the header (5) | ListViewItem min height 40 (LV#L166); Explorer normal pitch about 30–32 (observed, unverified) | Applied (owner decision 2026-11-06). |
+| Row, compact (new) | pitch **21** = 19 + 2 (`max(21, ceil(24·s − 3)) − 2`), behind a "Compact view" toggle in View; a group heading's box **27** (8 taller than a row, `max(21, ceil(24·s − 3)) + 6`), 2 above it and 1 below, so its 15 px title has room inside its hover box and its capitals stand 26 below the row before and 27 above the row after; the column header **26** with its line (titles `max(25, ceil(24·s + 1))`), the first heading's title 14 below it; Tiles' rows 57 apart (padding 4 above and below, a 1 px gap, lines on a 16 px pitch, each line 16 tall whatever the font's own line height) under headings 26 tall (no gap above, a box of padding 4 round the title, 1 below); Content's lines 18 apart (16 tall, 2 between) under headings 32 tall (2 above, padding 5, 3 below); the Icons and List layouts unchanged | Explorer "Compact view" (`UseCompactMode`), measured at 100% by the owner (2026-11-08): rows 21 apart, heading 26 / 27, column header 26, navigation rows 24, Tiles' heading over one row 83 to the next, Content 48 apart with headings 31–32 / 48–49 | Applied (2026-11-08; pitch 26 before, which kept 24 as the lowest row) |
 | Row backplate | inset 12 from both pane edges ✓ (S03); radius 4; inner padding `0 2`; cells padding `0 12` | ListViewItemCornerRadius 4 (LV#L210) | Keep. |
-| Name cell | icon 21, gap 11, `@ox_text`, ellipsis at the end | — | Keep. |
+| Name cell | icon **16** (21), gap 11, `@ox_text`, ellipsis at the end | Explorer details view uses 16 (I07) | Applied (owner decision 2026-11-06). |
 | Other cells | `@ox_muted`; Size right-aligned with 12 px right padding and tabular figures (T14) | — | Keep. |
-| Row states | hover `@ox_hover`; selected `@ox_selected` + `inset 0 0 0 1px @ox_selected_edge`; selected and hovered `@ox_selected_hover`; keyboard focus: inset ring (§4.13); cut: `opacity: .5`; drag source: `opacity: .5`; drop target: `outline: 2px solid @ox_accent` inset with `@ox_selected` | LV#L170–173, LV#L183 | see §3.1 |
+| Row states | hover `@ox_item_hover`, no edge; pressed and selected `@ox_item_selected`; selected and hovered `@ox_item_selected_hover`; the focused row while the list has the keyboard: a 1 px `@ox_item_focus_outer` outline, selected or not; keyboard navigation: the two-tone item ring (§4.13); cut: the icon only at `opacity: .5`, the name and details at full strength, as Windows 11 draws a cut item (VM check, 2026-11-22); drag source: `opacity: .5`; drop target: `outline: 2px solid @ox_accent` inset with `@ox_selected` | LV#L170–173, LV#L183; File Explorer's item view (C17 items, C19 items) | Applied (2026-11-06); see §3.1 |
 | Rubberband | 1 px `@ox_accent`, fill `alpha(@ox_accent, .15)`, radius 0 | — | Keep (native). |
+| Rubberband start (new) | a primary drag from below the rows, or from the empty part of an **unselected** row (right of the end of its name, or in its other columns); the icon and name, and a selected row, drag the item; a click without a drag anywhere on a row selects it (full-row select) | Explorer: the white space right of an unselected item's name is the background (The Old New Thing, 2009-08-05); Details view's full-row select selects a row clicked in any column | Applied (SEL-002, SEL-012). |
+| Drag label (new) | under the drag icon, over this app's drop targets: "→ Move to Documents", "+ Copy to Documents", "Create link in Documents"; padding `3 8`, 1 px `@ox_border`, radius 4, `@ox_chrome`, text `@ox_text`, glyph 12 (`arrow_right`, `add`, `link`) in `@ox_accent`; none where a release does nothing or for a right-button drag | Explorer's drop description beside the pointer (observed) | Applied (DND-028). |
 
 ### 4.6 Icon view
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
 | Cell | width `max(135, ceil(90·s + 45))`, height `130 + max(0, ceil((s − 1)·46))`; tiles are 4 px apart (cell minus 4 wide, minus 2 high); the grid starts 10 px from the left and 5 px from the top | — | Keep. |
-| Tile | radius **4** (6); padding `12 10`; gap 8; icon 56 (Large), top-aligned; name 12 px, centred, at most two lines, line height 1.35, ellipsis | GridViewItem radius 4 (GV#L109); grid items use centred caption text (L-SPACE) | safe |
-| States | as rows; selected edge `inset 0 0 0 1px @ox_tile_selected_edge` | GV#L111 | Keep. |
+| Tile | radius **4** (6); padding `12 10`; gap 8; icon **96** (Large icons; 56 before, owner decision 2026-11-06), top-aligned; name 12 px, centred, at most two lines, line height 1.35, ellipsis | GridViewItem radius 4 (GV#L109); grid items use centred caption text (L-SPACE) | safe |
+| States | as rows, without an edge | GV#L111 draws a 2 px selected border; File Explorer's Windows 11 item view draws none (observed, unverified) | Applied (2026-11-06). |
 | Thumbnails (gain) | images and video show the freedesktop thumbnail in the icon box, radius 4, 1 px `@ox_border` | Dolphin and Explorer both preview (§8) | gain |
-| Other sizes (native gain) | Small 28, Medium 40, Extra large 96; cell width `max(grid_width, icon + 79)` | Explorer sizes 16 / 48 / 96 / 256 (observed, unverified) | gain |
+| Other sizes | Small **16**, Medium **48**, Extra large **256** (28, 40 and 96 before, owner decision 2026-11-06); Ctrl + wheel also stops at 22, 28, 32, 40, 56, 64, 80, 128, 160 and 192 (gain); cell width `max(grid_width, icon + 79)`, height `grid_row + icon − 56`, so a 56 px tile keeps the web's 135 × 130 cell. A size saved before keeps its pixels. | Explorer sizes 16 / 48 / 96 / 256 (observed, unverified) | Applied. |
 
 ### 4.7 Status bar
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
-| Bar | 30 including a 1 px top border (min `max(29, ceil(15·s + 9))` + 1); padding `0 13 0 19`; gap 18; background `@ox_bg`; text **12** px (11) in `@ox_muted` | 12 px minimum (L-TYPE) | text visible, P2 |
-| Left | "N items", "N selected, size" as separate spans 18 apart (native joins them with " · "); type-to-select hint in `@ox_accent`, or `@ox_muted` when nothing matches; ellipsis at 48 % width | — | Keep; D-N13. |
-| Right | status mode (**12** px, hidden at ≤ 680), update button 24 × 24, then the Details view and Large icons toggles, 24 × 24 with glyph **16** (15); active toggle `@ox_selected` with a `@ox_accent` glyph | Explorer puts Details and Large icons toggles at the right of its status bar (observed, unverified) | safe |
+| Bar | hidden with Folder Options' "Show status bar" off, as in Windows; 30 including a 1 px top border (min `max(29, ceil(15·s + 9))` + 1); padding `0 13 0 19`; gap 18; background `@ox_bg`; text **12** px (11) in `@ox_text`, not dimmed, as Windows 11 writes it (measured 2026-12-03) | 12 px minimum (L-TYPE) | text visible, P2 |
+| Left | "N items", then, while something is selected, a 1 × 14 `@ox_text` divider 10 px from each side and "1 item selected  19.0 KB" / "N items selected  1.23 MB" (the size, written as Explorer writes sizes, only when every selected item is a file); type-to-select hint in `@ox_accent`, or `@ox_muted` when nothing matches (left out, with "Not updated live", while Settings' "Show more in the status bar" is off, as Pure Windows mode sets it); ellipsis at 48 % width. No folder total, no name or type of the selected or hovered item, no free space (2026-11-05) | Windows 11 File Explorer's status bar: item count, divider, selection and its size | Keep; D-N13. |
+| Right | the update button 24 × 24 only while an update needs the user (the status mode, **12** px, is hidden: Explorer names no build there; 2026-11-02); then the Details view and Large icons toggles, 24 × 24 with glyph **16** (15); active toggle `@ox_selected` with a `@ox_accent` glyph. No free space and no zoom slider (2026-11-05) | Explorer puts Details and Large icons toggles at the right of its status bar (observed, unverified) | safe |
 
 ### 4.8 Details pane
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
-| Pane | width **262** (235 at ≤ 1190, hidden at ≤ 960); `border-left: 1px solid @ox_border`; padding `22 22 16`; background `@ox_bg` | Explorer details pane about 260–320 (observed, unverified) | Keep. |
-| Header | "Details" at 13 px; close button 24 × 24, glyph 12; 20 px below | — | Keep. |
-| Preview | min height 148; background `@ox_chrome`; 1 px `@ox_border`; radius 7 ✓ (R09); icon 83 with `drop-shadow(0 4px 4px alpha(black, .04))`; 18 px below; thumbnails when available (gain) | — | safe |
-| Name | 16 / 600, line height 1.4, selectable, wraps anywhere; 4 px below | — | Keep. |
-| Type | 12 px `@ox_muted`; 17 px below | — | Keep. |
-| Action button | "Open", or "Pin to Quick access" for folders: full width, 32 high, E06 border, background `@ox_control_fill`, 12 px, glyph 14; 24 px below | ButtonPadding `11,5,11,6` (BT#L152) | safe |
-| Properties | heading 12 / 600, 17 px below; grid with a 73 px key column, row gap 15, column gap 8; keys `@ox_muted`; values selectable; text **12** px (11) | — | text visible, P2 |
-| Note | 12 px (11) `@ox_muted`, line height 1.65, `border-top: 1px solid @ox_border`, `padding-top: 17`, `margin-top: 23`; info glyph 14 in `@ox_accent` | — | text visible, P2 |
+| Default | Closed for a new user; Details or Alt+Shift+P opens it, and the choice is saved | Windows 11 Explorer opens with the Details and Preview panes closed | Keep. |
+| Pane | width **262** (from 235 at 1190 down to 180 at 961 as the window narrows, hidden at ≤ 960; the list's Name column gives way first, down to 140, before the list scrolls sideways); user-resizable by its left edge (6 px over the pane, invisible at rest; a 2 px `@ox_border` line under the pointer, `@ox_accent` while dragged or focused; `ew-resize`; no tooltip) from 180 to 1600 and what leaves the files 300 beside the navigation pane, kept for every window (`detailsPaneWidth`), back to the window's width on a double-click, Home, or the layout reset; a Tab stop named "Resize pane" (PROP-041); `border-left: 1px solid @ox_border`; padding `22 22 16`; background `@ox_bg` | Explorer details pane about 260–320 (observed, unverified) | Keep. |
+| Order | preview, small icon and name, Share, "Details" heading over the rows, Properties (Windows' Recent Activity has no source here) | Windows 11 Explorer's Details pane (Microsoft's screenshot of build 23451, BleepingComputer 2023: preview, small icon and name, Share, Recent Activity, Details with Type, Size, File location, Date modified, then Properties with a wrench) | visible (owner direction 2026-11-06: Windows 11 parity) |
+| Close | no heading or close button: View › Details pane, the command bar's Details toggle and Alt+Shift+P hide the pane (the header with its close button before) | Windows 11's pane has neither (same screenshot) | visible (owner direction 2026-11-06) |
+| Preview | 148 high for the art, with no background, border or corners (#233); large icon **96** with `drop-shadow(0 4px 4px alpha(black, .04))`; several items show the art of the first three at 80, stacked 10 px apart, the first in front; a photo, a document's thumbnail or a player fills the width, at most 180 high. A divider over the preview's bottom edge (6 px, invisible at rest; a 2 px `@ox_border` line under the pointer, `@ox_accent` while dragged or focused; `ns-resize` pointer; no tooltip) makes the preview taller or shorter: at least 96, at most 640 and what leaves the name and Details 180 of the pane; a picture keeps its shape inside it, 17 above and 16 below. The height is kept for every window (`detailsPreviewHeight`); a double-click on the divider, Home on it, or Settings' "Sidebar and column widths" reset return the preview to its content's height. It is a Tab stop named "Resize preview" with the separator role and the height as its value; Up and Down move it 10 (40 with Shift), End to its most. Only the Details pane has it | Windows' pane shows the picture itself across the pane, or the large icon; it has no divider (kept in Pure Windows mode, §1.2 rule 2) | visible |
+| Icon and name | icon 20 beside the name, 8 apart (a folder's name alone; several items' stack stands for them); name 14 / 600, selectable, wraps anywhere; 14 px above and below (the name was 20 with no icon) | Windows' pane: the small icon beside the name in semibold text (same screenshot) | visible |
+| Share | bordered button 32 high with glyph 16, as wide as its text; only where the desktop can share (CMD-037) and something is selected; 18 px below | Windows' pane: Share under the name (same screenshot) | visible |
+| Details | heading 13 / 600, 10 px below; grid with an 88 px name column, row gap 10, column gap 12; names `@ox_muted`; values selectable with the pointer, each read as "Name: value"; text 12 px; no label is a Tab stop, the buttons are | Windows' pane: the "Details" heading over muted names and their values (same screenshot; Windows sets the values flush right) | visible |
+| Rows | a file: Type, Size, File location, Date modified, Date created (date and time, as the Date modified column); a folder: Type, File location, Date modified (no size, never counted); then a photo's Date taken, Dimensions, Rating, Title, Tags, Authors, Camera maker, Camera model, F-stop, Exposure time, ISO speed, Exposure bias, Focal length, Flash mode, or a recording's Length, bit rates and artists, as Properties' Details tab words them; several: "N items selected" with their Size while every one is a file (#233); none: "Downloads (2 items)" (the folder's name and the items the list shows: a search's results while searching), then the hint box, no rows, Share or Properties | Windows' pane lists Type, Size, File location and Date modified for a file (same screenshot), a photo's dimensions, date taken and exposure | visible |
+| Hint | with nothing selected: the (i) glyph 16 and "Select a single file to get more information." (Windows goes on "and share your cloud content"; the app has no cloud content, so it stops there) in a box with `@ox_chrome`, 1 px `@ox_border`, radius 7, padding `10 12` | Windows 11's pane with nothing selected (the PR author's Windows 11 VM, 2026-11-06; the wording is quoted in Microsoft Q&A threads) | visible |
+| Properties | bordered button 32 high with the wrench glyph 16 (`wrench_20_regular`, as Windows' pane); 20 px below the rows; not with nothing selected | Windows' pane: Properties with a wrench under the rows (same screenshot) | visible |
 
 ### 4.9 Menus and context menus
 
 Both styles stay, because the preference is behaviour (rule 1).
 **Classic** is the default.
 
+Settings › Menus & shortcuts › Right-click menu › **Windows 10** draws the
+classic right-click menus (a file's, a folder's, several items', the folder
+background's, the navigation pane's, This PC's and its drives', Home's, the
+Recycle Bin's, and their submenus such as Open with, Send to, New, View,
+Sort by and Group by) as Windows 10 (22H2) File Explorer draws its context
+menu, with the class `win10` beside `legacy` (`resources/skin/menus.css`,
+`MenuPopover::set_windows_10_look`). Windows 11's own classic menu, behind
+"Show more options" and on Shift+right-click under the Windows 11 choice,
+keeps Windows 11's look, and Pure Windows mode keeps the Windows 11 choice.
+22H2 is a scoped release over 21H2 (L-22H2), so 21H2 captures stand for it.
+The "Windows 10 look" rows below give its values; it keeps the classic
+look's access keys, check marks, bold default command and opening at once.
+
 | Element | Classic target | Windows 11 style target | Windows reference | Tag |
 |---|---|---|---|---|
-| Surface | width `max(264, 235·s)`; padding 3; radius 2; 1 px `@ox_flyout_stroke`; background `@ox_flyout`; shadow `0 5px 16px alpha(black, .2)` | width `max(276, 235·s)`; padding `2 0`; radius 8; 1 px `@ox_flyout_stroke`; background `@ox_flyout`; shadow E03 | MF#L202–203, MF#L255; L-GEO; L-LAYER | safe |
-| Item | min height `ceil(22·s + 11)` (33); padding `0 9`; radius 0; gap 9; glyph 16 (15) | min height 29 plus a `2 4` margin (33 pitch); padding `0 11`; radius 4; icon column 16 + 12 | MF#L259–261, MF#L212, MF#L388 | safe |
+| Surface | width `max(264, 235·s)`; padding 3; radius 8 (2026-11-06; it was 2); 1 px `@ox_flyout_stroke`; background `@ox_flyout`; shadow `0 5px 16px alpha(black, .2)` | width `max(276, 235·s)`; padding `2 0`; radius 8; 1 px `@ox_flyout_stroke`; background `@ox_flyout`; shadow E03 | MF#L202–203, MF#L255; L-GEO; L-LAYER | safe |
+| Height and placement | as tall as the monitor it opens on, less 8 px above and below; scrolls only beyond that. At a point, a menu that may fit neither below nor above opens beside it, top at the point, and GTK slides it up to stay on the monitor; below a button, a menu GTK cuts short there opens beside the button the same way (`window/menu_popover/height.rs`) | same | a menu fits on its monitor and scrolls only when taller (observed, unverified) | Keep. |
+| Item | min height `22·s + 10` (32, Windows 11's classic menu spacing; it was 33); padding `0 12` (it was `0 9`); radius 0; gap 9; glyph 16 (15) | min height 29 plus a `2 4` margin (33 pitch); padding `0 11`; radius 4; icon column 16 + 12 | MF#L259–261, MF#L212, MF#L388 | safe |
 | Label | 12 px `@ox_text`, ellipsis | same | MenuFlyoutItemForeground (MF#L177) | Keep. |
-| Accelerator | 12 px (10) `@ox_muted`, right-aligned, at least 12 px after the label | 12 px `@ox_muted`, at least 24 px after the label | Caption style, margin 24 (MF#L392); TextFillColorSecondary (MF#L197) | visible, P2 |
+| Accelerator | none in the context menu, its submenus included, as Windows 11's classic menu shows no shortcut text (the keys work; 2026-11-06); 12 px (10) `@ox_muted`, right-aligned, at least 12 px after the label in the other menus that list one | 12 px `@ox_muted`, at least 24 px after the label | Caption style, margin 24 (MF#L392); TextFillColorSecondary (MF#L197); Windows 11's classic menu (observed) | visible, P2 |
+| Default command | Open, what Enter and a double-click run, in bold (weight 700), as Windows marks the default command | as before: regular | Windows' classic menu (observed) | Applied (2026-11-06) |
+| Glyphs (context menu) | only on the rows Windows' classic menu draws with an icon: Open in Terminal, Open with and the applications' icons, Send to, Properties, Open as administrator; the app's own commands keep theirs; Windows' text-only commands (Open, Open in new tab and window, Pin to Quick access, Cut, Copy, Paste, Rename, Delete, Copy as path, Previous versions, Extract all, Mount, View, Sort by, Group by, New, Refresh, Undo, Redo, Open file location, Restore, Empty Recycle Bin) show none, their glyph column kept empty so every label lines up; submenus keep their glyphs (Send to's destinations, New's types, the command bar's View and Sort as #200 set them) (2026-11-06), except the Compress to… submenu, whose rows (ZIP File, 7z File, TAR File, Additional options) are text alone wherever it shows (the Windows 11 style item menus, the navigation pane's, Home's and the places' menus), as Windows 11 draws them (2026-12-03, PR #486) | as before | Windows 11 classic menu (observed; Windows' exact icon set for Open with, Send to and Properties unverified, so they keep theirs) | Applied |
+| Opening motion | at once; fade and slide in only with Settings › Appearance › Window and layout › Animate menus when they open (off by default and in Pure Windows mode), and never while the desktop turns animations off (M07, M08) | same | Windows 11 File Explorer's menus appear at once (PR #486) | Applied (2026-12-03) |
 | Hover, keyboard highlight | `@ox_hover` | `@ox_hover` | SubtleFillColorSecondary (MF#L173) | Keep. |
 | Pressed | `@ox_pressed` | `@ox_pressed` | SubtleFillColorTertiary (MF#L174) | safe |
 | Disabled | `@ox_text_disabled` | `@ox_text_disabled` | TextFillColorDisabled (MF#L180) | safe |
 | Separator | 1 px `@ox_border`, margin `4 5` | 1 px `@ox_border`, **full width** (margin `1 0`) | MenuFlyoutSeparatorBackground, padding `-4,1,-4,1` (MF#L171, MF#L258) | visible (subtle), P3 |
+| Windows 10 look: surface | square corners; 1 px border; padding `4px 2px`; Windows' drop shadow right and below (E03); no least width; light: fill `#eeeeee`, border `#a0a0a0`; dark: fill `#2b2b2b`, border `#808080` (`ox_win10_menu*` in light.css and dark.css) | — | light fill and border measured on W10-CMN (21H2); dark fill W10-AVG and W10-ACR; dark border W10-CMN's DarkMode::Menu POPUPBORDERS (the reduced W10-AVG capture agrees: a 1 px `#808080` line over `#2b2b2b` reduced to 0.82 reads `#717171`) | Applied (2026-12-14) |
+| Windows 10 look: rows | 22 px at 100 % text (`22·s`, fonts.rs); the highlight fills the row, 2 px short of the border at each side; text 12 px (Segoe UI 9 pt at 96 dpi, L-FONTS), its capitals 6 px below the row's top; Open in bold; icon 11 px and text 36 px in from the menu's edge on every row, text-only rows included | — | W10-WA at 100 % (22 px pitch, capitals 6 px down, 9 px high; text 36 px in; highlight 2 px in); W10-CMN at 125 % (28 px rows, icon 15 px and text 44 px in, which give 11–12 and 35 at 100 %; the icon position is estimated) | Applied (2026-12-14) |
+| Windows 10 look: colours | under the pointer, keyboard focus and an open submenu's row: light `#ffffff`, dark `#414141`; text black or white; disabled `#6d6d6d` in both (dark estimated) | — | light: W10-CMN measured (`#ffffff` hot row on `#eeeeee`, disabled `#6d6d6d`) and its source (the 1903 change to white); dark: W10-ACR (`#414141`) and W10-AVG, whose reduced capture shows `#414141` and a disabled grey near `#666666` | Applied (2026-12-14) |
+| Windows 10 look: separator | 1 px, light `#919191`, dark `#808080`; in a 7 px band, 3 px below a row and 3 px above the next; from 10 px in at the left to 6 px in at the right | — | W10-CMN measured (`#919191`, 13 px and 8 px in at 125 %) and its source (dark `128,128,128`); band and line from W10-WA at 100 % | Applied (2026-12-14) |
+| Windows 10 look: shortcut text and arrow | Undo and Redo show "Ctrl+Z" and "Ctrl+Y" in the text's colour and size, ending about 19 px before the menu's edge; no other row shows shortcut text; a submenu's chevron in the text's colour (Fluent's 16 px chevron, smaller than Windows 10's 7 × 12 px glyph) | — | W10-AVG ("Undo Move    Ctrl+Z", Paste without a key, 1809); Redo's "Ctrl+Y" by the same rule (unverified); chevron W10-WA (7 × 12 px ink) and W10-CMN | Applied (2026-12-14) |
+| Windows 10 look: order and labels | as the classic menu, but a file's Share sits just above Open with, in the group of the commands that open it, not below it beside Restore previous versions; labels unchanged, since the app's labels already are Windows 10's where it has the command (Open, Open in new window, Pin to Quick access, Open with, Restore previous versions, Send to, Cut, Copy, Create shortcut, Delete, Rename, Properties, Undo …, View, Sort by, Group by, Refresh, New). Kept, though Windows 10 shows them otherwise or not at all: Copy as path (Windows 10 lists it only on Shift+right-click; rule 2), Open in new tab (Windows 10 has no tabs), Open in Terminal (Windows 10 has it only with Windows Terminal installed, as "Open in Windows Terminal") and the app's own commands under "Show OpenXplorer's own commands in menus" | — | W10-ACR (`win10.png`), W10-WA, W10-CMN, W10-AVG | Applied (2026-12-14) |
 | Heading | 12 px (10) `@ox_muted`, padding `7 12 5` | same | L-TYPE minimum | visible, P2 |
-| Check and radio | 16 glyph in `@ox_accent`, in the icon column | same | — | Keep. |
+| Check and radio | a mark column of 16 before the glyph in every row of a menu with a choice or toggle: a check mark for a toggle that is on, a dot (`circle_small_20_filled`) for the chosen choice and the open Details or Preview pane; the glyph stays beside it (2026-11-03; it replaced the glyph before) | same | File Explorer View menu, Windows 11 (the user's screenshots, 2026-11-03) | Applied. |
 | Submenu arrow | chevron 12 `@ox_muted`, right end | same | chevron margin 24 (MF#L257) | Keep. |
-| Quick-action strip (Windows 11 style only) | — | five 34-high icon buttons at 20 % width each, 2 px gap and padding, above the list ✓ | Windows 11 context menu (observed, unverified) | Keep. |
+| Submenu | a flyout beside its row, opening after the pointer rests on the row for 400 ms (Windows' MenuShowDelay) or at once on a click, Right or Enter; the keyboard moving to another row before then keeps it closed, and closes one open beside the row it left; its first item level with the row, overlapping the menu by its border and padding; flipped left near the screen's edge; the row stays highlighted while it is open; the menu's radius and shadow; it appears at once, or with Animate menus when they open on slides in sideways out of its row (M07). In the Windows 11 style a submenu has no least width: it is as wide as its rows, as Windows 11's submenus are (2026-12-03). It is a popup of the menu's surface without a grab of its own | same | Windows 11 cascades a flyout (SPI_GETMENUSHOWDELAY 400 ms) | Keep: only the first menu holds a Wayland popup grab |
+| Quick-action strip (Windows 11 style only) | — | up to six buttons of equal width (Cut, Copy, Paste on one folder while there is something to paste, Rename, Share for files, Delete), each 50 high (44 plus 3 px padding above and below) with its icon and its label under it at 0.85 em, thin `@ox_border` lines between them, 2 px gap and padding; above the list, or below it when the menu opens above the pointer (Settings › Menus & shortcuts › Right-click menu › Buttons in the right-click menu can keep it at the top or the bottom) (2026-11-07, PR #287) | Windows 11 24H2 and later label the strip's icons (introduced in Insider build 26058, kept for the 24H2 flights when Beta build 22635.5170 dropped it from 23H2); the strip nearest the pointer: Windows 11 (observed) | Applied |
+| Send to (classic item menu only) | a submenu row between dividers above Cut, as in Windows Explorer's classic menu; its rows in Windows' order: Bluetooth device, Compressed (zipped) folder, Desktop (create shortcut), Documents, Mail recipient, then, while the app's own commands are shown, each phone paired with KDE Connect or GSConnect and connected, under its name with the phone glyph, then the removable drives and saved network locations under their This PC names; rows the computer lacks are left out, rows that cannot run are disabled, with the reason in their accessible description and no tooltip, as Windows' menu rows show none; Documents and Mail recipient show Fluent's colour art, as Windows shows colour glyphs, the others their Fluent glyphs, as Fluent has no colour art for them (CMD-038) | — (Windows 11's compact menu has no Send to) | Windows Explorer classic menu, Send To folder | Keep. |
+| Right-drag menu (DND-027) | opens at the drop point when a right-button drag is released: Copy here, Move here, Create shortcuts here, a separator, Cancel; only the entries the items allow; what a left drop would do is **bold** (the Item label at weight 700); **text only**: no glyph, the empty glyph column keeps the label where other menus put it; no tooltip of the window shows while it is open; the first item takes the keyboard, Up/Down/Enter choose, Escape closes it doing nothing; no third-party entries | same | Windows 11 right-drag menu (observed) | Keep. |
+| The app's own commands (CMD-041) | Settings > Menus & shortcuts > Right-click menu > "Show OpenXplorer's own commands in menus", on by default, lists the app's commands beside Windows' (Duplicate, New folder with selection, Extract here, Compare files, Show target, the classic menus' tools, cache item, Sign out, Open in Disks, Safely remove, Open as administrator…, Configure service actions…, the folder menu's applications and tools, a pin's Open folder with… and Edit…, Send to's and Share with's phones paired with KDE Connect or GSConnect, and "…" > Select items matching…). Off, as Pure Windows mode sets it, every right-click menu and "…" lists only Windows 11's commands; Eject, Format…, Disconnect, Extract all…, Open file location (also for a link) and Open in Terminal stay, and the keys keep working | same | Windows 11 File Explorer's menus (build 26200) | Applied (2026-12-01) |
+| Right-click timing | the secondary-button press selects the item; the menu opens on release, so the press can start a right-button drag | same | Windows Explorer (observed) | Keep. |
 
 ### 4.10 Tooltips
 
@@ -594,12 +744,19 @@ radius 4; padding `6px 9px 8px 9px`; maximum width 320 (wrap with
 border 1, padding `9,6,9,8`, max width 320, ControlCornerRadius (TT#L29–33,
 TT#L52, TT#L76–77). Tag: safe.
 
+The balloon under a name being renamed in place, when a character Windows
+forbids is typed or pasted (OPS-010), has the tooltip's look with a tail
+pointing up at the field (`popover.name-balloon`, `skin/folder-views.css`):
+Windows' "A file name can't contain any of the following characters:" and,
+indented 16 px on the next line, `\ / : * ? " < > |`. It never takes the
+keyboard from the field and hides at the next key or after 5 s. Tag: visible.
+
 ### 4.11 Dialogs
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
 | Scrim | `@ox_smoke` over the window (tab-scoped dialogs cover only the tab's content, as now) | SmokeFillColorDefault (CT#L263) | safe |
-| Surface | width 510 (settings 790, properties 600, versions 860, archive 720, auth 535) within `calc(100vw − 30px)`; radius **8** (9); 1 px `@ox_dialog_stroke`; shadow E02 | ContentDialog width 320–548, height 184–756, border 1, SurfaceStrokeColorDefault (CD#L43–49) | safe |
+| Surface | width 510 (settings 790, archive 720, auth 535; Properties is a window of its own, 400 wide, see `resources/skin/properties.css`) within `calc(100vw − 30px)`; radius **8** (9); 1 px `@ox_dialog_stroke`; shadow E02 | ContentDialog width 320–548, height 184–756, border 1, SurfaceStrokeColorDefault (CD#L43–49) | safe |
 | Layout | content padding **24** (28); title 20 / 600 (T10), 12 px below; body 12 px `@ox_muted`, line height 1.75 | ContentDialogPadding 24, title margin 12 (CD#L51–52); title 20 SemiBold (CD#L238) | padding visible (P3) |
 | Footer (P3) | the auth dialog's footer applied to every dialog: 1 px top border `@ox_border`, background `@ox_chrome` (`#f3f3f3` / `#202020` if WinUI-exact), padding `18 24`, buttons right-aligned | ContentDialog command space: Background = SolidBackgroundFillColorBase under a LayerFillColorAlt content area with a 1 px separator (CD#L40–45, CD#L233, CD#L248) | visible, P3 |
 | Buttons | 32 high (33), min width 92, padding `5 17`, 8 apart (9), E06 border, background `@ox_control_fill`; hover `@ox_control_fill_hover`; pressed `@ox_control_fill_pressed` with `@ox_muted` text | ButtonPadding `11,5,11,6`; button fills (BT#L30–31, BT#L152); spacing 8 (CD#L50) | safe |
@@ -607,7 +764,16 @@ TT#L52, TT#L76–77). Tag: safe.
 | Danger | background `@ox_critical_fill`, white text | SystemFillColorCritical (CT#L282) | safe |
 | Text input | 35 high (keep), radius 4, background `@ox_chrome`, `border: 1px solid @ox_border; border-bottom-color: @ox_input_bottom`; focus: bottom 2 px `@ox_accent` | TextBox (§4.2) | safe |
 | Checkbox | 16 × 16, accent fill when checked | — | Keep. |
-| Auth caption bar | 43 high; close button 44 × 42 with a `@ox_critical_fill` hover ✓ | — | Keep. |
+| Auth caption bar | 43 high; close button 44 × 42 with a `@ox_critical_fill` hover ✓; its text is the dialog's title ("Enter network credentials", or "Network connection" for a server's question), not a product name: Windows' caption says "Windows Security", which OpenXplorer does not borrow (2026-11-06) | Windows 11 credential dialog (CredUI) | visible |
+| Enter network credentials (NET-007) | Windows' words: heading "Enter network credentials", then "Enter your credentials to connect to: <server>"; "User name" (placeholder "User name") and "Password"; "Remember my credentials"; OK (primary) and Cancel. A first sign-in has no further description, as in Windows; a retry says "The previous sign-in was not accepted. Check your username and password." in the highlight. The server badge, the eye, the keyring note and Connect as guest stay (2026-11-06) | Windows 11 "Enter network credentials" | visible |
+| Map network drive (NET-001) | Windows 11's dialog under the heading "Map network drive": "What network folder would you like to map?" and "Specify the drive letter for the connection and the folder that you want to connect to:"; "Drive:" (the letters no other share is mapped to, Z: down to A:, no C:, the highest free one chosen, as Windows lists them), "Folder:" with `Example: \\server\share` under it; check boxes "Save in the sidebar · reconnect when opened" (checked; saves the share under Network locations; where Windows has "Reconnect at sign-in", which OpenXplorer cannot do since it mounts nothing until a share is opened; unchecked, the share is listed with its letter until the app quits) and "Connect using different credentials" (shows Enter network credentials even for a known account; a share that is already connected is refused with Windows' "Multiple connections to a server or shared resource by the same user, using more than one user name, are not allowed. …"); the link "Connect to a Web site that you can use to store your documents and pictures." (`button.link-button`), which closes it and opens Add a network location, where SFTP, FTP, WebDAV and NFS folders and a display name of one's own are given (their addresses typed in Folder work too); Finish (primary) and Cancel. The letter ends the share's label, `Projects (Z:)`, which This PC shows as `Projects (\\nas) (Z:)`; on Linux it is no system-wide drive letter. Windows' Browse… and the Folder list's history are not built (2026-11-06) | Windows 11 Map Network Drive | visible |
+| Folder Options (VIEW-021, "…" > Options) | Windows 11's three tabs, General, View and Search, in Windows' words, each with Restore Defaults at its bottom right; OK, Cancel and Apply (greyed until something changes). General: Open OpenXplorer to (Windows' Open File Explorer to, named for the app: Home, This PC, the Settings folder); Browse folders and Click items as follows as group boxes of choices, Click items as follows with Single-click, its two underline choices indented under it (grayed out while Double-click is chosen, as in Windows) and Double-click (SEL-018: with Single-click a plain click opens an item, pointing at it for 400 ms selects it, the pointer is a hand over items and their names are underlined always or when pointed at); Privacy with Show recently used files and Show frequently used folders, then "Clear OpenXplorer history" (Windows' Clear File Explorer history) with a Clear push button at the right; no More settings… (Settings has the gear and Ctrl+,). View: the Folder views group box, then "Advanced settings:" over a sunken list taking the rest of the tab (`.advanced-settings`, scrolling) holding "Files and Folders" and its options indented 16 px, a choice of two under its own heading indented again. Search: the "When searching non-indexed locations" group box and its one check box. Laid out as Windows 11 draws it at 100 %: a window of its own, modal to its Explorer window, about 380 by 483 px, built on the Properties window (classic tabs, Windows push buttons); group boxes with their title on the top line and a 32 px picture at the left; option rows 16 px apart (`.option-row`), sub-choices indented 16 px; 11 px text, so every row fits on one line where the app's font is wider than Segoe UI. Only options the app honours are listed; Windows' others are left out (Display file icon on thumbnails, Display file size information in folder tips, Hide empty drives, Hide folder merge conflicts, Hide protected operating system files, Launch folder windows in a separate process, Show drive letters, Show encrypted or compressed NTFS files in color, Show sync provider notifications, Use Sharing Wizard, the Navigation pane options, Show files from Office.com, Don't use the index…, Include system directories, Include compressed files) | Windows 11 Folder Options (24H2) | safe |
+| Open with (OPEN-011, OPEN-012, OPEN-014) | heading "Select an app to open this .txt file" (20 / 600; "… this file" without an extension, "… this folder" for a folder); a "Find an application" field (not in Windows, kept so filtering is not lost); in one framed 280 px list, "Current default", "Suggested apps" and the "More apps" expander (closed for files, open for folders) as 600 `@ox_muted` headings over 24 px app icons and names; the links "Choose an app on your PC", "Find an app in Software" (while GNOME Software is installed, where Windows links to the Microsoft Store) and "Use a custom command…" in `@ox_accent` under the list; footer **Just once** (primary), **Always** (hidden for folders and for a file without an extension, whose heading is "Select an app to open 'README'") and Cancel, both off until an app is picked (only the current default is preselected); a double-click or Enter on an app is Just once. From Properties' Change…: heading "Select a default app for .txt files", sections "Default app" and "More options", footer **Set default** (primary) and Cancel, no custom command | Windows 11 "Open with > Choose another app" | visible |
+| Properties: text and group boxes | every Properties window (a file, a shortcut, several items, a folder, a drive) and its dialogs (Change Icon, Security's Edit and Advanced, Advanced Sharing) draw their text at **12 px** (13 before; scaled with the text size), under `window.ox.ox-properties:not(.ox-folder-options)` in `theme/fonts.rs`, which outranks `window.ox`'s 13 px; Folder Options keeps its own size. A group box (`.properties-group`: Sharing, Customize, Advanced Sharing) draws its title on its top line, lifted by half its line (0.75 em, with 0.34 em of room above the box) with the page colour behind it, as Windows draws a group box; the frame does not clip it. Previous Versions' list is at least 216 high (230 before) and grows to fill the tab, so every tab fits the window as it opens (380 × 520 with its title bar since 2026-11-15; 402 wide and 556 under the title bar in PR #271) under two rows of tabs at 100 %. An item's Properties window can be made larger from its edges and corners, never smaller than that (less only on a screen too short for it), and the list grows with it (owner request, 2026-11-22) | Windows' dialog and property sheet text is Segoe UI 9 pt, 12 px at 96 dpi (Microsoft, Windows UX guidelines, Fonts: https://learn.microsoft.com/en-us/windows/win32/uxguide/vis-fonts); Windows 11 Properties' group boxes | Applied (2026-11-07, #280; text size by addition-official). |
+| Properties: Details tab (files only, between Security and Previous Versions) | a sunken list (`.properties-list-frame`, 320 px high, scrolling) under a Property / Value header split by a 1 px `@ox_border` rule; headings `@ox_accent` text followed by a 1 px `alpha(@ox_accent, .35)` rule to the right edge; a 128 px name column and the value; Rating as five 14 px Fluent stars (`star_20_filled` / `star_20_regular`) in `@ox_muted`; the cursor's row `@ox_selected`; no animation; values selectable after Enter, F2 or a click, Ctrl+C copies the cursor's value; rows without a Linux source are left out; no "Remove Properties and Personal Information" link (PROP-035) | Windows 11 Properties > Details | safe |
+| Properties: a drive's General tab (a folder the kernel mounts a file system at: Local Disk, a USB stick, a disc, a system-mounted share) | the drive glyph (`hard_drive`) at 32 px beside the volume label in a read-only `.properties-name` field (empty without a label); Type (Local Disk, Removable Disk, Network Drive, CD Drive) and File system (NTFS, FAT32, FAT, exFAT, CDFS, UDF, else Linux's name, such as ext4); Used space and Free space, each after a 12 px swatch (`@ox_accent`, `alpha(@ox_text, .14)`, 1 px `alpha(@ox_text, .2)` inset), then `123,456,789,012 bytes` and `114 GB` in right-aligned columns; Capacity likewise after a divider (these rows and the ring are left out, never shown as zero, when the file system reports no space); a 96 px ring (`spacering`, 22 % of its width thick, used in `@ox_accent` from the top clockwise, free in `alpha(@ox_text, .14)`, drawn as pixels at the device scale like the speed graph) with the drive's name centred under it and Details at its right only where a disk usage analyser is installed (it opens that analyser on the drive, as Windows' Details opens Storage settings). Nothing on the drive is counted. Windows' Compress and indexing boxes and Disk Cleanup are left out: Linux has no per-drive equivalent. Mounted on and Mounted from are on a Hardware tab after General, Windows' place for a disk's own facts; no Tools or Quota tab. Only the root and the drives This PC lists open as a drive; any other mount point (a tmpfs at `/tmp`) is a Mounted Volume, as Windows shows a drive mounted in a folder: the folder's General tab with Type "Mounted Volume", and Target (the volume's label, else its type) with a Properties push button in place of Size, Size on disk and Contains; Properties opens the drive's window, titled with that name, beside the folder's (PROP-004) | Windows 11 Properties of a drive, and of a folder a drive is mounted in | safe |
+| Properties: several items (PROP-002) | titled with the first two names, `a.txt, b.txt Properties`, and `a.txt, b.txt, ... Properties` for three or more; Type `All of type <Type>` or `Multiple Types`; after the sizes a divider and Attributes: Read-only and Hidden side by side (one above the other when a folder makes Read-only `Read-only (Only applies to files in folder)`), ticked when every item has it, clear when none has, half ticked (GTK's inconsistent check box) when they differ or a folder is among them; a half-ticked box cycles ticked, clear, unchanged; greyed until the items are read and where any item cannot be changed. No Advanced... (as for one item: nothing on Linux backs Windows' Advanced Attributes) | Windows 11 Properties of a multiple selection | safe |
+| Properties: Customize and Change Icon (PROP-016) | the Folder icons group as before (Change Icon..., Restore Default, the 32 px preview); no "What kind of folder do you want?" or "Folder pictures" group (no folder templates, no content pictures in folder icons). Change Icon... opens a 400 wide modal Properties-style dialog titled `Change Icon for <folder> Folder`: `Select an icon from the list below:` (mnemonic S), a `.properties-list-frame` holding a 4-row scrolling grid of 32 px icons (6 px padding, `@ox_hover` under the pointer, `@ox_selected` when selected), the icon theme's `folder` and `folder-*` icons that are files, never `-symbolic`, each with its name as tooltip and accessible name; under it Browse... (a picture joins the grid first, selected), then OK and Cancel only. Double click or Enter on an icon presses OK | Windows 11 Change Icon for a folder | safe |
 
 ### 4.12 Scrollbars
 
@@ -616,30 +782,51 @@ TT#L52, TT#L76–77). Tag: safe.
 | Overlay (GNOME `overlay-scrolling` true, GTK's default) | slider 3 px thick when idle, **8** px under the pointer or while dragging (6 now); 2 px from the edge; radius 3; `@ox_scrollbar_thumb`; minimum length 30; transitions per M05; trough transparent when idle, `alpha(@ox_flyout, .85)` while `.hovering` | panning indicator 2 px (SB#L714); thumb min width 8, min length 30 (SB#L181–182); offset 2 (SB#L177); radius 3 (SB#L190); expanded track fill AcrylicInAppFillColorDefault (SB#L143) |
 | Always visible (`overlay-scrolling` false) | trough 12 px, slider 8 px centred, radius 3, `@ox_scrollbar_thumb`, no arrow buttons | ScrollBarSize 12 (SB#L180) |
 | Web app (legacy) | 9 px bar, thumb `#aaa8` with a 2 px transparent border ✓ | — |
+| Scrolled edges | nothing: no band, glow or line where a list is scrolled past its end or more content hides. GTK's theme draws a dark band with a soft glow there (`scrolledwindow > overshoot`) and a line on some lists (`undershoot`); the skin clears both in every theme (#573) | File Explorer draws no edge effect (observed) |
 
 Tag: safe.
 
 ### 4.13 Focus visuals
 
 A focus ring shows for keyboard focus only (`:focus-visible`), never after a
-pointer click. That already holds in both apps.
+pointer click. That already holds in both apps. The file list's focused row
+or tile is the exception: as in Windows 11 File Explorer, it draws a 1 px
+outline whenever the list has the keyboard, after a click too (below).
 
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
 | Free-standing buttons (navigation, command bar, dialog, details "Open"), cards | `outline: 2px solid @ox_focus_outer; outline-offset: 1px; box-shadow: 0 0 0 1px @ox_focus_inner;` (inner 1 px ring against the edge, then a 2 px ring). Current: `outline: 2px solid accent; outline-offset: -2px`. | A 2 px primary border outside a 1 px secondary border (L-FOCUS). L-FOCUS gives the default margin as 1 px, but Button and GridViewItem set FocusVisualMargin −3 (BT#L167, GV#L149), which puts the secondary ring flush against the edge, as here. Colours CT#L258–259 / CT#L54–55. | visible, P2 |
-| Rows, tiles, sidebar entries, menu items, and tabs, crumbs and caption buttons (these sit edge to edge, inside a ScrolledWindow's viewport or at the window edge, and those parents clip with `overflow: hidden`, so an outside ring would be cut off, §6.2) | `box-shadow: inset 0 0 0 2px @ox_focus_outer, inset 0 0 0 3px @ox_focus_inner;` (current: 1 px accent inside); on a selected row, add the selected edge after these | ListViewItemFocusBorderBrush = FocusStrokeColorOuter (LV#L183) | visible, P2 |
+| Rows, tiles, sidebar entries, menu items, and tabs, crumbs and caption buttons (these sit edge to edge, inside a ScrolledWindow's viewport or at the window edge, and those parents clip with `overflow: hidden`, so an outside ring would be cut off, §6.2) | `box-shadow: inset 0 0 0 2px @ox_focus_outer, inset 0 0 0 3px @ox_focus_inner;`. File list rows and tiles, navigation pane rows and the folder tree draw it now as `outline: 2px solid @ox_item_focus_outer; outline-offset: -2px; box-shadow: inset 0 0 0 3px @ox_item_focus_inner` (GTK 4 paints a later inset shadow over an earlier one, so two stacked inset shadows would put the light ring over the dark one) (black and white in light, white and black in dark; the selected fill shows inside). While the list has the keyboard without keyboard navigation (after a click or Ctrl+click), the focused file list row or tile draws `outline: 1px solid @ox_item_focus_outer; outline-offset: -1px`, selected or not, hovered or not, except as a drop target, which keeps the drop outline; the selected fill alone has no edge while the list does not have the keyboard, and an item under the pointer alone has none; menu items, tabs and caption buttons keep a 1 or 2 px accent ring; crumbs draw the buttons' `outline: 2px solid @ox_focus_outer; outline-offset: -2px` (2026-11-07; their 1 px edge was hard to see) | ListViewItemFocusBorderBrush = FocusStrokeColorOuter (LV#L183); File Explorer draws a 2 px dark ring outside a 1 px light one on the focused item (observed, unverified); in Details, with the list focused, a 1 px outline around the focused item, dark in light and near-white in dark, over the selection's fill or alone after Ctrl+click, and none for hover alone (observed on Windows 11, 2026-11-06; the dark outline came with KB5040442, July 2024, which Microsoft called "a small change to help make the selection easier to see") | Applied to items (2026-11-06); visible, P2 for the rest |
 | Fields | none; the 2 px accent bottom edge is the focus indicator ✓ | TB#L164–171 | Keep. |
-| High contrast (GNOME `high-contrast`) | `outline-width: 2px` everywhere; sidebar current row `outline: 1px solid @ox_accent`; pin drop block 2 px border (the current `prefers-contrast: more` rules) | — | Keep (rule 1). |
+| Scrolled window with keyboard focus itself | GTK focuses a scrolled window so the keys scroll it when nothing inside it can take the keyboard (the Details pane with no file selected); it draws the buttons' `outline: 2px solid @ox_focus_outer; outline-offset: -2px` (`.keyboard-on-itself`, ACC-016) | — | Applied (2026-11-07). |
+| Empty list with keyboard focus | The list has no item to ring and draws no ring around itself, so "This folder is empty." takes the item ring, for the keyboard only (`.folder-pane-overlay.keyboard-on-empty-list`, ACC-016) | — | Applied (2026-11-07). |
+| High contrast (GNOME `high-contrast`) | `outline-width: 2px` everywhere; sidebar current row `outline: 1px solid @ox_accent`; pin drop block 2 px border (the current `prefers-contrast: more` rules); the item ring opaque, `outline: 2px solid @ox_text` over `inset 0 0 0 3px @ox_bg`, and the file list's focus outline `2px solid @ox_text`; menu rows 2 px `@ox_focus_outer` | — | Keep (rule 1). |
+
+Tab and Shift+Tab follow Windows Explorer's order, not GTK's widget tree
+(ACC-016, `window/tab_order.rs`): the address bar (chevron or «, each
+crumb, history chevron), the search box, the command bar, the navigation
+pane as one stop, the folder tree, the sidebar's resizer (it lights the
+pane handle), Network's info bar and the search strip where they show,
+the file list as one stop on its current item, scrolled into view, else
+the selected or the first item shown (each pane of a split tab), the
+Details pane (its scrolled window, ringed, when it has no control to
+focus), the toast and the update notice where they show, the status bar's
+buttons, the Open or Save bar, the tab in front and its Close button, New
+tab, then Back, Forward, Up and Refresh, wrapping round. The caption
+buttons are no stops; a control in no stop keeps GTK's order. Every stop
+draws its focus. Esc in the address entry returns to the crumbs with the
+keyboard on an item of the file list, ringed, in every view; while
+"Working on it..." hides the rows, the note takes the ring.
 
 ### 4.14 States summary
 
 | Surface | Rest | Hover | Pressed | Selected | Disabled |
 |---|---|---|---|---|---|
 | Subtle button (bars, rows, sidebar, menus) | transparent | `@ox_hover` | `@ox_pressed` + `@ox_muted` text | `@ox_selected` | `@ox_text_disabled` |
-| Title-strip button (+, caption, windows; inactive tabs per §4.1) | transparent | `@ox_title_hover` | `alpha(black, .02)` / `alpha(white, .04)` (SubtleFillColorTertiary, TV#L23 / TV#L101) | active tab `@ox_chrome` | `@ox_text_disabled` |
+| Title-strip button (+, caption; inactive tabs per §4.1) | transparent | `@ox_title_hover` | `alpha(black, .02)` / `alpha(white, .04)` (SubtleFillColorTertiary, TV#L23 / TV#L101) | active tab `@ox_chrome` | `@ox_text_disabled` |
 | Bordered button | `@ox_control_fill` + E06 | `@ox_control_fill_hover` | `@ox_control_fill_pressed` + `@ox_muted` text, border `@ox_control_stroke` only | — | fill ControlFillColorDisabled (`@ox_control_fill_pressed` in light, `alpha(white, .04)` in dark), border `@ox_control_stroke`, text `@ox_text_disabled`, no opacity (BT#L131, BT#L135, BT#L139; CT#L223 / CT#L19) |
 | Accent button | `@ox_accent` | `@ox_accent_hover` | `@ox_accent_pressed` | — | `alpha(black, .22)` / `alpha(white, .16)` fill (AccentFillColorDisabled, CT#L242 / CT#L38) |
-| Row or tile | transparent | `@ox_hover` | `@ox_pressed` | `@ox_selected` + edge; hover `@ox_selected_hover` | — |
+| Row or tile, navigation pane row | transparent | `@ox_item_hover` | `@ox_item_selected` | `@ox_item_selected`, no edge; hover `@ox_item_selected_hover` | — |
 
 All transitions follow M01.
 
@@ -647,25 +834,103 @@ All transitions follow M01.
 
 | State | Target | Tag |
 |---|---|---|
-| Empty folder or no results | Centred block starting 30 % down the pane, 20 px from each side, gap 12: glyph 44 at `opacity: .6` in `@ox_muted`; title 16 / **600** in `@ox_text`; message 12 px `@ox_muted`, max width 460, wrapping; optional action as a bordered button, padding `8 20`. | visible (subtle), P3 (weight, T13) |
-| Error (unreachable share, denied) | The same block with the error text and a Retry button. | Keep. |
-| Loading | 2 px line across the top of the content pane: track `@ox_selected`, 25 % bar `@ox_accent` moving left to right in `1s ease-in-out infinite`; appears after 150 ms (M06); static when animations are off (M08). | safe |
+| Empty folder | The list stays, with its column titles in Details; "This folder is empty." in `@ox_muted`, centred just under the titles (near the top in the icon views), wrapping in a narrow pane, as in Windows Explorer. An empty Recycle Bin looks the same, as in Windows 11 (no "Recycle Bin is empty" page). | safe |
+| No results, unavailable location | Centred block starting 30 % down the pane, 20 px from each side, gap 12: glyph 44 at `opacity: .6` in `@ox_muted`; title 16 / **600** in `@ox_text`; message 12 px `@ox_muted`, max width 460, wrapping; optional action as a bordered button, padding `8 20`. | visible (subtle), P3 (weight, T13) |
+| Error (unreachable share, denied) | The same block with the error text and a Retry button. A folder on this computer that may not be read, opened in the tab in front, shows the dialog "Location is not available" instead ("<path> is not accessible." and "Access is denied.", the system's error under a Details expander), and the tab stays where it was, as in Windows 11. | Keep; the dialog: Windows 11. |
+| Opening a location | As in Windows Explorer, from the first moment: a `@ox_selected` fill crawls along behind the address (`.address.loading`, quickly at first, then ever slower, still at a third of the field when animations are off, M08), the address bar is busy for screen readers, and Refresh is Stop. After 300 ms (M06), "Working on it..." in `@ox_muted` where "This folder is empty." goes, in place of the previous folder's rows (VIEW-068). | safe |
 | Search in progress or cached | Search-info bar under the header area: min height 40, padding `7 14`, `@ox_chrome`, 1 px bottom border, **12** px text (11), accent glyph; cache freshness on the right in `@ox_muted`. | text visible, P2 |
 | Folder-size scan | Bottom bar: min height 44, padding `8 18`, `@ox_chrome`, 1 px top border, **12** px text (11), "Cancel scan" as a secondary button 27 high. | text visible, P2 (T04) |
-| Transfer | Floating panel 43 px above the bottom, between the sidebar and the details pane, radius 8, shadow E08, 4 px progress track `@ox_border` with a `@ox_accent` fill. | safe |
+| Transfer | The progress window of §4.17, not a panel over the folder pane. | visible |
 | Toast | 78 px above the bottom, centred, background `@ox_text`, text `@ox_bg`, radius 8, padding `12 20`, 12 px, shadow E08, max width 650. | safe |
 
 ### 4.16 Landing pages (Home, This PC, Network, Settings)
 
-Keep the current metrics:
+Owner decision 2026-11-06: This PC follows Windows 11 (grouped drive tiles, no heading or Quick access cards). The app's own Home page is unchanged.
 
-- Page padding `25 28`; title T11; subtitle 12 px `@ox_muted`, 27 px below.
-- Section title 13 / 600, margins `24 0 15`.
-- Quick cards 78 high, padding 12, radius **4** (6), glyph 43, hover `@ox_hover` with a `@ox_border` edge.
-- Drive cards min height 103 (native: 67), padding 18, radius 7 (R09), 1 px `@ox_border`, background `@ox_card`, glyph 46; capacity bar per C47.
-- Network banner padding 20, radius 7 (R09).
+- This PC is an item view, laid out as Windows 11 lays it out: no heading, no subtitle and no Quick access cards (Quick access is in the navigation pane). Page padding `4 12 8 8`, the icon view's.
+- Group headers, in Windows' order: "Devices and drives (N)", then "Network locations (N)". Each is a 16 px chevron (`chevron_down_16`, `chevron_right_16` while collapsed) in `@ox_muted`, the title and count 12 px / 600, and a 1 px `@ox_border` line to the right edge, as the details view heads its groups (VIEW-022); padding `10 8 4 8`, radius 4, hover `@ox_item_hover`. A click collapses or expands the group. With the keyboard, Up from a group's first row reaches its header, Left collapses it, Right expands it and Down returns to its tiles. An expanded group's header is no Tab stop, as in Explorer; a collapsed group's header is one, so the keyboard can always come back. A group with nothing in it is left out.
+- Tiles are the Tiles view's (VIEW-071): `tiles_cell` wide and high, padding 8, margin `1 2`, radius 4, a 48 px icon 10 px from its lines, the rows' hover, selection and focus ring. Lines: the name in `@ox_text`; for a drive, once GIO has measured it, a 6 px capacity bar with a 1 px `@ox_border` trough on `@ox_hover`, its fill `@ox_accent`, `@ox_critical_fill` from 90% used (C47), then "N free of M" 12 px `@ox_muted`; for a volume to mount, "Click to connect".
+- A saved share is named as Windows names a mapped drive, label, server and letter (`Backup (\\fileserver) (S:)`), with its sidebar row's art, its address as the tooltip, and its capacity while it is mounted (measuring never mounts), else "Connect on open" (2026-11-03, the user's screenshot).
+- Views, sort and grouping (2026-11-24, as Windows 11's This PC; `window/this_pc_views.rs`): View offers every layout, Tiles the default; This PC keeps its own style under `ox:pc`, as Network does, whether or not each folder keeps one, and a folder never takes it. Extra large, Large and Medium icons put the icon above the name and a bar as wide as the icon ("N free of M" as its tooltip); Small icons and List a 16 px icon left of a one-line name; Content a row with a 32 px icon, the name, the bar and "N free of M"; Details a row of Name, Type, Total Size and Free Space (256, 144, 112, 112 px at 100 %) under clickable titles, 21 px apart in Compact view. Type is Properties' word for the drive (Local Disk, Removable Disk, Network Drive, CD Drive), "Portable Device" for a phone or camera and "Network Drive" for a saved share. Sort offers Name, Type and Total Size, then More ▸ Free Space, File System, Percent Full and Network Location (Windows' More also has Comments, which the app has no data for), Ascending or Descending, and Group by ▸ Name, Type, Total Size, Free Space, File System, Percent Full and (None), as Windows 11's This PC (VM, 2026-11-24); it starts sorted and grouped by Type, drives before network locations. Name keeps This PC's own order (Local Disk, then the drives as listed), as Windows sorts drives by letter; Type puts e.g. CD Drive before Local Disk. Grouped by Name, the folders' letter ranges; by Total Size, Windows' System.Capacity bands ("0 GB - 16 GB", "16 GB - 80 GB", "80 GB - 250 GB", "250 GB - 500 GB", "500 GB - 1 TB", ">1 TB": Microsoft's limits; only "16 GB - 80 GB" seen in the Windows 11 VM, the other titles written alike); by Free Space, tenths of room left ("0% - 9% free" up to "90% - 100% free", as the VM shows "60% - 69% free"); by Percent Full, tenths written alike ("70% - 79% full", unverified); by File System, its name; a drive without the value (not yet measured, a share not connected, an empty drive) under "Unspecified", as Windows, until GIO measures it, when it moves to its group. (None) shows every tile in one run without headers. The right-click menu's Sort by and Group by offer the same.
+- A click or an arrow selects one tile, in one group at a time; Select all (Ctrl+A), Select none (Escape) and Invert selection act on the tiles of both groups, collapsed ones included, as Windows 11's This PC does. A right-click on a tile that is not selected selects only it. Double-click or Enter opens a tile. A right-click (which selects it), the Menu key or Shift+F10 opens the drive's menu. Alt+Enter opens the drive's Properties. Drawing the page again, as a drive coming or going does, keeps the selected tile, the keyboard's place and collapsed groups.
+- A drive is copied as Windows Explorer copies it and never cut (2026-11-07, CMD-038): Ctrl+C, the drive menu's Copy and the command bar's Copy with drive tiles selected put the drives on the clipboard, in the app's own format and as text only, so no other file manager pastes a drive's contents. Paste into a folder makes a shortcut to each drive, named as This PC names it (`Local Disk - Shortcut`, then `(2)`), and selects it; the other pasted items are copied as usual. A drive tile or drive row drags as a link ("Create link in Documents"); a right-drag's drop menu offers only Create shortcuts here. A drive dropped on the Recycle Bin is refused. A phone's or camera's Copy is greyed out: its root has no path a shortcut could point to.
+- Network is no landing page: it is listed like a folder, as in Windows 11 (2026-11-06), its discovered computers as items of the type "Computer" with the server on the network bar, in the folder's view. Where the network browser cannot be read, Windows' info bar shows above the items, across the folder panes: "Network discovery is turned off. Network computers and devices are not visible. Click to learn more..." (Windows says "Click to change...": OpenXplorer cannot turn discovery on, so the bar opens Help at Network locations), padding `7 14`, the caution tokens of C35 (`ox_caution_bg`, `ox_caution_text`, a 1 px `ox_caution_border` below), GIO's reason as its tooltip.
 - Recent table: 12 px rows with 10 px padding and 1 px `@ox_border` dividers.
 - Settings: left navigation 244 wide on `@ox_sidebar`; sections max 1000 wide, radius **7** (9) (R09), padding 24.
+
+### 4.17 Progress window
+
+Every running write of the application (copy, move, Recycle Bin, delete,
+extraction, compression, restored copy, Undo) is an action of one small
+window of its own, as in Windows Explorer (B8-COPY: "a single dialog" for
+all copy jobs). Templates: `resources/ui/progress-window.ui` and
+`resources/ui/transfer-panel.ui`; skin: `dialogs.css`.
+
+| Part | Target | Source |
+|---|---|---|
+| Window | Content 460 wide; not resizable, as the Windows window is not: it takes its natural height each time More details opens or closes and each time an action comes or goes, up to 560 for the list, which then scrolls. No parent, no position, not modal: the desktop places it (Wayland). Background `@ox_bg`. | Width: measured from screenshots, not a source. Fixed size: Windows. No placement: Wayland. |
+| Title | One action: its percentage, "44% complete". Several: "2 Running Actions". | UX-PROG ("66% Complete" for a modeless progress window); the plural form from Windows screenshots. |
+| When it shows | After an action has run for 1 s, without taking the focus; never for an operation that ends sooner. An action that already waited before it started (a slow New ▸ Text Document or another file from New) shows at once. No widget has focus and no focus ring shows when it opens; Tab reaches the folder links, whose ring the keyboard shows. | UX-PROG ("two seconds or longer" need feedback; "Don't steal input focus"). The 1 s value is not from a source. |
+| When it closes | When its last action ends. Closing it cancels every action; finished items stay. | Observed Windows behaviour, not a source. |
+| Action | Padding `14 20`; actions divided by 1 px `@ox_border`. Line 1, 12 px: "Copying 1,718 items from Downloads to Backup", each folder a link in `@ox_accent`, underlined only on hover, that opens it in a new window. Line 2: "44% complete", 18 px, with Pause (Play while paused) and Cancel as 28 × 28 flat icon buttons (Fluent `pause_16`, `play_16`, `dismiss_16`), named "Pause", "Resume" and "Cancel". Bar: 14 px trough `@ox_chrome` with a 1 px `@ox_border` edge, fill `@ox_accent`. | Verbs: SH-ACT (Copying, Moving, Recycling, Deleting); Extracting and Compressing are not Shell actions. Links and per-job pause/stop: B8-COPY. Sizes: not a source. |
+| Copy checks and speed limit | Only with Settings > Files & folders > Copying, moving and deleting > "Verify copied files" or "Copy speed limit" on (both off by default and in Pure Windows mode): a 12 px `@ox_muted` line under the percentage says "Verifying…" while a copy is read back to check it, and "Limited to 10 MB/s" while copies keep to the limit, joined by " · " when both apply. Hidden while the action asks. A copy that fails its check is not published; the action asks about it as about any failed item. | Not in Windows, which has neither setting; the owner's request. |
+| Paused | Bar fill, the graph's area, part done and speed line `@ox_caution`, all on the next frame, with details open or closed, and back on Resume; no fade. Pause becomes Resume. | UX-PROG ("Turn the progress bar yellow … If the user has paused, change the Pause button label to Resume"). |
+| More details | A flat toggle at the bottom with a chevron, "More details" / "Fewer details", for every action; remembered across sessions (`progressDetails`), saved without telling the browsing windows that their settings changed, so they do not redraw. While the window's one action asks Replace or Skip Files, the toggle is insensitive (greyed, out of Tab's reach) but keeps its wording, and that action's details stay hidden; they come back once it is answered. | B8-COPY ("'More details' is sticky … across sessions"). Greyed while asking: Windows 10/11 screenshots of Replace or Skip Files show a greyed "Fewer details" with no details under the question. |
+| Details | Speed graph 72 high in the bar's place, 1 px `@ox_border` edge on `@ox_bg`: faint gridlines (10 columns, 4 rows, `alpha(@ox_text, .07)`), the part done shaded `alpha(@ox_accent, .12)`, the speed as a filled area `alpha(@ox_accent, .6)` up to the current percentage, its top edge running straight from one report's speed to the next and anti-aliased, the highest speed at 1/1.3 of the height, and a 1 px `@ox_text` line across at the current speed with "Speed: 32.8 MB/s" (11 px) above its right end. Then "Name: <item>", "Time remaining: About 25 seconds" ("Calculating…" at first), "Items remaining: 1,030 (313 MB)". No bar of the file being copied, as in Windows. | B8-COPY ("a real-time throughput graph … the speed of data transfer, the transfer rate trend, and how much data is left"); wording from Windows screenshots; time formats per UX-PROG. Sizes and colours: not a source. |
+| Motion | None: the bar and graph change only on reports, and the paused colour applies at once, with or without animations (ACC-010). | — |
+| Replace or Skip Files | When a copy or move meets taken names, the items without a conflict go first, then the action asks in place of its bar and details, and the window shows at once, in front, titled "Replace or Skip Files" while it has that one action. The action keeps line 1, its folder links in `@ox_accent`, underlined only on hover; the 18 px line becomes 16 px and says what it found, wrapping. Alone in the window the action shows no Cancel, as in Windows: the window's close button cancels it; beside other actions its Cancel stays: one conflict, 'The destination already has a file named "report.png"' (a folder: 'a folder named'); several, "The destination has 3 files with the same names". Under it three command rows, flat buttons at least 32 high with padding `3 8 3 16`, radius 4, a 20 px glyph 8 from 15 px text: Fluent `checkmark_20` in `@ox_success` with "Replace the file in the destination" / "Replace the files in the destination", `arrow_undo_20` in `@ox_accent` with "Skip this file" / "Skip these files", `document_copy_20` in `@ox_accent` with "Compare info for both files" / "Let me decide for each file". Nothing is focused and no focus ring shows when it asks; Tab reaches the rows. A folder meeting a folder of its name merges without asking; only the files inside with taken names count. | Wording, rows and glyph colours: Windows 11 screenshots (private, not in the repository). Conflicts at the end of the job and the three choices: B8-COPY (the Windows team's replies: "conflicts are all queued to the end of the copy job"; "replace, skip or choose"). Silent merge: Folder Options' "Hide folder merge conflicts", on by default. Sizes: not a source. |
+| Not enough space | When the destination's drive is full, before the copy (the free-space check) or during it, the action asks in place of its bar and details, as Windows does, and the window shows at once, titled "1 Interrupted Action" while it has that one action: line 2 says "There is not enough space on USB Drive." (the drive's mount name, "Local Disk" for the system's own), then "4.4 GB is needed to copy this item. Delete or move files so you have enough space.", the drive's "Space free" and "Total size" in `@ox_muted`, and Try Again (accent) and Cancel, right-aligned, 26 high. No Skip, as in Windows. | Wording: Windows 11 screenshots (private, not in the repository). Sizes: not a source. |
+
+#### Failed-item questions
+
+When an item fails for a reason other than a name conflict (OPS-047), a
+dialog over the browsing window asks in Windows 11's words. Source:
+`src/window/file_ops/failure_dialog.rs`.
+
+| Cause | Caption | Text | Buttons |
+|---|---|---|---|
+| Permission | File Access Denied (Folder Access Denied) | You need permission to perform this action | Try Again, Skip, Cancel |
+| Destination folder not writable | Destination Folder Access Denied | You'll need to provide administrator permission to copy to this folder ("move to") | Try Again, Skip, Cancel (Windows' Continue needs an administrator path a running copy does not have) |
+| Busy (EBUSY, ETXTBSY) | File In Use (Folder In Use) | The action can't be completed because the file is open in another program; Close the file and try again. | Try Again, Skip, Cancel |
+| Gone | Item Not Found | Could not find this item; This is no longer located in <folder>. Verify the item's location and try again. | Try Again, Skip, Cancel |
+| A folder pasted into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. (copy and move alike) | Skip, Cancel |
+| Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. …; the system's error with its code | Try Again, Skip, Cancel |
+| A failure the app itself explains, which has no code | Interrupted Action | The file could not be copied.; what happened | Try Again, Skip, Cancel |
+
+The caption is the dialog's heading (the app's dialogs draw no title bar),
+and the text under it starts with Windows' main instruction. Under the
+text, the item: its 48 px icon, its name, then "Type:", "Size:"
+and "Date modified:" for a file or "Date created:" for a folder (the
+destination folder for Destination Folder Access Denied). "Do this for all
+current items" shows while other items remain; with it, Skip skips every
+later failure. Try Again is the accent button and has the focus; Escape
+and closing are Cancel. Nothing is reported afterwards about the failures
+answered here.
+
+The graph's pixels are computed in Rust (`render` in
+`speed_graph.rs`) at the device's scale and shown as a texture in a
+`gtk::Picture`, drawn again only when the action reports, its size or
+scale changes or the theme changes its colours, which it reads from hidden
+swatches styled in `dialogs.css`. It uses no GTK or Cairo drawing call,
+which `native/tools/check.py` forbids for icons. The item count first counts the selected items, then every file
+once the free-space check has counted them; Windows counts every file from
+the start.
+
+#### File Conflict window
+
+"Compare info for both files" or "Let me decide for each file" opens it.
+Source: `src/window/conflict_window.rs`; skin: `dialogs.css`.
+
+| Part | Target | Source |
+|---|---|---|
+| Window | Title "1 File Conflict" / "3 File Conflicts". Default 560 × 520, resizable. Transient for the progress window and modal within a window group of the two alone: it blocks only the progress window; the browsing windows and other actions stay usable. No position: the desktop places it (Wayland). Background `@ox_bg`. | Windows 11 screenshots; the group is how GTK limits a modal window. |
+| Top | Padding `12 16 8`. "Which files do you want to keep?" 16 px `@ox_accent`, a heading for assistive technologies; under it "If you select both versions, the copied file will have a number added to its name." | Windows 11 screenshots; the hint also in B8-COPY's replies. |
+| Sides | Two equal columns, padding `0 16 10`, 1 px `@ox_border` under: a check box with "Files from Downloads" and one with "Files already in Desktop", each folder a link in `@ox_accent`, underlined only on hover, that opens it in a new window. Each takes its side for every file not skipped; it shows mixed when only some files have it. | Windows 11 screenshots. |
+| Rows | One per file, padding `8 16 10`, 1 px `@ox_border` under: the name (12 px `@ox_muted`, ellipsized in the middle), then for each side a check box, a 64 px thumbnail from the shared cache (the type's colour icon until one loads or when there is none, the folder icon for a folder) and the date modified ("10/31/2026 16:13", the Date modified column's format) over the size, all aligned at the top; clicking the thumbnail or the text toggles the box. Each check box is named "report.png from Downloads, <date>, <size>" or "… already in Desktop, …". | Windows 11 screenshots; thumbnails: B8-COPY ("hover over the thumbnail image"). |
+| Footer | Padding `10 12`, 1 px `@ox_border` above: "Skip 1 file with the same date and size" when there are such files (it skips them and greys their check boxes), then Continue (default, enabled once every file has a side) and Cancel, bordered buttons at least 88 × 26, 8 apart. Nothing is focused and no focus ring shows when the window opens; Tab moves in, Enter presses Continue, Escape cancels. | Windows 11 screenshots. |
+| Answers | Only the incoming side: Replace. Only the existing side: Skip. Both: Keep both, the copy numbered "report (2).png", then "(3)". Cancel or Escape stops the whole action; what was copied before the question stays. | Windows 11 screenshots and Windows' behaviour. |
+| Replace | The replaced file goes to the Recycle Bin first where the Trash works, so Undo brings it back; elsewhere the file is overwritten, as in Windows. Settings > Files & folders > Copying, moving and deleting > "When replacing a file, move the old one to the Recycle Bin" (on by default) turned off overwrites it everywhere, as Windows 11 does (checked in build 26200: nothing new appears in the Recycle Bin), through private staging, so a cancelled or failed Replace keeps the old file; Undo then says it can't bring the old file back. A folder in the way of a restore still goes to the Recycle Bin. | Not Windows by default: Windows overwrites, and the switch turned off does the same (Microsoft Q&A answers; Microsoft documents no Recycle Bin step for Replace). |
+| Motion | None. | — |
 
 ---
 
@@ -692,7 +957,7 @@ where marked, so both apps stay comparable during parity testing.
 | D-A08 | P2 | safe | The sidebar pill is 3 × 15 with radius 4. | `.side-entry.selected:before{height:16px;top:50%;transform:translateY(-50%);border-radius:2px}`, which stays centred at every text size. |
 | D-A09 | P2 | safe | Modal scrims are `#0004` and `#0006`. | `#0000004d` for both (C36). |
 | D-A10 | P2 | safe | Weight 500 is not on the ramp, and headings use negative tracking. | T10–T13. |
-| D-A11 | P3 | visible | Inactive tabs use primary text; tab hover lightens instead of darkening; there are no tab separators, strip line or bottom flares. | C03, C37–C39, R06. |
+| D-A11 | P3 | visible | Inactive tabs use primary text; tab hover lightens instead of darkening; there are no tab separators, strip line or bottom flares. | C03, C37–C39, R06. Fixed (2026-11-06) but for the strip line (C39). |
 | D-A12 | P3 | visible | The dark accent `#74beff` is not the Windows default (`#4CC2FF`), and text on accent is `#142535` rather than black. | C14, C16. |
 | D-A13 | P3 | safe | Dark menus sit on the same `#262626` as the chrome and do not lift off the content. | C07. |
 
@@ -721,7 +986,7 @@ size before judging hairlines.
 | D-N12 | P1 | visible | The details pane is **238** wide (spec 262), has no Open or Pin button, no "Properties" heading or key/value grid, and shows a raw path. | §4.8. |
 | D-N13 | P1 | visible | The status bar joins its parts with " · "; the view toggles are not highlighted; there is no status mode or update button. | §4.7; add class `active` to the current view's toggle. |
 | D-N14 | P1 | visible | No responsive behaviour: at 990 px the capture still shows a 238 px details pane and a 218 px sidebar. The current app shows 235 / 185 there and hides the pane at ≤ 960. | Follow `.workspace` width with a `notify::width` handler (or `GtkConstraintLayout`) that applies the §4 breakpoints: 1190, 960 and 680. |
-| D-N15 | P1 | visible | The open-windows button is missing. | §4.1. |
+| D-N15 | P1 | visible | The open-windows button was missing. | Since 2026-11-06 the title bar has none on purpose, as Windows 11's (§4.1). |
 | D-N16 | P2 | safe | The sidebar default width is 220 (`window.rs`); the current app uses 210 plus a 6 px resizer. | `unwrap_or(210)`; draw the resizer per §4.4. |
 | D-N17 | P2 | safe | The Size column is 90 wide (spec 78). | `SortColumn::Size => Some(78)` in `folder_view/details.rs`. |
 | D-N18 | P2 | safe | `ox_pressed` is darker than hover (`#e9e9e9` / `#3a3a3a`). | C18. |
@@ -752,7 +1017,7 @@ size before judging hairlines.
 | Scrollbar | `scrollbar.vertical`/`.horizontal`, `.overlay-indicator`, `.hovering`, `.dragging`, `> range > trough > slider` | |
 | Tooltip | `tooltip.background` | |
 | Paned | `paned.workspace > separator` | |
-| Progress | `progressbar > trough > progress` | loading line, capacity bar |
+| Progress | `progressbar > trough > progress` | capacity bar |
 
 ### 6.2 What GTK 4.14 cannot do, and the workaround
 
@@ -763,7 +1028,7 @@ size before judging hairlines.
 | No media queries: `prefers-color-scheme` and `prefers-contrast` arrive in 4.19.3 (stable 4.20), reduced motion in 4.21.1 (GTK-NEWS) | Swap palette providers from `theme::system` (already done); add a `.high-contrast` window class from `org.gnome.desktop.a11y.interface high-contrast`; rely on `gtk-enable-animations` for motion. |
 | No `text-align`, `width`, `height`, `max-width`, `margin: auto`, `display`, `position` or `cursor` (GTK-CSS property list) | Label `xalign`, `set_size_request`, `max-width-chars` and `set_cursor` in code; `border-spacing` for Box gaps. |
 | No `backdrop-filter`, so no Mica or Acrylic (it arrives in 4.21.2, GTK-NEWS) | Static tints: `@ox_title` stands in for Mica Alt and `@ox_flyout` for Acrylic, using the documented fallbacks where they fit (C01, C07). |
-| No concave (outward) corners for the tab flare | A 4 × 4 child widget on each side of the active tab that draws the WinUI arc path (TVX#L547–548) with `gsk::PathBuilder` (GskPath is in GTK 4.14; the glyphs already use it). |
+| No concave (outward) corners for the tab flare, and a widget paints only inside itself | The skin draws the flares as radial gradients (the corner outside a quarter circle) and the separator as a 1 × 19 box on three small widgets of the tab strip, which shows them over its tabs where they belong (`tab_strip/edges.rs`). It uses no GTK or Cairo drawing call, as the icon guard requires. |
 | No `::before` or `::after` | Real child widgets (sidebar pill, drop insertion line). |
 | No `:has()` | Toggle state classes in code (`.active`, `.current`, `.classic`, `.editing`). |
 | Negative margins are allowed: they parse, and GTK's own theme uses them (for example `margin-top: -1px` on `.solid-csd` header bars, GTK-SRC `_common.scss`). But they push a widget outside its allocation, and `overflow: hidden` parents clip it. | Restructure instead where clipping matters (§6.4). |
@@ -800,14 +1065,13 @@ window.ox:backdrop .ox-titlebar { background-color: @ox_title_backdrop; }
   color: @ox_muted;
   transition: background-color 83ms linear, color 83ms linear;
 }
-.ox-titlebar .tab:hover { background-color: @ox_title_hover; }
+.ox-titlebar .tab:not(.active):hover { background-color: @ox_tab_hover; }
 .ox-titlebar .tab.active { background-color: @ox_chrome; color: @ox_text; }
 window.ox:backdrop .ox-titlebar .tab:not(.active),
 window.ox:backdrop .ox-titlebar button.caption { color: @ox_text_tertiary; }
 .ox-titlebar button.caption { min-width: 46px; min-height: 42px; border-radius: 0; }
 .ox-titlebar button.caption:hover,
-.ox-titlebar button.newtab:hover,
-.ox-titlebar button.windows-button:hover { background-color: @ox_title_hover; }
+.ox-titlebar button.newtab:hover { background-color: @ox_title_hover; }
 .ox-titlebar button.caption.close:hover { background-color: @ox_critical_fill; color: white; }
 .ox-titlebar button.caption.close:active { background-color: alpha(@ox_critical_fill, .9); color: alpha(white, .7); }
 
@@ -844,17 +1108,13 @@ window.ox button:focus-visible {
 columnview.files > listview > row {
   margin: 1px 0; border-radius: 4px; transition: background-color 83ms linear;
 }
-columnview.files > listview > row:hover { background-color: @ox_hover; }
-columnview.files > listview > row:selected {
-  background-color: @ox_selected; box-shadow: inset 0 0 0 1px @ox_selected_edge;
-}
-columnview.files > listview > row:selected:hover { background-color: @ox_selected_hover; }
+columnview.files > listview > row:hover { background-color: @ox_item_hover; }
+columnview.files > listview > row:active,
+columnview.files > listview > row:selected { background-color: @ox_item_selected; }
+columnview.files > listview > row:selected:hover { background-color: @ox_item_selected_hover; }
 columnview.files > listview > row:focus-visible {
-  box-shadow: inset 0 0 0 2px @ox_focus_outer, inset 0 0 0 3px @ox_focus_inner;
-}
-columnview.files > listview > row:selected:focus-visible {
-  box-shadow: inset 0 0 0 2px @ox_focus_outer, inset 0 0 0 3px @ox_focus_inner,
-              inset 0 0 0 4px @ox_selected_edge;
+  outline: 2px solid @ox_item_focus_outer; outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
 }
 columnview.files > header > button sort-indicator:not(.ascending):not(.descending) {
   -gtk-icon-source: none; min-width: 0; margin: 0;
@@ -894,6 +1154,11 @@ window.ox scrollbar.horizontal.hovering slider, window.ox scrollbar.horizontal.d
 
 /* E01 Window */
 window.ox.csd { border-radius: 8px; }
+/* GTK's shadow plus a clear ring: GTK resizes only within the shadow. */
+window.ox.ox-edge-resize.csd:not(.maximized):not(.fullscreen):not(.tiled) /* … */ {
+  box-shadow: 0 0 0 16px transparent, 0 3px 9px 1px @ox_window_shadow, 0 2px 6px 2px transparent,
+    0 0 0 1px @ox_window_edge;
+}
 window.ox.maximized, window.ox.fullscreen, window.ox.tiled, window.ox.tiled-top,
 window.ox.tiled-left, window.ox.tiled-right, window.ox.tiled-bottom { border-radius: 0; }
 /* Keep a 5 px resize band without a compositor: border + padding (E01). */
@@ -916,7 +1181,7 @@ comment in `style.css` notes. Instead:
    the ScrolledWindow (add the class `files-scroll` in code) paints `@ox_bg`
    and the line.
 3. Have `fonts.rs` emit the header height `h` for the text size
-   (`h = max(38, ceil(24·s + 10)) − 1`, set as the header button
+   (`h = max(32, ceil(24·s + 8)) − 1`, set as the header button
    `min-height`) and this rule:
    `scrolledwindow.files-scroll { background-color: @ox_bg; background-image: linear-gradient(to bottom, transparent {h}px, @ox_border {h}px, @ox_border {h+1}px, transparent {h+1}px); }`
    The header stays fixed while scrolling vertically, and so does this
@@ -969,7 +1234,7 @@ Rule 2 asks for GNOME's own mechanisms. These change what appears on screen:
 | `org.gnome.desktop.interface font-name`, `text-scaling-factor` | Optional desktop font; default text size seeded from the scaling factor when the user has never set one | gain |
 | Freedesktop thumbnail cache, GNOME thumbnailers | Thumbnails in tiles and the details preview (§4.6, §4.8) | gain (Dolphin parity) |
 | `GAppInfo` icons | Real application icons in "Open with" | gain |
-| xdg-desktop-portal `org.freedesktop.impl.portal.FileChooser` backend | Other applications' Open and Save dialogs drawn as this window in picker mode: the caller's title in place of the tabs, and a bar under the status bar on `@ox_chrome` with right-aligned labels ("File name:", "Save as type:"), 30 px fields, and 80 px accent and bordered buttons at the bottom right, as Windows' common file dialog (`skin/picker.css`) | done, opt-in (INT-032) |
+| xdg-desktop-portal `org.freedesktop.impl.portal.FileChooser` backend | Other applications' Open and Save dialogs drawn as this window in picker mode: the caller's title in place of the tabs, and a bar under the status bar on `@ox_chrome` with right-aligned labels ("File name:", and in Save "Save as type:" on a row of its own; an Open dialog's type list sits right of File name without a caption), 30 px fields, the name selected only while File name has the keyboard, and 80 px accent and bordered buttons on a row of their own at the bottom right, as Windows' common file dialog (`skin/picker.css`). It is resized from its edges and corners like any window, down to the 670 × 470 minimum, and opens at the size the last dialog was left at (980 × 640 at first), apart from the explorer windows' size | done, opt-in (INT-032) |
 
 Dolphin features the app does not have yet must still fit the skin. When they
 are built, use these rules:
@@ -979,9 +1244,9 @@ are built, use these rules:
 | Split view | Two content panes separated by 1 px `@ox_border`. The inactive pane's header labels use `@ox_text_tertiary`; the active pane keeps them `@ox_muted`. No extra chrome. |
 | Filter bar | A strip below the column header, styled as the search-info bar (§4.15), with a 34 px field. |
 | Zoom | Ctrl + wheel and Ctrl + +/−, already mapped to text size (80–200 %) and icon size. There is no status-bar slider, because Explorer has none. |
-| Free space | "N GB free" at 12 px in the status bar's left group, after the selection text. |
+| Free space | Not in the status bar, as Explorer has none there: This PC's drive cards and a drive's Properties show it. |
 | Selection checkboxes | Optional 16 × 16 checkbox before the row icon, shown on hover and for selected rows (Explorer "Item check boxes", observed, unverified). |
-| Hidden files | View ▾ toggle. Hidden entries at `opacity: .6`, like the cut style. |
+| Hidden files | View ▾ > Show > Hidden items toggle, as Windows 11 has it (2026-11-03; it was also in See more, then named More options). Hidden entries at `opacity: .6`, like the cut style. |
 | Terminal panel | Bottom pane with the status-bar treatment: 1 px `@ox_border` top, `@ox_bg`. |
 
 ---
@@ -992,9 +1257,9 @@ Rule 1 needs proof that nothing is lost. Rule 3 needs proof that the look
 holds.
 
 1. **Band metrics** (automatable with the pixel-run method used here): at
-   1440 × 900 and 100 % text size, the title bar is 42, the navigation row 62
-   and the command bar 55; the column header is 38; the row pitch is 38
-   (compact 28); the status bar is 30; the sidebar is 210 + 6; the details
+   1440 × 900 and 100 % text size, the title bar is 42, the navigation row 48
+   and the command bar 48; the column header is 32; the row pitch is 32
+   (compact 26); the status bar is 30; the sidebar is 210 + 6; the details
    pane is 262. Fields are 34, tabs 35 × 215 at y = 7, caption buttons 46 × 42. Check
    the same at 1190, 960 and 680 against the §4 breakpoint values, and at
    150 % and 200 % text size against the formulas.

@@ -28,7 +28,8 @@ use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::modes::{
-    open_directory_nofollow, restore_directory_modes, set_mode, DirectoryModes, PRIVATE_DIRECTORY_MODE,
+    open_directory_nofollow, restore_directory_modes, set_admin_mode, set_mode, DirectoryModes, ModeTarget,
+    PRIVATE_DIRECTORY_MODE,
 };
 use super::names::{backup_name, child_node};
 use super::node::{Node, NodeKind, WriteGuard};
@@ -72,8 +73,12 @@ pub(crate) fn publish_staged(
     let Some(root) = modes.take(&source.uri()) else {
         return source.publish(destination, Some(cancel));
     };
+    let path = match root.target {
+        ModeTarget::Local(path) => path,
+        ModeTarget::Admin(_) => return publish_admin_folder(source, destination, modes, root.mode, cancel),
+    };
     let staged = StagedFolder {
-        directory: open_directory_nofollow(&root.path)?,
+        directory: open_directory_nofollow(&path)?,
         mode: root.mode,
     };
     let moved = move_with_owner_access(source, destination, modes, cancel, &staged);
@@ -88,6 +93,30 @@ pub(crate) fn publish_staged(
         // failed rename is what gets reported.
         Err(error) => Err(error.into()),
     }
+}
+
+/// OPS-047: publishes a folder built under `admin://`. Its descendants get
+/// their final modes while it is still owner-only in its private staging
+/// folder; once renamed into place it gets its own through `gvfsd-admin`,
+/// by the path [`crate::admin_copy`] vouched for. Root needs no owner
+/// write to rename it.
+fn publish_admin_folder(
+    source: &dyn Node,
+    destination: &dyn Node,
+    modes: &mut DirectoryModes,
+    mode: u32,
+    cancel: &Cancellation,
+) -> Result<(), TransferError> {
+    if !modes.is_empty() {
+        restore_directory_modes(source, modes, cancel)?;
+    }
+    source.publish(destination, Some(cancel))?;
+    set_admin_mode(&destination.uri(), mode).map_err(|error| {
+        TransferError::RecoveryRequired(crate::i18n::format_message(
+            "The copied folder exists at {uri}, but its final permissions could not be restored. {error}",
+            &[("uri", &destination.uri()), ("error", &error.to_string())],
+        ))
+    })
 }
 
 /// Restores the descendants' final modes, gives the staged root owner write
@@ -112,7 +141,9 @@ fn move_with_owner_access(
 ///
 /// `modes` is `Some` for staged copies (their folders get final modes when
 /// published) and `None` for moves of the user's own items. `guard` is
-/// asked about every destination before it changes.
+/// asked about every destination before it changes. `merge_check`, given
+/// when the item is written as administrator (OPS-047), is asked about
+/// every existing folder before anything is written into it.
 ///
 /// # Errors
 ///
@@ -120,14 +151,25 @@ fn move_with_owner_access(
 /// [`TransferError::Cancelled`] before the uninterruptible steps, or a
 /// failure to install; [`TransferError::RecoveryRequired`] names the backup
 /// that holds the old file when it could not be put back or removed.
+///
+/// Returns whether an item of that name was there when the commit ran,
+/// and was overwritten or merged into; `false` when the name was free,
+/// as when another program removed the item after the conflict was
+/// found, and the item was published as for any copy.
 pub(crate) fn commit_replace(
     source: &dyn Node,
     destination: &dyn Node,
     cancel: &Cancellation,
     guard: Option<&WriteGuard>,
     modes: Option<&mut DirectoryModes>,
-) -> Result<(), TransferError> {
-    Replacement { cancel, guard }.replace(source, destination, modes, 0)
+    merge_check: Option<&WriteGuard>,
+) -> Result<bool, TransferError> {
+    Replacement {
+        cancel,
+        guard,
+        merge_check,
+    }
+    .replace(source, destination, modes, 0)
 }
 
 /// One Replace commit of a top-level item.
@@ -135,17 +177,21 @@ struct Replacement<'a> {
     cancel: &'a Cancellation,
     /// Asked about every destination before it changes (XFER-020).
     guard: Option<&'a WriteGuard>,
+    /// Asked about every existing folder before a merge writes into it,
+    /// when the item is written as administrator (OPS-047).
+    merge_check: Option<&'a WriteGuard>,
 }
 
 impl Replacement<'_> {
-    /// Commits `source` over `destination`, at nesting `depth`.
+    /// Commits `source` over `destination`, at nesting `depth`; true when
+    /// `destination` was there and was overwritten or merged into.
     fn replace(
         &self,
         source: &dyn Node,
         destination: &dyn Node,
         modes: Option<&mut DirectoryModes>,
         depth: usize,
-    ) -> Result<(), TransferError> {
+    ) -> Result<bool, TransferError> {
         self.cancel.check()?;
         if depth > MAX_DEPTH {
             return Err(nesting_error());
@@ -153,16 +199,19 @@ impl Replacement<'_> {
         if let Some(guard) = self.guard {
             guard(&destination.uri())?;
         }
-        if !destination.exists(Some(self.cancel)) {
+        // Asked once: what is there says that the name is taken too.
+        let Ok(existing) = destination.info(Some(self.cancel)) else {
             return match modes {
                 Some(modes) => publish_staged(source, destination, modes, self.cancel),
                 None => source.move_native(destination, Some(self.cancel)),
-            };
-        }
-        let incoming = source.info(Some(self.cancel))?.kind;
-        let existing = destination.info(Some(self.cancel))?.kind;
-        match (incoming, existing) {
-            (NodeKind::Directory, NodeKind::Directory) => self.merge(source, destination, modes, depth),
+            }
+            .map(|()| false);
+        };
+        let incoming = source.info(Some(self.cancel))?;
+        match (incoming.kind, existing.kind) {
+            (NodeKind::Directory, NodeKind::Directory) => {
+                self.merge(source, destination, modes, depth).map(|()| true)
+            }
             // XFER-009: never delete a tree as a side effect of Replace.
             (NodeKind::Directory, _) | (_, NodeKind::Directory) => {
                 Err(TransferError::failed(crate::i18n::gettext(
@@ -170,7 +219,15 @@ impl Replacement<'_> {
                 )))
             }
             (NodeKind::File | NodeKind::Symlink, NodeKind::File | NodeKind::Symlink) => {
-                self.overwrite(source, destination)
+                // Two names of one file (hard links): a rename between them
+                // changes nothing and still reports success, which would
+                // leave the source in place. The destination already holds
+                // the file, so only the source name goes, as the move asked.
+                let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
+                if same_file {
+                    return source.delete().map(|()| true);
+                }
+                self.overwrite(source, destination).map(|()| true)
             }
             _ => Err(TransferError::failed(crate::i18n::gettext(
                 "This item type cannot be replaced automatically.",
@@ -189,6 +246,11 @@ impl Replacement<'_> {
         mut modes: Option<&mut DirectoryModes>,
         depth: usize,
     ) -> Result<(), TransferError> {
+        // Written as administrator, an existing folder is written into
+        // only when nobody but root can change it or its path.
+        if let Some(check) = self.merge_check {
+            check(&destination.uri())?;
+        }
         for child in source.children(Some(self.cancel))? {
             let target = child_node(destination, child.name())?;
             self.replace(child.as_ref(), target.as_ref(), modes.as_deref_mut(), depth + 1)?;
@@ -209,6 +271,24 @@ impl Replacement<'_> {
             other => other,
         }
     }
+}
+
+/// True when `source` and `destination` are two names of one file: both
+/// report the same device and inode. A backend that reports no identity
+/// never counts as the same file.
+///
+/// # Errors
+///
+/// A failure to query either item.
+pub(crate) fn is_same_file(
+    source: &dyn Node,
+    destination: &dyn Node,
+    cancel: &Cancellation,
+) -> Result<bool, TransferError> {
+    let Some(source_identity) = source.info(Some(cancel))?.identity else {
+        return Ok(false);
+    };
+    Ok(destination.info(Some(cancel))?.identity == Some(source_identity))
 }
 
 /// XFER-010: replaces a file on backends such as MTP using reversible

@@ -9,9 +9,10 @@
 //! Dolphin does (SRCH-035; Python filtered it only); one an indexed folder
 //! covers is searched in the cache; one with only indexed subfolders gets
 //! its own matches and the cached ones, because a cached child does not
-//! cover its parent.
+//! cover its parent. A folder whose address no index can hold, as one
+//! with a name that is not UTF-8 in it, is searched live whatever covers it.
 
-use ox_core::location::same_location;
+use ox_core::location::{normalise, same_location};
 use ox_core::search::IndexRoot;
 
 /// The search scope the strip offers (`Search scope`, SRCH-011).
@@ -44,9 +45,8 @@ pub(crate) enum SearchSource {
     /// listing is filtered (SRCH-003), then its tree is walked live
     /// (SRCH-035).
     CurrentFolder,
-    /// As [`SearchSource::CurrentFolder`], for a folder on the network,
-    /// whose tree is not walked: its listing is only filtered, as Python
-    /// filtered every such folder.
+    /// The listing alone, for Search options > Current folder or a
+    /// location where a live search cannot descend.
     CurrentFolderOnly,
     /// Only folders inside it are indexed: the listing's matches, then
     /// the cached ones below it (SRCH-007).
@@ -62,6 +62,10 @@ impl SearchSource {
     pub(crate) fn choose(roots: &[IndexRoot], folder: &str, scope: SearchScope) -> Self {
         if scope == SearchScope::AllCachedFolders {
             return SearchSource::Cache;
+        }
+        // An indexed folder around it holds none of its items.
+        if normalise(folder).is_err() {
+            return SearchSource::CurrentFolder;
         }
         let mut related = related_roots(roots, folder).peekable();
         if related.peek().is_none() {
@@ -132,7 +136,7 @@ mod tests {
         source: SearchSource,
     }
 
-    const SOURCE_CASES: [SourceCase; 6] = [
+    const SOURCE_CASES: [SourceCase; 9] = [
         SourceCase {
             roots: &[],
             folder: "file:///home/demo/Work",
@@ -162,6 +166,26 @@ mod tests {
             folder: "file:///home/demo/Work",
             scope: SearchScope::ThisFolder,
             source: SearchSource::CurrentFolder,
+        },
+        // The index leaves out folders whose names are not UTF-8 or hold a
+        // line break, and all that is in them.
+        SourceCase {
+            roots: &["file:///home/demo"],
+            folder: "file:///home/demo/Fold%E9r",
+            scope: SearchScope::ThisFolder,
+            source: SearchSource::CurrentFolder,
+        },
+        SourceCase {
+            roots: &["file:///home/demo"],
+            folder: "file:///home/demo/two%0Alines/2026",
+            scope: SearchScope::ThisFolder,
+            source: SearchSource::CurrentFolder,
+        },
+        SourceCase {
+            roots: &["file:///home/demo"],
+            folder: "file:///home/demo/Fold%E9r",
+            scope: SearchScope::AllCachedFolders,
+            source: SearchSource::Cache,
         },
         SourceCase {
             roots: &[],

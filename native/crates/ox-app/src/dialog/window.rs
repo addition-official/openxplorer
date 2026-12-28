@@ -46,6 +46,14 @@ use crate::window::{BrowserWindow, ButtonStyle};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DialogButton(usize);
 
+/// The size of the close glyph in a titled dialog's title bar, as in the
+/// Properties window's.
+const CLOSE_GLYPH: i32 = 12;
+
+/// How wide the widest scroll bar of a dialog's body is, under the pointer
+/// or always shown (base.css §4.12).
+const SCROLL_BAR_ROOM: i32 = 12;
+
 /// The answer a button, Escape or closing the window gives.
 type Answer = Option<DialogButton>;
 
@@ -127,6 +135,8 @@ mod imp {
             // Escape closes the dialog, which cancels it (`closeModal` in
             // app.js).
             self.obj().add_controller(crate::modal::escape_closes());
+            crate::modal::tab_goes_round(&*self.obj());
+            self.obj().add_controller(crate::modal::f4_shows_a_list());
         }
 
         fn dispose(&self) {
@@ -190,6 +200,128 @@ impl Dialog {
         dialog
     }
 
+    /// Makes the dialog an alert for screen readers, as a question the app
+    /// asks by itself: its role is an alert dialog, named by its heading
+    /// and described by its message, so both are read out when it opens.
+    pub(crate) fn make_alert(&self) {
+        self.set_accessible_role(gtk::AccessibleRole::AlertDialog);
+        let message = self.imp().frame.message_label();
+        self.update_relation(&[gtk::accessible::Relation::DescribedBy(&[message.upcast_ref()])]);
+    }
+
+    /// A dialog over `parent` laid out as a Windows dialog window rather
+    /// than a `ContentDialog`: `title` is in a title bar of its own, with
+    /// a close button, and not over the body. Format and Map network
+    /// drive are such windows in Windows: the title bar shows
+    /// it is a window of its own, which can be moved anywhere, even off
+    /// its parent, while it stays modal to that window alone (the
+    /// parent's window group, [`BrowserWindow`]).
+    pub(crate) fn with_title_bar(parent: &impl IsA<gtk::Window>, title: &str, message: &str) -> Self {
+        let dialog = Self::new(parent, title, message);
+        dialog.add_css_class("titled");
+        dialog.imp().frame.title_label().set_visible(false);
+        dialog.set_titlebar(Some(&dialog.title_bar(title)));
+        dialog
+    }
+
+    /// A dialog window like [`Self::with_title_bar`], `caption` in its
+    /// title bar, with `heading` over `message`, as Windows' "Network
+    /// Error" is laid out.
+    pub(crate) fn with_caption(
+        parent: &impl IsA<gtk::Window>,
+        caption: &str,
+        heading: &str,
+        message: &str,
+    ) -> Self {
+        let dialog = Self::with_title_bar(parent, caption, message);
+        // Windows draws this heading, its main instruction, in blue.
+        dialog.add_css_class("main-instruction");
+        dialog.imp().frame.title_label().set_text(heading);
+        dialog.imp().frame.title_label().set_visible(true);
+        dialog
+    }
+
+    /// A Windows message box over `parent`: `title` in its caption, the
+    /// warning icon beside `message`, and the buttons added next, as
+    /// Windows 11 asks "Rename" before an extension changes
+    /// ([`DialogFrame::make_message_box`]). The window is as large as its
+    /// content needs, not the 510 pixels of a dialog. Its close button,
+    /// like Escape, answers "cancelled".
+    pub(crate) fn message_box(parent: &impl IsA<gtk::Window>, title: &str, message: &str) -> Self {
+        Self::message_box_with(parent, title, message, crate::icons::Icon::WarningColor32)
+    }
+
+    /// [`Self::message_box`] whose icon is `role`'s picture from the
+    /// Windows icon files the user chose, while they give it, else the
+    /// warning: Windows' delete confirmation shows shell32's page with a
+    /// red cross.
+    pub(crate) fn message_box_showing(
+        parent: &impl IsA<gtk::Window>,
+        title: &str,
+        message: &str,
+        role: ox_core::windows_icons::IconRole,
+    ) -> Self {
+        let dialog = Self::message_box(parent, title, message);
+        dialog
+            .imp()
+            .frame
+            .show_message_role(role, crate::icons::Icon::WarningColor32);
+        dialog
+    }
+
+    /// [`Self::message_box`] with the error icon, Windows' red circle, as
+    /// File Explorer's box that says a typed address was not found.
+    pub(crate) fn error_box(parent: &impl IsA<gtk::Window>, title: &str, message: &str) -> Self {
+        Self::message_box_with(parent, title, message, crate::icons::Icon::DismissCircleColor32)
+    }
+
+    /// A message box with `icon` beside `message`.
+    fn message_box_with(
+        parent: &impl IsA<gtk::Window>,
+        title: &str,
+        message: &str,
+        icon: crate::icons::Icon,
+    ) -> Self {
+        let dialog = Self::new(parent, title, message);
+        dialog.add_css_class("message-box");
+        dialog.set_default_size(-1, -1);
+        dialog.imp().frame.make_message_box(icon);
+        dialog
+    }
+
+    /// The title and the close button, as a handle the window is dragged
+    /// by, as the Properties window's title bar is.
+    fn title_bar(&self, title: &str) -> gtk::WindowHandle {
+        let bar = gtk::Box::builder()
+            .css_classes(["ox-titlebar", "dialog-titlebar"])
+            .build();
+        let label = gtk::Label::builder()
+            .label(title)
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(1)
+            .css_classes(["dialog-window-title"])
+            .build();
+        bar.append(&label);
+        let close_text = ox_core::i18n::gettext("Close");
+        let close = gtk::Button::builder()
+            .child(&crate::icons::image(crate::icons::Icon::Dismiss, CLOSE_GLYPH))
+            .css_classes(["caption", "close"])
+            .focus_on_click(false)
+            .tooltip_text(close_text.as_str())
+            .build();
+        close.update_property(&[gtk::accessible::Property::Label(&close_text)]);
+        // Closing the window is a cancellation, as Escape is.
+        close.connect_clicked(glib::clone!(
+            #[weak(rename_to = dialog)]
+            self,
+            move |_| dialog.close()
+        ));
+        bar.append(&close);
+        gtk::WindowHandle::builder().child(&bar).build()
+    }
+
     /// The box the fields, notes and check boxes go in, in the order added.
     fn fields(&self) -> gtk::Box {
         self.imp().frame.body()
@@ -216,6 +348,12 @@ impl Dialog {
         self.append_field(control);
     }
 
+    /// Adds `widget`, such as a dialog's tabs, under the fields added so
+    /// far.
+    pub(crate) fn add_field(&self, widget: &impl IsA<gtk::Widget>) {
+        self.append_field(widget);
+    }
+
     /// Adds a boxed note in muted text (`.modal-note`).
     pub(crate) fn add_note(&self, text: &str) {
         self.add_text_line(text, "dialog-note");
@@ -232,8 +370,12 @@ impl Dialog {
         let line = wrapped_label(text, css_class);
         line.set_max_width_chars(60);
         line.set_selectable(true);
-        // Selectable with the pointer, but no stop for the keyboard.
+        // Selectable with the pointer, but no stop for the keyboard. Not
+        // `focusable` alone: GTK 4.14 still offers Tab to a selectable
+        // label, which claims it without taking the keyboard, so Tab went
+        // nowhere from there on; without `can-focus` Tab passes it by.
         line.set_focusable(false);
+        line.set_can_focus(false);
         self.append_field(&line);
         line
     }
@@ -254,6 +396,14 @@ impl Dialog {
             .min_content_height(height)
             .build();
         self.append_field(&scrolled);
+    }
+
+    /// Keeps the body's contents clear of its scroll bar: a gap at the end
+    /// as wide as an overlay scroll bar under the pointer (an 8-pixel
+    /// slider and its 2-pixel margins, base.css §4.12), which is also the
+    /// trough of an always-shown one, so no field or text lies under it.
+    pub(crate) fn keep_clear_of_scroll_bar(&self) {
+        self.imp().frame.body().set_margin_end(SCROLL_BAR_ROOM);
     }
 
     /// Shows or hides `field`, added with [`Self::add_labelled`] or
@@ -277,7 +427,7 @@ impl Dialog {
 
     /// Adds the Cancel button, which answers "cancelled" like Escape.
     pub(crate) fn add_cancel_button(&self) {
-        let button = self.new_button("Cancel", ButtonStyle::Bordered);
+        let button = self.new_button(ox_core::i18n::gettext_static("Cancel"), ButtonStyle::Bordered);
         let answers = self.imp().answers.clone();
         button.connect_clicked(move |_| {
             let _ = answers.try_send(None);
@@ -300,14 +450,26 @@ impl Dialog {
         answer
     }
 
-    /// Makes Enter in `entry` press `button` instead of the primary
-    /// button, for a field that belongs to one of several answers.
-    pub(crate) fn submit_with(&self, entry: &gtk::Entry, button: DialogButton) {
-        entry.set_activates_default(false);
-        let answers = self.imp().answers.clone();
-        entry.connect_activate(move |_| {
-            let _ = answers.try_send(Some(button));
-        });
+    /// The button that answers `answer`, so a dialog can enable it only
+    /// while it can be pressed, as Run organizer waits for its preview.
+    pub(crate) fn button(&self, answer: DialogButton) -> Option<gtk::Button> {
+        self.imp().buttons.borrow().get(answer.0).cloned()
+    }
+
+    /// Lets Alt with `letter` press `answer`'s button too, as Windows'
+    /// translated message boxes keep the English key ("是(Y)").
+    pub(crate) fn also_press_with(&self, answer: DialogButton, letter: char) {
+        if let Some(button) = self.imp().buttons.borrow().get(answer.0) {
+            self.imp().frame.also_press_with(button, letter);
+        }
+    }
+
+    /// Lets each button's letters press it without Alt too, as a Windows
+    /// message box takes Y and N for Yes and No: the keys
+    /// [`Self::also_press_with`] and the labels give it. Call it once the
+    /// buttons are added; for a message box with no text field.
+    pub(crate) fn press_with_letters_alone(&self) {
+        self.imp().frame.press_with_letters_alone();
     }
 
     /// A button appended to the actions and remembered.
@@ -321,8 +483,12 @@ impl Dialog {
     /// Shows the dialog, focusing its first text field with the text
     /// selected, or else its first button.
     pub(crate) fn open(&self) {
-        let first_field =
-            crate::window::children(&self.fields()).find_map(|child| child.downcast::<gtk::Entry>().ok());
+        // A field may share its row with a button, as Map network drive's
+        // Folder has Browse... beside it.
+        let first_field = crate::window::children(&self.fields()).find_map(|child| {
+            let in_row = child.downcast_ref::<gtk::Box>().and_then(gtk::Box::first_child);
+            in_row.unwrap_or(child).downcast::<gtk::Entry>().ok()
+        });
         let first_button = self.imp().buttons.borrow().first().cloned();
         // Set before the window shows, so GTK's initial focus lands there.
         let initial_focus: Option<gtk::Widget> = match (&first_field, first_button) {
@@ -349,6 +515,15 @@ impl Dialog {
         self.present();
         if let Some(button) = first_button {
             button.grab_focus();
+        }
+    }
+
+    /// Shows the dialog with its primary (accent) button focused, so Enter
+    /// presses it, for a question whose answer is that button.
+    pub(crate) fn open_on_primary_button(&self) {
+        match self.default_widget() {
+            Some(primary) => self.open_focusing(&primary),
+            None => self.open(),
         }
     }
 

@@ -15,26 +15,46 @@
 //! an [`ArtImage`], which lays real icons and CSS-styled boxes over each
 //! other.
 //!
+//! Every bundled icon a [`gtk::Image`] shows stays loaded for the life of
+//! the process ([`keep_loaded`]). GTK 4.14's icon cache holds icons
+//! without a reference and forgets one only when it is finalized, while
+//! the thread that loads an icon's picture holds a reference of its own:
+//! when that thread drops the last one, the main thread can find the
+//! dying icon in the cache and take it again, which `GLib` reports as
+//! `object_ref` on a finalized object. Keeping one reference to each icon
+//! the app shows means its last reference is never dropped, on any
+//! thread. The bundle is about a hundred small files, at the few sizes
+//! the skin uses. The icons are kept at every scale the display's
+//! monitors use, and looked up again when the icon theme changes or a
+//! monitor is added or rescaled, since images then look their icons up
+//! afresh without the app setting them again.
+//!
 //! Icons are hidden from assistive technology, as app.js marks every icon
 //! `aria-hidden`: the button, row, tab or card around an icon names it.
 
+mod accent_clip;
 mod art;
 mod art_image;
 mod composition;
 mod emblem;
+pub(crate) mod explorer_icons;
+pub(crate) mod file_icons;
 mod file_type;
 mod icon;
 mod tint;
+pub(crate) mod user_glyphs;
+pub(crate) mod user_icons;
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::sync::Once;
 
-use gtk::gdk;
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 
-pub(crate) use art::{Art, Connection, Storage};
+pub(crate) use art::{Art, Connection, Medium, Storage};
 pub(crate) use art_image::ArtImage;
-pub(crate) use emblem::Emblems;
-#[cfg(test)]
+pub(crate) use emblem::{follow_lock_emblems, Emblems};
 pub(crate) use file_type::FileType;
 pub(crate) use icon::Icon;
 pub(crate) use tint::{stylesheet as tint_stylesheet, Tint};
@@ -48,6 +68,15 @@ const RESOURCE_PATH: &str = "/io/winspace/Development/Native/icons";
 /// The CSS class of every single-icon image, which tests use to find the
 /// frame's glyphs.
 const GLYPH_CLASS: &str = "glyph";
+
+/// Has places drawn as glyphs in the text colour while `high_contrast` is
+/// on, as Windows 11 draws its icons in high contrast, and in their colour
+/// pictures otherwise, redrawing every art image when that changed.
+pub(crate) fn set_high_contrast(high_contrast: bool) {
+    if composition::draw_places_as_glyphs(high_contrast) {
+        user_icons::redraw_art_images();
+    }
+}
 
 /// Registers the bundled icons once per process and adds them to the icon
 /// theme of `display`, so every [`Icon`] resolves there. The desktop's icon
@@ -80,6 +109,23 @@ pub(crate) fn image(icon: Icon, size: i32) -> gtk::Image {
     image
 }
 
+/// A new image of `icon` at `size` logical pixels, as [`image`] makes,
+/// for a command of the command bar, a menu row, the View button or a
+/// pane button: Windows Explorer's own picture of the command from the
+/// folder the user chose, when there is one ([`explorer_icons`],
+/// LOOK-034).
+pub(crate) fn command_image(icon: Icon, size: i32) -> gtk::Image {
+    command_image_at(icon, size, explorer_icons::Spot::Command)
+}
+
+/// [`command_image`] in `spot`, a menu row naming its action.
+pub(crate) fn command_image_at(icon: Icon, size: i32, spot: explorer_icons::Spot) -> gtk::Image {
+    let image = decorative_image();
+    image.add_css_class(GLYPH_CLASS);
+    set_icon_at(&image, icon, size, spot);
+    image
+}
+
 /// An empty image, centred in its allocation and hidden from assistive
 /// technology (see the module documentation).
 fn decorative_image() -> gtk::Image {
@@ -90,10 +136,411 @@ fn decorative_image() -> gtk::Image {
         .build()
 }
 
-/// Shows `icon` in `image` at `size` logical pixels.
+/// Shows `icon` in `image` at `size` logical pixels: the glyph of the
+/// Windows symbol font the user chose in its place, when there is one
+/// ([`user_glyphs`], LOOK-031), else the bundled icon.
 pub(crate) fn set_icon(image: &gtk::Image, icon: Icon, size: i32) {
-    image.set_icon_name(Some(icon.name()));
-    image.set_pixel_size(size);
+    let spot = SCALED_IMAGES.with_borrow(|images| images.spot_of(image));
+    set_icon_at(image, icon, size, spot);
+}
+
+/// Shows `icon` in `image` as [`set_icon`] does, as an image in `spot`,
+/// which it keeps: in a command or address bar spot, Windows Explorer's
+/// own picture from the folder the user chose, when there is one.
+pub(crate) fn set_icon_at(image: &gtk::Image, icon: Icon, size: i32, spot: explorer_icons::Spot) {
+    draw_icon(image, icon, size, size, spot);
+    SCALED_IMAGES.with_borrow_mut(|images| images.remember(image, icon, size, spot));
+}
+
+/// The CSS class of an image showing a picture of Windows Explorer's
+/// icons folder, which is drawn again when the look or the screen's scale
+/// changes.
+pub(crate) const EXPLORER_CLASS: &str = "explorer-icon";
+
+/// Shows `icon` in `image`, `pixels` logical pixels square, as the icon of
+/// a `size`-pixel square: the font's glyph keeps the em it has in that
+/// square. In `spot`, Windows
+/// Explorer's own picture is shown instead when the chosen folder has it,
+/// its 16-pixel square at 16 pixels of the square (all of a smaller one).
+fn draw_icon(image: &gtk::Image, icon: Icon, size: i32, pixels: i32, spot: explorer_icons::Spot) {
+    let em = size.min(16);
+    if let Some(texture) = explorer_icons::texture_of(icon, spot, size, em, pixels, image.scale_factor()) {
+        if !image.has_css_class(EXPLORER_CLASS) {
+            image.add_css_class(EXPLORER_CLASS);
+            image.connect_scale_factor_notify(|image| {
+                if !image.has_css_class(EXPLORER_CLASS) {
+                    return;
+                }
+                let shown = SCALED_IMAGES.with_borrow(|images| images.shown_in(image));
+                if let Some((icon, size, spot)) = shown {
+                    draw_icon(image, icon, size, size, spot);
+                }
+            });
+        }
+        image.set_paintable(Some(&texture));
+        image.set_pixel_size(pixels);
+        return;
+    }
+    image.remove_css_class(EXPLORER_CLASS);
+    let name = user_glyphs::drawn_name(icon, size);
+    image.set_icon_name(Some(name));
+    image.set_pixel_size(pixels);
+    keep_loaded(image, name, pixels);
+}
+
+/// An image of `icon` at `size` logical pixels, as [`image`] makes, which
+/// while the symbol font draws it shows the part Windows 11 File Explorer
+/// draws in its accent colour ([`user_glyphs::accent_of`]) over it: the
+/// same glyph, in the accent colour, clipped to that part.
+pub(crate) fn accented_image(icon: Icon, size: i32) -> gtk::Widget {
+    accented_image_at(icon, size, explorer_icons::Spot::Command)
+}
+
+/// [`accented_image`] in `spot`, a menu row naming its action.
+pub(crate) fn accented_image_at(icon: Icon, size: i32, spot: explorer_icons::Spot) -> gtk::Widget {
+    let base = command_image_at(icon, size, spot);
+    let Some((left, top, right, bottom)) = user_glyphs::accent_of(icon) else {
+        return base.upcast();
+    };
+    let overlay = gtk::Overlay::builder()
+        .child(&base)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    // The em sits in the square on whole pixels ([`user_glyphs::em_of`]).
+    let em = user_glyphs::em_of(icon, size);
+    let inset = (size - em) / 2;
+    let pixels = size;
+    let at = |sixteenths: i32| {
+        let units = f64::from(inset) + f64::from(sixteenths) * f64::from(em) / 16.0;
+        to_pixels(units * f64::from(pixels) / f64::from(size))
+    };
+    let (x, y) = (at(left), at(top));
+    let accent = image(icon, size);
+    accent.add_css_class("glyph-accent");
+    let clip = accent_clip::AccentClip::new(&accent, (x, y), (at(right) - x, at(bottom) - y));
+    clip.set_halign(gtk::Align::Start);
+    clip.set_valign(gtk::Align::Start);
+    clip.set_margin_start(x);
+    clip.set_margin_top(y);
+    overlay.add_overlay(&clip);
+    follow_accent(&clip, icon, size, spot);
+    overlay.upcast()
+}
+
+/// An accent part [`accented_image`] made: the clip, its icon, its size
+/// and its spot.
+type AccentPart = (
+    glib::WeakRef<accent_clip::AccentClip>,
+    Icon,
+    i32,
+    explorer_icons::Spot,
+);
+
+thread_local! {
+    /// The accent parts [`accented_image`] made that are still around,
+    /// with the icon and size each shows.
+    static ACCENT_CLIPS: RefCell<Vec<AccentPart>> =
+        const { RefCell::new(Vec::new()) };
+    /// Whether [`show_accents`] follows the symbol font and the Explorer
+    /// icons folder yet.
+    static ACCENTS_FOLLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Shows `clip`, the accent part of `icon` at `size`, while the symbol
+/// font draws it and the Explorer icons folder does not (Windows
+/// Explorer's own picture has its accent part already), now and after
+/// either changes. One follower of each serves every clip, so menus built
+/// again and again add none.
+fn follow_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: explorer_icons::Spot) {
+    show_accent(clip, icon, size, spot);
+    ACCENT_CLIPS.with_borrow_mut(|clips| {
+        clips.retain(|(clip, _, _, _)| clip.upgrade().is_some());
+        clips.push((clip.downgrade(), icon, size, spot));
+    });
+    if !ACCENTS_FOLLOW.replace(true) {
+        user_glyphs::follow_status(|_| {
+            show_accents();
+            true
+        });
+        explorer_icons::follow_status(|_| {
+            show_accents();
+            true
+        });
+    }
+}
+
+/// Shows or hides every accent part as [`follow_accent`] says, forgetting
+/// those that are gone.
+fn show_accents() {
+    let clips: Vec<_> = ACCENT_CLIPS.with_borrow_mut(|clips| {
+        clips.retain(|(clip, _, _, _)| clip.upgrade().is_some());
+        clips
+            .iter()
+            .filter_map(|(clip, icon, size, spot)| Some((clip.upgrade()?, *icon, *size, *spot)))
+            .collect()
+    });
+    for (clip, icon, size, spot) in clips {
+        show_accent(&clip, icon, size, spot);
+    }
+}
+
+/// Shows `clip`, the accent part of `icon` at `size`, or hides it.
+fn show_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: explorer_icons::Spot) {
+    clip.set_visible(user_glyphs::draws_from_font(icon, size) && !explorer_icons::draws(icon, spot));
+}
+
+/// `base`, an image of a 20-unit Fluent icon `size` pixels square, under
+/// `accent` drawn in the accent colour and clipped to `part`, a rectangle
+/// of the 20-unit square (left, top, right, bottom): the open Details
+/// pane's two-tone glyph, whose pane alone Windows 11 tints. `base` must
+/// have no parent. Returns the overlay and the clipped part, which the
+/// caller shows and hides.
+pub(crate) fn with_accent_part(
+    base: &gtk::Image,
+    accent: Icon,
+    size: i32,
+    (left, top, right, bottom): (f64, f64, f64, f64),
+) -> (gtk::Overlay, gtk::Widget) {
+    let overlay = gtk::Overlay::builder()
+        .child(base)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    let pixels = f64::from(size);
+    let at = |units: f64| to_pixels(units * pixels / 20.0);
+    let (x, y) = (at(left), at(top));
+    let image = image(accent, size);
+    image.add_css_class("glyph-accent");
+    let clip = accent_clip::AccentClip::new(&image, (x, y), (at(right) - x, at(bottom) - y));
+    clip.set_halign(gtk::Align::Start);
+    clip.set_valign(gtk::Align::Start);
+    clip.set_margin_start(x);
+    clip.set_margin_top(y);
+    overlay.add_overlay(&clip);
+    (overlay, clip.upcast())
+}
+
+/// `units` logical pixels, rounded to whole pixels.
+#[expect(clippy::cast_possible_truncation, reason = "icon sizes are small")]
+fn to_pixels(units: f64) -> i32 {
+    units.round() as i32
+}
+
+thread_local! {
+    /// The images [`set_icon`] showed, to draw again when the symbol font
+    /// or Windows Explorer's icons folder changes.
+    static SCALED_IMAGES: RefCell<ScaledImages> = RefCell::new(ScaledImages::default());
+}
+
+/// What an image shows: the image, its icon, its size and its spot.
+type ScaledImage = (glib::WeakRef<gtk::Image>, Icon, i32, explorer_icons::Spot);
+
+/// The images shown by [`set_icon`], each with its icon, its size and its
+/// spot, by the image's address.
+#[derive(Default)]
+struct ScaledImages {
+    images: HashMap<usize, ScaledImage>,
+    /// How many there were after the last pruning.
+    pruned_at: usize,
+}
+
+impl ScaledImages {
+    fn remember(&mut self, image: &gtk::Image, icon: Icon, size: i32, spot: explorer_icons::Spot) {
+        let key = image.as_ptr() as usize;
+        self.images.insert(key, (image.downgrade(), icon, size, spot));
+        if self.images.len() > (2 * self.pruned_at).max(256) {
+            self.images
+                .retain(|_, (image, _, _, _)| image.upgrade().is_some());
+            self.pruned_at = self.images.len();
+        }
+    }
+
+    /// What `image` shows, while it is the image remembered there.
+    fn shown_in(&self, image: &gtk::Image) -> Option<(Icon, i32, explorer_icons::Spot)> {
+        let (kept, icon, size, spot) = self.images.get(&(image.as_ptr() as usize))?;
+        (kept.upgrade().as_ref() == Some(image)).then_some((*icon, *size, *spot))
+    }
+
+    /// The spot `image` was last shown in, plain for a new image.
+    fn spot_of(&self, image: &gtk::Image) -> explorer_icons::Spot {
+        self.shown_in(image).map(|(_, _, spot)| spot).unwrap_or_default()
+    }
+}
+
+/// Draws every image [`set_icon`] showed again, with the glyph and size
+/// it takes now.
+pub(crate) fn redraw_scaled_images() {
+    let images: Vec<(gtk::Image, Icon, i32, explorer_icons::Spot)> = SCALED_IMAGES.with_borrow(|images| {
+        images
+            .images
+            .values()
+            .filter_map(|(image, icon, size, spot)| Some((image.upgrade()?, *icon, *size, *spot)))
+            .collect()
+    });
+    for (image, icon, size, spot) in images {
+        // An image now showing something else is left as it is.
+        if image.icon_name().is_some() || image.has_css_class(EXPLORER_CLASS) {
+            draw_icon(&image, icon, size, size, spot);
+        }
+    }
+}
+
+/// The scale a window can draw at before it knows its monitor's, on X11
+/// and on Wayland compositors without buffer scales, so icons are kept at
+/// it too. Every other scale is a monitor's: GTK rounds a fractional
+/// scale up, as the monitor reports it. Keeping 2 and 3 everywhere would
+/// load four and nine times the pixels of each icon on screens that never
+/// use them.
+const FIRST_SCALE: i32 = 1;
+
+/// An icon as an image shows it, apart from the scale: its name, edge and
+/// whether the text runs right to left.
+type Shown = (&'static str, i32, bool);
+
+/// What the icon theme caches an icon under: [`Shown`] and the scale.
+type CacheKey = (&'static str, i32, bool, i32);
+
+/// One reference to every icon shown on one display, at every scale its
+/// monitors use and the [`FIRST_SCALE`].
+#[derive(Default)]
+struct KeptIcons {
+    /// What the display's images show.
+    shown: HashSet<Shown>,
+    /// The scales the icons are kept at.
+    scales: Vec<i32>,
+    /// The icon theme's cached icon for each key.
+    icons: HashMap<CacheKey, gtk::IconPaintable>,
+}
+
+impl KeptIcons {
+    /// Looks `shown` up at `scale` as a `gtk::Image` does: a themed icon
+    /// of its name, with [`gtk::IconLookupFlags::PRELOAD`]. A hit in the
+    /// theme's cache, which a change of icon theme empties: the icon kept
+    /// before is then replaced by the new theme's.
+    fn keep(&mut self, theme: &gtk::IconTheme, shown: Shown, scale: i32) {
+        let (name, size, is_rtl) = shown;
+        let direction = if is_rtl {
+            gtk::TextDirection::Rtl
+        } else {
+            gtk::TextDirection::Ltr
+        };
+        let themed = gio::ThemedIcon::new(name);
+        let icon = theme.lookup_by_gicon(&themed, size, scale, direction, gtk::IconLookupFlags::PRELOAD);
+        self.icons.insert((name, size, is_rtl, scale), icon);
+    }
+
+    /// Looks every shown icon up again at the display's current scales.
+    fn refresh(&mut self, display: &gdk::Display) {
+        let theme = gtk::IconTheme::for_display(display);
+        self.scales = scales_of(display);
+        let shown: Vec<Shown> = self.shown.iter().copied().collect();
+        for shown in shown {
+            for scale in self.scales.clone() {
+                self.keep(&theme, shown, scale);
+            }
+        }
+    }
+
+    /// Keeps the icons of `display` up to date: after a change of icon
+    /// theme, which empties GTK's cache before the images look their
+    /// icons up again (the theme's `changed` signal comes first), and
+    /// when a monitor is added or changes its scale.
+    fn follow(display: &gdk::Display) {
+        let theme = gtk::IconTheme::for_display(display);
+        theme.connect_changed(glib::clone!(
+            #[weak]
+            display,
+            move |_| refresh_kept(&display)
+        ));
+        let monitors = display.monitors();
+        for monitor in monitors.iter::<gdk::Monitor>().filter_map(Result::ok) {
+            follow_scale(display, &monitor);
+        }
+        monitors.connect_items_changed(glib::clone!(
+            #[weak]
+            display,
+            move |monitors, position, _removed, added| {
+                for index in position..position + added {
+                    if let Some(monitor) = monitors.item(index).and_downcast::<gdk::Monitor>() {
+                        follow_scale(&display, &monitor);
+                    }
+                }
+                refresh_kept(&display);
+            }
+        ));
+    }
+}
+
+/// Keeps the icons of `display` at `monitor`'s scale when it changes.
+fn follow_scale(display: &gdk::Display, monitor: &gdk::Monitor) {
+    monitor.connect_scale_factor_notify(glib::clone!(
+        #[weak]
+        display,
+        move |_| refresh_kept(&display)
+    ));
+}
+
+/// The scales to keep icons at on `display`: the [`FIRST_SCALE`] and
+/// every monitor's.
+fn scales_of(display: &gdk::Display) -> Vec<i32> {
+    let mut scales: Vec<i32> = display
+        .monitors()
+        .iter::<gdk::Monitor>()
+        .filter_map(Result::ok)
+        .map(|monitor| monitor.scale_factor())
+        .chain([FIRST_SCALE])
+        .collect();
+    scales.sort_unstable();
+    scales.dedup();
+    scales
+}
+
+thread_local! {
+    /// The kept icons of each display, by its name.
+    static KEPT: RefCell<HashMap<String, KeptIcons>> = RefCell::new(HashMap::new());
+}
+
+/// Looks the kept icons of `display` up again.
+fn refresh_kept(display: &gdk::Display) {
+    KEPT.with_borrow_mut(|kept| {
+        if let Some(icons) = kept.get_mut(display.name().as_str()) {
+            icons.refresh(display);
+        }
+    });
+}
+
+/// Keeps `icon` at `size` loaded for good, at every scale `image`'s
+/// display may use, as `image` will look it up, so the icon theme's
+/// cached icon is never finalized (see the module documentation). The
+/// icon stays kept after a change of icon theme and when a monitor is
+/// added or rescaled. Only the main thread calls it, as GTK does.
+pub(crate) fn keep_loaded(image: &impl IsA<gtk::Widget>, name: &'static str, size: i32) {
+    let display = image.as_ref().display();
+    let is_rtl = image.as_ref().direction() == gtk::TextDirection::Rtl;
+    let shown: Shown = (name, size, is_rtl);
+    let theme = gtk::IconTheme::for_display(&display);
+    let is_new_display = KEPT.with_borrow_mut(|kept| {
+        let name = display.name().to_string();
+        let is_new = !kept.contains_key(&name);
+        let icons = kept.entry(name).or_insert_with(|| KeptIcons {
+            scales: scales_of(&display),
+            ..KeptIcons::default()
+        });
+        icons.shown.insert(shown);
+        // Looked up again on every call, cheap hits in the theme's cache:
+        // a lookup can empty the cache itself, when it finds the theme's
+        // folders changed, before the theme's `changed` signal comes.
+        for scale in icons.scales.clone() {
+            icons.keep(&theme, shown, scale);
+        }
+        is_new
+    });
+    if is_new_display {
+        KeptIcons::follow(&display);
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +622,93 @@ mod tests {
         let (pixels, _) = bytes.as_chunks::<4>();
         // GDK's default memory format keeps alpha in the fourth byte.
         pixels.iter().filter(|pixel| pixel[3] > 0).count()
+    }
+
+    /// An icon an image shows is never finalized, however many other
+    /// icons pass through the icon theme's cache of recent ones (100 in
+    /// GTK 4.14): its cached icon stays the one the theme hands out, so
+    /// GTK's loading thread can never drop its last reference.
+    #[gtk::test]
+    fn a_shown_icon_stays_loaded_after_many_others_pass_through_the_cache() {
+        let theme = registered_theme();
+        let image = image(Icon::FileFolder, 16);
+        let direction = image.direction();
+        let looked_up = || {
+            theme.lookup_by_gicon(
+                &gio::ThemedIcon::new(Icon::FileFolder.name()),
+                16,
+                1,
+                direction,
+                gtk::IconLookupFlags::PRELOAD,
+            )
+        };
+        let first = looked_up();
+        let cached = first.downgrade();
+        drop(first);
+        drop(image);
+
+        // Far more distinct lookups than the cache of recent icons holds,
+        // and time for GTK's loading threads to finish and let go.
+        for icon in ALL_ICONS {
+            for size in [10, 11, 12, 13] {
+                drop(look_up(&theme, icon, size));
+            }
+        }
+        for _ in 0..20 {
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(10));
+        }
+
+        let kept = cached.upgrade().expect("the icon is still loaded");
+        assert_eq!(looked_up(), kept, "the theme hands out the kept icon");
+    }
+
+    /// Pushes far more distinct icons through the theme's cache of
+    /// recent ones than it holds, and gives GTK's loading threads time to
+    /// finish and let go.
+    fn flood_the_cache(theme: &gtk::IconTheme) {
+        for icon in ALL_ICONS {
+            for size in [10, 11, 12, 13] {
+                drop(look_up(theme, icon, size));
+            }
+        }
+        for _ in 0..20 {
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// The folder icon at 16 pixels and `scale`, as a `gtk::Image` showing
+    /// it looks it up.
+    fn shown_folder(theme: &gtk::IconTheme, scale: i32) -> gtk::IconPaintable {
+        theme.lookup_by_gicon(
+            &gio::ThemedIcon::new(Icon::FileFolder.name()),
+            16,
+            scale,
+            gtk::Widget::default_direction(),
+            gtk::IconLookupFlags::PRELOAD,
+        )
+    }
+
+    /// A change of icon theme empties GTK's cache, and the images on
+    /// screen then look their icons up afresh, without the app setting
+    /// them again: the fresh icons are kept too.
+    #[gtk::test]
+    fn a_shown_icon_stays_loaded_after_the_icon_theme_changes() {
+        let theme = registered_theme();
+        let image = image(Icon::FileFolder, 16);
+        // The same folders again: GTK treats it as a change of theme and
+        // empties its cache, and nothing else changes for later tests.
+        let search_path = theme.search_path();
+        theme.set_search_path(&search_path.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+        crate::test_support::harness::settle();
+
+        let fresh = shown_folder(&theme, 1);
+        let cached = fresh.downgrade();
+        drop(fresh);
+        flood_the_cache(&theme);
+
+        let kept = cached.upgrade().expect("the fresh icon is still loaded");
+        assert_eq!(shown_folder(&theme, 1), kept, "the theme hands out the kept icon");
+        drop(image);
     }
 
     #[gtk::test]

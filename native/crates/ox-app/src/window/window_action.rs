@@ -28,6 +28,21 @@ pub(crate) enum WindowAction {
     /// Closes the window after asking whether it may close: the caption's
     /// Close button.
     CloseWindow,
+    /// The title bar's window menu: Restore, as a maximized window's.
+    RestoreWindow,
+    /// The window menu's Move: the window follows the pointer, or the
+    /// arrow keys where the desktop offers that, until a click.
+    MoveWindow,
+    /// The window menu's Size: the window's lower right corner follows the
+    /// pointer until a click.
+    SizeWindow,
+    /// The window menu's Minimize.
+    MinimizeWindow,
+    /// The window menu's Maximize.
+    MaximizeWindow,
+    /// The window menu's "Use system title bar and borders": turns the
+    /// desktop's own frame on or off for every window.
+    SystemTitleBar,
     /// Shows the tab whose id is the `u64` target.
     SelectTab,
     /// Closes the tab whose id is the `u64` target (its close button).
@@ -37,6 +52,12 @@ pub(crate) enum WindowAction {
     ShowTabNumber,
     /// Closes every tab but the one whose id is the `u64` target.
     CloseOtherTabs,
+    /// Copies the tab whose id is the `u64` target right after it, in
+    /// front, with its history (Duplicate tab).
+    DuplicateTab,
+    /// Closes every tab to the right of the one whose id is the `u64`
+    /// target.
+    CloseTabsToTheRight,
     /// Reopens the most recently closed tab (Ctrl+Shift+T).
     ReopenClosedTab,
     /// Reopens the closed tab at the `u32` target, 0 being the most
@@ -75,46 +96,85 @@ pub(crate) enum WindowAction {
     CopyAddress,
     /// Opens the clipboard's text as a typed address.
     PasteAddress,
+    /// Puts the folder at the `String` target on the clipboard, as Copy
+    /// does (the address bar menu's Copy Address).
+    CopyAddressOf,
+    /// Puts the address of the `String` target on the clipboard as text
+    /// (Copy Address as Text).
+    CopyAddressAsText,
+    /// Forgets the typed addresses (the address bar menu's Delete
+    /// History; NAV-043).
+    DeleteAddressHistory,
     /// Keeps the address editable text instead of crumbs (NAV-029).
     EditableLocation,
     /// Shows the full path in the crumbs (NAV-024).
     ShowFullPath,
-    /// Opens the subfolder menu of a crumb; the target is the folder, the
-    /// subfolder shown in bold and the first one listed (NAV-020).
+    /// Windows 11's Compact view: closer rows in the file list and the
+    /// sidebar (VIEW-067).
+    CompactDensity,
+    /// Windows 11's Item check boxes: a check box on each item, and one
+    /// that selects all in the Details header (SEL-014).
+    ItemCheckBoxes,
+    /// Opens the subfolder menu of a crumb; the target is the folder and
+    /// the subfolder shown in bold (NAV-020).
     CrumbSubfolders,
-    /// Goes to the folder beside a crumb's; the target is the folder and
-    /// the step (NAV-022).
-    CrumbSibling,
     /// Moves keyboard focus to the search box (Ctrl+F).
     Search,
     /// Moves the active tab to the location in the string target.
     GoTo,
     /// Mounts the volume whose id is the string target, then opens it.
     MountVolume,
-    /// Opens the SMB server or share typed on the Network page.
-    OpenServerAddress,
     /// Opens the one selected item (Enter).
     Open,
     /// Selects every item (Ctrl+A).
     SelectAll,
+    /// Collapses the group whose heading the menu opened on (VIEW-022):
+    /// a group of the folder's view, or of This PC on This PC.
+    CollapseGroup,
+    /// Expands the group whose heading the menu opened on.
+    ExpandGroup,
+    /// Collapses every group of a grouped view, or of This PC on This PC.
+    CollapseAllGroups,
+    /// Expands every group of a grouped view, or of This PC on This PC.
+    ExpandAllGroups,
     /// Clears the selection.
     SelectNone,
     /// Selects exactly the items that were not selected.
     InvertSelection,
     /// Asks for a wildcard pattern and selects the items it matches.
     SelectMatching,
+    /// Opens the file organizer's preview of the folder shown ("…" >
+    /// Organize folder…).
+    OrganizeFolder,
+    /// Opens the organizer's preview from its suggestion bar.
+    ReviewOrganizerSuggestion,
+    /// Hides the organizer's suggestion bar for the folder shown.
+    DismissOrganizerSuggestion,
     /// Pins the one selected folder to Quick access.
     PinSelected,
     /// Pins the current folder to Quick access.
     PinFolder,
+    /// Pins the location in the string target to Quick access: a drive's
+    /// Pin to Quick access.
+    PinLocation,
     /// Copies the path of the selection, or of the folder.
     CopyPath,
+    /// Emails the selected files through the desktop's Email portal.
+    Share,
     /// Shows what this build is.
     /// Opens the offline user manual at the topic of what the window
     /// shows (F1, CMD-033).
     Help,
+    /// Opens the manual at "Turning on network discovery", from Network's
+    /// info bar.
+    NetworkDiscoveryHelp,
+    /// Hides Network's info bar until discovery runs again.
+    DismissNetworkInfoBar,
     /// Opens the keyboard shortcuts window (Ctrl+?, CMD-032).
     KeyboardShortcuts,
+    /// Opens the command palette (Ctrl+Shift+P, "…" > "Command palette…"),
+    /// while Settings keeps it.
+    CommandPalette,
     About,
     /// Opens the folder view's context menu from the keyboard.
     ContextMenu,
@@ -124,19 +184,38 @@ pub(crate) enum WindowAction {
     Hidden,
     /// Shows or hides the details pane.
     DetailsPane,
+    /// Shows or hides the Preview pane, which shows the selection's
+    /// preview alone in the details pane's place (VIEW-070).
+    PreviewPane,
+    /// Shows or hides the extensions of known file types in names
+    /// (View > Show > File name extensions, VIEW-069).
+    FileNameExtensions,
     /// Switches the details pane option or field named by the string
     /// target (the pane's menu).
     DetailsPaneOption,
     /// Shows or hides the details column whose key is the string target
     /// (the column titles' menu, VIEW-033).
     DetailsColumn,
+    /// Fits the details column whose key is the string target to its
+    /// widest content and title ("Size column to fit" in the column
+    /// titles' menu, VIEW-072).
+    FitColumn,
+    /// Fits every shown details column to its widest content and title
+    /// ("Size all columns to fit", Ctrl+keypad plus, VIEW-072).
+    FitAllColumns,
+    /// Opens Choose Details for the details columns ("More..." in the
+    /// column titles' menu, VIEW-033).
+    ChooseDetails,
     /// Stops the listing of the folder shown (VIEW-049).
     Stop,
     /// Shows or hides the navigation pane (F9, SIDE-024).
     Sidebar,
-    /// Splits the tab into two panes, or closes its active pane (F3,
-    /// VIEW-059).
+    /// Splits the tab into two panes, or closes its active pane (View >
+    /// Split view, VIEW-059).
     SplitView,
+    /// Windows Explorer's Full screen: makes the window fill the screen,
+    /// or gives it back its size (F11, CMD-036).
+    FullScreen,
     /// Shows or hides the folder tree (F7, SIDE-028).
     FolderTree,
     /// Switches the folder tree option named by the string target (its
@@ -148,6 +227,15 @@ pub(crate) enum WindowAction {
     SidebarShowAll,
     /// Hides the sidebar section whose key is the string target.
     HideSection,
+    /// Collapses or expands the sidebar section whose key is the string
+    /// target: the chevron of This PC or Network (SIDE-033).
+    ToggleSidebarSection,
+    /// Expands or collapses the computer under Network whose location is
+    /// the string target, to its shares (SIDE-035).
+    ToggleComputer,
+    /// Expands or collapses the drive, share or folder of the navigation
+    /// pane whose location is the string target, to its subfolders.
+    ToggleFolder,
     /// Shows the hidden sidebar section whose key is the string target.
     ShowSection,
     /// Hides the sidebar place at the string target (SIDE-010).
@@ -159,12 +247,14 @@ pub(crate) enum WindowAction {
     Sort,
     /// Whether the details view sorts ascending or descending.
     Direction,
-    /// Shows the items in groups by the sort key (VIEW-022).
-    Groups,
+    /// What the items are grouped by, in the string target: a key of
+    /// their own (Explorer's Group by), the sort key, or none (VIEW-022).
+    GroupBy,
     /// Lists folders before files.
     FoldersFirst,
-    /// Opens the Adjust View Display Style dialog (VIEW-021).
-    ViewProperties,
+    /// Opens Folder Options, as "…" > Options does in Windows 11 File
+    /// Explorer (VIEW-021).
+    FolderOptions,
     /// The light, dark or system appearance.
     Theme,
     /// Makes text larger, smaller or its default size (Ctrl+plus, minus
@@ -175,26 +265,26 @@ pub(crate) enum WindowAction {
     ResetLayout,
     /// New ▸ Folder (Ctrl+Shift+N).
     NewFolder,
-    /// New ▸ Text document.
-    NewTextDocument,
-    /// New ▸ File….
-    NewFile,
-    /// New ▸ Markdown document.
-    NewMarkdownDocument,
-    /// New ▸ CSV file.
-    NewCsvFile,
-    /// New ▸ JSON file.
-    NewJsonFile,
-    /// New ▸ HTML document.
-    NewHtmlDocument,
-    /// New ▸ From template….
-    NewFromTemplate,
-    /// Opens the New from template dialog with the template whose id is
-    /// the string target chosen: a user template listed in the New menu
-    /// (OPS-003).
-    NewFromUserTemplate,
-    /// New ▸ Link to file or folder… (OPS-004).
+    /// New folder with selection (Ctrl+Alt+N): creates a folder, moves
+    /// selected items into it and renames the folder in place.
+    NewFolderWithSelection,
+    /// New ▸ Shortcut: the link dialog (OPS-004).
     NewLink,
+    /// New ▸ Bitmap image.
+    NewBitmapImage,
+    /// New ▸ Rich Text Document.
+    NewRichTextDocument,
+    /// New ▸ Text Document.
+    NewTextDocument,
+    /// New ▸ Compressed (zipped) Folder.
+    NewCompressedFolder,
+    /// New ▸ OpenDocument Text and the other OpenDocument types an
+    /// application opens: the string target is the new file's extension.
+    NewOpenDocument,
+    /// Copies the user template whose id is the string target into the
+    /// folder and renames the copy in place: a template the New menu
+    /// lists (OPS-003).
+    NewFromUserTemplate,
     /// Cut (Ctrl+X).
     Cut,
     /// Copy (Ctrl+C).
@@ -206,8 +296,15 @@ pub(crate) enum WindowAction {
     PasteInto,
     /// Rename (F2): asks for a new name for the one selected item.
     Rename,
-    /// Delete: Move to Trash, or Delete permanently where the folder has
-    /// no Trash, after asking.
+    /// Rename items…: renames several selected items with the "Rename
+    /// items" dialog's `#` template (OPS-014).
+    RenameItems,
+    /// Bulk rename…: the "Bulk rename" dialog for several selected items,
+    /// with a template, find and replace, a case change and a preview
+    /// (OPS-053), while Settings offers it.
+    BulkRename,
+    /// Delete: moves the selection to the Recycle Bin, or deletes it
+    /// permanently after asking where the folder has no Trash.
     Trash,
     /// Shift+Delete: deletes the selection permanently, after asking.
     DeletePermanently,
@@ -221,7 +318,8 @@ pub(crate) enum WindowAction {
     PasteIntoFolder,
     /// Asks for a new name for the folder in the string target.
     RenameFolder,
-    /// Moves the folder in the string target to the Trash, after asking.
+    /// Moves the folder in the string target to the Recycle Bin, as
+    /// Delete does.
     TrashFolder,
     /// Deletes the folder in the string target permanently, after asking.
     DeleteFolder,
@@ -233,6 +331,9 @@ pub(crate) enum WindowAction {
     CancelOperation,
     /// Puts the selected Recycle Bin items back where they came from.
     Restore,
+    /// Puts every item in the Recycle Bin back where it came from (the
+    /// command bar's "Restore all items").
+    RestoreAllItems,
     /// Deletes everything in the Recycle Bin, after asking.
     EmptyRecycleBin,
     /// The same from the sidebar's Recycle Bin, wherever the window is.
@@ -242,12 +343,35 @@ pub(crate) enum WindowAction {
     ClearRecentFiles,
     /// Forgets the recently visited folders (SIDE-026).
     ClearRecentLocations,
+    /// Copy as path for the folder at the location given (a pinned
+    /// folder's menu).
+    CopyPathOf,
+    /// Compresses the folder at the location given into a ZIP beside it.
+    CompressToZipOf,
+    /// Compresses the folder at the location given into a plain TAR
+    /// beside it.
+    CompressToTarOf,
+    /// Compresses the folder at the location given into a 7z archive
+    /// beside it.
+    CompressToSevenZipOf,
+    /// Asks for the name and format of an archive of the folder at the
+    /// location given.
+    CompressToOf,
+    /// Opens a folder and runs a New menu item there; the target holds
+    /// the folder, the action and its target (`place_commands.rs`).
+    NewIn,
     /// Opens the New menu where the last context menu opened (the folder
     /// background's "New…").
     ShowNewMenu,
     /// Opens the classic context menu where the compact one was ("Show
     /// more options").
     ShowMoreOptions,
+    /// Opens the navigation pane's classic menu where its compact one
+    /// was ("Show more options" in a sidebar menu).
+    SidebarMoreOptions,
+    /// Opens the classic menu of the place (a This PC tile) whose compact
+    /// menu was open, where it was.
+    PlaceMoreOptions,
     /// Opens the Sort menu where the folder's context menu was (its
     /// "Sort by", CMD-012).
     ShowSortMenu,
@@ -268,6 +392,15 @@ pub(crate) enum WindowAction {
     /// Lists the other open windows to move a tab into ("Move tab to
     /// window…").
     MoveTabToWindow,
+    /// Asks for a name and saves the window's tabs under it ("Save
+    /// current tabs as session…", TAB-061).
+    SaveTabSession,
+    /// Opens the named tab session whose id is the string target in a new
+    /// window.
+    OpenTabSession,
+    /// Opens the window listing the named tab sessions ("Manage
+    /// sessions…").
+    ManageTabSessions,
     /// Moves a tab into another open window; the target is the tab's id
     /// and the window's.
     MoveTabIntoWindow,
@@ -276,10 +409,9 @@ pub(crate) enum WindowAction {
     DropChoice,
     /// Opens the connect dialog for a network share.
     MapNetworkLocation,
-    /// Looks for SMB servers that advertise themselves.
-    DiscoverServers,
-    /// Stops looking for servers.
-    StopDiscovery,
+    /// Opens the connect dialog at a web address, as Windows 11's "Add a
+    /// network location" (This PC's and Network's "…").
+    AddNetworkLocation,
     /// Saves the network location in the string target under Network
     /// ("Keep in Network").
     KeepInNetwork,
@@ -297,17 +429,47 @@ pub(crate) enum WindowAction {
     SafelyRemove,
     /// Shows the drive mounted at the string target in GNOME Disks.
     OpenInDisks,
-    /// Opens GNOME Disks' Format dialog for the drive mounted at the
-    /// string target.
+    /// Opens the Format dialog for the drive mounted at the string
+    /// target.
     FormatDrive,
+    /// Renames the drive mounted at the string target: sets its volume
+    /// label, as Windows' Rename of a drive does.
+    RenameDrive,
     /// Attaches the disk image whose URI is the string target, read-only.
     MountDiskImage,
     /// Opens a disk-usage analyser at the folder whose URI is the string
     /// target.
     AnalyseDiskUsage,
+    /// Opens the app's own Analyze disk usage window at the current
+    /// folder.
+    AnalyzeDiskUsage,
+    /// Opens the app's own Analyze disk usage window at the folder or
+    /// drive whose URI is the string target.
+    AnalyzeDiskUsageOf,
     /// Caches the current folder for search, or stops caching it (a
     /// check item).
     CacheFolder,
+    /// Search options > All subfolders or Current folder: whether a search
+    /// looks in the folder's subfolders too, in the string target `all`
+    /// or `current` (SRCH-046).
+    SearchDepth,
+    /// Search options > Date modified: the date option's position in the
+    /// list, in the string target.
+    SearchDate,
+    /// Search options > Kind: the kind option's position, in the string
+    /// target.
+    SearchKind,
+    /// Search options > Size: the size option's position, in the string
+    /// target.
+    SearchSize,
+    /// Search options > Tag: the colour tag option's position (0 for any
+    /// tag, then the colours in order), in the string target; only while
+    /// colour tags are on.
+    SearchTag,
+    /// Search options > File contents: names and contents are searched.
+    SearchContents,
+    /// Close search: ends the search and shows the folder again.
+    CloseSearch,
     /// Caches the folder whose URI is the string target for search, or
     /// stops caching it (the menus of a pin and of a folder).
     CacheFolderOf,
@@ -329,6 +491,36 @@ pub(crate) enum WindowAction {
     /// Opens the folder of the one selected search result in a new
     /// window, with the result selected there.
     OpenFileLocationInWindow,
+    /// Adds the file in the string target to Favorites (HOME-014).
+    AddToFavorites,
+    /// Removes the file in the string target from Favorites (HOME-014).
+    RemoveFromFavorites,
+    /// Takes the file in the target off the desktop's recently used list
+    /// (HOME-036).
+    RemoveFromRecent,
+    /// Chooses the kind of file Home's Recent and Favorites list, the
+    /// string target a [`super::home_page::HomeFilter`] key (HOME-038).
+    HomeFilter,
+    /// Opens the item in the string target as a double-click does: a
+    /// folder in the tab, a file in its default application (Home's
+    /// Recent and Favorites).
+    OpenItemAt,
+    /// Opens the folder of the item in the string target with the item
+    /// selected (Home's Open file location).
+    OpenFileLocationOf,
+    /// Gallery's Collection: shows the photos of every folder of the
+    /// collection ("all") or of the one in the string target (HOME-025).
+    GalleryCollection,
+    /// Gallery's Collection > Manage collection: the Gallery Locations
+    /// dialog.
+    GalleryManage,
+    /// Rotate left: turns the selected photos a quarter turn to the left.
+    RotateLeft,
+    /// Rotate right: turns the selected photos a quarter turn to the right.
+    RotateRight,
+    /// Set as (desktop) background: always disabled, as the app has no
+    /// way to set the desktop's background yet.
+    SetAsBackground,
     /// Save search: adds the search shown to the sidebar (SRCH-038).
     SaveSearch,
     /// Opens the saved search whose `(folder, text)` is the target.
@@ -350,6 +542,9 @@ pub(crate) enum WindowAction {
     Properties,
     /// Properties on its Previous versions tab.
     PreviousVersions,
+    /// Opens the desktop's system information app, from This PC's "…" >
+    /// Properties, as Windows opens the system's properties (CMD-007).
+    SystemProperties,
     /// Properties of the location in the string target, for the menus of
     /// the sidebar, drives and network places, and `ShowItemProperties`.
     PropertiesOf,
@@ -377,14 +572,45 @@ pub(crate) enum WindowAction {
     ExtractHere,
     /// Compress to ZIP file: the selection into a new ZIP beside it.
     CompressToZip,
+    /// Compress to › TAR File: the selection into a new plain TAR beside
+    /// it, as Windows 11 creates TAR archives besides ZIP (ARC-023).
+    CompressToTar,
+    /// Compress to › 7z File: the selection into a new 7z archive beside
+    /// it, as Windows 11 creates 7z archives (ARC-023).
+    CompressToSevenZip,
     /// Compress to…: asks for the new archive's name and format first
     /// (ARC-023).
     CompressTo,
+    /// Send to ▸ a folder (Documents, a drive or a network location),
+    /// with its URI: copies the selection there (CMD-038).
+    SendTo,
+    /// Send to ▸ Desktop (create shortcut): a shortcut to each selected
+    /// item on the Desktop.
+    SendToDesktop,
+    /// Create shortcut, in the classic menu: a shortcut to each selected
+    /// item beside it, or on the Desktop where the folder takes none
+    /// (CMD-040).
+    CreateShortcut,
+    /// Send to ▸ Bluetooth device: the desktop's Bluetooth sender with the
+    /// selected files.
+    SendToBluetooth,
+    /// Send to ▸ a phone paired with KDE Connect or GSConnect, with its
+    /// target ([`ox_core::integration::Phone::target`]): the selected
+    /// files to that phone.
+    SendToPhone,
+    /// The item menu's Tags ▸ a colour, whose key is the string target
+    /// (`red`): tags every selected item with it, or takes it off when
+    /// each one has it already.
+    ToggleColourTag,
+    /// The navigation pane's Tags ▸ a colour, whose key is the string
+    /// target: searches the home folder for `tag:<colour>`.
+    SearchColourTag,
     /// Open with…: the Open with dialog for the one selected item, or the
     /// folder.
     OpenWith,
-    /// Change app… in Properties: the Open with dialog for the file whose
-    /// URI is the string target.
+    /// Change app…: the Open with dialog, over this window, for the file
+    /// whose URI is the string target. Properties' Change... opens it over
+    /// the Properties window instead (`BrowserWindow::change_app_over`).
     ChangeApp,
     /// Open folder with…: the Open with dialog for the folder whose URI is
     /// the string target (a Quick access pin's menu).
@@ -431,10 +657,18 @@ impl WindowAction {
             WindowAction::NextTab => "next-tab",
             WindowAction::PreviousTab => "previous-tab",
             WindowAction::CloseWindow => "close-window",
+            WindowAction::RestoreWindow => "restore-window",
+            WindowAction::MoveWindow => "move-window",
+            WindowAction::SizeWindow => "size-window",
+            WindowAction::MinimizeWindow => "minimize-window",
+            WindowAction::MaximizeWindow => "maximize-window",
+            WindowAction::SystemTitleBar => "system-title-bar",
             WindowAction::SelectTab => "select-tab",
             WindowAction::CloseTabById => "close-tab-by-id",
             WindowAction::ShowTabNumber => "show-tab-number",
             WindowAction::CloseOtherTabs => "close-other-tabs",
+            WindowAction::DuplicateTab => "duplicate-tab",
+            WindowAction::CloseTabsToTheRight => "close-tabs-to-the-right",
             WindowAction::ReopenClosedTab => "reopen-closed-tab",
             WindowAction::RestoreClosedTab => "restore-closed-tab",
             WindowAction::OpenSelectionInTabs => "open-selection-in-tabs",
@@ -451,65 +685,90 @@ impl WindowAction {
             WindowAction::AddressHistory => "address-history",
             WindowAction::CopyAddress => "copy-address",
             WindowAction::PasteAddress => "paste-address",
+            WindowAction::CopyAddressOf => "copy-address-of",
+            WindowAction::CopyAddressAsText => "copy-address-as-text",
+            WindowAction::DeleteAddressHistory => "delete-address-history",
             WindowAction::EditableLocation => "editable-location",
             WindowAction::ShowFullPath => "show-full-path",
+            WindowAction::CompactDensity => "compact-density",
+            WindowAction::ItemCheckBoxes => "item-check-boxes",
             WindowAction::CrumbSubfolders => "crumb-subfolders",
-            WindowAction::CrumbSibling => "crumb-sibling",
             WindowAction::Search => "search",
             WindowAction::GoTo => "go-to",
             WindowAction::MountVolume => "mount-volume",
-            WindowAction::OpenServerAddress => "open-server-address",
             WindowAction::Open => "open",
             WindowAction::SelectAll => "select-all",
+            WindowAction::CollapseGroup => "collapse-group",
+            WindowAction::ExpandGroup => "expand-group",
+            WindowAction::CollapseAllGroups => "collapse-all-groups",
+            WindowAction::ExpandAllGroups => "expand-all-groups",
             WindowAction::SelectNone => "select-none",
             WindowAction::InvertSelection => "invert-selection",
             WindowAction::SelectMatching => "select-matching",
+            WindowAction::OrganizeFolder => "organize-folder",
+            WindowAction::ReviewOrganizerSuggestion => "review-organizer-suggestion",
+            WindowAction::DismissOrganizerSuggestion => "dismiss-organizer-suggestion",
             WindowAction::PinSelected => "pin-selected",
             WindowAction::PinFolder => "pin-folder",
+            WindowAction::PinLocation => "pin-location",
             WindowAction::CopyPath => "copy-path",
+            WindowAction::Share => "share",
             WindowAction::About => "about",
             WindowAction::Help => "help",
+            WindowAction::NetworkDiscoveryHelp => "network-discovery-help",
+            WindowAction::DismissNetworkInfoBar => "dismiss-network-info-bar",
             WindowAction::KeyboardShortcuts => "keyboard-shortcuts",
+            WindowAction::CommandPalette => "command-palette",
             WindowAction::ContextMenu => "context-menu",
             WindowAction::View => "view",
             WindowAction::Hidden => "hidden",
             WindowAction::DetailsPane => "details-pane",
+            WindowAction::PreviewPane => "preview-pane",
+            WindowAction::FileNameExtensions => "file-name-extensions",
             WindowAction::DetailsPaneOption => "details-pane-option",
             WindowAction::DetailsColumn => "details-column",
+            WindowAction::FitColumn => "fit-column",
+            WindowAction::FitAllColumns => "fit-all-columns",
+            WindowAction::ChooseDetails => "choose-details",
             WindowAction::Stop => "stop",
             WindowAction::Sidebar => "sidebar",
             WindowAction::SplitView => "split-view",
+            WindowAction::FullScreen => "full-screen",
             WindowAction::FolderTree => "folder-tree",
             WindowAction::FolderTreeOption => "folder-tree-option",
             WindowAction::SidebarIconSize => "sidebar-icon-size",
             WindowAction::SidebarShowAll => "sidebar-show-all",
             WindowAction::HideSection => "hide-section",
+            WindowAction::ToggleSidebarSection => "toggle-sidebar-section",
+            WindowAction::ToggleComputer => "toggle-computer",
+            WindowAction::ToggleFolder => "toggle-folder",
             WindowAction::ShowSection => "show-section",
             WindowAction::HidePlace => "hide-place",
             WindowAction::ShowPlace => "show-place",
             WindowAction::Sort => "sort",
             WindowAction::Direction => "direction",
-            WindowAction::Groups => "groups",
+            WindowAction::GroupBy => "group-by",
             WindowAction::FoldersFirst => "folders-first",
-            WindowAction::ViewProperties => "view-properties",
+            WindowAction::FolderOptions => "folder-options",
             WindowAction::Theme => "theme",
             WindowAction::TextSize(step) => step.action_name(),
             WindowAction::ResetLayout => "reset-layout",
             WindowAction::NewFolder => "new-folder",
-            WindowAction::NewTextDocument => "new-text-document",
-            WindowAction::NewFile => "new-file",
-            WindowAction::NewMarkdownDocument => "new-markdown-document",
-            WindowAction::NewCsvFile => "new-csv-file",
-            WindowAction::NewJsonFile => "new-json-file",
-            WindowAction::NewHtmlDocument => "new-html-document",
-            WindowAction::NewFromTemplate => "new-from-template",
-            WindowAction::NewFromUserTemplate => "new-from-user-template",
+            WindowAction::NewFolderWithSelection => "new-folder-with-selection",
             WindowAction::NewLink => "new-link",
+            WindowAction::NewBitmapImage => "new-bitmap-image",
+            WindowAction::NewRichTextDocument => "new-rich-text-document",
+            WindowAction::NewTextDocument => "new-text-document",
+            WindowAction::NewCompressedFolder => "new-compressed-folder",
+            WindowAction::NewOpenDocument => "new-opendocument",
+            WindowAction::NewFromUserTemplate => "new-from-user-template",
             WindowAction::Cut => "cut",
             WindowAction::Copy => "copy",
             WindowAction::Paste => "paste",
             WindowAction::PasteInto => "paste-into",
             WindowAction::Rename => "rename",
+            WindowAction::RenameItems => "rename-items",
+            WindowAction::BulkRename => "bulk-rename",
             WindowAction::Trash => "trash",
             WindowAction::DeletePermanently => "delete-permanently",
             WindowAction::Duplicate => "duplicate",
@@ -523,12 +782,21 @@ impl WindowAction {
             WindowAction::Redo => "redo",
             WindowAction::CancelOperation => "cancel-operation",
             WindowAction::Restore => "restore",
+            WindowAction::RestoreAllItems => "restore-all-items",
             WindowAction::EmptyRecycleBin => "empty-recycle-bin",
             WindowAction::EmptyTrash => "empty-trash",
             WindowAction::ClearRecentFiles => "clear-recent-files",
             WindowAction::ClearRecentLocations => "clear-recent-locations",
+            WindowAction::CopyPathOf => "copy-path-of",
+            WindowAction::CompressToZipOf => "compress-to-zip-of",
+            WindowAction::CompressToTarOf => "compress-to-tar-of",
+            WindowAction::CompressToSevenZipOf => "compress-to-7z-of",
+            WindowAction::CompressToOf => "compress-to-of",
+            WindowAction::NewIn => "new-in",
             WindowAction::ShowNewMenu => "show-new-menu",
             WindowAction::ShowMoreOptions => "show-more-options",
+            WindowAction::SidebarMoreOptions => "sidebar-more-options",
+            WindowAction::PlaceMoreOptions => "place-more-options",
             WindowAction::ShowSortMenu => "show-sort-menu",
             WindowAction::ShowViewMenu => "show-view-menu",
             WindowAction::Unpin => "unpin",
@@ -537,11 +805,13 @@ impl WindowAction {
             WindowAction::OpenWindows => "open-windows",
             WindowAction::MoveTabToNewWindow => "move-tab-to-new-window",
             WindowAction::MoveTabToWindow => "move-tab-to-window",
+            WindowAction::SaveTabSession => "save-tab-session",
+            WindowAction::OpenTabSession => "open-tab-session",
+            WindowAction::ManageTabSessions => "manage-tab-sessions",
             WindowAction::MoveTabIntoWindow => "move-tab-into-window",
             WindowAction::DropChoice => "drop-choice",
             WindowAction::MapNetworkLocation => "map-network-location",
-            WindowAction::DiscoverServers => "discover-servers",
-            WindowAction::StopDiscovery => "stop-discovery",
+            WindowAction::AddNetworkLocation => "add-network-location",
             WindowAction::KeepInNetwork => "keep-in-network",
             WindowAction::RemoveSavedLocation => "remove-saved-location",
             WindowAction::SignOut => "sign-out",
@@ -550,9 +820,19 @@ impl WindowAction {
             WindowAction::SafelyRemove => "safely-remove",
             WindowAction::OpenInDisks => "open-in-disks",
             WindowAction::FormatDrive => "format-drive",
+            WindowAction::RenameDrive => "rename-drive",
             WindowAction::MountDiskImage => "mount-disk-image",
             WindowAction::AnalyseDiskUsage => "analyse-disk-usage",
+            WindowAction::AnalyzeDiskUsage => "analyze-disk-usage",
+            WindowAction::AnalyzeDiskUsageOf => "analyze-disk-usage-of",
             WindowAction::CacheFolder => "cache-folder",
+            WindowAction::SearchDepth => "search-depth",
+            WindowAction::SearchDate => "search-date",
+            WindowAction::SearchKind => "search-kind",
+            WindowAction::SearchSize => "search-size",
+            WindowAction::SearchTag => "search-tag",
+            WindowAction::SearchContents => "search-contents",
+            WindowAction::CloseSearch => "close-search",
             WindowAction::CacheFolderOf => "cache-folder-of",
             WindowAction::OpenFileLocation => "open-file-location",
             WindowAction::ShowTarget => "show-target",
@@ -561,6 +841,17 @@ impl WindowAction {
             WindowAction::RunServiceAction => "run-service-action",
             WindowAction::OpenFileLocationInTab => "open-file-location-in-tab",
             WindowAction::OpenFileLocationInWindow => "open-file-location-in-window",
+            WindowAction::AddToFavorites => "add-to-favorites",
+            WindowAction::RemoveFromFavorites => "remove-from-favorites",
+            WindowAction::RemoveFromRecent => "remove-from-recent",
+            WindowAction::HomeFilter => "home-filter",
+            WindowAction::OpenItemAt => "open-item-at",
+            WindowAction::OpenFileLocationOf => "open-file-location-of",
+            WindowAction::GalleryCollection => "gallery-collection",
+            WindowAction::GalleryManage => "gallery-manage",
+            WindowAction::RotateLeft => "rotate-left",
+            WindowAction::RotateRight => "rotate-right",
+            WindowAction::SetAsBackground => "set-as-background",
             WindowAction::SaveSearch => "save-search",
             WindowAction::OpenSavedSearch => "open-saved-search",
             WindowAction::ForgetSavedSearch => "forget-saved-search",
@@ -571,6 +862,7 @@ impl WindowAction {
             WindowAction::Properties => "properties",
             WindowAction::PreviousVersions => "previous-versions",
             WindowAction::PropertiesOf => "properties-of",
+            WindowAction::SystemProperties => "system-properties",
             WindowAction::PreviousVersionsOf => "previous-versions-of",
             WindowAction::CalculateFolderSize => "calculate-folder-size",
             WindowAction::CalculateFolderSizes => "calculate-folder-sizes",
@@ -581,7 +873,16 @@ impl WindowAction {
             WindowAction::ExtractAll => "extract-all",
             WindowAction::ExtractHere => "extract-here",
             WindowAction::CompressToZip => "compress-to-zip",
+            WindowAction::CompressToTar => "compress-to-tar",
+            WindowAction::CompressToSevenZip => "compress-to-7z",
             WindowAction::CompressTo => "compress-to",
+            WindowAction::SendTo => "send-to",
+            WindowAction::SendToDesktop => "send-to-desktop",
+            WindowAction::CreateShortcut => "create-shortcut",
+            WindowAction::SendToBluetooth => "send-to-bluetooth",
+            WindowAction::SendToPhone => "send-to-phone",
+            WindowAction::ToggleColourTag => "toggle-colour-tag",
+            WindowAction::SearchColourTag => "search-colour-tag",
             WindowAction::OpenWith => "open-with",
             WindowAction::ChangeApp => "change-app",
             WindowAction::OpenWithOf => "open-with-of",

@@ -32,37 +32,50 @@ const NAVIGATION_GLYPH: i32 = 16;
 #[derive(Debug)]
 struct NavigationButton {
     glyph: Icon,
-    /// The accessible name (`aria-label`).
+    /// The accessible name (`aria-label`), and the tooltip when the
+    /// button leads nowhere, as Windows 11 Explorer words it.
     name: &'static str,
-    /// The tooltip, with the keyboard shortcut (`title`).
-    tooltip: &'static str,
+    /// The tooltip naming the `{place}` the button leads to.
+    tooltip_to: &'static str,
     action: WindowAction,
 }
 
-/// Back, Forward, Up and Refresh, in that order.
+impl NavigationButton {
+    /// The tooltip for a button that leads to the place titled `place`,
+    /// or nowhere.
+    fn tooltip(&self, place: Option<&str>) -> String {
+        match place {
+            Some(place) => ox_core::i18n::format_message(self.tooltip_to, &[("place", place)]),
+            None => ox_core::i18n::gettext(self.name),
+        }
+    }
+}
+
+/// Back, Forward, Up and Refresh, in that order, with Windows 11
+/// Explorer's tooltips, which name no keyboard shortcut.
 const NAVIGATION_BUTTONS: [NavigationButton; 4] = [
     NavigationButton {
         glyph: Icon::ArrowLeft,
         name: crate::i18n::message_id("Back"),
-        tooltip: crate::i18n::message_id("Back (Alt+Left)"),
+        tooltip_to: crate::i18n::message_id("Back to {place}"),
         action: WindowAction::Back,
     },
     NavigationButton {
         glyph: Icon::ArrowRight,
         name: crate::i18n::message_id("Forward"),
-        tooltip: crate::i18n::message_id("Forward (Alt+Right)"),
+        tooltip_to: crate::i18n::message_id("Forward to {place}"),
         action: WindowAction::Forward,
     },
     NavigationButton {
         glyph: Icon::ArrowUp,
         name: crate::i18n::message_id("Up"),
-        tooltip: crate::i18n::message_id("Up (Alt+Up)"),
+        tooltip_to: crate::i18n::message_id("Up to \"{place}\""),
         action: WindowAction::Up,
     },
     NavigationButton {
         glyph: Icon::ArrowClockwise,
         name: crate::i18n::message_id("Refresh"),
-        tooltip: crate::i18n::message_id("Refresh (F5)"),
+        tooltip_to: crate::i18n::message_id("Refresh \"{place}\""),
         action: WindowAction::Refresh,
     },
 ];
@@ -108,42 +121,69 @@ impl BrowserWindow {
     fn install_navigation_keys(&self) {
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_propagation_phase(gtk::PropagationPhase::Bubble);
-        for (action, keys) in NAVIGATION_KEYS {
-            let trigger = gtk::ShortcutTrigger::parse_string(keys);
-            let run = gtk::CallbackAction::new(move |widget, _| {
-                let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
-                    return glib::Propagation::Proceed;
-                };
-                window.run_navigation_key(action)
-            });
-            shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
-        }
-        self.add_controller(shortcuts);
+        self.add_shortcut_table(&shortcuts, |shortcuts| {
+            let entries = NAVIGATION_KEYS
+                .into_iter()
+                .map(|(action, keys)| (action, action.detailed_name(), keys.to_owned()));
+            for bound in super::shortcut_registry::table_keys(entries) {
+                let action = bound.entry;
+                let trigger = gtk::ShortcutTrigger::parse_string(&bound.keys);
+                let run = gtk::CallbackAction::new(move |widget, _| {
+                    let Some(window) = widget.downcast_ref::<BrowserWindow>() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    window.run_navigation_key(action)
+                });
+                shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(run)));
+            }
+        });
     }
 
-    /// Runs `action` for its key, unless a text field keeps the key or a
-    /// dialog is open. At either end of the history the action is
-    /// disabled, so nothing happens.
+    /// Runs `action` for its key, unless a text field other than a file
+    /// dialog's File name keeps the key, or a dialog is open. At either
+    /// end of the history the action is disabled, so nothing happens.
     fn run_navigation_key(&self, action: WindowAction) -> glib::Propagation {
-        if self.focus_is_in_text_field() || !self.takes_navigation_input() {
+        let in_text_field = self.focus_is_in_text_field() && !self.focus_is_in_picker_name();
+        if in_text_field || !self.takes_navigation_input() {
             return glib::Propagation::Proceed;
         }
         action.activate_from(self, None);
         glib::Propagation::Stop
     }
 
+    /// Names where Back, Forward, Up and Refresh lead from the active tab
+    /// in their tooltips, by the title its tab would have, as Windows 11
+    /// Explorer does: "Back to Downloads", without the keyboard shortcut.
+    /// A button showing Stop keeps its own.
+    pub(super) fn show_navigation_tooltips(&self) {
+        let row = &*self.imp().navigation_buttons;
+        for button in
+            super::widget_tree::children(row).filter_map(|child| child.downcast::<gtk::Button>().ok())
+        {
+            let action = button.action_name();
+            let Some(command) = NAVIGATION_BUTTONS
+                .iter()
+                .find(|command| action.as_deref() == Some(command.action.detailed_name().as_str()))
+            else {
+                continue;
+            };
+            let place = self.navigation_title(command.action);
+            button.set_tooltip_text(Some(&command.tooltip(place.as_deref())));
+        }
+    }
+
     /// False while a dialog of the window is open, in the window or as a
     /// window of its own: the history keys and the mouse's side buttons
     /// then do nothing (NAV-002, NAV-003).
     pub(super) fn takes_navigation_input(&self) -> bool {
-        self.dialog_layer().shown().is_none() && !self.shows_dialog()
+        !self.dialog_in_front()
     }
 }
 
 fn navigation_button(command: &NavigationButton) -> gtk::Button {
     let button = gtk::Button::builder()
         .child(&icons::image(command.glyph, NAVIGATION_GLYPH))
-        .tooltip_text(ox_core::i18n::gettext(command.tooltip))
+        .tooltip_text(command.tooltip(None))
         .action_name(command.action.detailed_name())
         .build();
     button.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(

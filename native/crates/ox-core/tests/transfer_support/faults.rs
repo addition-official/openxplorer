@@ -3,12 +3,13 @@
 //! a reversible replacement, like the failing `LocalNode` subclasses in
 //! `v2.0.0:desktop/tests/test_operations.py`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use ox_core::transfer::{Cancellation, Node, TransferError};
 
 use super::local::{local_path_of, LocalNode, Provider};
-use super::{is_backup, is_staging, write};
+use super::{is_backup, is_staging, is_staging_path, write};
 
 /// Where a [`Faults`] provider breaks the copy, publication or reversible
 /// replacement.
@@ -40,6 +41,13 @@ pub enum Fault {
     UnownedStage,
     /// Installing reports success without moving anything.
     NoOpInstall,
+    /// The first file copy writes 60 % of its bytes, reports them and
+    /// fails; every later copy works, as after a reconnected device.
+    InterruptedOnce,
+    /// The backend cannot move natively, so a move is finished by copying,
+    /// and the server stops right after the copy was published and the
+    /// original removed: deleting the empty staging folder fails.
+    StopsAfterCopy,
 }
 
 impl Fault {
@@ -94,12 +102,21 @@ impl MoveStep {
     }
 }
 
+/// Whether `node` is a staging folder or the copy built inside one, which
+/// publishing moves to its final name in the same folder.
+fn is_in_staging(node: &LocalNode) -> bool {
+    let path = node.local_path();
+    is_staging_path(path) || path.parent().is_some_and(is_staging_path)
+}
+
 /// A local provider that fails the way `fault` describes. Direct overwrite
 /// is never supported, so Replace always renames reversibly.
 pub struct Faults {
     fault: Fault,
     /// The run's cancellation, which the `Cancel*` faults cancel.
     cancel: Cancellation,
+    /// Whether `InterruptedOnce` has interrupted its copy.
+    interrupted: AtomicBool,
 }
 
 impl Faults {
@@ -109,6 +126,7 @@ impl Faults {
         Arc::new(Self {
             fault,
             cancel: cancel.clone(),
+            interrupted: AtomicBool::new(false),
         })
     }
 
@@ -193,6 +211,15 @@ impl Provider for Faults {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError> {
+        if self.fault == Fault::InterruptedOnce {
+            if self.interrupted.swap(true, Ordering::SeqCst) {
+                return node.local_copy_file(target, cancel, progress);
+            }
+            let size = std::fs::metadata(local_path_of(node)).map_or(0, |metadata| metadata.len());
+            progress(size * 6 / 10, size);
+            write(&local_path_of(target), "incomplete");
+            return Err(TransferError::failed("Device disconnected."));
+        }
         let message = match self.fault {
             Fault::CopyInterrupted => "Device disconnected.",
             Fault::BackendCancelled => "Operation was cancelled by the backend.",
@@ -219,7 +246,7 @@ impl Provider for Faults {
         target: &dyn Node,
         cancel: Option<&Cancellation>,
     ) -> Result<(), TransferError> {
-        if self.fault == Fault::MoveUnsupported {
+        if matches!(self.fault, Fault::MoveUnsupported | Fault::StopsAfterCopy) && !is_in_staging(node) {
             return Err(TransferError::NotSupported("Native move unsupported.".into()));
         }
         match MoveStep::of(node, target) {
@@ -232,6 +259,11 @@ impl Provider for Faults {
     fn delete(&self, node: &LocalNode) -> Result<(), TransferError> {
         if self.fault.keeps_backup() && is_backup(node) {
             return Err(TransferError::failed("Backup deletion refused."));
+        }
+        if self.fault == Fault::StopsAfterCopy && is_staging(node) {
+            return Err(TransferError::failed(
+                "Error deleting file: Software caused connection abort",
+            ));
         }
         node.local_delete()
     }

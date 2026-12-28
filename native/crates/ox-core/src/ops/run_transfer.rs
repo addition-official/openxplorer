@@ -19,7 +19,7 @@ use super::error::OpsError;
 use super::progress::throttled;
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
-use crate::location::{is_smb_server, normalise, require_item_uri};
+use crate::location::{is_smb_server, normalise_item, require_item_uri};
 use crate::transfer::{
     ConflictPolicy, Landed, Node, NodeFactory, Operation, Progress, TransferEngine, TransferMode,
     TransferResult,
@@ -104,6 +104,11 @@ pub(super) fn run_on_engine(
         }
     }
     let operation = Operation::from_request(request.mode, destination.as_deref(), request.policy)?;
+    let items = if request.mode == TransferMode::Trash {
+        recycling_order(items)
+    } else {
+        items
+    };
     let tracking = RunTracking::before_run(operation);
     let result = engine.run(operation, &items, &context.cancel)?;
     Ok(tracking.finish(result))
@@ -111,14 +116,15 @@ pub(super) fn run_on_engine(
 
 /// Checks and runs, on `engine`, the copy or move of the item at `uri`
 /// into `destination_folder` under `name`: a name conflict the user
-/// answered with Rename (OPS-028). The checks are those of
-/// [`run_on_engine`], and Undo reverses it like any copy or move.
-pub(super) fn run_renamed_on_engine(
+/// answered with Rename (OPS-028), whose new name must be free, or, with a
+/// `policy`, an item whose own name that drive cannot store (XFER-028). The
+/// checks are those of [`run_on_engine`].
+pub(super) fn run_named_on_engine(
     engine: &mut TransferEngine,
     mode: TransferMode,
     destination_folder: &str,
     uri: &str,
-    name: &str,
+    (name, policy): (&OsStr, Option<ConflictPolicy>),
     context: &OperationContext,
 ) -> Result<TransferOutcome, OpsError> {
     let item = require_item_uri(uri)?;
@@ -126,7 +132,7 @@ pub(super) fn run_renamed_on_engine(
         mode,
         uris: vec![item.clone()],
         destination_folder: Some(destination_folder.to_owned()),
-        policy: ConflictPolicy::Skip,
+        policy: policy.unwrap_or(ConflictPolicy::Skip),
     };
     let Some(folder) = checked_destination(&request, &context.protection)? else {
         return Err(OpsError::failed(crate::i18n::gettext(
@@ -136,22 +142,25 @@ pub(super) fn run_renamed_on_engine(
     if changes_sources(mode) {
         context.protection.check(&item)?;
     }
-    let result = engine.run_renamed(mode, &folder, &item, OsStr::new(name), &context.cancel)?;
-    let landed: Vec<Landed> = result
-        .done
-        .iter()
-        .map(|source| Landed {
-            source: source.clone(),
-            destination: GioNode::new(&folder).child(OsStr::new(name)).uri(),
-        })
-        .collect();
-    let created = landed.iter().map(|item| item.destination.clone()).collect();
-    let undo = transfer_undo(mode, ConflictPolicy::Skip, landed);
+    let result = match policy {
+        Some(policy) => engine.run_as(mode, &folder, policy, &item, name, &context.cancel)?,
+        None => engine.run_renamed(mode, &folder, &item, name, &context.cancel)?,
+    };
     Ok(TransferOutcome {
         result,
-        created,
-        undo,
+        ..TransferOutcome::default()
     })
+}
+
+/// `uris` in the order Move to Trash takes them: by name, last first, in
+/// byte order. The Trash backend of `GVfs` keeps its record of a watched
+/// Trash folder sorted by name and looks for each new item's place from
+/// its start; items arriving first to last made it walk the whole record
+/// for each, so after 50,000 items it listed the Recycle Bin as empty for
+/// minutes. Arriving last to first, each goes at its start.
+pub(crate) fn recycling_order(mut uris: Vec<String>) -> Vec<String> {
+    uris.sort_by_cached_key(|uri| std::cmp::Reverse(GioNode::new(uri).name().into_encoded_bytes()));
+    uris
 }
 
 /// The canonical destination folder of a copy or move, checked against
@@ -168,7 +177,7 @@ fn checked_destination(
     let Some(folder) = named_folder else {
         return Ok(None);
     };
-    let folder = normalise(folder)?;
+    let folder = normalise_item(folder)?;
     protection.check(&folder)?;
     // OPS-036: a server listing holds shares, which are not folders to
     // paste into.
@@ -198,8 +207,18 @@ pub(crate) fn gio_transfer_engine(
     context: &OperationContext,
     progress: impl FnMut(Progress) + Send + 'static,
 ) -> TransferEngine {
+    gio_transfer_engine_reporting_all(context, throttled(progress))
+}
+
+/// The engine of [`gio_transfer_engine`], with every report reaching
+/// `emit` as the engine makes it: a caller that counts what the reports
+/// say throttles them itself, after counting.
+pub(crate) fn gio_transfer_engine_reporting_all(
+    context: &OperationContext,
+    emit: impl FnMut(Progress) + Send + 'static,
+) -> TransferEngine {
     let factory: NodeFactory = Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>));
-    let engine = TransferEngine::new(factory).with_progress(throttled(progress));
+    let engine = TransferEngine::new(factory).with_progress(emit);
     context.install(engine)
 }
 
@@ -309,4 +328,35 @@ pub(super) fn unix_seconds_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_to_trash_takes_items_by_name_last_first_in_byte_order() {
+        let uris = [
+            "file:///home/user/Documents/b.txt",
+            "file:///home/user/a%20b.txt",
+            "file:///home/user/Z.txt",
+            "file:///home/user/%C3%A9t%C3%A9.txt",
+            "file:///home/user/Documents/b.txt.bak",
+        ]
+        .map(String::from)
+        .to_vec();
+
+        let ordered = recycling_order(uris);
+
+        assert_eq!(
+            ordered,
+            [
+                "file:///home/user/%C3%A9t%C3%A9.txt",
+                "file:///home/user/Documents/b.txt.bak",
+                "file:///home/user/Documents/b.txt",
+                "file:///home/user/a%20b.txt",
+                "file:///home/user/Z.txt",
+            ]
+        );
+    }
 }

@@ -39,16 +39,17 @@ const FOLDERS_ONLY: &str =
 ///
 /// # Errors
 ///
-/// [`DropRefusal::ItemCount`] for no items or more than 200, and
+/// [`DropRefusal::PinCount`] for no items or more than 200, and
 /// [`DropRefusal::NotPinnable`] for anything else (`receiveFileDrop`).
 fn pinnable_uris(uris: &[String]) -> Result<Vec<String>, DropRefusal> {
     if !(1..=MAX_DROPPED_PINS).contains(&uris.len()) {
-        return Err(DropRefusal::ItemCount);
+        return Err(DropRefusal::PinCount);
     }
     let mut pins: Vec<String> = Vec::with_capacity(uris.len());
     for uri in uris {
         let pin = normalise(uri).map_err(|_| DropRefusal::NotPinnable)?;
-        if !is_draggable_location(&pin) {
+        // A copy taken out of a ZIP is removed a day later (ARC-026).
+        if !is_draggable_location(&pin) || super::zip_copies::is_zip_copy(&pin) {
             return Err(DropRefusal::NotPinnable);
         }
         if !pins.contains(&pin) {
@@ -68,18 +69,6 @@ fn verified_pin(uri: &str, shown: &[Place]) -> Result<BookmarkRequest, EntryErro
     }
     let target = verify_pin(uri, None, None::<&gio::Cancellable>)?;
     Ok(BookmarkRequest::new(target.uri, target.label))
-}
-
-/// The toast after `count` folders were pinned.
-fn pinned_message(count: usize) -> String {
-    if count == 1 {
-        ox_core::i18n::gettext("Pinned to Quick access. No files were moved.")
-    } else {
-        ox_core::i18n::format_message(
-            "{count} folders pinned. No files were moved.",
-            &[("count", &count.to_string())],
-        )
-    }
 }
 
 impl BrowserWindow {
@@ -115,8 +104,15 @@ impl BrowserWindow {
         self.show_message(message);
     }
 
-    /// Pins the folder the tab shows (`pinCurrent`).
+    /// Pins the folder the tab shows (`pinCurrent`); on search results in
+    /// Windows 11's search layout, saves the search to the navigation pane
+    /// instead (SRCH-046), as Windows 11's "…" > Pin to Quick access pins
+    /// the search.
     pub(super) fn pin_folder(&self) {
+        if self.pins_search() {
+            self.save_search();
+            return;
+        }
         let Some(uri) = self.current_uri().filter(|uri| Page::from_uri(uri).is_none()) else {
             return;
         };
@@ -124,24 +120,41 @@ impl BrowserWindow {
         self.pin(uri, label);
     }
 
-    /// Adds a Quick access pin, with the Python app's messages.
+    /// Pins the location `uri` to Quick access, named as the window names
+    /// it: a drive's Pin to Quick access.
+    pub(super) fn pin_location(&self, uri: &str) {
+        let label = self.imp().locations.borrow().title_for(uri);
+        self.pin(uri.to_owned(), label);
+    }
+
+    /// Whether `uri` is pinned to Quick access.
+    pub(super) fn is_pinned(&self, uri: &str) -> bool {
+        self.places()
+            .quick_access
+            .iter()
+            .any(|place| same_location(&place.uri, uri))
+    }
+
+    /// Adds a Quick access pin; as in Windows Explorer, only a failure
+    /// is shown, and a folder pinned already stays as it is.
     fn pin(&self, uri: String, label: String) {
         let quick_access = self.places().quick_access;
         if quick_access.iter().any(|place| same_location(&place.uri, &uri)) {
-            self.show_message(&ox_core::i18n::gettext("Already pinned to Quick access."));
             return;
         }
         if !self.start_pinning() {
             return;
         }
+        // Saved with the order the pane shows, so the pin goes after the
+        // last one, as in Windows 11; without it, the standard folders the
+        // order did not name yet went after the new pin.
+        let shown_order: Vec<String> = quick_access.into_iter().map(|place| place.uri).collect();
         let change: Change = Box::new(move |settings| {
             let request = BookmarkRequest::new(uri, label);
-            // Not dropped on a row, so the pin goes at the end, and no
-            // sidebar order to save with it.
+            // Not dropped on a row, so the pin goes at the end.
             let drop_target: Option<&str> = None;
-            let shown_order: Option<&[String]> = None;
             settings
-                .pin_many(&[request], drop_target, shown_order)
+                .pin_many(&[request], drop_target, Some(&shown_order))
                 .map(|_pins| ())
         });
         self.context().change_settings(
@@ -149,15 +162,12 @@ impl BrowserWindow {
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |result: Result<(), SettingsError>| {
-                    let message = match result {
-                        Ok(()) => ox_core::i18n::gettext("Pinned to Quick access. No files were moved."),
-                        Err(error) => ox_core::i18n::format_message(
-                            "Could not pin: {error}",
-                            &[("error", &error.to_string())],
-                        ),
-                    };
-                    window.finish_pinning(&message);
+                move |result: Result<(), SettingsError>| match result {
+                    Ok(()) => window.end_pinning(),
+                    Err(error) => window.finish_pinning(&ox_core::i18n::format_message(
+                        "Could not pin: {error}",
+                        &[("error", &error.to_string())],
+                    )),
                 }
             ),
         );
@@ -211,7 +221,6 @@ impl BrowserWindow {
                 return;
             }
         };
-        let count = requests.len();
         let change: Change = Box::new(move |settings| {
             settings
                 .pin_many(&requests, before.as_deref(), Some(&shown_order))
@@ -222,15 +231,12 @@ impl BrowserWindow {
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |result: Result<(), SettingsError>| {
-                    let message = match result {
-                        Ok(()) => pinned_message(count),
-                        Err(error) => ox_core::i18n::format_message(
-                            "Could not pin: {error}",
-                            &[("error", &error.to_string())],
-                        ),
-                    };
-                    window.finish_pinning(&message);
+                move |result: Result<(), SettingsError>| match result {
+                    Ok(()) => window.end_pinning(),
+                    Err(error) => window.finish_pinning(&ox_core::i18n::format_message(
+                        "Could not pin: {error}",
+                        &[("error", &error.to_string())],
+                    )),
                 }
             ),
         );
@@ -248,11 +254,13 @@ impl BrowserWindow {
                 #[weak(rename_to = window)]
                 self,
                 move |result: Result<(), SettingsError>| {
-                    let message = match result {
-                        Ok(()) => ox_core::i18n::gettext("Unpinned. The folder was not deleted."),
-                        Err(error) => error.to_string(),
-                    };
-                    window.show_message(&message);
+                    match result {
+                        Ok(()) => {
+                            window
+                                .show_info(&ox_core::i18n::gettext("Unpinned. The folder was not deleted."));
+                        }
+                        Err(error) => window.show_message(&error.to_string()),
+                    }
                 }
             ),
         );

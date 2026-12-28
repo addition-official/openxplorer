@@ -3,11 +3,13 @@
 //!
 //! Ports `error_payload` in `v2.0.0:desktop/gio_backend.py` for the operations of
 //! this module: every failure carries the message the user sees and maps to
-//! the code the Python bridge reported (OPS-037). GIO, transfer, location
+//! the code the Python bridge reported (OPS-037). A GIO or local I/O error
+//! says what Windows says for it ([`SystemError`](crate::system_error::SystemError)), never GIO's message. GIO, transfer, location
 //! and local I/O errors convert with `?`, so each operation reports the
 //! first failure in the wording of the layer that refused it.
 
 use crate::location::LocationError;
+use crate::system_error::{describe, describe_io};
 use crate::transfer::TransferError;
 
 /// Why a file operation was refused or failed. `Display` is the message
@@ -86,9 +88,12 @@ impl From<TransferError> for OpsError {
             TransferError::NotSupported(message) | TransferError::ReplaceUnsupported(message) => {
                 OpsError::NotSupported(message)
             }
-            TransferError::RecoveryRequired(message) | TransferError::Failed(message) => {
-                OpsError::Failed(message)
-            }
+            TransferError::PermissionDenied(message) => OpsError::PermissionDenied(message),
+            TransferError::RecoveryRequired(message)
+            | TransferError::NoSpace(message)
+            | TransferError::Busy(message)
+            | TransferError::InsideSource(message)
+            | TransferError::Failed(message) => OpsError::Failed(message),
         }
     }
 }
@@ -99,7 +104,7 @@ impl From<TransferError> for OpsError {
 /// user's cancellation.
 impl From<glib::Error> for OpsError {
     fn from(error: glib::Error) -> Self {
-        let message = error.message().to_owned();
+        let message = describe(&error);
         match error.kind::<gio::IOErrorEnum>() {
             Some(gio::IOErrorEnum::Cancelled) => OpsError::Cancelled,
             Some(gio::IOErrorEnum::NotMounted) => OpsError::NotMounted(message),
@@ -125,7 +130,7 @@ impl From<LocationError> for OpsError {
 /// `FileExistsError` and `PermissionError` have in Python.
 impl From<std::io::Error> for OpsError {
     fn from(error: std::io::Error) -> Self {
-        let message = error.to_string();
+        let message = describe_io(&error);
         match error.kind() {
             std::io::ErrorKind::NotFound => OpsError::NotFound(message),
             std::io::ErrorKind::AlreadyExists => OpsError::Exists(message),
@@ -251,5 +256,21 @@ mod tests {
 
         assert_eq!(error, OpsError::Failed("Invalid location.".into()));
         assert_eq!(error.code(), "error");
+    }
+
+    /// A write to a drive mounted read-only shows the system's own error,
+    /// from GIO and from local I/O alike, in Windows' words, as Windows
+    /// Explorer does.
+    ///
+    /// parity: DEV-015
+    #[test]
+    fn a_read_only_file_system_shows_the_system_error() {
+        let from_gio = OpsError::from(glib::Error::new(
+            gio::IOErrorEnum::ReadOnly,
+            "Read-only file system",
+        ));
+        let from_io = OpsError::from(std::io::Error::from_raw_os_error(30));
+        assert_eq!(from_gio.to_string(), "The media is write protected.");
+        assert_eq!(from_io.to_string(), "The media is write protected.");
     }
 }

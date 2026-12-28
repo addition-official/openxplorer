@@ -1,85 +1,217 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Change icon… and Restore default icon on the General tab (PROP-016),
-//! as Files' Properties and Dolphin's icon button offer them. The choice
-//! is stored as `GVfs` metadata (`metadata::custom-icon`, the key Files
-//! uses), so both file managers show it; the default Windows-style art
-//! stays for every other item.
+//! The Customize tab of a folder, laid out as Windows 11's, with its three
+//! groups in Windows' order:
+//!
+//! - "What kind of folder do you want?" ([`folder_type`], PROP-036):
+//!   "Optimize this folder for:" General items, Documents, Pictures, Music
+//!   or Videos, and "Also apply this template to all subfolders";
+//! - "Folder pictures" ([`folder_picture`], PROP-037): "Choose File..."
+//!   puts a picture on the folder's icon in the larger icon views, and
+//!   "Restore Default" takes it off;
+//! - "Folder icons" (PROP-016): "Change Icon..." opens Windows' Change
+//!   Icon dialog ([`super::change_icon`]), whose icon shows beside it at
+//!   once and becomes the folder's icon. Restore Default, beside it while
+//!   the folder has its own icon, goes back to the standard folder. The choice is stored as `GVfs` metadata
+//!   (`metadata::custom-icon`, the key Files uses), so both file managers
+//!   show it. With "Keep custom folder icons in the folder" on, it is
+//!   written into the folder's `.directory` too, as KDE's Dolphin keeps
+//!   it, and a folder whose `.directory` names an icon shows it here as
+//!   its own ([`crate::folder_view::directory_icon`]).
+//!
+//! Every choice waits for OK or Apply, and, but for that `.directory`,
+//! none writes into the folder: the template goes to the app's settings,
+//! beside each folder's view, and the pictures to the user's `GVfs`
+//! metadata store.
+
+mod folder_picture;
+mod folder_type;
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
-use super::general_panel::glyph_button;
-use crate::dialog::DialogFrame;
-use crate::folder_view::CUSTOM_ICON;
-use crate::icons::Icon;
+use super::window::{group, paragraph, push_button, ApplyFuture, Pending, PropertiesWindow};
+use crate::folder_view::{directory_icon, CUSTOM_ICON};
+use crate::icons::{Art, ArtImage};
 
-/// The toasts after a change.
-const ICON_CHANGED: &str = crate::i18n::message_id("Icon changed.");
-const ICON_RESTORED: &str = crate::i18n::message_id("Default icon restored.");
+/// The size of the icon preview.
+const PREVIEW_SIZE: i32 = 32;
 
-/// Change icon…, and Restore default icon when `has_custom_icon`, for the
-/// local item at `uri`.
-pub(super) fn icon_buttons(row: &gtk::Box, uri: &str, has_custom_icon: bool) {
-    let change = glyph_button(ox_core::i18n::gettext_static("Change icon…"), Icon::Image);
-    let target = uri.to_owned();
-    change.connect_clicked(move |button| choose_icon(button, &target));
-    row.append(&change);
-    if has_custom_icon {
-        let restore = glyph_button(
-            ox_core::i18n::gettext_static("Restore default icon"),
-            Icon::ArrowReset,
-        );
-        let target = uri.to_owned();
-        restore.connect_clicked(move |button| {
-            let button = button.clone();
-            let target = target.clone();
-            glib::spawn_future_local(async move {
-                let result = set_custom_icon(&target, None).await;
-                report(
-                    &button,
-                    &target,
-                    result,
-                    ox_core::i18n::gettext_static(ICON_RESTORED),
-                );
-            });
-        });
-        row.append(&restore);
+/// The icon chosen, until OK or Apply.
+struct IconChoice {
+    window: glib::WeakRef<PropertiesWindow>,
+    /// The folder's location, which a rename on General changes.
+    uri: Rc<RefCell<String>>,
+    /// The folder's own icon now, if it has one.
+    current: RefCell<Option<String>>,
+    /// The icon the user chose: a picture, or `None` for the default.
+    chosen: RefCell<Option<String>>,
+    preview: gtk::Box,
+    restore: gtk::Button,
+}
+
+impl IconChoice {
+    fn show(&self, icon: Option<&str>) {
+        while let Some(child) = self.preview.first_child() {
+            self.preview.remove(&child);
+        }
+        match icon {
+            Some(icon) => {
+                let picture = crate::picture_guard::guarded_image(icon, PREVIEW_SIZE);
+                self.preview.append(&picture);
+            }
+            None => self.preview.append(&ArtImage::new(Art::Folder, PREVIEW_SIZE)),
+        }
+        self.restore.set_visible(icon.is_some());
+        if let Some(window) = self.window.upgrade() {
+            window.changed();
+        }
+    }
+
+    fn choose(&self, icon: Option<String>) {
+        self.show(icon.as_deref());
+        self.chosen.replace(icon);
+        if let Some(window) = self.window.upgrade() {
+            window.changed();
+        }
     }
 }
 
-/// Asks for a picture, then makes it the icon of the item at `uri`.
-fn choose_icon(button: &gtk::Button, uri: &str) {
-    let images = gtk::FileFilter::new();
-    images.set_name(Some("Images"));
-    images.add_mime_type("image/*");
-    let filters = gio::ListStore::new::<gtk::FileFilter>();
-    filters.append(&images);
-    let dialog = gtk::FileDialog::builder()
-        .title(ox_core::i18n::gettext("Choose an icon"))
-        .modal(true)
-        .filters(&filters)
+impl Pending for IconChoice {
+    fn has_changes(&self) -> bool {
+        *self.chosen.borrow() != *self.current.borrow()
+    }
+
+    fn apply(self: Rc<Self>) -> ApplyFuture {
+        Box::pin(async move {
+            let icon = self.chosen.borrow().clone();
+            let uri = self.uri.borrow().clone();
+            set_custom_icon(&uri, icon.clone())
+                .await
+                .map_err(|error| ox_core::system_error::message_of(&error))?;
+            // Kept in the folder too, where it can be; a folder that
+            // cannot be written to keeps it in the store above only.
+            directory_icon::store(&uri, icon.as_deref()).await;
+            self.current.replace(icon);
+            if let Some(opener) = self.window.upgrade().and_then(|window| window.opener()) {
+                opener.announce_item_icon(&uri);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// The Customize tab of the local folder at `uri`, whose own icon is
+/// `current`.
+pub(super) fn customize_tab(
+    window: &PropertiesWindow,
+    uri: &Rc<RefCell<String>>,
+    current: Option<&str>,
+) -> gtk::Box {
+    let page = super::window::page();
+    page.append(&folder_type::folder_type_group(window, uri));
+    page.append(&folder_picture::folder_picture_group(window, uri));
+    let (frame, content) = group(&ox_core::i18n::gettext("Folder icons"));
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    text.set_hexpand(true);
+    text.append(&paragraph(&ox_core::i18n::gettext(
+        "You can change the folder icon. If you change the icon, it will no longer show a preview of the \
+         folder's contents.",
+    )));
+    let buttons = gtk::Box::builder().css_classes(["properties-button-row"]).build();
+    let change = push_button(&ox_core::i18n::gettext("Change Icon..."));
+    let restore = push_button(&ox_core::i18n::gettext("Restore Default"));
+    super::window::give_access_key(&change, 'i');
+    super::window::give_access_key(&restore, 't');
+    buttons.append(&change);
+    buttons.append(&restore);
+    text.append(&buttons);
+    row.append(&text);
+    let preview = gtk::Box::builder()
+        .valign(gtk::Align::End)
+        .css_classes(["properties-icon-preview"])
         .build();
-    let window = button.root().and_downcast::<gtk::Window>();
-    let button = button.clone();
-    let uri = uri.to_owned();
+    row.append(&preview);
+    content.append(&row);
+    page.append(&frame);
+    let choice = Rc::new(IconChoice {
+        window: window.downgrade(),
+        uri: Rc::clone(uri),
+        current: RefCell::new(current.map(str::to_owned)),
+        chosen: RefCell::new(current.map(str::to_owned)),
+        preview,
+        restore: restore.clone(),
+    });
+    choice.show(current);
+    if current.is_none() && directory_icon::enabled() {
+        show_directory_icon(&choice);
+    }
+    let chosen = Rc::clone(&choice);
+    change.connect_clicked(move |button| choose_icon(button, &chosen));
+    let chosen = Rc::clone(&choice);
+    restore.connect_clicked(move |_| chosen.choose(None));
+    window.add_pending(choice);
+    page
+}
+
+/// Shows the icon the folder's `.directory` names as its own, once read,
+/// unless the user chose another meanwhile.
+fn show_directory_icon(choice: &Rc<IconChoice>) {
+    let choice = Rc::clone(choice);
     glib::spawn_future_local(async move {
-        let Ok(chosen) = dialog.open_future(window.as_ref()).await else {
+        let uri = choice.uri.borrow().clone();
+        let Some(icon) = directory_icon::icon_uri(&uri).await else {
             return;
         };
-        let result = set_custom_icon(&uri, Some(chosen.uri().to_string())).await;
-        report(&button, &uri, result, ox_core::i18n::gettext_static(ICON_CHANGED));
+        let untouched = choice.current.borrow().is_none() && choice.chosen.borrow().is_none();
+        if untouched {
+            choice.current.replace(Some(icon.clone()));
+            choice.chosen.replace(Some(icon.clone()));
+            choice.show(Some(&icon));
+        }
+    });
+}
+
+/// Opens Change Icon over the Properties window, with the icon chosen so
+/// far selected.
+fn choose_icon(button: &gtk::Button, choice: &Rc<IconChoice>) {
+    let Some(window) = PropertiesWindow::of(button) else {
+        return;
+    };
+    let folder = gio::File::for_uri(&choice.uri.borrow())
+        .basename()
+        .map(|name| name.display().to_string())
+        .unwrap_or_default();
+    let current = choice.chosen.borrow().clone();
+    let choice = Rc::clone(choice);
+    super::change_icon::open(&window, &folder, current.as_deref(), move |icon| {
+        choice.choose(Some(icon));
     });
 }
 
 /// Stores `icon` as the custom icon of the item at `uri`, or removes it
-/// for `None`. GIO's Rust binding cannot unset an attribute, so removing
-/// runs `gio set -t unset`, as Files' "Reset" does through GIO.
+/// for `None`.
 ///
 /// # Errors
 ///
 /// GIO's error, or the failure of `gio set`.
 pub(crate) async fn set_custom_icon(uri: &str, icon: Option<String>) -> Result<(), glib::Error> {
-    let Some(icon) = icon else {
+    set_metadata(uri, CUSTOM_ICON, icon).await
+}
+
+/// Stores `value` under the `GVfs` metadata `key` of the item at `uri`, or
+/// removes the key for `None`. GIO's Rust binding cannot unset an
+/// attribute, so removing runs `gio set -t unset`, as Files' "Reset" does
+/// through GIO.
+///
+/// # Errors
+///
+/// GIO's error, or the failure of `gio set`.
+pub(super) async fn set_metadata(uri: &str, key: &str, value: Option<String>) -> Result<(), glib::Error> {
+    let Some(value) = value else {
         let unset = gio::Subprocess::newv(
             &[
                 "gio".as_ref(),
@@ -87,7 +219,7 @@ pub(crate) async fn set_custom_icon(uri: &str, icon: Option<String>) -> Result<(
                 "-t".as_ref(),
                 "unset".as_ref(),
                 uri.as_ref(),
-                CUSTOM_ICON.as_ref(),
+                key.as_ref(),
             ],
             gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
         )?;
@@ -95,29 +227,28 @@ pub(crate) async fn set_custom_icon(uri: &str, icon: Option<String>) -> Result<(
     };
     let file = gio::File::for_uri(uri);
     let info = gio::FileInfo::new();
-    info.set_attribute_string(CUSTOM_ICON, &icon);
+    info.set_attribute_string(key, &value);
     file.set_attributes_future(&info, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT)
         .await
         .map(|_| ())
 }
 
-/// Says how the change went, and has the window redraw the item.
-fn report(button: &gtk::Button, uri: &str, result: Result<(), glib::Error>, done: &str) {
-    let window = button.root().and_downcast::<crate::window::BrowserWindow>();
-    match result {
-        Ok(()) => {
-            if let Some(window) = window {
-                window.refresh_item_icon(uri);
-                window.show_message(done);
-            }
+/// Asks for a picture, titled `title`, and hands its location to `chosen`.
+pub(super) fn choose_picture(button: &gtk::Button, title: &str, chosen: impl FnOnce(String) + 'static) {
+    let images = gtk::FileFilter::new();
+    images.set_name(Some(&ox_core::i18n::gettext("Images")));
+    images.add_mime_type("image/*");
+    let filters = gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&images);
+    let dialog = gtk::FileDialog::builder()
+        .title(title)
+        .modal(true)
+        .filters(&filters)
+        .build();
+    let window = button.root().and_downcast::<gtk::Window>();
+    glib::spawn_future_local(async move {
+        if let Ok(file) = dialog.open_future(window.as_ref()).await {
+            chosen(file.uri().to_string());
         }
-        Err(error) => {
-            let frame = button
-                .ancestor(DialogFrame::static_type())
-                .and_downcast::<DialogFrame>();
-            if let Some(frame) = frame {
-                frame.show_error(&error.to_string());
-            }
-        }
-    }
+    });
 }

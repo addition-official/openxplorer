@@ -14,6 +14,30 @@ publish.workspace = true
 name = "openxplorer-mount-share"
 path = "src/bin/openxplorer-mount-share.rs"
 
+# The administrator's permanent-delete helper (admin_delete), which every
+# package installs beside the app for pkexec to start.
+[[bin]]
+name = "openxplorer-admin-delete"
+path = "src/bin/openxplorer-admin-delete.rs"
+
+# The root helper that installs an update (update::install_helper), which
+# only the stable Debian package installs, for pkexec to start under its
+# own polkit action.
+[[bin]]
+name = "openxplorer-install-update"
+path = "src/bin/openxplorer-install-update.rs"
+
+# The developer's benchmark of core operations, which native/tools/bench.py
+# runs. No package builds or installs it.
+[[bin]]
+name = "ox-bench"
+path = "src/bin/ox-bench.rs"
+
+[features]
+# Entry points for the fuzz targets in native/fuzz (`ox_core::fuzzing`).
+# Off in every build of the app.
+fuzzing = []
+
 [dependencies]
 gio.workspace = true
 glib.workspace = true
@@ -34,12 +58,32 @@ rustix = { workspace = true, features = ["event", "process", "termios"] }
 # The search cache; [workspace.dependencies] says why it links the system
 # SQLite.
 rusqlite.workspace = true
+# Colour tags' extended attribute; see the workspace manifest.
+xattr.workspace = true
 oo7.workspace = true
+# Lists an SMB server's shadow copies for Previous Versions; see the workspace
+# manifest.
+smb.workspace = true
+binrw.workspace = true
 # ZIP decompression and CRC-32 checks for `archive`; see the workspace manifest.
 flate2.workspace = true
 bzip2.workspace = true
 lzma-rust2.workspace = true
+sevenz-rust2.workspace = true
 crc32fast.workspace = true
+# Password-protected ZIP and 7z archives; see the workspace manifest.
+aes.workspace = true
+cbc.workspace = true
+ctr.workspace = true
+hmac.workspace = true
+pbkdf2.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+# Full copy verification: the digest of what was written and read back.
+blake3.workspace = true
+# Bulk rename's find and replace and the file organizer's name patterns; see
+# the workspace manifest.
+regex.workspace = true
 ruzstd.workspace = true
 # The updater's HTTPS client. libsoup is GNOME's HTTP library: it uses the
 # desktop's proxy settings and the system's certificate store through
@@ -56,6 +100,8 @@ futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
 
 [dev-dependencies]
+# Makes the 7z archives the tests read.
+sevenz-rust2 = { workspace = true, features = ["compress"] }
 tempfile.workspace = true
 
 [lints]

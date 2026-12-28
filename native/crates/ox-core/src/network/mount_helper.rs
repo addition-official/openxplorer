@@ -17,7 +17,8 @@
 //! | `terminal` | Questions, answers and a password typed without echo |
 //! | `setup` | Setting up, removing and printing a managed mount |
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -29,6 +30,14 @@ use crate::location::python_strip;
 use crate::private_storage::KernelOpenFlags;
 
 mod arguments;
+
+/// Reads `arguments` as the mount helper's command line, and `line` as a
+/// line of the account database, for the fuzz targets.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz_arguments(arguments: Vec<String>, line: &str) {
+    let _ = arguments::parse(arguments);
+    let _ = host::parse_passwd_entry(line);
+}
 mod host;
 mod setup;
 mod terminal;
@@ -114,6 +123,14 @@ pub(crate) enum MountHelperError {
     /// A unit, the credential file or the mount point already exists.
     #[error("{}", crate::i18n::format_message("This mount already exists or a path is in use. Nothing was overwritten.\nRemoval command: {command}", &[("command", .0.as_str())]))]
     AlreadyExists(String),
+    /// Another helper is reviewing or changing the managed mounts.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "Another mount setup or removal is in progress. Finish it before trying again."
+        )
+    )]
+    Busy,
     /// `systemctl` failed or took too long.
     #[error("{}", crate::i18n::format_message("systemctl {command} {reason}", &[("command", command), ("reason", reason)]))]
     Systemctl {
@@ -123,7 +140,7 @@ pub(crate) enum MountHelperError {
         reason: String,
     },
     /// The file system refused an operation on `path`.
-    #[error("{error}: {}", path.display())]
+    #[error("{}: {}", path.display(), crate::system_error::describe_io(error))]
     Io {
         /// The file or directory.
         path: PathBuf,
@@ -217,6 +234,28 @@ impl AdministrativeTree {
         }
         Ok(())
     }
+
+    /// Locks an existing administrative directory until the returned file
+    /// is dropped. The directory must stay in place so every helper locks
+    /// the same inode, including while waiting for terminal confirmation.
+    fn lock_directory(&self, path: &Path) -> Result<File, MountHelperError> {
+        let directory = OpenOptions::new()
+            .read(true)
+            .kernel_flags(OFlags::NOFOLLOW | OFlags::DIRECTORY)
+            .open(path)
+            .map_err(|error| MountHelperError::io(path, error))?;
+        let metadata = directory
+            .metadata()
+            .map_err(|error| MountHelperError::io(path, error))?;
+        if metadata.uid() != self.owner || metadata.mode() & GROUP_OR_OTHER_WRITE != 0 {
+            return Err(MountHelperError::UnsafeDirectory(path.to_path_buf()));
+        }
+        directory.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => MountHelperError::Busy,
+            TryLockError::Error(error) => MountHelperError::io(path, error),
+        })?;
+        Ok(directory)
+    }
 }
 
 /// Writes `text` to a new file at `path` with `mode` and flushes it to
@@ -230,6 +269,19 @@ impl AdministrativeTree {
 /// The I/O error, including `AlreadyExists` for an existing path and
 /// `ELOOP` for a symlink.
 pub(crate) fn write_new_file(path: &Path, text: &str, mode: u32) -> Result<(), MountHelperError> {
+    write_new_file_with(path, mode, |file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })
+}
+
+/// Removes an exclusively created file if writing or syncing it fails,
+/// before the caller can add it to its list of completed files.
+fn write_new_file_with(
+    path: &Path,
+    mode: u32,
+    write_and_sync: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<(), MountHelperError> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -237,9 +289,11 @@ pub(crate) fn write_new_file(path: &Path, text: &str, mode: u32) -> Result<(), M
         .mode(mode)
         .open(path)
         .map_err(|error| MountHelperError::io(path, error))?;
-    file.write_all(text.as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|error| MountHelperError::io(path, error))
+    if let Err(error) = write_and_sync(&mut file) {
+        fs::remove_file(path).map_err(|error| MountHelperError::io(path, error))?;
+        return Err(MountHelperError::io(path, error));
+    }
+    Ok(())
 }
 
 /// The text of the `mount.cifs` credential file for the user name typed in
@@ -271,8 +325,8 @@ pub(crate) fn credential_file_text(typed_username: &str, password: &str) -> Resu
 /// Runs `openxplorer-mount-share` with the command-line `arguments`
 /// (without the program name) on this computer and returns its exit
 /// status: 0 when done, 1 when cancelled or refused, 2 for a usage error.
-pub fn mount_share_command(arguments: impl IntoIterator<Item = String>) -> u8 {
-    let request = match arguments::parse(arguments) {
+pub fn mount_share_command(arguments: impl IntoIterator<Item = OsString>) -> u8 {
+    let request = match arguments::parse_raw(arguments) {
         Ok(request) => request,
         Err(error) => {
             eprintln!("{USAGE}\nopenxplorer-mount-share: error: {error}");

@@ -21,33 +21,40 @@ from verify_layout import InstalledTree, Report, VerificationError
 
 # The version at the top of each channel's metainfo, which a verified tree
 # must carry.
-METAINFO_VERSIONS = {Channel.PREVIEW: '2.0.1', Channel.STABLE: '2.0.1'}
+METAINFO_VERSIONS = {Channel.PREVIEW: '2.1.11', Channel.STABLE: '2.1.11', Channel.FLATHUB: '2.1.11'}
 
 
 @dataclass(frozen=True)
 class LayoutCase:
-    """Where one channel and layout put the program, its command and the mount helper."""
+    """Where one channel and layout put the program, its command and the helpers."""
 
     channel: Channel
     layout: Layout
     program: str
     command: str
     mount_helper: str | None
+    admin_delete: str | None
+    install_update: str | None = None
 
 
 LAYOUT_CASES = (
     LayoutCase(Channel.STABLE, Layout.DEBIAN, '/opt/openxplorer/bin/openxplorer',
-               '/usr/bin/openxplorer', '/opt/openxplorer/bin/openxplorer-mount-share'),
+               '/usr/bin/openxplorer', '/opt/openxplorer/bin/openxplorer-mount-share',
+               '/opt/openxplorer/libexec/openxplorer-admin-delete',
+               '/opt/openxplorer/libexec/openxplorer-install-update'),
     LayoutCase(Channel.PREVIEW, Layout.DEBIAN, '/opt/openxplorer-native/bin/openxplorer-native',
-               '/usr/bin/openxplorer-native', None),
+               '/usr/bin/openxplorer-native', None,
+               '/opt/openxplorer-native/libexec/openxplorer-admin-delete'),
     LayoutCase(Channel.STABLE, Layout.FHS, '/usr/bin/openxplorer', '/usr/bin/openxplorer',
-               '/usr/bin/openxplorer-mount-share'),
+               '/usr/bin/openxplorer-mount-share',
+               '/usr/libexec/openxplorer/openxplorer-admin-delete'),
     LayoutCase(Channel.PREVIEW, Layout.FHS, '/usr/bin/openxplorer-native',
-               '/usr/bin/openxplorer-native', None),
+               '/usr/bin/openxplorer-native', None,
+               '/usr/libexec/openxplorer-native/openxplorer-admin-delete'),
     LayoutCase(Channel.STABLE, Layout.FLATPAK, '/app/bin/openxplorer', '/app/bin/openxplorer',
-               None),
+               None, None),
     LayoutCase(Channel.PREVIEW, Layout.FLATPAK, '/app/bin/openxplorer-native',
-               '/app/bin/openxplorer-native', None),
+               '/app/bin/openxplorer-native', None, None),
 )
 
 
@@ -63,6 +70,10 @@ class StagingTestCase(unittest.TestCase):
         # A real compiled program that accepts --help stands for the helper.
         self.mount_helper = self.folder / 'openxplorer-mount-share'
         shutil.copyfile(shutil.which('true') or '/bin/true', self.mount_helper)
+        self.admin_delete = self.folder / 'openxplorer-admin-delete'
+        shutil.copyfile(shutil.which('true') or '/bin/true', self.admin_delete)
+        self.install_update = self.folder / 'openxplorer-install-update'
+        shutil.copyfile(shutil.which('true') or '/bin/true', self.install_update)
         crate_folder = self.folder / 'crates' / 'glib-0.22.0'
         crate_folder.mkdir(parents=True)
         (crate_folder / 'LICENSE-MIT').write_text('MIT licence text\n', encoding='utf-8')
@@ -72,7 +83,8 @@ class StagingTestCase(unittest.TestCase):
     def install(self, channel: Channel, layout: Layout) -> InstalledTree:
         """Install one package into a fresh staging folder and return it as a tree."""
         staging = self.folder / f'{channel.name}-{layout.name}'
-        request = InstallRequest(channel, layout, self.program, staging, self.mount_helper)
+        request = InstallRequest(channel, layout, self.program, staging, self.mount_helper,
+                                 self.admin_delete, self.install_update)
         package_data.install(request, self.crates)
         root = staging / 'app' if layout is Layout.FLATPAK else staging
         return InstalledTree(root, channel, layout, METAINFO_VERSIONS[channel])
@@ -90,6 +102,10 @@ class InstalledPathsTests(unittest.TestCase):
                 self.assertEqual(paths.command, PurePosixPath(case.command))
                 expected_helper = case.mount_helper and PurePosixPath(case.mount_helper)
                 self.assertEqual(paths.mount_helper, expected_helper)
+                expected_delete = case.admin_delete and PurePosixPath(case.admin_delete)
+                self.assertEqual(paths.admin_delete, expected_delete)
+                expected_update = case.install_update and PurePosixPath(case.install_update)
+                self.assertEqual(paths.install_update, expected_update)
 
     def test_the_debian_program_is_where_the_updater_recognises_the_package(self) -> None:
         # Installation::detect in ox-core's update allows in-app updates only
@@ -143,10 +159,156 @@ class InstallTests(StagingTestCase):
                 self.assertIn('No Python module or script is installed', report.passed)
 
     def test_the_stable_host_packages_need_the_mount_helper(self) -> None:
-        request = InstallRequest(Channel.STABLE, Layout.FHS, self.program, self.folder / 'stage')
+        request = InstallRequest(Channel.STABLE, Layout.FHS, self.program, self.folder / 'stage',
+                                 admin_delete=self.admin_delete)
 
         with self.assertRaisesRegex(RuntimeError, 'openxplorer-mount-share'):
             package_data.install(request, self.crates)
+
+    def test_the_host_packages_need_the_permanent_delete_helper(self) -> None:
+        request = InstallRequest(Channel.PREVIEW, Layout.FHS, self.program, self.folder / 'stage')
+
+        with self.assertRaisesRegex(RuntimeError, 'openxplorer-admin-delete'):
+            package_data.install(request, self.crates)
+
+    def test_each_channel_installs_its_own_helper_under_its_own_polkit_action(self) -> None:
+        """Nothing is shared between the channels: a prompt answered for one
+        of them never lets the other's helper run."""
+        actions = set()
+        helpers = set()
+        for channel in (Channel.STABLE, Channel.PREVIEW):
+            for layout in (Layout.DEBIAN, Layout.FHS):
+                with self.subTest(channel=channel.name, layout=layout.name):
+                    tree = self.install(channel, layout)
+                    report = Report()
+
+                    verify_layout.check_admin_delete(report, tree)
+
+                    self.assertIn("The polkit action is the channel's own", report.passed)
+                    self.assertIn('The polkit action runs exactly the installed helper',
+                                  report.passed)
+                    self.assertIn('The polkit action asks an administrator every session',
+                                  report.passed)
+                    actions.add(package_data.admin_delete_action(channel))
+                    helpers.add(str(tree.paths.admin_delete))
+        self.assertEqual(len(actions), 2)
+        self.assertEqual(len(helpers), 4)
+
+    # parity: UPD-003
+    def test_only_the_stable_debian_package_installs_the_update_helper(self) -> None:
+        """Only that package updates itself (Installation::detect), so no
+        other package carries a helper or a rule that skips the password."""
+        for case in LAYOUT_CASES:
+            with self.subTest(channel=case.channel.name, layout=case.layout.name):
+                tree = self.install(case.channel, case.layout)
+                installed = [path.name for path in tree.root.rglob('*install-update*')]
+
+                if case.channel is Channel.STABLE and case.layout is Layout.DEBIAN:
+                    self.assertEqual(sorted(installed), [
+                        'install-update.rules',
+                        'io.winspace.Development.install-update.policy',
+                        'openxplorer-install-update'])
+                else:
+                    self.assertEqual(installed, [])
+                    self.assertIsNone(tree.paths.install_update_rule_template)
+
+    # parity: UPD-003
+    def test_no_package_installs_an_active_rule_that_skips_the_password(self) -> None:
+        """No package's payload puts a rule where polkit reads rules. The
+        stable Debian package ships the rule as a template outside polkit's
+        folders; its postinst copies it to /etc/polkit-1/rules.d, so that
+        the setting "Install updates without asking for a password", on by
+        default, can delete the copy."""
+        for case in LAYOUT_CASES:
+            with self.subTest(channel=case.channel.name, layout=case.layout.name):
+                tree = self.install(case.channel, case.layout)
+                active = [path for folder in package_data.POLKIT_RULES_FOLDERS
+                          for path in (tree.root / folder.relative_to('/')).rglob('*')]
+
+                self.assertEqual(active, [])
+
+    # parity: UPD-003
+    def test_the_stable_debian_package_ships_the_rule_as_a_template(self) -> None:
+        tree = self.install(Channel.STABLE, Layout.DEBIAN)
+        paths = tree.paths
+
+        self.assertEqual(paths.install_update_rule_template,
+                         PurePosixPath('/usr/share/openxplorer/install-update.rules'))
+        template = tree.path_of(paths.install_update_rule_template)
+        action = package_data.install_update_action(Channel.STABLE)
+        self.assertEqual(template.read_text(encoding='utf-8'), package_data.build_rules_file(action))
+        self.assertNotIn('@ACTION_ID@', template.read_text(encoding='utf-8'))
+        self.assertEqual(template.stat().st_mode & 0o777, package_data.DATA_MODE)
+        for path in (paths.install_update, paths.install_update_policy):
+            self.assertTrue(tree.path_of(path).is_file(), path)
+        self.assertEqual(package_data.PASSWORDLESS_RULE,
+                         PurePosixPath('/etc/polkit-1/rules.d/'
+                                       '60-io.winspace.Development.install-update.rules'))
+
+    # parity: UPD-003
+    def test_the_update_helper_runs_under_its_own_action_and_rule(self) -> None:
+        tree = self.install(Channel.STABLE, Layout.DEBIAN)
+        report = Report()
+
+        verify_layout.check_install_update(report, tree)
+        verify_layout.check_promised_files(report, tree)
+
+        for check in ("The update action is the channel's own",
+                      'The update action runs exactly the installed helper',
+                      'The update action asks an administrator by default',
+                      'The update rule covers only the update action',
+                      'The update rule needs a local, active session',
+                      'The update rule lets only administrators through',
+                      'The package ships no rule where polkit reads rules',
+                      'Every promised file is installed'):
+            self.assertIn(check, report.passed)
+        policy = tree.path_of(tree.paths.install_update_policy).read_text(encoding='utf-8')
+        self.assertIn('/opt/openxplorer/libexec/openxplorer-install-update', policy)
+        self.assertNotEqual(package_data.install_update_action(Channel.STABLE),
+                            package_data.admin_delete_action(Channel.STABLE))
+        self.assertEqual(tree.path_of(tree.paths.install_update_rule_template).stat().st_mode & 0o777,
+                         package_data.DATA_MODE)
+
+    # parity: UPD-003
+    def test_a_rule_that_lets_more_through_fails_verification(self) -> None:
+        """The verifier refuses a rule for any action, for a remote or
+        inactive session, or for anyone who is not an administrator."""
+        action = package_data.install_update_action(Channel.STABLE)
+        loosened = (
+            ('if (action.id !== "' + action + '") {\n        return polkit.Result.NOT_HANDLED;\n    }\n',
+             ''),
+            ('    if (!subject.local || !subject.active) {\n'
+             '        return polkit.Result.NOT_HANDLED;\n    }\n', ''),
+            ('subject.isInGroup("wheel")', 'subject.isInGroup("users")'),
+            ('    return polkit.Result.NOT_HANDLED;\n});', '    return polkit.Result.YES;\n});'),
+        )
+        tree = self.install(Channel.STABLE, Layout.DEBIAN)
+        rules = tree.path_of(tree.paths.install_update_rule_template)
+        original = rules.read_text(encoding='utf-8')
+        verify_layout.check_install_update(Report(), tree)
+        for old, new in loosened:
+            with self.subTest(old=old[:40]):
+                self.assertIn(old, original)
+                rules.write_text(original.replace(old, new), encoding='utf-8')
+
+                with self.assertRaises(VerificationError):
+                    verify_layout.check_install_update(Report(), tree)
+
+    def test_the_stable_debian_package_needs_the_update_helper(self) -> None:
+        request = InstallRequest(Channel.STABLE, Layout.DEBIAN, self.program, self.folder / 'stage',
+                                 self.mount_helper, self.admin_delete)
+
+        with self.assertRaisesRegex(RuntimeError, 'openxplorer-install-update'):
+            package_data.install(request, self.crates)
+
+    def test_a_flatpak_installs_no_privileged_helper(self) -> None:
+        """A Flatpak has no host pkexec to start one with, so it ships
+        neither the helper nor a polkit action."""
+        tree = self.install(Channel.PREVIEW, Layout.FLATPAK)
+
+        self.assertIsNone(tree.paths.admin_delete)
+        self.assertIsNone(tree.paths.admin_delete_policy)
+        self.assertEqual(list(tree.root.rglob('*polkit*')), [])
 
     def test_files_get_program_and_data_modes(self) -> None:
         tree = self.install(Channel.PREVIEW, Layout.FHS)
@@ -195,7 +357,7 @@ class VerifierTests(StagingTestCase):
     # parity: UPD-020
     def test_a_metainfo_without_the_package_version_is_refused(self) -> None:
         tree = self.install(Channel.STABLE, Layout.DEBIAN)
-        newer = InstalledTree(tree.root, tree.channel, tree.layout, '2.0.2')
+        newer = InstalledTree(tree.root, tree.channel, tree.layout, '99.0.0')
 
         with self.assertRaisesRegex(VerificationError, 'newest release'):
             verify_layout.check_metainfo(Report(), newer)
@@ -217,6 +379,25 @@ class VerifierTests(StagingTestCase):
         tree = self.install(Channel.STABLE, Layout.FLATPAK)
         self.assertIsNone(package_data.portal_file_path(tree.paths, Channel.STABLE.app_id))
         self.assertFalse(tree.path_of(PurePosixPath('/app/share/xdg-desktop-portal')).exists())
+
+    # parity: INT-032
+    def test_host_packages_install_the_file_dialogs_generator(self) -> None:
+        """Each host package installs its own generator, executable, where
+        the systemd user manager runs it at login; removing the package
+        removes it. The Flatpak installs none."""
+        for channel, layout in ((Channel.STABLE, Layout.DEBIAN), (Channel.PREVIEW, Layout.DEBIAN),
+                                (Channel.STABLE, Layout.FHS)):
+            with self.subTest(channel=channel.name, layout=layout.name):
+                tree = self.install(channel, layout)
+                installed = package_data.file_dialogs_generator_path(tree.paths, channel)
+                self.assertEqual(installed.parent,
+                                 PurePosixPath('/usr/lib/systemd/user-environment-generators'))
+                self.assertIn(channel.package, installed.name)
+                generator = tree.path_of(installed)
+                self.assertTrue(generator.stat().st_mode & 0o111)
+                self.assertIn('GTK_USE_PORTAL=1', generator.read_text(encoding='utf-8'))
+        flatpak = self.install(Channel.STABLE, Layout.FLATPAK)
+        self.assertIsNone(package_data.file_dialogs_generator_path(flatpak.paths, Channel.STABLE))
 
     # parity: INT-032
     def test_a_portal_file_that_volunteers_is_refused(self) -> None:
@@ -248,7 +429,8 @@ class VerifierTests(StagingTestCase):
     def test_the_desktop_validators_accept_both_channels(self) -> None:
         for channel in Channel:
             with self.subTest(channel=channel.name):
-                tree = self.install(channel, Layout.FHS)
+                layout = Layout.FLATPAK if channel is Channel.FLATHUB else Layout.FHS
+                tree = self.install(channel, layout)
                 report = Report()
 
                 verify_layout.check_with_desktop_validators(report, tree)
@@ -264,7 +446,7 @@ class ContentRatingTests(unittest.TestCase):
         # names "checking for the latest application version" social-info mild.
         for channel in Channel:
             with self.subTest(channel=channel.name):
-                metainfo = package_data.PACKAGING_DATA / f'{channel.app_id}.metainfo.xml'
+                metainfo = package_data.PACKAGING_DATA / f'{channel.data_app_id}.metainfo.xml'
                 rating = ElementTree.parse(metainfo).getroot().find('content_rating')
 
                 self.assertIsNotNone(rating)

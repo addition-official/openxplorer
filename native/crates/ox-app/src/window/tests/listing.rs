@@ -17,10 +17,8 @@ use crate::test_support::harness::{
 };
 use crate::window::folder_pane::{FolderView, PanePage};
 use crate::window::listing_state::ListingState;
-use crate::window::loading_line::APPEARANCE_DELAY;
 use crate::window::session::{Direction, TabPlacement};
-
-use super::geometry::bounds;
+use crate::window::slow_delay::APPEARANCE_DELAY;
 
 /// A folder long enough to scroll in a 810-pixel window.
 const LONG_FOLDER: usize = 300;
@@ -189,7 +187,8 @@ fn a_change_on_disk_is_listed_and_keeps_the_scroll_position() {
 #[gtk::test]
 fn navigating_starts_at_the_top_and_back_returns_to_where_the_view_was() {
     let fixture = Fixture::with_files(LONG_FOLDER);
-    let other = Fixture::with_files(LONG_FOLDER);
+    // Long enough to scroll too, so a carried-over position would show.
+    let other = Fixture::with_files(100);
     let test = TestWindow::open(&fixture.uri());
     let scrolled = scroll_to_the_end(&test);
     let pane = test.window.folder_pane();
@@ -308,7 +307,18 @@ fn a_missing_folder_says_it_is_unavailable_and_offers_try_again() {
     test.activate("refresh", None);
     test.wait_for_listing("the retried listing");
     assert_eq!(test.window.load_error(), None);
-    assert_eq!(pane.empty_page().title(), "This folder is empty");
+    assert_eq!(
+        pane.page(),
+        Some(PanePage::Listing),
+        "an empty folder keeps its list"
+    );
+    assert!(pane.shows_empty_note());
+}
+
+/// Whether the app's settings hold `shown` for hidden files, which every
+/// window takes up after each save.
+fn holds_hidden(test: &TestWindow, shown: bool) -> bool {
+    test.context.settings_data().preferences.show_hidden == shown
 }
 
 /// parity: SRCH-003, VIEW-023
@@ -318,7 +328,13 @@ fn the_filter_and_hidden_files_change_what_is_listed_until_the_folder_changes() 
     let test = TestWindow::open(&fixture.uri());
     test.activate("hidden", None);
     assert!(test.names().contains(&".private".to_owned()));
+    // Every finished save has the windows take up the saved preferences,
+    // so the first toggle's save, finishing after the second toggle, would
+    // show hidden files again for a moment. Once each choice is held, no
+    // earlier save is left to finish.
+    wait_until("hidden files to be held", || holds_hidden(&test, true));
     test.activate("hidden", None);
+    wait_until("hidden files to be held off", || holds_hidden(&test, false));
     let search = test.window.search_box().entry();
     search.set_text("notes 10");
     wait_until("the name filter", || test.names() == ["Notes 10.txt"]);
@@ -375,9 +391,9 @@ fn only_the_visible_view_holds_the_model() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let pane = test.window.folder_pane();
-    assert!(pane.details().column_view().model().is_some());
+    assert!(pane.details().shows_items());
     assert!(
-        pane.icon_view().grid().model().is_none(),
+        !pane.icon_view().shows_items(),
         "the hidden icon view builds no tiles"
     );
     test.activate("view", Some("large"));
@@ -386,58 +402,25 @@ fn only_the_visible_view_holds_the_model() {
         FolderView::Icons(crate::folder_view::grid::IconSize::LARGE)
     );
     assert!(
-        pane.details().column_view().model().is_none(),
+        !pane.details().shows_items(),
         "the hidden details view builds no rows"
     );
-    assert!(pane.icon_view().grid().model().is_some());
+    assert!(pane.icon_view().shows_items());
     assert!(
         pane.icon_view().grid().max_columns() < 64,
         "the tile budget follows the width"
     );
     test.activate("view", Some("details"));
-    assert!(pane.details().column_view().model().is_some());
+    assert!(pane.details().shows_items());
     assert!(
-        pane.icon_view().grid().model().is_none(),
+        !pane.icon_view().shows_items(),
         "switching back detaches the icon view"
     );
 }
 
-/// The loading line lies over the top of the folder pane, as the web's
-/// absolutely positioned `.loading-line`, so showing it never moves the
-/// items.
-///
-/// parity: VIEW-047
-#[gtk::test]
-fn the_loading_line_lies_over_the_pane_without_moving_the_items() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    wait_for_frames(&test.window, 2);
-    let pane = test.window.folder_pane();
-    let items_before = bounds(&test, &pane.view_widget());
-    let line = pane.loading_line();
-    // A reload that the folder watch starts may hide the line again, so
-    // it is shown until it has been laid out.
-    wait_until("the loading line to be laid out", || {
-        line.set_visible(true);
-        line.height() > 0
-    });
-    let line_place = bounds(&test, line);
-    let pane_place = bounds(&test, pane);
-    assert_eq!(
-        (line_place.y, line_place.height),
-        (pane_place.y, 2),
-        "2 pixels over the pane's top"
-    );
-    assert_eq!(
-        bounds(&test, &pane.view_widget()),
-        items_before,
-        "the items stay put"
-    );
-}
-
 /// Checks, until the active tab's listing ends, that the pane never says
-/// "Loading": a listing keeps the page `listing_page`, and the line and
-/// the status bar's "Loading…" wait for a slow listing.
+/// "Loading": a listing keeps the page `listing_page`, and "Working on
+/// it..." and the status bar's "Loading…" wait for a slow listing.
 fn assert_no_loading_state(test: &TestWindow, what: &str, listing_page: PanePage) {
     let pane = test.window.folder_pane();
     let started = Instant::now();
@@ -450,9 +433,10 @@ fn assert_no_loading_state(test: &TestWindow, what: &str, listing_page: PanePage
                 !count.contains("Loading"),
                 "the status bar said {count:?} for {what}"
             );
-            assert!(
-                !pane.loading_line().is_visible(),
-                "a fast listing showed the line"
+            assert_ne!(
+                pane.shown_note_text().as_deref(),
+                Some("Working on it..."),
+                "a fast listing said it was working"
             );
         }
         if !test.window.is_loading() {
@@ -465,9 +449,10 @@ fn assert_no_loading_state(test: &TestWindow, what: &str, listing_page: PanePage
 }
 
 /// Moving between folders and landing pages never says "Loading": a fast
-/// listing keeps the blank list with no page swap, no loading line and no
-/// "Loading…" in the status bar, and listing an empty folder again keeps
-/// its page (see `loading_line.rs`), as Windows Explorer and Dolphin do.
+/// listing keeps the blank list with no page swap, no "Working on it..."
+/// and no "Loading…" in the status bar, and listing an empty folder again
+/// keeps its note (see `slow_delay.rs`), as Windows Explorer and Dolphin
+/// do.
 ///
 /// parity: VIEW-047
 #[gtk::test]
@@ -492,16 +477,18 @@ fn switching_pages_never_flashes_a_loading_state() {
     }
     test.window.navigate(&empty.uri()).expect("a folder");
     test.wait_for_listing("the empty folder");
-    assert_eq!(pane.page(), Some(PanePage::Empty));
-    assert_eq!(pane.empty_page().title(), "This folder is empty");
     assert_eq!(
-        pane.empty_page().message(),
-        "Create a folder or paste files here."
+        pane.page(),
+        Some(PanePage::Listing),
+        "an empty folder keeps its list"
     );
+    assert!(pane.shows_empty_note());
     test.window.refresh();
     assert!(test.window.is_loading(), "F5 lists the folder again");
-    assert_no_loading_state(&test, "F5 in the empty folder", PanePage::Empty);
-    assert_eq!(pane.page(), Some(PanePage::Empty));
+    assert!(pane.shows_empty_note(), "the note stays while it is listed again");
+    assert_no_loading_state(&test, "F5 in the empty folder", PanePage::Listing);
+    assert_eq!(pane.page(), Some(PanePage::Listing));
+    assert!(pane.shows_empty_note());
 }
 
 /// A tab whose reload is still running shows its own rows when it comes
@@ -513,7 +500,8 @@ fn a_reloading_tab_shows_its_rows_after_an_empty_tab() {
     let fixture = Fixture::standard();
     let empty = Fixture::empty();
     let test = TestWindow::open(&fixture.uri());
-    let pane = test.window.folder_pane();
+    // The pane on screen: each tab keeps its own (pane_pool.rs).
+    let pane = || test.window.folder_pane();
     let rows_tab = test.active_tab().expect("one tab");
     test.window
         .open_tab(&empty.uri(), TabPlacement::Background)
@@ -540,23 +528,24 @@ fn a_reloading_tab_shows_its_rows_after_an_empty_tab() {
 
     test.activate_tab(empty_tab);
     test.wait_for_listing("the empty folder");
-    let empty_page = pane.page();
+    let empty_note = pane().shows_empty_note();
     test.activate_tab(rows_tab);
 
-    assert_eq!(empty_page, Some(PanePage::Empty));
-    assert_eq!(pane.page(), Some(PanePage::Listing));
+    assert!(empty_note, "the empty tab says it is empty");
+    assert_eq!(pane().page(), Some(PanePage::Listing));
+    assert!(!pane().shows_empty_note(), "the tab with rows does not");
     assert_eq!(test.names(), STANDARD_NAMES);
 }
 
-/// A listing that runs past the delay shows the loading line, and the
-/// status bar says "Loading…" while it shows.
+/// A listing that runs past the delay says "Loading…" in the status bar
+/// until it ends; the address bar shows its progress all along, and
+/// nothing runs over the items (VIEW-068).
 ///
 /// parity: VIEW-047, VIEW-050
 #[gtk::test]
-fn a_slow_listing_shows_the_line_and_says_loading() {
+fn a_slow_listing_says_loading() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let pane = test.window.folder_pane();
     // A listing that never ends: the tab stays in its listing state.
     set_active_listing(
         &test,
@@ -565,19 +554,21 @@ fn a_slow_listing_shows_the_line_and_says_loading() {
             reload_pending: false,
         },
     );
-    test.window.update_content();
+    // The delay counts from inside the update.
     let started = Instant::now();
-    wait_until("the loading line", || pane.loading_line().is_visible());
+    test.window.update_content();
+    assert!(test.window.address_bar().has_css_class("loading"));
+    wait_until("Loading…", || {
+        test.window.status_bar().texts().0.ends_with(" · Loading…")
+    });
     assert!(
         started.elapsed() >= APPEARANCE_DELAY,
-        "the line waited for the delay"
+        "Loading… waited for the delay"
     );
-    let (count, _) = test.window.status_bar().texts();
-    assert!(count.ends_with(" · Loading…"), "the status bar said {count:?}");
 
     set_active_listing(&test, ListingState::Listed);
     test.window.update_content();
-    wait_until("the line to go", || !pane.loading_line().is_visible());
+    assert!(!test.window.address_bar().has_css_class("loading"));
     let (count, _) = test.window.status_bar().texts();
     assert!(!count.contains("Loading"), "the status bar said {count:?}");
 }
@@ -586,4 +577,92 @@ fn a_slow_listing_shows_the_line_and_says_loading() {
 fn set_active_listing(test: &TestWindow, state: ListingState) {
     let mut session = test.window.imp().session.borrow_mut();
     session.active_mut().expect("an active tab").listing_state = state;
+}
+
+/// A folder on this computer that may not be read keeps the tab where it
+/// was, as Windows 11 does: "Location is not available" says "<path> is
+/// not accessible. Access is denied." in a message box with one OK and
+/// nothing under Details, and the folder is not in the history. Tests run as a normal
+/// user: root reads the folder anyway.
+///
+/// parity: VIEW-047
+#[gtk::test]
+fn a_folder_that_may_not_be_read_keeps_the_tab_where_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Gives the folder its permissions back, also when the test fails, so
+    /// the fixture can be removed.
+    struct Unlock(std::path::PathBuf);
+    impl Drop for Unlock {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Private")).expect("a folder");
+    let _unlock = Unlock(fixture.path("Private"));
+    fs::set_permissions(fixture.path("Private"), fs::Permissions::from_mode(0o000)).expect("mode");
+    if fs::read_dir(fixture.path("Private")).is_ok() {
+        return; // Running as root, which reads anything.
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the fixture");
+
+    test.window
+        .navigate(&fixture.uri_of("Private"))
+        .expect("a folder");
+
+    let dialog = super::file_ops_support::open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Location is not available");
+    assert!(
+        dialog
+            .message_text()
+            .ends_with("Private is not accessible.\n\nAccess is denied."),
+        "{}",
+        dialog.message_text()
+    );
+    assert!(
+        descendants::<gtk::Expander>(&dialog).is_empty(),
+        "no Details: the message is the system's error already"
+    );
+    assert!(
+        dialog.has_css_class("message-box"),
+        "Windows' message box, with its icon"
+    );
+    assert_eq!(dialog.button_labels(), ["OK"]);
+    dialog.press("OK");
+    super::file_ops_support::wait_for_no_dialog(&test);
+    assert_eq!(test.window.current_uri(), Some(fixture.uri()));
+    wait_until("the folder's items", || {
+        test.names().iter().any(|name| name == "Notes 2.txt")
+    });
+    let session = test.window.imp().session.borrow();
+    let tab = session.active().expect("a tab");
+    assert!(!tab.history.can_go_forward(), "the folder is not in the history");
+    assert!(tab.error.is_none(), "no unavailable page");
+}
+
+/// A folder with no hidden items lists without a filter, also after a
+/// folder with hidden items was shown in the same tab, so looking its items
+/// up costs no search of GTK's filter bitset.
+///
+/// parity: PERF-004
+#[gtk::test]
+fn a_folder_without_hidden_items_is_shown_unfiltered() {
+    let with_hidden = Fixture::standard();
+    let without = Fixture::with_files(3);
+    let test = TestWindow::open(&with_hidden.uri());
+    let model = test.window.folder_model();
+    assert!(model.is_filtering(), "the hidden .private file is left out");
+    assert_eq!(test.names(), STANDARD_NAMES);
+
+    test.window.navigate(&without.uri()).expect("a listed folder");
+    test.wait_for_listing("the folder of 3 files");
+    assert_eq!(model.n_items(), 3);
+    assert!(!model.is_filtering());
+
+    test.activate("back", None);
+    test.wait_for_listing("the folder with a hidden file");
+    assert_eq!(test.names(), STANDARD_NAMES);
 }

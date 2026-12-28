@@ -4,8 +4,9 @@
 //! Matches the filter in `filtered()` in `v2.0.0:desktop/ui/app.js`: hidden items
 //! only with "Show hidden files", and every whitespace-separated search term
 //! must occur somewhere in the name, ignoring case. A term with the
-//! wildcards `*`, `?` or `[ ]` must match the whole name instead, as in
-//! Dolphin's filter bar (SRCH-004, [`NamePattern`]). While searching,
+//! wildcards `*`, `?` or `[ ]` is a pattern, as in Dolphin's filter bar,
+//! found within the name as a plain term is, as in Windows 11 File
+//! Explorer (SRCH-004, [`NamePattern`]). While searching,
 //! the search options narrow the items by kind and date too (SRCH-037,
 //! [`SearchFacets`]). In a window that is choosing files for another
 //! application, the dialog's type list narrows the files as well, and a
@@ -13,33 +14,8 @@
 
 use gtk::glib;
 use ox_core::entry::Entry;
-use ox_core::integration::FileFilter;
+pub(crate) use ox_core::integration::ChooserListing;
 use ox_core::search::{FacetMatcher, NamePattern, SearchFacets};
-
-/// Which items a file dialog lists (INT-032). Folders always pass, so the
-/// user can still move between them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ChooserListing {
-    /// Only folders are listed: a folder dialog, or saving several files.
-    pub(crate) folders_only: bool,
-    /// The type chosen in the dialog's list, if any.
-    pub(crate) filter: Option<FileFilter>,
-}
-
-impl ChooserListing {
-    /// Whether `entry` is listed.
-    pub(crate) fn passes(&self, entry: &Entry) -> bool {
-        if entry.is_dir {
-            return true;
-        }
-        if self.folders_only {
-            return false;
-        }
-        self.filter
-            .as_ref()
-            .is_none_or(|filter| filter.matches(&entry.name, entry.content_type.as_deref()))
-    }
-}
 
 /// Whether GIO marks an item hidden (a dot file, or one named in its
 /// folder's `.hidden` file).
@@ -59,6 +35,8 @@ pub(crate) struct FilterState {
     show_hidden: bool,
     /// The search options as chosen.
     facets: SearchFacets,
+    /// The search options typed into the box (SRCH-044).
+    typed: SearchFacets,
     /// `facets` with their date range worked out when they were chosen.
     facet_matcher: FacetMatcher,
     /// The file dialog's narrowing, in a window choosing files.
@@ -86,12 +64,14 @@ impl FilterState {
         changed
     }
 
-    /// Sets the search options; returns true when they changed. Date
-    /// ranges are counted from the local time now.
-    pub(crate) fn set_facets(&mut self, facets: SearchFacets) -> bool {
-        let changed = facets != self.facets;
+    /// Sets the search options chosen and typed, which narrow together;
+    /// returns true when they changed. Date ranges are counted from the
+    /// local time now.
+    pub(crate) fn set_facets(&mut self, facets: SearchFacets, typed: SearchFacets) -> bool {
+        let changed = (facets, typed) != (self.facets, self.typed);
         self.facets = facets;
-        self.facet_matcher = facets.matcher(&now());
+        self.typed = typed;
+        self.facet_matcher = facets.matcher_with(&typed, &now());
         changed
     }
 
@@ -112,10 +92,24 @@ impl FilterState {
         self.chooser.passes(entry)
     }
 
+    /// Whether the file dialog, if any, narrows nothing.
+    pub(crate) fn passes_every_entry(&self) -> bool {
+        self.chooser == ChooserListing::default()
+    }
+
     /// True when a search is active.
     #[cfg(test)]
     pub(crate) fn is_searching(&self) -> bool {
         !self.pattern.is_empty()
+    }
+
+    /// Whether anything but hidden files leaves items out: a search, the
+    /// search options or a file dialog's narrowing.
+    pub(crate) fn narrows(&self) -> bool {
+        !self.pattern.is_empty()
+            || self.facets != SearchFacets::default()
+            || self.typed != SearchFacets::default()
+            || self.chooser != ChooserListing::default()
     }
 
     /// True when an item of `visibility` is listed at all, searched or
@@ -140,7 +134,7 @@ fn now() -> glib::DateTime {
 
 #[cfg(test)]
 mod tests {
-    use ox_core::integration::FilterPattern;
+    use ox_core::integration::{FileFilter, FilterPattern};
 
     use super::*;
 
@@ -183,6 +177,50 @@ mod tests {
         assert!(filter.passes_chooser(&entry("Pictures", true, None)));
     }
 
+    /// Under Chromium's All Files (`*.*`) a file without a dot in its
+    /// name is listed, in the folder as among search results, which ask
+    /// the same question.
+    ///
+    /// parity: INT-032
+    #[test]
+    fn all_files_lists_a_file_without_a_dot() {
+        let all_files = ChooserListing {
+            folders_only: false,
+            filter: Some(FileFilter {
+                name: "All Files".to_owned(),
+                patterns: vec![FilterPattern::Glob("*.*".to_owned())],
+            }),
+        };
+        for name in ["start-server", "notes", "report.txt"] {
+            assert!(all_files.passes(&entry(name, false, None)), "{name}");
+            let typed = entry(name, false, Some("application/x-shellscript"));
+            assert!(all_files.passes(&typed), "{name}");
+        }
+        assert!(all_files.passes(&entry("Plans", true, None)));
+    }
+
+    /// A mounted share can report STEP data as plain text, while a
+    /// metadata-only walk or an index has just the name.
+    ///
+    /// parity: INT-032
+    #[test]
+    fn step_files_match_the_model_filter_even_when_listed_as_text() {
+        let listing = |mime: &str| ChooserListing {
+            folders_only: false,
+            filter: Some(FileFilter {
+                name: mime.to_owned(),
+                patterns: vec![FilterPattern::MimeType(mime.to_owned())],
+            }),
+        };
+        let models = listing("model/step");
+        let part = entry("Part.STEP", false, Some("text/plain"));
+        assert!(models.passes(&part));
+        assert!(listing("text/plain").passes(&part));
+        assert!(models.passes(&entry("Part.stp", false, Some("application/octet-stream"))));
+        assert!(!models.passes(&entry("Part.step.bak", false, Some("text/plain"))));
+        assert!(!models.passes(&entry("Part.step", false, Some("image/png"))));
+    }
+
     /// A filter searching for `query` with hidden files not shown.
     fn searching(query: &str) -> FilterState {
         let mut filter = FilterState::default();
@@ -200,11 +238,13 @@ mod tests {
 
     /// parity: SRCH-004
     #[test]
-    fn a_wildcard_term_filters_by_the_whole_name() {
+    fn a_wildcard_term_is_found_within_the_name() {
         let filter = searching("*.TXT notes");
         assert!(filter.accepts("notes 10.txt", Visibility::Visible));
-        assert!(!filter.accepts("notes 10.txt.bak", Visibility::Visible));
+        assert!(filter.accepts("notes 10.txt.bak", Visibility::Visible));
+        assert!(!filter.accepts("notes 10.md", Visibility::Visible));
         assert!(!filter.accepts("résumé.txt", Visibility::Visible));
+        assert!(searching("a?b").accepts("a1b.txt", Visibility::Visible));
     }
 
     /// parity: SRCH-003, VIEW-023

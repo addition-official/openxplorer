@@ -17,6 +17,8 @@ use crate::folder_view::watch::Watch;
 use crate::history::{History, HistoryViews};
 
 use super::listing_state::{ListingEnd, ListingState};
+use super::slow_delay::BusyClock;
+use super::slow_location::Opening;
 
 mod split;
 
@@ -92,6 +94,22 @@ impl Direction {
     }
 }
 
+/// Which listing of a tab puts the keyboard on its folder's first item:
+/// the request is tied to the listing of the navigation that asked, so a
+/// landing page, which lists nothing, a refused address or a navigation
+/// that superseded it never leaves it for a later folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum FirstItemFocus {
+    /// None.
+    #[default]
+    None,
+    /// The next listing to start: the tab has not started listing the
+    /// folder yet, as a tab waiting to mount a share has not.
+    NextListing,
+    /// The listing of this generation ([`Tab::begin_load`]).
+    Listing(u64),
+}
+
 /// One tab: its history, its items and the state of its listing.
 #[derive(Debug)]
 #[expect(
@@ -123,9 +141,17 @@ pub(super) struct Tab {
     /// The next listing scrolls to the first selected item, as a
     /// `FileManager1` `ShowItems` request asks.
     pub reveals_selection: bool,
+    /// What the user selects before that listing ends replaces the
+    /// selection it was to show: a rename in place ends while the click
+    /// that ended it may still be choosing another item (OPS-010).
+    pub yields_to_new_selection: bool,
     /// The next listing starts renaming the selected item in place: Tab
     /// moved on from a rename (OPS-012).
     pub renames_selection: bool,
+    /// Which listing puts the keyboard on its folder's first item without
+    /// selecting it: another application opened the folder, or it was
+    /// typed into the address bar (SEL-020).
+    pub first_item_focus: FirstItemFocus,
     /// The vertical scroll position, restored when the tab is shown again.
     pub scroll: f64,
     /// The URI of the item with keyboard focus, which gets it back when
@@ -141,18 +167,40 @@ pub(super) struct Tab {
     pub listing: Option<Listing>,
     /// The folder watch, kept while the tab shows the same folder.
     pub watch: Option<Watch>,
+    /// Gallery's watch of the photo folders' whole trees, kept while the
+    /// tab shows Gallery (HOME-021).
+    pub gallery_watch: Option<crate::folder_view::gallery::GalleryWatch>,
     /// An item to scroll into view once the folder is listed, as "Open
     /// file location" asks.
     pub revealed_item: Option<String>,
     /// Its network folder changed while it was in the background: it is
     /// listed again when next shown (TAB-056).
     pub changed_while_hidden: bool,
+    /// The tab was opened for Settings (Ctrl+,, the gear), with the folder
+    /// shown before behind it for Back, and has shown nothing but
+    /// Settings since: a saved session leaves it out, so that folder does
+    /// not come back twice. Cleared once the tab is taken to a folder.
+    pub opened_for_settings: bool,
+    /// Its listings do not mount an unmounted share: another application
+    /// asked to show the location (`FileManager1`), so the tab says it is
+    /// not mounted until the user asks to connect with Try again (or F5),
+    /// or takes the tab elsewhere (NET-004). Refreshes the folder watch
+    /// starts do not count.
+    pub waits_to_mount: bool,
     /// An item of this tab is being opened; a second one waits for it
     /// (`tab.opening` in `openEntry`).
     pub is_activating: bool,
+    /// A location the tab is going to, looked up or mounted before the
+    /// tab moves there (see [`super::slow_location`]).
+    pub opening: Option<Opening>,
+    /// Since when the tab has been opening or listing its location, which
+    /// decides when it says it is working (VIEW-068).
+    pub busy_clock: BusyClock,
     /// The folder pane that shows this tab: the start pane, or the end
     /// pane of a split tab.
     pub side: PaneSide,
+    /// What Git says of the tab's folder, when it is in a repository.
+    pub git: super::git_status::TabGit,
     /// The other pane of a split tab (VIEW-059), while this pane is the
     /// active one; see [`split`].
     beside: Option<Box<Tab>>,
@@ -171,17 +219,25 @@ impl Tab {
             reloading: false,
             selected: Vec::new(),
             reveals_selection: false,
+            yields_to_new_selection: false,
             renames_selection: false,
+            first_item_focus: FirstItemFocus::default(),
             scroll: 0.0,
             focused: None,
             scroll_after_listing: None,
             expand_after_listing: Vec::new(),
             listing: None,
             watch: None,
+            gallery_watch: None,
             revealed_item: None,
             changed_while_hidden: false,
+            opened_for_settings: false,
+            waits_to_mount: false,
             is_activating: false,
+            opening: None,
+            busy_clock: BusyClock::default(),
             side: PaneSide::Start,
+            git: super::git_status::TabGit::default(),
             beside: None,
         }
     }
@@ -191,14 +247,53 @@ impl Tab {
         self.history.current()
     }
 
+    /// Whether the tab is opening or listing a location.
+    pub(super) fn is_busy(&self) -> bool {
+        self.opening.is_some() || self.listing_state.is_listing()
+    }
+
+    /// Whether the tab's location has taken longer than the delay to
+    /// open and list (see [`BusyClock`]).
+    pub(super) fn is_slow(&self) -> bool {
+        self.busy_clock.is_slow(self.is_busy(), std::time::Instant::now())
+    }
+
     /// Starts a load and returns its generation. The folder watch is kept:
     /// the caller replaces it only when the location changed.
     pub(super) fn begin_load(&mut self) -> u64 {
+        let was_busy = self.is_busy();
+        self.busy_clock.start(was_busy, std::time::Instant::now());
         self.listing = None;
         self.generation = self.generation.wrapping_add(1);
         self.listing_state.begin();
         self.error = None;
+        // A request for the next listing becomes this one's; a request for
+        // an earlier listing ends, as this load supersedes it.
+        self.first_item_focus = match self.first_item_focus {
+            FirstItemFocus::NextListing => FirstItemFocus::Listing(self.generation),
+            FirstItemFocus::None | FirstItemFocus::Listing(_) => FirstItemFocus::None,
+        };
         self.generation
+    }
+
+    /// Asks the listing running now, or else the next one, to put the
+    /// keyboard on the first item it lists ([`FirstItemFocus`]); nothing
+    /// when the tab is listed already, as a landing page is as soon as it
+    /// shows.
+    pub(super) fn focus_first_item_of_listing(&mut self) {
+        self.first_item_focus = match self.listing_state {
+            ListingState::Listing { .. } => FirstItemFocus::Listing(self.generation),
+            ListingState::NotListed => FirstItemFocus::NextListing,
+            ListingState::Listed => FirstItemFocus::None,
+        };
+    }
+
+    /// Whether the listing of `generation`, which just ended, was asked to
+    /// put the keyboard on its first item; the request ends either way.
+    pub(super) fn takes_first_item_focus(&mut self, generation: u64) -> bool {
+        let asked = self.first_item_focus == FirstItemFocus::Listing(generation);
+        self.first_item_focus = FirstItemFocus::None;
+        asked
     }
 
     /// Forgets what belonged to the previous location: the selection and
@@ -314,6 +409,31 @@ impl Session {
         self.tabs.insert(index, tab);
         self.active = Some(id);
         id
+    }
+
+    /// Copies tab `id`, with its history and the view it left in each
+    /// step of it, right after it, and brings the copy to the front, as
+    /// Windows 11 File Explorer's Duplicate tab does; `None` when the tab
+    /// is not open. The copy of a split tab shows its active pane.
+    ///
+    /// # Panics
+    ///
+    /// Only after `u64::MAX` tabs in one window.
+    pub(super) fn duplicate(&mut self, id: TabId) -> Option<TabId> {
+        let index = self.tabs.iter().position(|tab| tab.id == id)?;
+        let original = &self.tabs[index];
+        let (history, left_views) = (original.history.clone(), original.left_views.clone());
+        let opened_for_settings = original.opened_for_settings;
+        let copy = self.next_tab_id();
+        let mut tab = Tab::new(copy, history.current());
+        tab.history = history;
+        tab.left_views = left_views;
+        // The copy of a tab opened for Settings is one too: a saved
+        // session leaves both out.
+        tab.opened_for_settings = opened_for_settings;
+        self.tabs.insert(index + 1, tab);
+        self.active = Some(copy);
+        Some(copy)
     }
 
     /// Moves tab `id` before tab `before`, or to the end when `before` is
@@ -443,14 +563,23 @@ impl Session {
     /// active, or the new last tab (`Math.min(i, tabs.length - 1)` in
     /// app.js, as in Windows Explorer and browsers).
     pub(super) fn remove(&mut self, id: TabId) {
+        let successor = self.successor(id);
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
         self.tabs.remove(index);
         if self.active == Some(id) {
-            let next = self.tabs.get(index).or_else(|| self.tabs.last());
-            self.active = next.map(|tab| tab.id);
+            self.active = successor;
         }
+    }
+
+    /// The tab that comes to the front when tab `id` leaves the strip
+    /// while in front: the tab to its right, or to its left at the end.
+    pub(super) fn successor(&self, id: TabId) -> Option<TabId> {
+        let index = self.tabs.iter().position(|tab| tab.id == id)?;
+        let next = self.tabs.get(index + 1);
+        let next = next.or_else(|| index.checked_sub(1).and_then(|before| self.tabs.get(before)));
+        next.map(|tab| tab.id)
     }
 
     /// The tab next to the active one in `direction`, wrapping around at
@@ -489,16 +618,6 @@ mod tests {
         assert_eq!(session.active_id(), None);
     }
 
-    #[test]
-    fn closing_the_active_tab_chooses_a_neighbor() {
-        let mut session = Session::default();
-        let first = session.add("file:///one", TabPlacement::Foreground);
-        let second = session.add("file:///two", TabPlacement::Foreground);
-        session.remove(second);
-        assert_eq!(session.active_id(), Some(first));
-        assert_eq!(session.adjacent(Direction::Forward), Some(first));
-    }
-
     /// parity: TAB-002
     #[test]
     fn closing_the_active_middle_tab_activates_the_tab_to_its_right() {
@@ -513,6 +632,22 @@ mod tests {
         let (mut session, [_, second, third]) = three_tabs();
         session.remove(third);
         assert_eq!(session.active_id(), Some(second));
+    }
+
+    /// The tab that takes a dragged-out tab's place in front is the one
+    /// closing it would show, and nothing changes until it is shown.
+    ///
+    /// parity: TAB-002, TAB-034
+    #[test]
+    fn a_tab_leaving_the_strip_is_succeeded_by_the_tab_closing_it_would_show() {
+        let (session, [first, second, third]) = three_tabs();
+        assert_eq!(session.successor(first), Some(second));
+        assert_eq!(session.successor(second), Some(third));
+        assert_eq!(session.successor(third), Some(second));
+        assert_eq!(session.active_id(), Some(third));
+        let mut alone = Session::default();
+        let only = alone.add("file:///one", TabPlacement::Foreground);
+        assert_eq!(alone.successor(only), None);
     }
 
     #[test]

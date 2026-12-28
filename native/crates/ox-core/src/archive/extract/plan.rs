@@ -5,15 +5,25 @@
 //! All of these rules are checked before the staging folder exists, so a
 //! refused archive leaves nothing behind:
 //!
-//! - ARC-014: a member path is relative and every segment is a name that
-//!   local disks, SMB shares and Windows can all store.
+//! - ARC-014: a member path is relative and every segment is a plain name.
+//!   A name Windows and SMB shares cannot store (`CON`, `a:b`, a dot or a
+//!   space at its end) is refused only where the destination is not a
+//!   Linux file system, which stores each as it is ([`check_storable`]).
 //! - ARC-015: no two members share a path, and no path is used as both a
 //!   file and a folder or spelled differently in case or Unicode
 //!   normalisation, so a case-insensitive share ends up with exactly the
 //!   archive's contents.
-//! - ARC-016: links, special files, encrypted members, exotic compression
-//!   and folders carrying data are refused.
+//! - ARC-016: special files, encrypted members, exotic compression and
+//!   folders carrying data are refused, and so are links, except a TAR's
+//!   symbolic link whose target is relative and stays inside the
+//!   extracted folder ([`check_link_target`]). A link is a leaf of the
+//!   archive's paths, so no member is ever written through one.
 //! - ARC-017: the [`ExtractionLimits`] against ZIP bombs.
+//!
+//! Copying items out of a ZIP (ARC-026) checks only the members it
+//! copies, with the same rules ([`plan_selected`]): a link or a broken
+//! name elsewhere in the archive does not stop the copy, and one the
+//! archive browser hides inside a copied folder is left out and counted.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -28,12 +38,6 @@ const MAX_NAME_CHARS: usize = 4096;
 /// The longest path segment, in UTF-8 bytes: the limit of Linux file
 /// systems and SMB.
 const MAX_SEGMENT_BYTES: usize = 255;
-/// ARC-014: Windows device names, which Windows and SMB servers refuse or
-/// misinterpret whatever their extension (`NUL.txt` is the device too).
-const RESERVED_DEVICE_NAMES: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
-    "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
 
 /// What an archive holds, as the Extract dialog summarises it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -47,6 +51,13 @@ pub struct ExtractionSummary {
     pub unpacked_bytes: u64,
     /// The members of the archive, folder entries included.
     pub entry_count: usize,
+    /// Members inside the items copied out of the archive that were left
+    /// out because the archive browser hides them: links, special files
+    /// and names that are not safe (ARC-026).
+    pub left_out: usize,
+    /// The symbolic links extracted (a TAR's, ARC-016); an output with
+    /// any is never lifted (ARC-025).
+    pub link_count: usize,
 }
 
 /// Whether a path is a file or a folder.
@@ -56,6 +67,8 @@ pub(super) enum PathKind {
     File,
     /// A folder: a folder entry, or a folder a member path implies.
     Folder,
+    /// A TAR's symbolic link to a place inside the extracted folder.
+    Link,
 }
 
 impl PathKind {
@@ -76,8 +89,10 @@ pub(super) struct PlannedMember {
     pub(super) index: usize,
     /// Its path segments; each is a safe name (ARC-014).
     pub(super) segments: Vec<String>,
-    /// A folder entry or a file.
+    /// A folder entry, a file or a link.
     pub(super) kind: PathKind,
+    /// A link's checked, relative target.
+    pub(super) link_target: Option<String>,
 }
 
 /// An archive that may be extracted: its members in archive order and its
@@ -89,6 +104,8 @@ pub(super) struct ExtractionPlan {
 }
 
 /// Checks every member of an archive and summarises it (`plan`).
+/// `links` holds the targets of a TAR's symbolic links by member index;
+/// any other link or special file is refused.
 ///
 /// # Errors
 ///
@@ -96,6 +113,7 @@ pub(super) struct ExtractionPlan {
 /// [`ArchiveError::Cancelled`].
 pub(super) fn plan(
     members: &[ZipMember],
+    links: Option<&HashMap<usize, String>>,
     limits: &ExtractionLimits,
     cancel: &Cancellation,
 ) -> Result<ExtractionPlan, ArchiveError> {
@@ -110,7 +128,72 @@ pub(super) fn plan(
     };
     for (index, member) in members.iter().enumerate() {
         cancel.check()?;
+        let link_target = links.and_then(|links| links.get(&index));
+        let (segments, kind) = match link_target {
+            Some(target) => (link_segments(member, target, limits)?, PathKind::Link),
+            None => (member_segments(member, limits)?, PathKind::of(member)),
+        };
+        paths.add(&segments, kind)?;
+        if paths.count() > limits.max_paths {
+            return Err(ArchiveError::TooManyPaths);
+        }
+        if kind != PathKind::Folder {
+            count_file(&mut summary, member.size, limits)?;
+        }
+        if kind == PathKind::Link {
+            summary.link_count += 1;
+        }
+        planned.push(PlannedMember {
+            index,
+            segments,
+            kind,
+            link_target: link_target.cloned(),
+        });
+    }
+    summary.folder_count = paths.folder_count();
+    Ok(ExtractionPlan {
+        members: planned,
+        summary,
+    })
+}
+
+/// Checks the members at or below one of `selected` (path segments, as
+/// the archive browser names them) and summarises them, for copying items
+/// out of the archive (ARC-026). Members elsewhere are not looked at; a
+/// member inside the selection that the browser hides (a link, a special
+/// file, an unsafe name) is left out and counted; every other selected
+/// member must pass every rule of [`plan`], or the copy is refused.
+///
+/// # Errors
+///
+/// The first refusal of the rules in the module documentation for a
+/// copied member, or [`ArchiveError::Cancelled`].
+pub(super) fn plan_selected(
+    members: &[ZipMember],
+    selected: &[Vec<String>],
+    limits: &ExtractionLimits,
+    cancel: &Cancellation,
+) -> Result<ExtractionPlan, ArchiveError> {
+    if members.len() > limits.max_entries {
+        return Err(ArchiveError::TooManyEntries);
+    }
+    let mut paths = ArchivePaths::default();
+    let mut planned = Vec::new();
+    let mut summary = ExtractionSummary::default();
+    for (index, member) in members.iter().enumerate() {
+        cancel.check()?;
+        if !is_selected(&member.name, selected) {
+            continue;
+        }
+        if !crate::archive::browse::is_listable(member) {
+            summary.left_out += 1;
+            continue;
+        }
         let segments = member_segments(member, limits)?;
+        // The copies may go on to a share or a drive not known here.
+        for segment in &segments {
+            check_share_name(segment)?;
+        }
         let kind = PathKind::of(member);
         paths.add(&segments, kind)?;
         if paths.count() > limits.max_paths {
@@ -123,12 +206,23 @@ pub(super) fn plan(
             index,
             segments,
             kind,
+            link_target: None,
         });
     }
+    summary.entry_count = planned.len();
     summary.folder_count = paths.folder_count();
     Ok(ExtractionPlan {
         members: planned,
         summary,
+    })
+}
+
+/// Whether the member `name` is at or below one of `selected`, compared
+/// segment by segment as the archive browser splits names.
+fn is_selected(name: &str, selected: &[Vec<String>]) -> bool {
+    let segments: Vec<&str> = name.trim_end_matches('/').split('/').collect();
+    selected.iter().any(|chosen| {
+        chosen.len() <= segments.len() && chosen.iter().zip(&segments).all(|(want, have)| want == have)
     })
 }
 
@@ -176,6 +270,74 @@ pub(super) fn member_segments(
     Ok(segments)
 }
 
+/// The path segments of the TAR symbolic link `member` to `target`,
+/// after checking its name as [`member_segments`] does and its target
+/// with [`check_link_target`]. Its type is not refused: it is a link.
+///
+/// # Errors
+///
+/// The refusal of the first rule `member` breaks.
+fn link_segments(
+    member: &ZipMember,
+    target: &str,
+    limits: &ExtractionLimits,
+) -> Result<Vec<String>, ArchiveError> {
+    check_name(member)?;
+    let segments: Vec<String> = member.name.split('/').map(str::to_owned).collect();
+    if segments.len() > limits.max_depth {
+        return Err(ArchiveError::NestingTooDeep);
+    }
+    for segment in &segments {
+        check_segment(segment)?;
+    }
+    check_link_target(&member.name, &segments, target)?;
+    check_size(member, limits)?;
+    Ok(segments)
+}
+
+/// ARC-016: a link at path `segments` may point to `target` only when the
+/// target stays inside the extracted folder however the links in it
+/// resolve. It must be relative plain text; `.` is skipped; `..` may only come first and
+/// may climb no higher than the extracted folder, through the real
+/// folders that hold the link; then come plain names only, so no `..`
+/// follows a name that could itself be a link. Each link therefore leads
+/// to a place inside the folder, and so does any path through it.
+///
+/// # Errors
+///
+/// [`ArchiveError::UnsafeLink`] naming the link otherwise.
+pub(in crate::archive) fn check_link_target(
+    name: &str,
+    segments: &[String],
+    target: &str,
+) -> Result<(), ArchiveError> {
+    let refuse = || ArchiveError::UnsafeLink(name.trim_end_matches('/').to_owned());
+    let is_plain_text = !target.is_empty()
+        && target.chars().count() <= MAX_NAME_CHARS
+        && !target.contains('\\')
+        && !target.chars().any(char::is_control);
+    if !is_plain_text || target.starts_with('/') {
+        return Err(refuse());
+    }
+    let parent_depth = segments.len().saturating_sub(1);
+    let mut climbs = 0usize;
+    let mut has_descended = false;
+    for component in target.split('/') {
+        match component {
+            // `.` stays where it is, so `./libx.so` or `.` is as safe as
+            // the rest of the target.
+            "." => {}
+            ".." if !has_descended => climbs += 1,
+            "" | ".." => return Err(refuse()),
+            _ => has_descended = true,
+        }
+    }
+    if climbs > parent_depth {
+        return Err(refuse());
+    }
+    Ok(())
+}
+
 /// ARC-014: the member name as a whole.
 fn check_name(member: &ZipMember) -> Result<(), ArchiveError> {
     let name = &member.name;
@@ -190,31 +352,76 @@ fn check_name(member: &ZipMember) -> Result<(), ArchiveError> {
     if name.starts_with('/') || name.contains('\\') || has_control_character {
         return Err(ArchiveError::UnsafeMemberPath);
     }
+    // `C:/…` names a place on a Windows drive, not one in the new folder.
+    if matches!(name.as_bytes(), [letter, b':', b'/', ..] if letter.is_ascii_alphabetic()) {
+        return Err(ArchiveError::PathUnsafeForShares);
+    }
     Ok(())
 }
 
-/// ARC-014: one path segment must be a plain name that local disks and SMB
-/// shares store unchanged.
+/// ARC-014: one path segment must be a plain name.
 fn check_segment(segment: &str) -> Result<(), ArchiveError> {
     // `..` and `.` would leave or re-enter a folder; an empty segment means
-    // `//`. SMB and Windows drop trailing spaces and dots and read a colon
-    // as a stream name.
+    // `//`.
     let is_relative = matches!(segment, "" | "." | "..");
-    let is_altered_by_smb = segment.contains(':') || segment.ends_with([' ', '.']);
-    if is_relative || is_altered_by_smb || segment.len() > MAX_SEGMENT_BYTES {
+    if is_relative || segment.len() > MAX_SEGMENT_BYTES {
         return Err(ArchiveError::PathUnsafeForShares);
     }
-    let base_name = segment
-        .split_once('.')
-        .map_or(segment, |(base, _extensions)| base);
-    if RESERVED_DEVICE_NAMES.contains(&glib::casefold(base_name).as_str()) {
+    Ok(())
+}
+
+/// The Linux file systems, as GIO names them, that store every plain name
+/// unchanged. Any other, a share, a Windows drive or one GIO does not
+/// name, gets only names Windows can store too.
+const LINUX_FILE_SYSTEMS: [&str; 12] = [
+    "ext2",
+    "ext3",
+    "ext4",
+    "ext2/ext3",
+    "ext3/ext4",
+    "btrfs",
+    "xfs",
+    "f2fs",
+    "zfs",
+    "tmpfs",
+    "overlay",
+    "bcachefs",
+];
+
+/// ARC-014: whether the file system GIO names `kind`, which the archive is
+/// extracted to, stores every name in `plan` as it is.
+///
+/// # Errors
+///
+/// The refusal of the first name it may not store.
+pub(super) fn check_storable(plan: &ExtractionPlan, kind: Option<&str>) -> Result<(), ArchiveError> {
+    if kind.is_some_and(|kind| LINUX_FILE_SYSTEMS.contains(&kind)) {
+        return Ok(());
+    }
+    plan.members
+        .iter()
+        .flat_map(|member| &member.segments)
+        .try_for_each(|segment| check_share_name(segment))
+}
+
+/// ARC-014: one path segment must be a name that Windows and SMB shares
+/// store unchanged.
+fn check_share_name(segment: &str) -> Result<(), ArchiveError> {
+    // SMB and Windows drop trailing spaces and dots and read a colon as a
+    // stream name.
+    if segment.contains(':') || segment.ends_with([' ', '.']) {
+        return Err(ArchiveError::PathUnsafeForShares);
+    }
+    if crate::location::is_reserved_device_name(segment) {
         return Err(ArchiveError::ReservedDeviceName);
     }
     Ok(())
 }
 
-/// ARC-016: only plain files and folders, unencrypted, with a compression
-/// method the reader supports.
+/// ARC-016: only plain files and folders, unencrypted or encrypted with
+/// the traditional method the reader decrypts, with a compression method
+/// the reader supports. The password itself is asked when the extraction
+/// starts.
 fn check_type(member: &ZipMember) -> Result<(), ArchiveError> {
     let is_link_or_special = match member.file_type() {
         MemberFileType::Unrecorded | MemberFileType::Regular => false,
@@ -224,11 +431,8 @@ fn check_type(member: &ZipMember) -> Result<(), ArchiveError> {
     if is_link_or_special {
         return Err(ArchiveError::LinkOrSpecialFile);
     }
-    if member.is_encrypted() {
-        return Err(ArchiveError::PasswordProtected);
-    }
-    if !member.method.is_supported() {
-        return Err(ArchiveError::UnsupportedCompression);
+    if let Some(refusal) = member.encryption_refusal().or_else(|| member.method_refusal()) {
+        return Err(refusal);
     }
     Ok(())
 }
@@ -386,13 +590,45 @@ mod tests {
     fn reserved_device_names_are_refused_with_any_extension_and_case() {
         for segment in ["CON", "nul.txt", "Com1.tar.gz", "lpt9"] {
             assert_eq!(
-                check_segment(segment),
+                check_share_name(segment),
                 Err(ArchiveError::ReservedDeviceName),
                 "{segment}"
             );
         }
         for segment in ["console", "com10", "nulled.txt", "lpt"] {
-            assert_eq!(check_segment(segment), Ok(()), "{segment}");
+            assert_eq!(check_share_name(segment), Ok(()), "{segment}");
+        }
+    }
+
+    /// Names Windows cannot store are refused on a share, a Windows drive
+    /// and an unknown file system, and taken on Linux' own.
+    ///
+    /// parity: ARC-014
+    #[test]
+    fn names_windows_cannot_store_are_taken_where_linux_stores_them() {
+        for name in ["CON", "a:b", "ends.", "ends "] {
+            let plan = ExtractionPlan {
+                members: vec![PlannedMember {
+                    index: 0,
+                    segments: owned(&["Folder", name]),
+                    kind: PathKind::File,
+                    link_target: None,
+                }],
+                summary: ExtractionSummary::default(),
+            };
+            for kind in ["ext3/ext4", "btrfs", "xfs", "tmpfs"] {
+                assert_eq!(check_storable(&plan, Some(kind)), Ok(()), "{name:?} on {kind}");
+            }
+            for kind in [
+                None,
+                Some("cifs"),
+                Some("smb-share"),
+                Some("fuse"),
+                Some("ntfs3"),
+                Some("msdos"),
+            ] {
+                assert!(check_storable(&plan, kind).is_err(), "{name:?} on {kind:?}");
+            }
         }
     }
 

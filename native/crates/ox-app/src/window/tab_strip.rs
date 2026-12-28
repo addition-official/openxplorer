@@ -7,18 +7,35 @@
 //! ([`TabLayout`](super::tab_layout::TabLayout)), so opening many tabs
 //! never widens the window. The whole tab is the click target, as in
 //! app.js: it is one widget announced as a tab of the "Folder tabs" list
-//! with its selected state; a click or Enter shows it, a double-click
+//! with its selected state; a press or Enter shows it, a double-click
 //! opens a copy of it and a middle-click closes it; a right-click opens
-//! the tab's menu ([`super::tab_menu`]). The close button inside claims
-//! its own clicks. Only the tab in front takes keyboard focus (a roving
-//! tab stop, ACC-008), and the arrow keys, Home and End show another tab
-//! and move focus with it, as GTK's own tab bars do.
+//! the tab's menu ([`super::tab_menu`]), as do the Menu key and Shift+F10
+//! on the focused tab. The close button inside claims its own clicks.
+//! Only the tab in front takes keyboard focus (a roving tab stop,
+//! ACC-008), and the arrow keys, Home and End show another tab and move
+//! focus with it, as GTK's own tab bars do.
 //!
-//! [`TabStrip`] is a widget subclass whose scroller and tab list are the
-//! template `resources/ui/tab-strip.ui`; the tabs are built here. What it
-//! shows while tabs and files are dragged is [`drag_marks`]'s.
+//! When the tabs no longer fit, even at their narrowest, which still shows
+//! the icon, about three letters of the title and the close button
+//! ([`TITLE_MIN_CHARS`]), the strip scrolls, as Windows 11's does: an
+//! arrow at each end scrolls it a tab at a time, shown only while the tabs
+//! overflow, the "+" stays after the strip, the wheel scrolls it, and the
+//! tab brought to the front, by a click, Ctrl+Tab or a new tab, scrolls
+//! into view. Tab skips the arrows: the arrow keys, Ctrl+Tab and the wheel
+//! reach every tab.
+//!
+//! [`TabStrip`] is a widget subclass whose scroller, arrows and tab list
+//! are the template `resources/ui/tab-strip.ui`; the tabs are built here. What it
+//! shows while tabs and files are dragged is [`drag_marks`]'s, and the
+//! separators between tabs and the curves at the foot of the tab in front,
+//! which a tab cannot show itself, are placed by [`edges`].
 
+mod carried_tab;
 mod drag_marks;
+mod edge_scroll;
+mod edges;
+mod live_drag;
+mod title_room;
 
 use std::cell::Cell;
 
@@ -27,28 +44,40 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
 
 use crate::icons::{self, Art, ArtImage, Icon};
+use crate::progress_ring::ProgressRing;
 
 use super::gestures;
 use super::menu_popover::MenuEntry;
 use super::session::TabId;
-use super::tab_menu::tab_menu;
-use super::widget_tree::remove_children;
+use super::tab_menu::{tab_menu, TabMenuFacts};
 use super::window_action::WindowAction;
 
-pub(super) use drag_marks::TabInsertion;
+pub(in crate::window) use carried_tab::MARGIN as CARRIED_MARGIN;
+pub(in crate::window) use live_drag::Landing;
+use title_room::clipped;
 
 /// The tab icon's edge: 16 pixels (ui-spec.md I03; the web app's was 17).
 const ICON_SIZE: i32 = 16;
 /// The gap between the icon and the title (ui-spec.md S06).
 const ICON_TO_TITLE: i32 = 10;
-/// The glyph of a tab's close button.
-const CLOSE_GLYPH: i32 = 12;
+/// The gap between a snapshot tab's badge and its close button.
+const CLOSE_GAP: i32 = 4;
+/// The square of a tab's close button's X: 13 pixels, so the app's own X
+/// and the symbol font's Cancel at a 13-pixel em ink 9 by 9, as
+/// Windows 11's does (measured at 1x).
+const CLOSE_GLYPH: i32 = 13;
+
+/// How many average characters of its title a tab keeps at its
+/// narrowest: about three letters of a long name, and "Home" whole, as
+/// Windows 11 shrinks tabs no further (checked with 25 tabs in a
+/// 1920-pixel window, where its tabs are about 115 pixels wide).
+const TITLE_MIN_CHARS: i32 = 7;
+
+/// The glyph of the strip's scroll arrows.
+const SCROLL_GLYPH: i32 = 12;
 
 /// The clock in a snapshot tab's badge (`icon('clock', 12)`).
 const SNAPSHOT_BADGE_GLYPH: i32 = 12;
-
-/// The share of the window's width the strip takes at most, in percent.
-const MAX_STRIP_PERCENT: i32 = 70;
 
 /// The CSS class of a tab's icon.
 const TAB_ICON_CLASS: &str = "tab-icon";
@@ -72,10 +101,13 @@ pub(super) struct TabView {
     /// The name of the snapshot the tab shows a previous version from,
     /// which marks the tab (PROP-022).
     pub previous_version: Option<String>,
+    /// The tab is listing its folder or its search's results are still
+    /// coming in: a progress ring stands in for its icon (SRCH-048).
+    pub busy: bool,
 }
 
 mod imp {
-    use std::cell::{OnceCell, RefCell};
+    use std::cell::{Cell, OnceCell, RefCell};
 
     use gtk::glib;
     use gtk::prelude::*;
@@ -83,6 +115,7 @@ mod imp {
 
     use crate::window::gestures;
     use crate::window::menu_popover::MenuPopover;
+    use crate::window::session::TabId;
     use crate::window::tab_layout::TabLayout;
 
     use super::TabView;
@@ -91,6 +124,16 @@ mod imp {
     #[derive(Debug, Default, gtk::CompositeTemplate)]
     #[template(file = "../../resources/ui/tab-strip.ui")]
     pub(crate) struct TabStrip {
+        /// The arrows and the scroller, side by side.
+        #[template_child]
+        pub(super) row: TemplateChild<gtk::Box>,
+        /// Scrolls the strip back by a tab, shown while the tabs overflow.
+        #[template_child]
+        pub(super) scroll_back: TemplateChild<gtk::Button>,
+        /// Scrolls the strip forward by a tab, shown while the tabs
+        /// overflow.
+        #[template_child]
+        pub(super) scroll_forward: TemplateChild<gtk::Button>,
         /// The strip, scrolling sideways when the tabs do not fit.
         #[template_child]
         pub(super) scroller: TemplateChild<gtk::ScrolledWindow>,
@@ -105,8 +148,38 @@ mod imp {
         pub(super) layout: TemplateChild<TabLayout>,
         /// The tabs' context menu, built by `constructed`.
         pub(super) menu: OnceCell<MenuPopover>,
+        /// What had the keyboard when the Menu key or Shift+F10 opened the
+        /// tabs' menu, which takes it back when the menu closes; `None`
+        /// when a right-click opened it.
+        pub(super) menu_opener: glib::WeakRef<gtk::Widget>,
+        /// The list of open windows, shown below the tab in front.
+        pub(super) windows_menu: OnceCell<MenuPopover>,
+        /// The widgets the skin draws the separators and the curves at the
+        /// foot of the tab in front on, built by `constructed`.
+        pub(super) edges: OnceCell<super::edges::Edges>,
         /// Each tab shown and its widget, left to right.
         pub(super) shown: RefCell<Vec<(TabView, gtk::Box)>>,
+        /// The tab last grabbed for a drag, and where along it.
+        pub(super) grab: Cell<Option<(TabId, (f64, f64))>>,
+        /// Tabs given while a drag lasts, shown once it is over.
+        pub(super) waiting_tabs: RefCell<Option<Vec<TabView>>>,
+        /// A stand-in for a tab dragged here from another window.
+        pub(super) guest: RefCell<Option<gtk::Widget>>,
+        /// Where the pointer holding that stand-in is along the strip, and
+        /// the share of its width it holds, which it follows again as the
+        /// strip scrolls.
+        pub(super) guest_pointer: Cell<Option<(f64, f64)>>,
+        /// The tab following the pointer and where the pointer is, along
+        /// the strip, which it follows again as the strip scrolls.
+        pub(super) pointer: Cell<Option<(TabId, f64)>>,
+        /// How far each tick of a drag dwelling near an edge scrolls the
+        /// strip.
+        pub(super) edge_step: Cell<f64>,
+        /// The timer of that scroll.
+        pub(super) edge_scroll: RefCell<Option<glib::SourceId>>,
+        /// Whether the arrows' showing or hiding waits for the next idle
+        /// moment.
+        pub(super) arrows_pending: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -132,22 +205,48 @@ mod imp {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "tab-strip.ui");
             gestures::scroll_sideways_with_wheel(&self.scroller);
+            self.obj().connect_scroll_arrows();
+            self.obj().follow_the_pointer_as_it_scrolls();
             self.obj().add_controller(super::copy_on_double_click());
             let menu = MenuPopover::new(Vec::new());
             menu.set_offset(0, 0);
             menu.set_parent(&*self.obj());
+            menu.add_controller(super::close_the_menus_tab_on_ctrl_w());
+            menu.connect_closed(glib::clone!(
+                #[weak(rename_to = strip)]
+                self.obj(),
+                move |_| strip.give_the_keyboard_back()
+            ));
             self.menu.set(menu).expect("constructed runs once per object");
+            let windows_menu = MenuPopover::new(Vec::new());
+            windows_menu.set_position(gtk::PositionType::Bottom);
+            windows_menu.set_parent(&*self.obj());
+            self.windows_menu
+                .set(windows_menu)
+                .expect("constructed runs once per object");
+            let edges = super::edges::Edges::new(&self.obj());
+            self.edges.set(edges).expect("constructed runs once per object");
         }
 
         fn dispose(&self) {
-            if let Some(menu) = self.menu.get() {
+            for menu in [self.menu.get(), self.windows_menu.get()].into_iter().flatten() {
                 menu.unparent();
+            }
+            if let Some(edges) = self.edges.get() {
+                edges.unparent();
             }
             self.dispose_template();
         }
     }
 
-    impl WidgetImpl for TabStrip {}
+    impl WidgetImpl for TabStrip {
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            // Not the parent's snapshot, which would also draw the edge
+            // widgets at the strip's top left: the tabs, then the edges.
+            self.obj().snapshot_child(&*self.row, snapshot);
+            self.obj().draw_edges(snapshot);
+        }
+    }
 }
 
 glib::wrapper! {
@@ -164,39 +263,210 @@ impl TabStrip {
         self.imp().layout.set_tab_width(width);
     }
 
-    /// Keeps the strip within 70% of a window `window_width` pixels wide
-    /// (`.tabs{max-width:70%}`), so the drag area beside it stays wide
-    /// enough to grab; tabs that do not fit shrink and then scroll. The
-    /// cap changes after the allocation that reports the width, because
-    /// changing it during one would start it again.
-    pub(super) fn cap_width(&self, window_width: i32) {
-        let cap = window_width * MAX_STRIP_PERCENT / 100;
-        let scroller = self.imp().scroller.get();
-        if scroller.max_content_width() == cap {
+    /// Shows the arrows while the tabs overflow and keeps them current:
+    /// each is dimmed at its end of the strip. Each click scrolls a tab's
+    /// width, without an animation, so reduced motion changes nothing.
+    fn connect_scroll_arrows(&self) {
+        let imp = self.imp();
+        imp.scroll_back
+            .set_child(Some(&icons::image(Icon::ChevronLeft16, SCROLL_GLYPH)));
+        imp.scroll_forward
+            .set_child(Some(&icons::image(Icon::ChevronRight16, SCROLL_GLYPH)));
+        for (button, step) in [(&imp.scroll_back, -1.0), (&imp.scroll_forward, 1.0)] {
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = strip)]
+                self,
+                move |_| strip.scroll_by_tabs(step)
+            ));
+        }
+        let adjustment = imp.scroller.hadjustment();
+        let follow = glib::clone!(
+            #[weak(rename_to = strip)]
+            self,
+            move |_: &gtk::Adjustment| strip.update_arrows_soon()
+        );
+        adjustment.connect_changed(follow.clone());
+        adjustment.connect_value_changed(follow);
+    }
+
+    /// Scrolls the strip by one tab, forward when `tabs` is positive, else
+    /// back: the next tab past the edge comes wholly into view, its far
+    /// edge at the strip's edge, whatever its width.
+    fn scroll_by_tabs(&self, tabs: f64) {
+        let imp = self.imp();
+        let adjustment = imp.scroller.hadjustment();
+        let row = imp.tab_list.get();
+        // Each tab's start and end in the row, as laid out: a Previous
+        // Versions tab is wider than the others.
+        let edges: Vec<(f64, f64)> = super::widget_tree::children(&row)
+            .filter(|tab| tab.has_css_class("tab"))
+            .filter_map(|tab| tab.compute_bounds(&row))
+            .map(|bounds| (f64::from(bounds.x()), f64::from(bounds.x() + bounds.width())))
+            .collect();
+        let (value, page) = (adjustment.value(), adjustment.page_size());
+        let target = if tabs > 0.0 {
+            // The first tab not wholly shown at the right ends there.
+            edges
+                .iter()
+                .map(|(_, end)| *end)
+                .find(|end| *end > value + page + 0.5)
+                .map(|end| end - page)
+        } else {
+            // The last tab not wholly shown at the left starts there.
+            edges
+                .iter()
+                .map(|(start, _)| *start)
+                .rev()
+                .find(|start| *start < value - 0.5)
+        };
+        let end = (adjustment.upper() - page).max(adjustment.lower());
+        let next = target.unwrap_or(if tabs > 0.0 { end } else { adjustment.lower() });
+        adjustment.set_value(next.clamp(adjustment.lower(), end));
+    }
+
+    /// Shows or hides the arrows once the layout under way is done, since
+    /// showing them changes it.
+    fn update_arrows_soon(&self) {
+        if self.imp().arrows_pending.replace(true) {
             return;
         }
-        glib::idle_add_local_once(glib::clone!(
-            #[weak]
-            scroller,
-            move || scroller.set_max_content_width(cap)
-        ));
+        // Before the next frame is laid out and drawn, so busy tabs' rings,
+        // which draw every frame, never hold the arrows back.
+        glib::idle_add_local_full(
+            glib::Priority::HIGH_IDLE,
+            glib::clone!(
+                #[weak(rename_to = strip)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    strip.imp().arrows_pending.set(false);
+                    strip.update_arrows();
+                    glib::ControlFlow::Break
+                }
+            ),
+        );
+    }
+
+    /// The arrows show while the tabs overflow. Shown, they take room from
+    /// the tabs, so they go only once the tabs would fit in that room too.
+    fn update_arrows(&self) {
+        let imp = self.imp();
+        let adjustment = imp.scroller.hadjustment();
+        let (back, forward) = (&imp.scroll_back, &imp.scroll_forward);
+        let shown = back.is_visible();
+        let room = if shown {
+            arrow_width(back) + arrow_width(forward)
+        } else {
+            0
+        };
+        let overflow = adjustment.upper() - adjustment.page_size();
+        let overflows = if shown {
+            overflow > f64::from(room) + 0.5
+        } else {
+            overflow > 0.5
+        };
+        if overflows != shown {
+            back.set_visible(overflows);
+            forward.set_visible(overflows);
+            if overflows {
+                // The tab in front stays in view as the arrows take room.
+                if let Some(front) = self.front_widget() {
+                    self.scroll_into_view_soon(&front);
+                }
+            }
+        }
+        let value = adjustment.value();
+        back.set_sensitive(value > adjustment.lower() + 0.5);
+        forward.set_sensitive(value < adjustment.upper() - adjustment.page_size() - 0.5);
+    }
+
+    /// Scrolls `tab` into view once the strip is laid out: right after
+    /// the next frame, which lays the tabs out, is drawn. The frame clock,
+    /// unlike an idle callback, is never held back by busy tabs' rings,
+    /// which draw every frame. It is one jump, not a motion.
+    fn scroll_into_view_soon(&self, tab: &gtk::Box) {
+        let viewport = self.imp().viewport.downgrade();
+        let shown = tab.downgrade();
+        let scroll = move || {
+            if let (Some(viewport), Some(tab)) = (viewport.upgrade(), shown.upgrade()) {
+                viewport.scroll_to(&tab, None);
+            }
+        };
+        let Some(clock) = self.frame_clock() else {
+            // Not shown yet: once the main loop is free.
+            glib::idle_add_local_once(scroll);
+            return;
+        };
+        let handler: std::rc::Rc<Cell<Option<glib::SignalHandlerId>>> = std::rc::Rc::default();
+        let once = std::rc::Rc::clone(&handler);
+        let id = clock.connect_after_paint(move |clock| {
+            if let Some(id) = once.take() {
+                clock.disconnect(id);
+                scroll();
+            }
+        });
+        handler.set(Some(id));
+        clock.request_phase(gdk::FrameClockPhase::AFTER_PAINT);
     }
 
     /// Replaces the tabs with `tabs` and scrolls the active one into view.
     pub(super) fn set_tabs(&self, tabs: &[TabView]) {
         let imp = self.imp();
+        // A drag keeps the tab widgets it moves until it is over; which tab
+        // is in front shows at once.
+        if imp.layout.is_live() {
+            let had_focus = imp.tab_list.focus_child().is_some();
+            let is_front_only = self.show_front(tabs);
+            imp.waiting_tabs.replace((!is_front_only).then(|| tabs.to_vec()));
+            // A stand-in for a tab dragged in stays the one in front.
+            if imp.guest.borrow().is_some() {
+                self.show_own_front(false);
+            }
+            // The focus goes with the front, as when the strip is drawn anew.
+            if had_focus {
+                if let Some(front) = self.front_widget() {
+                    front.grab_focus();
+                }
+            }
+            return;
+        }
+        imp.waiting_tabs.replace(None);
         // A tab being shown by the keyboard keeps focus in the strip.
         let had_focus = imp.tab_list.focus_child().is_some();
-        remove_children(&*imp.tab_list);
+        // A tab that only came to the front or moved keeps its widget, so a
+        // press on it, which shows it (as Chrome does), is not ended by
+        // drawing the strip anew.
+        let mut old: Vec<(TabView, gtk::Box)> = imp.shown.take();
         let mut active = None;
         let mut shown = Vec::with_capacity(tabs.len());
+        let mut previous: Option<gtk::Widget> = None;
         for tab in tabs {
-            let widget = tab_widget(tab);
-            imp.tab_list.append(&widget);
+            let kept = old
+                .iter()
+                .position(|(view, _)| is_same_but_for_front(view, tab))
+                .map(|at| old.remove(at).1);
+            let widget = match kept {
+                Some(widget) => {
+                    show_in_front(&widget, tab.active);
+                    show_busy(&widget, tab);
+                    widget
+                }
+                None => tab_widget(tab),
+            };
+            if widget.parent().is_some() {
+                imp.tab_list.reorder_child_after(&widget, previous.as_ref());
+            } else {
+                imp.tab_list.insert_child_after(&widget, previous.as_ref());
+            }
+            previous = Some(widget.clone().upcast());
             if tab.active {
                 active = Some(widget.clone());
             }
             shown.push((tab.clone(), widget));
+        }
+        for (_, gone) in old {
+            imp.tab_list.remove(&gone);
         }
         imp.shown.replace(shown);
         let Some(active) = active else {
@@ -206,12 +476,45 @@ impl TabStrip {
             active.grab_focus();
         }
         // After the new tabs are laid out, so their positions are known.
-        let viewport = imp.viewport.get();
-        glib::idle_add_local_once(glib::clone!(
-            #[weak]
-            viewport,
-            move || viewport.scroll_to(&active, None)
-        ));
+        self.scroll_into_view_soon(&active);
+    }
+
+    /// Puts the keyboard on the tab in front (F6, ACC-015); false when no
+    /// tab is shown.
+    pub(super) fn focus_front_tab(&self) -> bool {
+        self.front_widget().is_some_and(|front| front.grab_focus())
+    }
+
+    /// The widget of the tab in front.
+    fn front_widget(&self) -> Option<gtk::Box> {
+        let shown = self.imp().shown.borrow();
+        shown
+            .iter()
+            .find(|(view, _)| view.active)
+            .map(|(_, widget)| widget.clone())
+    }
+
+    /// Shows which of the tabs shown is in front among `tabs`, by id:
+    /// none when the tab in front is one the strip does not show yet, as
+    /// one opened during a drag. True when nothing but the front changed;
+    /// otherwise the rest waits for the drag to end.
+    fn show_front(&self, tabs: &[TabView]) -> bool {
+        let mut shown = self.imp().shown.borrow_mut();
+        let is_front_only = shown.len() == tabs.len()
+            && shown
+                .iter()
+                .zip(tabs)
+                .all(|((view, _), tab)| is_same_but_for_front(view, tab));
+        for (view, widget) in shown.iter_mut() {
+            let given = tabs.iter().find(|tab| tab.id == view.id);
+            let active = given.is_some_and(|tab| tab.active);
+            show_in_front(widget, active);
+            match given.filter(|_| is_front_only) {
+                Some(tab) => *view = tab.clone(),
+                None => view.active = active,
+            }
+        }
+        is_front_only
     }
 
     /// The tab at (`x`, `y`) in the strip, if any: where a file drop
@@ -227,6 +530,17 @@ impl TabStrip {
         })
     }
 
+    /// Gives the keyboard back to what had it when a key opened the tabs'
+    /// menu, as the file list's menu does, when that is still shown: a
+    /// closed or moved tab has nothing to take it back.
+    fn give_the_keyboard_back(&self) {
+        if let Some(opener) = self.imp().menu_opener.upgrade() {
+            if opener.is_drawable() {
+                opener.grab_focus();
+            }
+        }
+    }
+
     /// Opens the tab menu `entries` at `point` in the strip.
     fn show_menu(&self, entries: Vec<MenuEntry>, point: graphene::Point) {
         let Some(menu) = self.imp().menu.get() else {
@@ -235,6 +549,30 @@ impl TabStrip {
         menu.set_entries(entries);
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
         let target = gdk::Rectangle::new(point.x() as i32, point.y() as i32, 1, 1);
+        menu.set_pointing_to(Some(&target));
+        menu.popup();
+    }
+
+    /// Opens the list of open windows `entries` below the tab in front,
+    /// or at the start of the strip when no tab is shown.
+    pub(super) fn show_windows_menu(&self, entries: Vec<MenuEntry>) {
+        let Some(menu) = self.imp().windows_menu.get() else {
+            return;
+        };
+        menu.set_entries(entries);
+        let front = self.front_widget().and_then(|front| front.compute_bounds(self));
+        #[expect(clippy::cast_possible_truncation, reason = "tab bounds are small")]
+        let target = front.map_or_else(
+            || gdk::Rectangle::new(0, 0, 1, self.height()),
+            |front| {
+                gdk::Rectangle::new(
+                    front.x() as i32,
+                    front.y() as i32,
+                    front.width() as i32,
+                    front.height() as i32,
+                )
+            },
+        );
         menu.set_pointing_to(Some(&target));
         menu.popup();
     }
@@ -257,8 +595,18 @@ impl TabStrip {
 
     /// The tab list, for tests.
     #[cfg(test)]
-    pub(super) fn tab_list(&self) -> gtk::Box {
+    pub(in crate::window) fn tab_list(&self) -> gtk::Box {
         self.imp().tab_list.get()
+    }
+
+    /// The list of open windows, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn windows_menu(&self) -> super::menu_popover::MenuPopover {
+        self.imp()
+            .windows_menu
+            .get()
+            .expect("constructed builds the menu")
+            .clone()
     }
 
     /// The tabs' context menu, for tests.
@@ -272,9 +620,79 @@ impl TabStrip {
     }
 }
 
+/// Whether `old` shows `new` but for which tab is in front and whether it
+/// is busy: its widget can stay.
+fn is_same_but_for_front(old: &TabView, new: &TabView) -> bool {
+    TabView {
+        active: new.active,
+        busy: new.busy,
+        ..old.clone()
+    } == *new
+}
+
+/// Shows on the tab `widget` whether `tab` is busy: a progress ring in
+/// place of its icon while it is (as Windows 11 shows one while a search
+/// runs or a folder loads), its icon otherwise, and the busy state for
+/// assistive technologies. The widget is kept, so a press on it goes on.
+fn show_busy(widget: &gtk::Box, tab: &TabView) {
+    let Some(icon) = widget.first_child() else {
+        return;
+    };
+    let shows_ring = icon.is::<ProgressRing>();
+    if shows_ring != tab.busy {
+        let replacement = icon_of(tab);
+        replacement.insert_before(widget, Some(&icon));
+        widget.remove(&icon);
+    }
+    widget.update_state(&[gtk::accessible::State::Busy(tab.busy)]);
+}
+
+/// The tab's icon, or the progress ring while it is busy.
+fn icon_of(tab: &TabView) -> gtk::Widget {
+    if tab.busy {
+        let ring = ProgressRing::new(ICON_SIZE);
+        ring.add_css_class(TAB_ICON_CLASS);
+        ring.set_margin_end(ICON_TO_TITLE);
+        ring.upcast()
+    } else {
+        tab_icon(tab.icon).upcast()
+    }
+}
+
+/// Marks the tab `widget` as in front, or not: its look, its keyboard
+/// focus (a roving tab stop) and its selected state.
+fn show_in_front(widget: &gtk::Box, active: bool) {
+    super::widget_tree::toggle_class(widget, "active", active);
+    widget.set_focusable(active);
+    widget.update_state(&[gtk::accessible::State::Selected(Some(active))]);
+    show_close_button_when_wanted(widget);
+}
+
+/// As in Windows 11, only the tab in front, a hovered tab, a tab holding
+/// the keyboard focus and a tab being dragged show their close button.
+/// Elsewhere it takes no room, so the title reaches the tab's end and is
+/// cut only where it runs out of room there.
+pub(super) fn show_close_button_when_wanted(tab: &gtk::Box) {
+    let Some(close) = tab.last_child().filter(|child| child.has_css_class("tab-close")) else {
+        return;
+    };
+    let shown = tab.has_css_class("active")
+        || tab.has_css_class(drag_marks::DRAGGED_CLASS)
+        || tab
+            .state_flags()
+            .intersects(gtk::StateFlags::PRELIGHT | gtk::StateFlags::FOCUS_WITHIN);
+    if close.is_visible() != shown {
+        close.set_visible(shown);
+    }
+}
+
+/// The tab's icon, with the room before the title after it: the tab's
+/// parts sit side by side with no spacing, so the title runs right up to
+/// the close button, as in Windows 11.
 fn tab_icon(icon: Art) -> ArtImage {
     let image = ArtImage::new(icon, ICON_SIZE);
     image.add_css_class(TAB_ICON_CLASS);
+    image.set_margin_end(ICON_TO_TITLE);
     image
 }
 
@@ -283,7 +701,7 @@ fn tab_icon(icon: Art) -> ArtImage {
 /// the tab in front takes keyboard focus.
 fn tab_widget(tab: &TabView) -> gtk::Box {
     let widget = gtk::Box::builder()
-        .spacing(ICON_TO_TITLE)
+        .spacing(0)
         .focusable(tab.active)
         .accessible_role(gtk::AccessibleRole::Tab)
         .tooltip_text(&tab.tooltip)
@@ -292,27 +710,131 @@ fn tab_widget(tab: &TabView) -> gtk::Box {
     if tab.active {
         widget.add_css_class("active");
     }
-    widget.update_property(&[gtk::accessible::Property::Label(&tab.title)]);
+    // Described by where it is, as its tooltip says; left to GTK, the
+    // description was the close button's "Close tab".
+    let description = if tab.tooltip.is_empty() {
+        &tab.title
+    } else {
+        &tab.tooltip
+    };
+    widget.update_property(&[
+        gtk::accessible::Property::Label(&tab.title),
+        gtk::accessible::Property::Description(description),
+    ]);
     widget.update_state(&[gtk::accessible::State::Selected(Some(tab.active))]);
-    widget.append(&tab_icon(tab.icon));
-    widget.append(&title(&tab.title));
+    widget.append(&icon_of(tab));
+    widget.update_state(&[gtk::accessible::State::Busy(tab.busy)]);
+    widget.append(&clipped(&title(&tab.title)));
     if let Some(snapshot) = &tab.previous_version {
         mark_previous_version(&widget, &tab.title, snapshot);
     }
     widget.append(&close_button(tab));
+    show_close_button_when_wanted(&widget);
+    // The pointer coming or going, and the keyboard, show or hide it.
+    widget.connect_state_flags_changed(|widget, _| show_close_button_when_wanted(widget));
     let id = tab.id.to_variant();
     widget.add_controller(select_on_click(id.clone()));
     widget.add_controller(select_on_enter(id.clone()));
     widget.add_controller(gestures::middle_click(move |gesture, _, _| {
         run_on(gesture.widget(), WindowAction::CloseTabById, &id);
     }));
-    widget.add_controller(menu_on_right_click(tab.id, tab.uri.clone()));
+    widget.add_controller(menu_on_right_click(tab.id));
+    widget.add_controller(menu_on_keys(tab.id));
     widget
 }
 
-/// A right-click on the tab `id`, which shows `uri`, opens its menu
-/// there.
-fn menu_on_right_click(id: TabId, uri: String) -> gtk::GestureClick {
+/// The Menu key and Shift+F10 on the focused tab `id` open its menu under
+/// it with the keyboard on its first item, and the keyboard goes back
+/// where it was when the menu closes, as Shift+F10 opens the selected
+/// item's menu in Windows 11 (support.microsoft.com, "Keyboard shortcuts
+/// in Windows").
+fn menu_on_keys(id: TabId) -> gtk::ShortcutController {
+    let shortcuts = gtk::ShortcutController::new();
+    for key in [super::context_menu::MENU_KEY, super::context_menu::SHIFT_F10_KEY] {
+        let action = gtk::CallbackAction::new(move |tab, _| {
+            let Some(strip) = tab.ancestor(TabStrip::static_type()).and_downcast::<TabStrip>() else {
+                return glib::Propagation::Proceed;
+            };
+            let facts = menu_facts(&strip, id);
+            let focus = tab.root().and_then(|root| root.focus());
+            strip.imp().menu_opener.set(focus.as_ref());
+            strip.show_menu_under_tab(id, menu_of(&strip, id, facts));
+            glib::Propagation::Stop
+        });
+        let trigger = gtk::ShortcutTrigger::parse_string(key);
+        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(action)));
+    }
+    shortcuts
+}
+
+impl TabStrip {
+    /// Closes the tab menu that is open and returns its tab, the one its
+    /// Close tab row closes; `None`, leaving any other menu open, while no
+    /// tab menu is shown. A right-click leaves a background tab in the
+    /// background, so this is not always the tab in front.
+    pub(in crate::window) fn dismiss_tab_menu(&self) -> Option<TabId> {
+        let menu = self.imp().menu.get().filter(|menu| menu.is_visible())?;
+        let tab = menu
+            .items()
+            .into_iter()
+            .find(|item| item.action == WindowAction::CloseTabById.into())
+            .and_then(|item| item.target)
+            .and_then(|target| TabId::from_variant(&target))?;
+        menu.popdown();
+        Some(tab)
+    }
+
+    /// Opens the menu of the tab at `index`, counted from 0, under it;
+    /// false when there is no such tab.
+    pub(in crate::window) fn open_menu_of_tab(&self, index: usize) -> bool {
+        let tab = self.imp().shown.borrow().get(index).map(|(view, _)| view.id);
+        let Some(id) = tab else {
+            return false;
+        };
+        let facts = menu_facts(self, id);
+        self.imp().menu_opener.set(None);
+        self.show_menu_under_tab(id, menu_of(self, id, facts));
+        true
+    }
+}
+
+/// What the menu of tab `id` in `strip` depends on: whether it is the
+/// only tab or the last one, and whether Settings adds the app's own
+/// items (TAB-060).
+fn menu_facts(strip: &TabStrip, id: TabId) -> TabMenuFacts {
+    let shown = strip.imp().shown.borrow();
+    let window = strip.root().and_downcast::<super::BrowserWindow>();
+    let preferences = window
+        .as_ref()
+        .map(|window| window.context().settings_data().preferences);
+    let extra_items = preferences
+        .as_ref()
+        .is_some_and(|preferences| preferences.more_tab_menu_items);
+    // A file dialog keeps one tab, so it saves and opens no sessions.
+    let named_sessions = preferences.is_some_and(|preferences| preferences.named_tab_sessions)
+        && window.is_some_and(|window| !window.is_picking());
+    TabMenuFacts {
+        is_only_tab: shown.len() <= 1,
+        is_last_tab: shown.last().is_none_or(|(view, _)| view.id == id),
+        extra_items,
+        named_sessions,
+    }
+}
+
+/// The menu of tab `id` in `strip`, with `facts`, listing the named tab
+/// sessions as last read (TAB-061).
+fn menu_of(strip: &TabStrip, id: TabId, facts: TabMenuFacts) -> Vec<MenuEntry> {
+    let sessions = strip
+        .root()
+        .and_downcast::<super::BrowserWindow>()
+        .filter(|_| facts.extra_items && facts.named_sessions)
+        .map(|window| window.context().tab_sessions())
+        .unwrap_or_default();
+    tab_menu(id, facts, &sessions)
+}
+
+/// A right-click on the tab `id` opens its menu there.
+fn menu_on_right_click(id: TabId) -> gtk::GestureClick {
     let click = gtk::GestureClick::new();
     click.set_button(gdk::BUTTON_SECONDARY);
     click.connect_pressed(move |gesture, _, x, y| {
@@ -326,8 +848,9 @@ fn menu_on_right_click(id: TabId, uri: String) -> gtk::GestureClick {
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
         let in_tab = graphene::Point::new(x as f32, y as f32);
         if let Some(point) = tab.compute_point(&strip, &in_tab) {
-            let is_only_tab = strip.imp().shown.borrow().len() <= 1;
-            strip.show_menu(tab_menu(id, &uri, is_only_tab), point);
+            let facts = menu_facts(&strip, id);
+            strip.imp().menu_opener.set(None);
+            strip.show_menu(menu_of(&strip, id, facts), point);
         }
     });
     click
@@ -345,6 +868,8 @@ fn mark_previous_version(widget: &gtk::Box, title: &str, snapshot: &str) {
             "Previous version · {snapshot}",
             &[("snapshot", snapshot)],
         ))
+        .margin_start(ICON_TO_TITLE)
+        .margin_end(CLOSE_GAP)
         .css_classes(["snapshot-tab-badge"])
         .build();
     badge.append(&icons::image(Icon::Clock, SNAPSHOT_BADGE_GLYPH));
@@ -359,6 +884,34 @@ fn mark_previous_version(widget: &gtk::Box, title: &str, snapshot: &str) {
     widget.update_property(&[gtk::accessible::Property::Label(&name)]);
 }
 
+/// Ctrl+W, which a tab's menu shows beside Close tab, closes the tab whose
+/// menu is open, as that row does, and the menu with it. The open menu
+/// takes the keyboard, so the window's own Ctrl+W, which closes the tab in
+/// front, never sees the key; and a right-click leaves a background tab in
+/// the background, so the tab in front is not always the menu's.
+fn close_the_menus_tab_on_ctrl_w() -> gtk::ShortcutController {
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let close = gtk::CallbackAction::new(|menu, _| {
+        let Some(strip) = menu.parent().and_downcast::<TabStrip>() else {
+            return glib::Propagation::Proceed;
+        };
+        let Some(tab) = strip.dismiss_tab_menu() else {
+            return glib::Propagation::Proceed;
+        };
+        run_on(
+            Some(strip.upcast()),
+            WindowAction::CloseTabById,
+            &tab.to_variant(),
+        );
+        glib::Propagation::Stop
+    });
+    // Ctrl+W, or the keys the user gave Close tab.
+    let keys = || super::shortcut_registry::command_keys("win.close-tab", &["<Primary>w"]);
+    super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &close);
+    shortcuts
+}
+
 /// Runs the tab action `action` on the tab `id` from `widget`, when the
 /// gesture still has one.
 fn run_on(widget: Option<gtk::Widget>, action: WindowAction, id: &glib::Variant) {
@@ -367,23 +920,23 @@ fn run_on(widget: Option<gtk::Widget>, action: WindowAction, id: &glib::Variant)
     }
 }
 
-/// A primary click anywhere on the tab shows it, on release as `click` in
-/// app.js. Showing a tab draws the strip anew, which on the press would
-/// cancel a drag of the tab before it starts; a drag cancels the click, so
-/// a dragged tab is not shown (TAB-004).
+/// A primary press anywhere on the tab shows it at once, as Chrome and
+/// Windows Explorer do, so a tab that is dragged is the one in front from
+/// the start (TAB-004). Showing it keeps the tab widgets (`set_tabs`), so
+/// the press goes on into a drag.
 fn select_on_click(id: glib::Variant) -> gtk::GestureClick {
     let click = gtk::GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
-    click.connect_released(move |gesture, _, _, _| {
+    click.connect_pressed(move |gesture, _, _, _| {
         run_on(gesture.widget(), WindowAction::SelectTab, &id);
     });
     click
 }
 
 /// A double-click on a tab opens a copy of it in front, as in Dolphin
-/// (TAB-014). The strip counts the clicks itself: the first click shows
-/// the tab, which builds the tabs anew under the pointer, and GTK then
-/// counts the second press as a first one. Claiming the second press keeps
+/// (TAB-014), right after it, as Duplicate tab does. The strip counts the clicks itself: the first press shows
+/// the tab, and when that draws a tab anew under the pointer, GTK counts
+/// the second press as a first one. Claiming the second press keeps
 /// it from the title bar, whose double-click maximizes the window, and
 /// from the tab's own click. The close button claims its own presses, so
 /// a double-click on it never reaches the strip.
@@ -410,7 +963,21 @@ fn copy_on_double_click() -> gtk::GestureClick {
             return;
         };
         gesture.set_state(gtk::EventSequenceState::Claimed);
-        WindowAction::OpenTab.activate_from(&strip, Some(&tab.uri.to_variant()));
+        // Settings › General can leave the double-click doing nothing, as
+        // in Windows 11.
+        let duplicates = strip
+            .root()
+            .and_downcast::<super::BrowserWindow>()
+            .is_none_or(|window| {
+                window
+                    .context()
+                    .settings_data()
+                    .preferences
+                    .double_click_duplicates_tab
+            });
+        if duplicates {
+            WindowAction::DuplicateTab.activate_from(&strip, Some(&tab.id.to_variant()));
+        }
     });
     click
 }
@@ -496,12 +1063,20 @@ fn select_on_enter(id: glib::Variant) -> gtk::EventControllerKey {
     keys
 }
 
-fn title(text: &str) -> gtk::Label {
+/// The width an arrow takes beside the strip, its margins included.
+fn arrow_width(arrow: &gtk::Button) -> i32 {
+    let (_, natural, _, _) = arrow.measure(gtk::Orientation::Horizontal, -1);
+    natural + arrow.margin_start() + arrow.margin_end()
+}
+
+/// A tab's title, on one line, never shortened to an ellipsis: shown in
+/// [`title_room::clipped`], which cuts it at the last pixel, as Windows 11
+/// cuts it.
+pub(super) fn title(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
         .xalign(0.0)
-        .hexpand(true)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .single_line_mode(true)
         .css_classes(["tab-title"])
         .build()
 }
@@ -536,6 +1111,7 @@ mod tests {
             title: "Plans".to_owned(),
             tooltip: "/srv/Documents/.snapshot/daily/Plans".to_owned(),
             icon: Art::Folder,
+            busy: false,
             active: true,
             previous_version: previous_version.map(str::to_owned),
         }
@@ -564,7 +1140,7 @@ mod tests {
 
     /// parity: TAB-010
     #[gtk::test]
-    fn a_live_tab_has_no_badge_a_close_button_and_an_ellipsized_title() {
+    fn a_live_tab_has_no_badge_a_close_button_and_a_title_cut_at_the_last_pixel() {
         let widget = tab_widget(&tab_view(None));
 
         assert!(!widget.has_css_class("snapshot-tab"));
@@ -575,8 +1151,14 @@ mod tests {
         assert_eq!(close.tooltip_text().as_deref(), Some("Close tab"));
         let title = descendants::<gtk::Label>(&widget)
             .into_iter()
-            .next()
+            .find(|label| label.has_css_class("tab-title"))
             .expect("a tab shows its title");
-        assert_eq!(title.ellipsize(), gtk::pango::EllipsizeMode::End);
+        assert_eq!(
+            title.ellipsize(),
+            gtk::pango::EllipsizeMode::None,
+            "never an ellipsis"
+        );
+        let room = title.parent().expect("the title's room");
+        assert_eq!(room.overflow(), gtk::Overflow::Hidden, "cut at the last pixel");
     }
 }

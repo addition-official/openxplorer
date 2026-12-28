@@ -14,14 +14,9 @@ use ox_core::format;
 use ox_core::sizes::{FolderSize, ScanStatus};
 
 /// The Size text while a folder is being measured.
-const SCANNING: &str = "Scanning…";
+const SCANNING: &str = crate::i18n::message_id("Scanning…");
 /// The Size text of a folder whose scan failed.
-const UNAVAILABLE: &str = "Unavailable";
-/// The Size text of a folder never measured, in the details pane and
-/// Properties.
-pub(crate) const NOT_SCANNED: &str = crate::i18n::message_id("Not scanned");
-/// The status word of a failed scan in tooltips (`status:'error'`).
-const ERROR_STATUS: &str = "error";
+const UNAVAILABLE: &str = crate::i18n::message_id("Unavailable");
 /// What a measured size counts, when the scan gave no other reason.
 const LOGICAL_BYTES: &str = crate::i18n::message_id("Logical file bytes");
 
@@ -39,57 +34,14 @@ impl FolderSizeState {
     /// for a lower bound (`folderSizeText`).
     pub(crate) fn size_text(&self) -> String {
         let size = match self {
-            FolderSizeState::Unavailable(_) => return UNAVAILABLE.to_owned(),
+            FolderSizeState::Unavailable(_) => return ox_core::i18n::gettext_static(UNAVAILABLE).to_owned(),
             FolderSizeState::Measured(size) => size,
         };
         let bytes = format::pretty_bytes(size.bytes);
         match size.status {
-            ScanStatus::Scanning => SCANNING.to_owned(),
+            ScanStatus::Scanning => ox_core::i18n::gettext_static(SCANNING).to_owned(),
             ScanStatus::Complete => bytes,
             ScanStatus::Partial(_) | ScanStatus::Cancelled => format!("≥ {bytes}"),
-        }
-    }
-
-    /// The Contains text of Properties: `12 files, 1 folder`, with `≥`
-    /// for a lower bound, `Scanning…` or `Unavailable` (PROP-004).
-    pub(crate) fn contains_text(&self) -> String {
-        let size = match self {
-            FolderSizeState::Unavailable(_) => return UNAVAILABLE.to_owned(),
-            FolderSizeState::Measured(size) => size,
-        };
-        let counts = counts_text(size.files, size.folders);
-        match size.status {
-            ScanStatus::Scanning => SCANNING.to_owned(),
-            ScanStatus::Complete => counts,
-            ScanStatus::Partial(_) | ScanStatus::Cancelled => format!("≥ {counts}"),
-        }
-    }
-
-    /// The tooltip of a Size value in the details pane and Properties:
-    /// `partial · 3 files · 1 skipped · 0 unreadable. <reason> <time>`
-    /// (`updateSizeLabels`).
-    pub(crate) fn summary_tooltip(&self) -> String {
-        match self {
-            FolderSizeState::Unavailable(reason) => ox_core::i18n::format_message(
-                "{ERROR_STATUS} · 0 files · 0 skipped · 0 unreadable. {reason} ",
-                &[("ERROR_STATUS", ERROR_STATUS), ("reason", reason)],
-            ),
-            FolderSizeState::Measured(size) => {
-                let status = size.status.as_str();
-                let reason = size.status.reason();
-                let finished = finished_text(size);
-                ox_core::i18n::format_message(
-                    "{status} · {files} files · {skipped} skipped · {errors} unreadable. {reason} {finished}",
-                    &[
-                        ("status", status),
-                        ("files", &size.files.to_string()),
-                        ("skipped", &size.skipped.to_string()),
-                        ("errors", &size.errors.to_string()),
-                        ("reason", reason),
-                        ("finished", &finished),
-                    ],
-                )
-            }
         }
     }
 
@@ -97,13 +49,21 @@ impl FolderSizeState {
     /// `complete · Logical file bytes · <time>` (`renderRows`).
     pub(crate) fn cell_tooltip(&self) -> String {
         match self {
-            FolderSizeState::Unavailable(reason) => format!("{ERROR_STATUS} · {reason} · "),
+            FolderSizeState::Unavailable(reason) => {
+                // The status word of a failed scan (`status:'error'`).
+                let error = ox_core::i18n::pgettext_static("folder size scan", "error");
+                format!("{error} · {reason} · ")
+            }
             FolderSizeState::Measured(size) => {
                 let reason = match size.status.reason() {
                     "" => ox_core::i18n::gettext_static(LOGICAL_BYTES),
                     reason => reason,
                 };
-                format!("{} · {reason} · {}", size.status.as_str(), finished_text(size))
+                format!(
+                    "{} · {reason} · {}",
+                    status_word(size.status),
+                    finished_text(size)
+                )
             }
         }
     }
@@ -120,6 +80,17 @@ impl FolderSizeState {
     /// True for the totals of a scan that counted every item.
     pub(crate) fn is_complete(&self) -> bool {
         matches!(self, FolderSizeState::Measured(size) if size.status == ScanStatus::Complete)
+    }
+}
+
+/// The scan's status word that a Size tooltip starts with
+/// (`status` in `renderRows`), in the interface's language.
+fn status_word(status: ScanStatus) -> &'static str {
+    match status {
+        ScanStatus::Scanning => ox_core::i18n::pgettext_static("folder size scan", "scanning"),
+        ScanStatus::Complete => ox_core::i18n::pgettext_static("folder size scan", "complete"),
+        ScanStatus::Partial(_) => ox_core::i18n::pgettext_static("folder size scan", "partial"),
+        ScanStatus::Cancelled => ox_core::i18n::pgettext_static("folder size scan", "cancelled"),
     }
 }
 
@@ -147,6 +118,11 @@ pub(crate) struct FolderSizes {
 }
 
 impl FolderSizes {
+    /// Whether no folder was measured.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.measured.is_empty()
+    }
+
     /// What is known about the folder at `uri`.
     pub(crate) fn get(&self, uri: &str) -> Option<&FolderSizeState> {
         self.measured.get(size_key(uri))
@@ -163,22 +139,6 @@ impl FolderSizes {
     }
 }
 
-/// How many files and folders: `3 files, 1 folder`, as the Contains row
-/// of every Properties dialog says it.
-pub(super) fn counts_text(files: u64, folders: u64) -> String {
-    let files = if files == 1 {
-        "1 file".to_owned()
-    } else {
-        ox_core::i18n::format_message("{files} files", &[("files", &files.to_string())])
-    };
-    let folders = if folders == 1 {
-        "1 folder".to_owned()
-    } else {
-        ox_core::i18n::format_message("{folders} folders", &[("folders", &folders.to_string())])
-    };
-    format!("{files}, {folders}")
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -192,6 +152,7 @@ mod tests {
         FolderSizeState::Measured(FolderSize {
             uri: "file:///tmp/ox-test/Projects".to_owned(),
             bytes,
+            allocated: Some(bytes.next_multiple_of(4096)),
             files: 3,
             folders: 1,
             entries: 4,
@@ -245,17 +206,9 @@ mod tests {
 
     /// parity: PROP-027
     #[test]
-    fn tooltips_name_the_status_counts_and_reason() {
-        let partial = measured(10, ScanStatus::Partial(PartialReason::EntriesExcluded));
-
-        let summary = partial.summary_tooltip();
+    fn tooltips_name_the_status_and_reason() {
         let cell = measured(10, ScanStatus::Complete).cell_tooltip();
 
-        assert_eq!(
-            summary,
-            "partial · 3 files · 1 skipped · 0 unreadable. Some links, mounts, snapshot collections or \
-             unreadable entries were excluded "
-        );
         assert_eq!(cell, "complete · Logical file bytes · ");
     }
 

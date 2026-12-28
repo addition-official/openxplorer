@@ -3,7 +3,8 @@
 //! ejecting, signing out or discovering servers.
 //!
 //! The messages are the Python app's (`v2.0.0:desktop/winspace.py` and
-//! `v2.0.0:desktop/gio_backend.py`); GIO's own errors keep GIO's message.
+//! `v2.0.0:desktop/gio_backend.py`); GIO's own errors are said in Windows'
+//! words ([`SystemError`](crate::system_error::SystemError)).
 
 use super::keyring::KeyringError;
 use crate::location::LocationError;
@@ -15,8 +16,8 @@ pub enum NetworkError {
     #[error(transparent)]
     Location(#[from] LocationError),
     /// GIO or `GVfs` refused, for example a wrong password or an offline
-    /// server; the message is GIO's.
-    #[error(transparent)]
+    /// server; the message is Windows' for the same failure.
+    #[error("{}", crate::system_error::SystemError::from_network(.0).message())]
     Gio(#[from] glib::Error),
     /// The operation was cancelled or timed out; not an error to show.
     #[error("{}", crate::i18n::gettext("Operation cancelled."))]
@@ -33,6 +34,18 @@ pub enum NetworkError {
         crate::i18n::gettext("The system did not return a mount for this volume.")
     )]
     NoMountReturned,
+    /// `GVfs` could not open a phone: it is locked, only charges, or another
+    /// program has it.
+    #[error("{}", crate::i18n::gettext("The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that \
+         use it, and then try again."))]
+    PhoneNotOpened,
+    /// KDE copies files to or from the phone, which only one program can use.
+    #[error("{}", crate::i18n::gettext("Another program is copying files to or from this phone. Wait until it has finished, and then try again."))]
+    PhoneCopying,
+    /// The phone another program opens here is not among the volumes.
+    #[error("{}", crate::i18n::gettext("The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is \
+         installed (the package gvfs-mtp or gvfs-backends)."))]
+    PhoneNotFound,
     /// Disconnect was chosen while this window writes files.
     #[error("{}", crate::i18n::gettext("Finish the active file operation first."))]
     WriteInProgress,
@@ -80,6 +93,15 @@ pub enum NetworkError {
         crate::i18n::gettext("Sign-out is in progress. Reconnect after it finishes.")
     )]
     ReconnectAfterSignOut,
+    /// Map network drive asked for a different account, but the share is
+    /// already connected with one.
+    #[error(
+        "{}",
+        crate::i18n::gettext("Multiple connections to a server or shared resource by the same user, using more than one \
+             user name, are not allowed. Disconnect all previous connections to the server or shared resource and \
+             try again.")
+    )]
+    ConnectedWithAnotherAccount,
     /// One of the server's mounts cannot be unmounted.
     #[error("{}", crate::i18n::gettext("The system cannot disconnect one of this server’s mounts. Close other applications using it and \
          try again."))]
@@ -133,7 +155,7 @@ mod tests {
         assert!(cancelled.is_cancelled());
         assert!(NetworkError::Cancelled.is_cancelled());
         assert!(!refused.is_cancelled());
-        assert_eq!(refused.to_string(), "Access denied");
+        assert_eq!(refused.to_string(), "Access is denied.");
     }
 
     /// parity: NET-021

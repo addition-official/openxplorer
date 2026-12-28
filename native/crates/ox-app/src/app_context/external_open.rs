@@ -2,10 +2,12 @@
 //! Opening a location in the desktop's application for its type, without
 //! recording it among the recent files.
 //!
-//! The archive browser uses it for Open in archive manager and for the
-//! private read-only copy of a member (`open` and `open_archive_preview`
-//! in `v2.0.0:desktop/winspace.py`): neither is a file the user opened from a
-//! folder, so neither belongs in Recent.
+//! Web pages (the issue tracker, a web address typed in the address bar)
+//! and tools started on files, such as a comparison tool, use it: neither
+//! is a file the user opened from a folder, so neither belongs in Recent.
+//! The archive browser's Open in archive manager and a member's private
+//! copy go through [`AppContext::open_uri_in_application`] instead, which
+//! never picks this app.
 
 use gtk::prelude::*;
 #[cfg(test)]
@@ -44,6 +46,35 @@ impl AppContext {
         let files: Vec<gio::File> = uris.iter().map(|uri| gio::File::for_uri(uri)).collect();
         let context = WidgetExt::display(window).app_launch_context();
         app.launch(&files, Some(&context))
+    }
+
+    /// Starts `app` with no files, as This PC's Properties starts the
+    /// system information app.
+    ///
+    /// # Errors
+    ///
+    /// GIO's, when the application cannot be started.
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::unused_self,
+            reason = "tests record the launch on the context instead"
+        )
+    )]
+    pub(crate) fn launch_application(
+        &self,
+        app: &gio::AppInfo,
+        window: &gtk::Window,
+    ) -> Result<(), glib::Error> {
+        // Test safety: tests record the launch, by desktop ID, instead of
+        // starting a real application on the developer's desktop.
+        #[cfg(test)]
+        if let Some(launches) = self.imp().recorded_launches.borrow_mut().as_mut() {
+            launches.push(format!("app:{}", app.id().unwrap_or_default()));
+            return Ok(());
+        }
+        let context = WidgetExt::display(window).app_launch_context();
+        app.launch(&[], Some(&context))
     }
 
     /// Opens `uri` in the desktop's default application for its type.

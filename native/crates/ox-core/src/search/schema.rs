@@ -5,11 +5,14 @@
 //! Both apps open the same `search.sqlite3`, so the tables, columns and
 //! stored words are Python's. The additions for pinned folders (SRCH-040),
 //! the `roots.pin_added` column with a default and the `index_migrations`
-//! table, are ones the Python app reads past.
+//! table, and for frequently opened folders, the `roots.frequent_added`
+//! column and the `folder_visits` and `frequent_skipped` tables, are ones
+//! the Python app reads past.
 
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 
 use super::root::{RootStatus, SearchEngine};
+use super::text::unix_now;
 
 /// The tables and indexes of the first release.
 const TABLES: &str = "
@@ -25,22 +28,96 @@ const TABLES: &str = "
         modified REAL NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
         generation TEXT NOT NULL, seen REAL NOT NULL,
         UNIQUE(root,uri));
-    CREATE INDEX IF NOT EXISTS entries_root_uri ON entries(root,uri);
     CREATE INDEX IF NOT EXISTS entries_parent ON entries(parent);
     CREATE TABLE IF NOT EXISTS index_requests (key TEXT PRIMARY KEY, kind TEXT, uri TEXT, created REAL);
     CREATE TABLE IF NOT EXISTS index_migrations(name TEXT PRIMARY KEY, applied REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS index_options(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS folder_visits(uri TEXT PRIMARY KEY, score REAL NOT NULL, updated REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS frequent_skipped(uri TEXT PRIMARY KEY, skipped REAL NOT NULL);
+";
+
+/// Drops the index over `(root, uri)` that earlier releases made beside the
+/// one `UNIQUE(root, uri)` has. `SQLite` never needs both, and the second
+/// took a sixth of the database and of the writes to it. An earlier release
+/// that opens the database makes it again.
+const DROP_DUPLICATE_INDEX: &str = "DROP INDEX IF EXISTS entries_root_uri";
+
+/// A durable revision shared by independent processes. Triggers also
+/// observe writers from older releases, which know nothing of this table.
+/// Metadata changes count even when names, counts and timestamps stay the
+/// same. Bookkeeping-only writes do not invalidate searches.
+const CONTENT_REVISION: &str = "
+    CREATE TABLE IF NOT EXISTS cache_revision(
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL);
+    INSERT OR IGNORE INTO cache_revision(singleton, revision) VALUES(1, 0);
+    CREATE TRIGGER IF NOT EXISTS cache_entry_insert AFTER INSERT ON entries BEGIN
+        UPDATE cache_revision SET revision=revision+1 WHERE singleton=1; END;
+    CREATE TRIGGER IF NOT EXISTS cache_entry_delete AFTER DELETE ON entries BEGIN
+        UPDATE cache_revision SET revision=revision+1 WHERE singleton=1; END;
+    CREATE TRIGGER IF NOT EXISTS cache_entry_update AFTER UPDATE ON entries
+        WHEN old.root IS NOT new.root OR old.uri IS NOT new.uri OR old.parent IS NOT new.parent
+          OR old.name IS NOT new.name OR old.search_text IS NOT new.search_text
+          OR old.is_dir IS NOT new.is_dir OR old.hidden IS NOT new.hidden OR old.size IS NOT new.size
+          OR old.modified IS NOT new.modified OR old.kind IS NOT new.kind OR old.type IS NOT new.type BEGIN
+        UPDATE cache_revision SET revision=revision+1 WHERE singleton=1; END;
+    CREATE TRIGGER IF NOT EXISTS cache_root_insert AFTER INSERT ON roots BEGIN
+        UPDATE cache_revision SET revision=revision+1 WHERE singleton=1; END;
+    CREATE TRIGGER IF NOT EXISTS cache_root_delete AFTER DELETE ON roots BEGIN
+        UPDATE cache_revision SET revision=revision+1 WHERE singleton=1; END;
+    CREATE TRIGGER IF NOT EXISTS cache_root_update AFTER UPDATE ON roots
+        WHEN old.uri IS NOT new.uri OR old.enabled IS NOT new.enabled
+          OR old.generation IS NOT new.generation OR old.include_hidden IS NOT new.include_hidden
+          OR old.status IS NOT new.status OR old.updated IS NOT new.updated BEGIN
+        UPDATE cache_revision SET revision=revision+1 WHERE singleton=1; END;
+";
+
+/// How many entries each root holds, kept exact by the triggers below.
+///
+/// Counting one root's entries reads its whole index range: a root with a
+/// million entries costs about a second of CPU per count, and the app reads
+/// the roots every five seconds and after every change while it shows a
+/// window. The triggers make that one row instead, and they also observe
+/// writers from older releases, which know nothing of this table. A row
+/// follows the entries, not the root: it goes with a root's last entry, so
+/// entries a writer leaves behind are still counted if the root comes back,
+/// and nothing of a removed root stays once its entries are gone.
+const ROOT_COUNTS: &str = "
+    CREATE TABLE IF NOT EXISTS root_counts(root TEXT PRIMARY KEY, entries INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS root_count_insert AFTER INSERT ON entries BEGIN
+        INSERT INTO root_counts(root, entries) VALUES(new.root, 1)
+        ON CONFLICT(root) DO UPDATE SET entries=entries+1; END;
+    CREATE TRIGGER IF NOT EXISTS root_count_delete AFTER DELETE ON entries BEGIN
+        UPDATE root_counts SET entries=entries-1 WHERE root=old.root;
+        DELETE FROM root_counts WHERE root=old.root AND entries<=0; END;
+    CREATE TRIGGER IF NOT EXISTS root_count_move AFTER UPDATE OF root ON entries
+        WHEN old.root IS NOT new.root BEGIN
+        UPDATE root_counts SET entries=entries-1 WHERE root=old.root;
+        DELETE FROM root_counts WHERE root=old.root AND entries<=0;
+        INSERT INTO root_counts(root, entries) VALUES(new.root, 1)
+        ON CONFLICT(root) DO UPDATE SET entries=entries+1; END;
+";
+
+/// The name [`ROOT_COUNTS`] is recorded under once every cached entry was
+/// counted into it.
+const ROOT_COUNTS_MIGRATION: &str = "root-counts";
+
+/// Counts the entries a database an older release wrote already holds.
+const COUNT_EXISTING_ENTRIES: &str = "
+    INSERT OR REPLACE INTO root_counts(root, entries)
+        SELECT root, count(*) FROM entries GROUP BY root;
 ";
 
 /// Columns added to `roots` after the first release, with their
 /// declarations (SRCH-034). `pin_added` marks roots added because their
-/// folder is pinned (SRCH-040).
-const ADDED_ROOT_COLUMNS: [(&str, &str); 5] = [
+/// folder is pinned (SRCH-040), `frequent_added` roots added because their
+/// folder is opened often.
+const ADDED_ROOT_COLUMNS: [(&str, &str); 6] = [
     ("update_mode", "TEXT NOT NULL DEFAULT 'Not watching'"),
     ("watch_count", "INTEGER NOT NULL DEFAULT 0"),
     ("watch_error", "TEXT NOT NULL DEFAULT ''"),
     ("last_event", "REAL NOT NULL DEFAULT 0"),
     ("pin_added", "INTEGER NOT NULL DEFAULT 0"),
+    ("frequent_added", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 /// The trigram full-text index over `entries.search_text`.
@@ -63,7 +140,7 @@ const FULL_TEXT_TRIGGERS: &str = "
 const REBUILD_FULL_TEXT: &str = "INSERT INTO names_fts(names_fts) VALUES('rebuild')";
 
 /// The message a recovered root shows.
-const INTERRUPTED_MESSAGE: &str = "Refresh to finish the interrupted scan.";
+const INTERRUPTED_MESSAGE: &str = crate::i18n::message_id("Refresh to finish the interrupted scan.");
 
 /// Creates missing tables, adds missing columns and returns the matching
 /// engine this SQLite supports.
@@ -81,7 +158,11 @@ pub(super) fn prepare(connection: &mut Connection) -> rusqlite::Result<SearchEng
     connection.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     transaction.execute_batch(TABLES)?;
+    transaction.execute_batch(DROP_DUPLICATE_INDEX)?;
     add_missing_root_columns(&transaction)?;
+    transaction.execute_batch(CONTENT_REVISION)?;
+    transaction.execute_batch(ROOT_COUNTS)?;
+    count_existing_entries(&transaction)?;
     let engine = create_full_text_index(&transaction)?;
     transaction.commit()?;
     Ok(engine)
@@ -102,10 +183,29 @@ pub(super) fn recover_interrupted(connection: &Connection) -> rusqlite::Result<(
         "UPDATE roots SET status=?1, error=?2 WHERE status IN (?3, ?4)",
         (
             RootStatus::Interrupted.as_str(),
-            INTERRUPTED_MESSAGE,
+            crate::i18n::gettext_static(INTERRUPTED_MESSAGE),
             RootStatus::Indexing.as_str(),
             RootStatus::Queued.as_str(),
         ),
+    )?;
+    Ok(())
+}
+
+/// Counts the entries a database an older release wrote already holds, once
+/// per database: the triggers count what is written after they exist.
+fn count_existing_entries(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    let is_counted: bool = transaction.query_row(
+        "SELECT count(*) > 0 FROM index_migrations WHERE name=?1",
+        [ROOT_COUNTS_MIGRATION],
+        |row| row.get(0),
+    )?;
+    if is_counted {
+        return Ok(());
+    }
+    transaction.execute_batch(COUNT_EXISTING_ENTRIES)?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO index_migrations(name, applied) VALUES(?1, ?2)",
+        (ROOT_COUNTS_MIGRATION, unix_now()),
     )?;
     Ok(())
 }
@@ -238,6 +338,52 @@ mod tests {
 
         assert_eq!(found_names(&index, "bank"), ["bank.pdf"]);
         assert_eq!(found_names(&index, "ba"), ["bank.pdf"]);
+    }
+
+    /// The revision works after upgrading an old cache, across independent
+    /// handles, even if a writer preserves counts and every timestamp.
+    #[test]
+    fn content_revisions_notice_same_count_same_time_external_changes() {
+        let directory = first_release_cache();
+        let owner = SearchIndex::open(directory.path()).unwrap();
+        let follower = SearchIndex::open(directory.path()).unwrap();
+        let before = follower.status().unwrap();
+        let connection = owner.connect().unwrap();
+
+        connection
+            .execute(
+                "UPDATE entries SET name='plan.pdf', search_text='plan.pdf' WHERE name='bank.pdf'",
+                (),
+            )
+            .unwrap();
+
+        let after = follower.status().unwrap();
+        assert_eq!(
+            before.roots, after.roots,
+            "counts, times and generations are unchanged"
+        );
+        assert!(after.contents_revision > before.contents_revision);
+        assert_eq!(found_names(&follower, "plan"), ["plan.pdf"]);
+        assert_eq!(
+            follower.status().unwrap().contents_revision,
+            after.contents_revision
+        );
+        connection
+            .execute("UPDATE roots SET watch_count=watch_count+1", ())
+            .unwrap();
+        assert_eq!(
+            follower.status().unwrap().contents_revision,
+            after.contents_revision,
+            "monitoring alone does not rerun searches"
+        );
+        drop(connection);
+        drop(owner);
+        drop(follower);
+        let reopened = SearchIndex::open(directory.path()).unwrap();
+        assert_eq!(
+            reopened.status().unwrap().contents_revision,
+            after.contents_revision
+        );
     }
 
     /// Opening an upgraded database again changes nothing.

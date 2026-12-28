@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* The folder pane: the details view, the icon view, the loading line and
-   the empty state (ui-spec.md §4.5, §4.6, §4.15; style.css .file-list,
-   .file-row, .file-tile, .loading-line, .empty-state). */
+/* The folder pane: the details view, the icon view and the empty state
+   (ui-spec.md §4.5, §4.6, §4.15; style.css .file-list, .file-row,
+   .file-tile, .empty-state). Progress shows in the address bar alone, as
+   in Windows Explorer (navigation.css, VIEW-068). */
 
 .folder-pane { background-color: @ox_bg; }
 
@@ -12,36 +13,63 @@
    ends belong to the Name and Size columns instead (see EDGE_GUTTER in
    src/folder_view/details.rs), and their cells and titles pad for them. */
 columnview.files { background-color: @ox_bg; color: @ox_text; }
+/* The table stands 12px in from the pane's left side and its rows span
+   it exactly: GTK lays a row out as wide as all the columns, so a row
+   inset by its own margin ran 12px past the table's end, where the list
+   cut its highlight and focus ring off square. Now both ends are drawn,
+   as Windows 11 draws them. Its right end is Size's, whose 14px end
+   gutter (EDGE_GUTTER) keeps the list's end padding, so the columns take
+   as much of the pane as they did. */
+columnview.files { margin: 0 0 0 12px; }
 columnview.files > header { border-bottom: 1px solid @ox_border; padding: 0; }
+/* "Show a line under column titles" off: no line, as in Windows 11; the
+   titles keep their height. */
+window.no-column-title-line columnview.files > header { border-bottom-color: transparent; }
 columnview.files > header > button {
   background: none;
   border-style: none;
-  border-right: 1px solid @ox_border;
+  /* A faint divider after each title, shown all the time as in Windows
+     11 File Explorer (its reference capture without hover: #636363 on
+     #191919, the full height of the titles). */
+  border-right: 1px solid alpha(@ox_text, 0.32);
   border-radius: 0;
   color: @ox_muted;
   font-weight: normal;
   padding: 0 12px;
-  min-height: 37px;
+  /* 31px plus the header's line, as Windows 11's column header (owner
+     decision 2026-11-06); theme/fonts.rs grows it with the text. */
+  min-height: 31px;
   box-shadow: none;
 }
 columnview.files > header > button:hover { background-color: @ox_hover; }
-/* Name never gets narrower than 260px (`minmax(260px,1fr)`, the Name
-   default in app.js) plus the 14px end: a narrow window scrolls the list
-   sideways instead. A width the user sets overrides it. */
-columnview.files > header > button:first-child { padding-left: 26px; min-width: 235px; }
+/* Name, which takes the room the other columns leave, gives way first
+   when the list is narrower than its columns, as beside the details pane
+   or in a split pane: down to 140px plus the 14px end, and only then does
+   the list scroll sideways. It kept 260px (`minmax(260px,1fr)` in app.js),
+   which cut Type and Size off at the pane's edge. A width the user sets
+   overrides it. Name's title has its own class (column_titles.rs), as
+   Choose Details can move Name down; the first title, whichever it is,
+   keeps the 14px start. */
+columnview.files > header > button:first-child { padding-left: 14px; }
+columnview.files > header > button.name-title { min-width: 115px; }
+/* Every title is left-aligned, Size's too, as in Windows 11; the sizes
+   under it stay right-aligned. Size's padding holds the 14px end. */
+columnview.files > header > button:last-child { border-right: none; padding-right: 26px; }
 /* Size's divider stands 14px before the column's end, where the web
    header's padding starts, drawn as a 1px band of the background. */
-columnview.files > header > button:last-child {
-  border-right: none;
-  padding-right: 32px;
+columnview.files > header:hover > button:last-child {
   background-image: linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
 }
 columnview.files > header > button:last-child:hover { background-color: @ox_hover; }
-/* Only the sorted column shows an arrow: the app's 10px chevron, turned
-   up while ascending (src/folder_view/column_titles.rs). GTK's own filled
-   triangle takes no room, so the right-aligned Size title ends where its
-   values end. The arrow is centred on a half pixel, which Chromium draws
-   one pixel down. */
+/* Only the sorted column shows an arrow: a 12px chevron right after its
+   title, up while ascending and down while descending, drawn as GTK's sort
+   indicator from the class src/folder_view/column_titles.rs gives the
+   sorted title, as every title holds an indicator but only the primary
+   sort column's has a class GTK draws. The sorted title's text is bright;
+   once the view sorts any other way than Name ascending, a new window's
+   order, the title, its chevron and a 2px line under it turn the accent,
+   so a list out of its usual order shows from across the window (owner
+   decision 2026-11-21). */
 columnview.files > header > button sort-indicator {
   -gtk-icon-source: none;
   -gtk-icon-size: 0;
@@ -49,8 +77,81 @@ columnview.files > header > button sort-indicator {
   min-height: 0;
   margin: 0;
 }
-columnview.files > header > button .sort-caret { margin: 1px 0 0 6px; color: @ox_muted; }
-columnview.files > header > button .sort-caret.ascending { transform: rotate(180deg); }
+columnview.files > header > button.sort-ascending,
+columnview.files > header > button.sort-descending { color: @ox_text; }
+columnview.files > header > button.sort-ascending sort-indicator,
+columnview.files > header > button.sort-descending sort-indicator {
+  -gtk-icon-size: 12px;
+  min-width: 12px;
+  min-height: 12px;
+  margin-left: 6px;
+}
+columnview.files > header > button.sort-ascending sort-indicator { -gtk-icon-source: -gtk-icontheme("ox-chevron-up-16-symbolic"); }
+columnview.files > header > button.sort-descending sort-indicator { -gtk-icon-source: -gtk-icontheme("ox-chevron-down-16-symbolic"); }
+columnview.files > header > button.custom-sort {
+  color: @ox_accent;
+  box-shadow: inset 0 -2px @ox_accent;
+}
+/* Settings > Appearance > "Column header style" set to Windows puts this
+   class on the window (src/window/column_header_style.rs), and the sorted
+   title is drawn as in Windows 11 File Explorer instead: only a thin gray
+   chevron, 8 by 5 pixels at 100% scale (13px of the 16px glyph), on the
+   title's first row and centered over the column, up while ascending and
+   down while descending; every title's text sits 2px higher than in the
+   app's own style, its caps 8 pixels down, the title keeping its height,
+   so 3 pixels stay clear between them, as measured on Windows 11's
+   Details header (reference ref-01 on the status branch). The title
+   keeps the others' color and weight, with no accent and no line, GTK's
+   indicator stays hidden, and hover and press are Windows' subtle grays.
+   The chevron is the title's background, centered on the content box,
+   whose padding is even once the 14px ends are left out, so it stands
+   over the column's middle. */
+.windows-column-headers columnview.files > header > button > box { margin-bottom: 4px; }
+/* Compact view's titles are 6 pixels shorter (theme/fonts.rs), and the
+   chevron keeps its place at their top: the text, centered, would come 3
+   pixels higher and touch it. It sits a pixel lower than centered
+   instead, its capitals again 3 pixels clear of the chevron. */
+window.compact-density.windows-column-headers columnview.files > header > button > box {
+  margin-bottom: 0;
+  margin-top: 2px;
+}
+.windows-column-headers columnview.files > header > button.sort-ascending,
+.windows-column-headers columnview.files > header > button.sort-descending {
+  color: @ox_muted;
+  box-shadow: none;
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-position: center -4px;
+  background-size: 13px 13px;
+}
+.windows-column-headers columnview.files > header > button.sort-ascending { background-image: -gtk-icontheme("ox-chevron-up-16-symbolic"); }
+.windows-column-headers columnview.files > header > button.sort-descending { background-image: -gtk-icontheme("ox-chevron-down-16-symbolic"); }
+.windows-column-headers columnview.files > header > button.sort-ascending sort-indicator,
+.windows-column-headers columnview.files > header > button.sort-descending sort-indicator {
+  -gtk-icon-source: none;
+  -gtk-icon-size: 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+.windows-column-headers columnview.files > header > button:active { background-color: @ox_pressed; }
+/* A sorted Size title under the pointer draws both its chevron and its
+   divider. */
+.windows-column-headers columnview.files > header:hover > button:last-child.sort-ascending,
+.windows-column-headers columnview.files > header:hover > button:last-child.sort-descending {
+  background-repeat: no-repeat, no-repeat;
+  background-origin: content-box, padding-box;
+  background-position: center -4px, left top;
+  background-size: 13px 13px, auto;
+}
+.windows-column-headers columnview.files > header:hover > button:last-child.sort-ascending {
+  background-image: -gtk-icontheme("ox-chevron-up-16-symbolic"),
+    linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
+}
+.windows-column-headers columnview.files > header:hover > button:last-child.sort-descending {
+  background-image: -gtk-icontheme("ox-chevron-down-16-symbolic"),
+    linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
+}
 
 /* ---- Details view: rows ---- */
 /* Rows are inset 12px as in the web list. GTK places each cell at its
@@ -59,47 +160,99 @@ columnview.files > header > button .sort-caret.ascending { transform: rotate(180
    right, which keeps cells under their titles. */
 columnview.files > listview { background-color: @ox_bg; padding: 4px 0 8px 0; }
 columnview.files > listview > row {
-  margin: 1px 12px;
-  border-radius: 4px;
+  margin: 1px 0;
+  /* Windows 11's row corners are nearly square (ref-02, 100%): the ring's
+     corner pixel is lit, the one inside it 30% ring. Of the radii GTK
+     can draw, 1px comes closest (corner 79%, inside it none; 2px leaves
+     the corner 32%). The hover and selection fills share it. */
+  border-radius: 1px;
   padding: 0;
   color: @ox_text;
   background: none;
   outline: none;
   transition: background-color 83ms linear;
 }
-columnview.files > listview > row:hover { background-color: @ox_hover; }
-columnview.files > listview > row:active { background-color: @ox_pressed; }
+/* Windows 11 File Explorer's item colours: a pale tint under the pointer,
+   a stronger filled highlight for the selection, which a press shows at
+   once, whether the list has the keyboard or not. While the list has the
+   keyboard (its focused row or tile is .keyboard-in, window/input.rs: on
+   the item, not the list, so the keyboard coming and going restyles one
+   item rather than every row), its focused item, selected or
+   not, draws a 1px outline in the ring's outer colour (dark in light,
+   white in dark), as Windows draws it after a click or Ctrl+click; an
+   item under the pointer alone draws none, and a folder a drag would drop
+   into keeps the drop outline (below). Keyboard navigation draws Windows'
+   two-tone ring instead, 2px dark outside 1px light (ui-spec.md §4.5,
+   §4.13). The dark ring is an outline, as GTK 4 paints a later
+   inset shadow over an earlier one rather than under it, which would
+   hide it under the light one. A row whose name is being edited in place
+   (.renaming, folder_view/cells.rs) draws neither, as Windows 11 draws no
+   focus rectangle around an item being renamed. */
+columnview.files > listview > row:hover { background-color: @ox_item_hover; }
+columnview.files > listview > row:active { background-color: @ox_item_selected; }
 columnview.files > listview > row:selected {
-  background-color: @ox_selected;
+  background-color: @ox_item_selected;
   color: @ox_text;
-  box-shadow: inset 0 0 0 1px @ox_selected_edge;
 }
-columnview.files > listview > row:selected:hover { background-color: @ox_selected_hover; }
-columnview.files > listview > row:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }
+columnview.files > listview > row:selected:hover { background-color: @ox_item_selected_hover; }
+columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
+columnview.files > listview > row:focus-visible:not(.renaming) {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
 columnview.files > listview > row > cell {
   padding: 0 12px;
-  margin: 0 12px 0 -12px;
+  margin: 0;
   /* Equal-width figures line up sizes and dates (T14); Noto Sans's
      default figures already are, so this matters for other fonts. */
   font-feature-settings: "tnum" 1;
 }
-columnview.files > listview > row > cell:first-child { padding-left: 26px; }
-columnview.files > listview > row > cell:last-child { padding-right: 26px; }
+columnview.files > listview > row > cell:first-child { padding-left: 14px; }
+/* While folders show arrows (VIEW-035), the arrow takes the name cell's
+   left padding and would start 6px before the row's edge, outside a
+   selected row's highlight. The table then starts 10px further left, 2px
+   from the pane's edge, and the first column's padding grows by as much,
+   so the arrow sits 4px inside the highlight and the names stay put. */
+columnview.files.has-folder-arrows { margin-left: 2px; }
+columnview.files.has-folder-arrows > header > button:first-child { padding-left: 24px; }
+columnview.files.has-folder-arrows > listview > row > cell:first-child { padding-left: 24px; }
+/* The last column's text ends 4px before the row's end, which leaves
+   Windows' 3 blank pixels between its ink and a selected row's ring
+   (ref-02). */
+columnview.files > listview > row > cell:last-child { padding-right: 4px; }
 /* The 21px icon is centred on a half pixel, which Chromium draws one
    pixel down. */
 columnview.files .row-icon { margin-top: 1px; }
 .files .cell-dim { color: @ox_muted; }
+/* The Git status column (Settings › Files & folders › "Show Git status and
+   branch in repositories"), in WinUI's status colours; Untracked is muted
+   and Ignored drawn as dividers are. */
+.files .cell-dim.git-modified { color: @ox_caution; }
+.files .cell-dim.git-added { color: @ox_success; }
+.files .cell-dim.git-untracked { color: @ox_muted; }
+.files .cell-dim.git-deleted { color: @ox_critical; }
+.files .cell-dim.git-renamed { color: @ox_accent; }
+.files .cell-dim.git-conflicted { color: @ox_critical; font-weight: 600; }
+.files .cell-dim.git-ignored { color: @ox_text_tertiary; }
 /* Items a cut put on the clipboard, until they are pasted or the
-   clipboard changes (`.file-row.cut`, `.file-tile.cut`; ui-spec.md §4.5
-   row states, CLIP-002). GTK gives no per-item class to its rows and
-   tiles, so their contents fade and the selection behind them stays
-   clear. */
-.files .cut { opacity: 0.5; }
+   clipboard changes (ui-spec.md §4.5 row states, CLIP-002): only the
+   icon fades, as in Windows 11 File Explorer, whose cut items keep their
+   name, Date modified, Type and Size at full strength. GTK gives no
+   per-item class to its rows and tiles, so the cells carry .cut and their
+   art (.item-art: the icon, a custom icon or preview, a folder's
+   picture) fades; the selection behind them stays clear. */
+.files .cut .item-art { opacity: 0.5; }
 /* Hidden items, while "Show hidden files" shows them: faded, as Windows
-   Explorer and Dolphin draw them (VIEW-026). */
+   Explorer and Dolphin draw them (VIEW-026). A cut hidden item's icon
+   fades further (0.6 x 0.5), so the cut still shows. */
 .files .hidden-item { opacity: 0.6; }
-/* A cut hidden item fades further, so the cut still shows (0.6 x 0.5). */
-.files .hidden-item.cut { opacity: 0.3; }
+/* Folder Options' single-click mode (SEL-018): the names are underlined
+   always ("Underline icon titles consistent with my browser") or only
+   the one pointed at (.pointed, "only when I point at them"), as Windows
+   underlines its icon titles. */
+.single-click.underlined-titles .item-name,
+.single-click .pointed .item-name { text-decoration-line: underline; }
 
 /* The rubber band the window draws over the views (SEL-012). */
 .folder-pane-overlay > .rubber-band {
@@ -108,12 +261,72 @@ columnview.files .row-icon { margin-top: 1px; }
   border-radius: 0;
 }
 
-/* A group's header in the details view (VIEW-022): Explorer's semibold
-   title and count, then a line to the right edge. */
-columnview.files > listview > header { padding: 0; background: none; }
-columnview.files .group-header { padding: 12px 26px 4px 26px; }
-columnview.files .group-title { font-weight: 600; color: @ox_text; }
-columnview.files .group-header separator { background-color: @ox_border; min-height: 1px; }
+/* A group's heading in the details view (VIEW-022), a row of its own:
+   Windows 11's chevron (down while the group is expanded, right while it
+   is collapsed) and the title, with no line after it. The
+   Name cell holds the heading and lays it out across the whole row, over
+   the other columns, whatever Name's width (FileCell's
+   span_heading_across_row in src/folder_view/cells.rs); the other
+   columns' cells in the row draw nothing. The chevron changes at once,
+   with no animation, so reduced motion has nothing to stop. */
+columnview.files .group-slot .group-header {
+  padding: 0 0 0 14px;
+  margin: 0;
+  border-spacing: 8px;
+  border-radius: 4px;
+}
+/* A heading's row: an 8px gap before every heading, the first one
+   included, then a box as tall as an item's row (src/theme/fonts.rs sets
+   its height). The gap is the top margin of the heading's cells, so the
+   row has its whole height when GTK binds it, and the hover, the
+   selection and the keyboard's outline are drawn on the heading's box
+   alone, across the row. The grouped list adds no padding of its own
+   above the first heading. */
+columnview.files.grouped > listview { padding-top: 1px; }
+columnview.files > listview > row > cell > .group-slot {
+  margin: 8px 0 0 0;
+  padding: 0;
+}
+columnview.files > listview > row.heading-row,
+columnview.files > listview > row.heading-row:hover,
+columnview.files > listview > row.heading-row:selected,
+columnview.files > listview > row.heading-row:focus-visible,
+columnview.files > listview > row.heading-row:focus-within {
+  background: none;
+  outline: none;
+  box-shadow: none;
+}
+/* The focused row's 1px outline while the list has the keyboard
+   (.keyboard-in) would go round the heading's gap too: the heading draws
+   its own, round its box. */
+columnview.files > listview > row.keyboard-in.heading-row:focus:not(:focus-visible):not(.file-drop-active) {
+  outline: none;
+}
+columnview.files > listview > row.heading-row:hover > cell > .group-slot .group-header { background-color: @ox_item_hover; }
+columnview.files > listview > row.heading-row:selected > cell > .group-slot .group-header,
+columnview.files > listview > row.heading-row.row-filled > cell > .group-slot .group-header { background-color: @ox_item_selected; }
+columnview.files > listview > row.heading-row:selected:hover > cell > .group-slot .group-header,
+columnview.files > listview > row.heading-row.row-filled:hover > cell > .group-slot .group-header {
+  background-color: @ox_item_selected_hover;
+}
+columnview.files > listview > row.heading-row:focus-within > cell > .group-slot .group-header {
+  box-shadow: inset 0 0 0 1px @ox_item_focus_outer;
+}
+/* The title as Windows 11 draws it: regular weight, a quarter larger
+   than the items' names, and no line after it. src/theme/fonts.rs sets
+   its size and its line's height, which overhangs its allocation above
+   and below, so a heading's row keeps the height the items' text sets,
+   with the title centred on it, in every view and in Compact view. */
+columnview.files .group-slot .group-title,
+gridview.files .group-slot .group-title { font-weight: normal; color: @ox_text; }
+/* Another column's cell in a heading's row: the gap and the height alone,
+   as the Name cell's heading is drawn over it. */
+columnview.files .group-rule {
+  padding: 0;
+  margin: 8px 0 0 0;
+  background: none;
+}
+.files .group-chevron { color: @ox_muted; }
 
 /* The arrow before a folder that expands in place (VIEW-035). */
 columnview.files .folder-expander {
@@ -131,20 +344,67 @@ columnview.files .folder-expander {
 columnview.files .has-folder-expander { margin-left: -20px; }
 columnview.files .folder-expander:hover { background-color: @ox_hover; color: @ox_text; }
 
-/* The hover selection marker (SEL-014): a small check-box-like button on
-   the icon's corner, as Explorer's item check boxes. */
-.files .selection-marker {
-  min-width: 16px;
-  min-height: 16px;
-  padding: 0;
-  margin: -3px 0 0 -3px;
-  border-radius: 4px;
+/* Item check boxes (SEL-014), as Explorer's: each item's check box keeps
+   its room but shows only while its row or tile is hovered, anywhere in
+   it, or selected; checked means selected. Transparent rather than
+   hidden, so names never move. Off in View > Item check boxes, there are
+   none (src/folder_view/cells/item_check.rs).
+   A click a little outside the drawn box still hits it: 4px of padding
+   all round, given back by a -4px margin, so the box looks and sits as
+   before and nothing beside it moves. */
+.files checkbutton.item-check {
+  padding: 4px;
+  margin: -4px;
+  min-height: 0;
+  opacity: 0;
+}
+/* Solid, as Explorer's: GTK's theme lays a lighter gradient over the
+   fill, which made a checked box look washed out. */
+.files checkbutton.item-check > check {
+  min-width: 14px;
+  min-height: 14px;
+  margin: 0;
+  border-radius: 3px;
   border: 1px solid @ox_muted;
   background-color: @ox_bg;
-  color: @ox_text;
+  background-image: none;
   box-shadow: none;
 }
-.files .selection-marker:hover { border-color: @ox_accent; color: @ox_accent; }
+.files checkbutton.item-check:hover > check { border-color: @ox_accent; }
+.files checkbutton.item-check > check:checked {
+  background-color: @ox_accent;
+  border-color: @ox_accent;
+  color: @ox_on_accent;
+}
+.files row:hover checkbutton.item-check,
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check,
+gridview.files > child > .item-cell:hover checkbutton.item-check,
+.files checkbutton.item-check:checked { opacity: 1; }
+/* With "Show check boxes only while Ctrl is held" on and Ctrl not held,
+   the window carries .checks-on-ctrl: a hovered item's box stays
+   transparent, and lets clicks through (src/window/item_check_boxes.rs);
+   a checked one still shows. */
+.checks-on-ctrl .files row:hover checkbutton.item-check:not(:checked),
+.checks-on-ctrl gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check:not(:checked),
+.checks-on-ctrl gridview.files > child > .item-cell:hover checkbutton.item-check:not(:checked) { opacity: 0; }
+/* Select all, before the Name title: shown while the pointer is on the
+   titles or some item is selected (src/folder_view/details/select_all.rs). */
+columnview.files checkbutton.select-all { margin-right: 2px; }
+columnview.files header:hover checkbutton.select-all,
+columnview.files checkbutton.select-all:indeterminate { opacity: 1; }
+.files checkbutton.item-check > check:indeterminate {
+  background-color: @ox_accent;
+  border-color: @ox_accent;
+  color: @ox_on_accent;
+}
+/* A row with folder arrows starts 20px further left (.has-folder-expander
+   above); its check box does not, so it lines up with the select-all box
+   over it. */
+columnview.files .has-folder-expander checkbutton.item-check { margin-left: 16px; }
+/* On a tile, in its top left corner, 5px in from its edges as in
+   Explorer: the tile's padding is 12px above and 10px beside, less the
+   4px reach. */
+.files checkbutton.item-check.on-icon { margin: -11px -4px -4px -9px; }
 
 /* ---- Icon view ---- */
 /* Tiles as renderRows places them: the first 10px in and 5px down, 4px
@@ -168,15 +428,50 @@ gridview.files > child > box { margin: 0; border-spacing: 0; }
    multiplies the font's own line height, 17px for Noto Sans at 12px,
    not the font size (T15). */
 gridview.files > child label { line-height: 0.95; }
-gridview.files > child:hover { background-color: @ox_hover; }
-gridview.files > child:active { background-color: @ox_pressed; }
+/* Tiles take the rows' colours, focus outline and focus ring. */
+gridview.files > child:hover { background-color: @ox_item_hover; }
+gridview.files > child:active { background-color: @ox_item_selected; }
 gridview.files > child:selected {
-  background-color: @ox_selected;
+  background-color: @ox_item_selected;
   color: @ox_text;
-  box-shadow: inset 0 0 0 1px @ox_tile_selected_edge;
 }
-gridview.files > child:selected:hover { background-color: @ox_selected_hover; }
-gridview.files > child:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_outer; }
+gridview.files > child:selected:hover { background-color: @ox_item_selected_hover; }
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
+gridview.files > child:focus-visible:not(.renaming) {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
+/* The item with the keyboard shows its whole name while selected, and
+   its selection and focus ring grow down around the lines past its box,
+   over the items under it, as Windows 11's (cells/overflow_name.rs). */
+gridview.files > child .icon-name > .name-backdrop {
+  margin: 0;
+  padding: 0;
+  background-color: @ox_item_selected;
+  border-radius: 0 0 4px 4px;
+}
+gridview.files > child:selected:hover .icon-name > .name-backdrop { background-color: @ox_item_selected_hover; }
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 1px -1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
+  box-shadow: inset 3px -3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
+    inset 2px -2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
+}
+/* GTK draws an outline over the box's children, across the name's lines,
+   so the item's ring is open at the bottom while its name shows whole.
+   GTK draws the last of a box's inset shadows on top, so the ring's outer
+   line comes last. */
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 1px 1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
+  outline: none;
+  box-shadow: inset 3px 3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
+    inset 2px 2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
+}
 
 /* ---- Compact view (Explorer's List layout, VIEW-008) ---- */
 /* Small icons with one-line names in columns: rows as tight as Explorer's
@@ -185,25 +480,201 @@ gridview.files > child:focus-visible { box-shadow: inset 0 0 0 1px @ox_focus_out
 gridview.files.compact { padding: 4px 8px 8px 12px; }
 gridview.files.compact > child { padding: 0 8px 0 6px; margin: 0 2px 0 0; border-radius: 4px; }
 gridview.files.compact > child > box { margin: 0; border-spacing: 0; }
-
-/* ---- Loading line (§4.15, M06, M08) ---- */
-/* A 2px line over the top of the pane with a quarter-width bar sliding
-   across it once a second (`@keyframes loading`). The bar is a background
-   image 25% wide; its position runs from -33.3% (a bar's width before the
-   start) to 133.3% (just past the end). With animations off the bar
-   stays at the start. */
-.loading-line {
-  min-height: 2px;
-  background-color: @ox_selected;
-  background-image: linear-gradient(@ox_accent, @ox_accent);
-  background-repeat: no-repeat;
-  background-size: 25% 2px;
-  background-position: 0 0;
-  animation: ox-loading 1s ease-in-out infinite;
+/* Small icons (Ctrl+Shift+4) as Windows 11 lays them out: one line per
+   item, each 16px icon left of its name, filling rows left to right in
+   columns 310px apart at 100%. Their width and height follow the text
+   size (src/theme/fonts.rs). */
+gridview.files.icons-small { padding: 4px 8px 8px 12px; }
+gridview.files.icons-small > child { padding: 0 2px; margin: 0; border-radius: 4px; }
+gridview.files.icons-small > child > box { margin: 0; border-spacing: 0; }
+/* List's groups (VIEW-022) stand side by side as columns, each headed by
+   its title alone in the column's first slot, as tall as an item's, as
+   Windows 11 lays them out (checked in the Windows 11 VM). */
+gridview.files.compact > child > .item-cell.group-slot.heading-row { min-height: 0; margin: 0; padding: 0; }
+gridview.files.compact .group-slot .group-header.group-heading { margin: 0; }
+gridview.files.compact > child > .group-slot box { margin: 0; }
+/* Grouped, an item draws on its own box as the other icon sizes do, with
+   Small icons' own padding, and a heading's row has a line under it, as
+   Windows 11 draws Small icons' headings (checked in the Windows 11 VM). */
+gridview.files.icons-small.icon-groups > child > box:not(.group-slot) { padding: 0 2px; margin: 0; }
+gridview.files.icons-small.icon-groups > child > .item-cell.group-slot.heading-row {
+  box-shadow: inset 0 -1px @ox_border;
 }
-@keyframes ox-loading {
-  from { background-position: -33.33% 0; }
-  to { background-position: 133.33% 0; }
+
+/* ---- Tiles and Content (Explorer's, VIEW-071) ---- */
+/* Both draw an item's padding, hover, selection and focus ring on its
+   cell, not on the grid's slot: a grouped folder's heading rows are slots
+   of the grid too, and show none (src/folder_view/grid/grouped.rs).
+   Tiles: the icon left of its name, type and size, 8px apart across and
+   6px down, as Windows 11 spaces them. Content: one row per item across
+   the width, 34px in at the left and 16px at the right, with a thin line under each. Their
+   heights follow the text size (src/theme/fonts.rs). */
+gridview.files.tiles > child, gridview.files.content > child {
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+}
+gridview.files.tiles > child, gridview.files.tiles > child:hover,
+gridview.files.tiles > child:active, gridview.files.tiles > child:selected,
+gridview.files.tiles > child:selected:hover, gridview.files.tiles > child:focus-visible,
+gridview.files.content > child, gridview.files.content > child:hover,
+gridview.files.content > child:active, gridview.files.content > child:selected,
+gridview.files.content > child:selected:hover, gridview.files.content > child:focus-visible {
+  background: none;
+  outline: none;
+  box-shadow: none;
+}
+gridview.files.tiles > child > .item-cell:not(.group-slot) {
+  /* The icon starts 4px into the tile and the text runs to 4px before
+     its right edge, as in Windows 11 (measured on its reference capture:
+     folder ink 7px in, a long name's "..." 5px before the edge). */
+  padding: 8px 4px;
+  margin: 3px 4px;
+  border-radius: 4px;
+  transition: background-color 83ms linear;
+}
+gridview.files.content > child > .item-cell:not(.group-slot) {
+  /* Windows 11 sets the icon's ink 36px in from the row's edge. */
+  padding: 6px 16px 6px 34px;
+  border-bottom: 1px solid @ox_border;
+  transition: background-color 83ms linear;
+}
+/* The cell lights up under the pointer and under a press on itself, not
+   on the room the grid's slot leaves round it: as in Windows 11, the
+   pointer there is over the folder's empty space, which every click takes
+   for it too (folder_view/cells/cell_owners.rs, highlight_of). */
+gridview.files.tiles > child > .item-cell:not(.group-slot):hover,
+gridview.files.content > child > .item-cell:not(.group-slot):hover { background-color: @ox_item_hover; }
+gridview.files.tiles > child > .item-cell:not(.group-slot):active,
+gridview.files.content > child > .item-cell:not(.group-slot):active,
+gridview.files.tiles > child:selected > .item-cell:not(.group-slot),
+gridview.files.content > child:selected > .item-cell:not(.group-slot) {
+  background-color: @ox_item_selected;
+  color: @ox_text;
+}
+gridview.files.tiles > child:selected > .item-cell:not(.group-slot):hover,
+gridview.files.content > child:selected > .item-cell:not(.group-slot):hover {
+  background-color: @ox_item_selected_hover;
+}
+gridview.files.tiles > child:focus-visible > .item-cell:not(.group-slot),
+gridview.files.content > child:focus-visible > .item-cell:not(.group-slot) {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
+/* The focused item's 1px outline while the list has the keyboard, on
+   the cell too. */
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
+gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
+gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) {
+  outline: 1px solid @ox_item_focus_outer;
+  outline-offset: -1px;
+}
+/* GTK's theme gives every box in a tile a 12px margin; the lines beside
+   the icon have none. */
+gridview.files.tiles > child box, gridview.files.content > child box { margin: 0; }
+gridview.files > child .item-lines { border-spacing: 1px; }
+/* A name on two lines is a pixel taller than two lines of the pitch;
+   taking it back keeps the tile as tall as one of three single lines. */
+gridview.files.tiles > child .item-lines label.wrapped-name { margin-bottom: -1px; }
+gridview.files > child .item-properties { border-spacing: 1px; margin: 0 8px 0 24px; }
+/* Content's columns have no side margins: cells/content_columns.rs starts
+   each where Windows 11 does. */
+gridview.files.content > child .item-properties { margin-left: 0; margin-right: 0; }
+/* Content's name and date stand on the row's first line, 2 pixels lower
+   than the top in the usual view, where two lines used to center them. */
+window:not(.compact-density) gridview.files.content > child .item-lines,
+window:not(.compact-density) gridview.files.content > child .item-properties { margin-top: 2px; margin-bottom: -2px; }
+gridview.files > child .item-properties > box { border-spacing: 4px; }
+/* A group's heading, as the details view draws it (VIEW-022): the
+   title over the items' left edge, with no line after it; the heading
+   row's other slots carry the row on. */
+gridview.files .group-slot { padding: 0; }
+/* A heading's row in Tiles and Content: one line of title tall, its
+   hover box that size, after an 8px gap before every heading, the first
+   one included, which is a margin outside the box. */
+gridview.files .group-slot.heading-row { padding: 5px 0; margin-top: 8px; }
+gridview.files.tiles.grouped { padding-top: 3px; }
+gridview.files.content.grouped { padding-top: 0; }
+/* A heading's box in Tiles starts and ends 4px in from the row's edges,
+   as the tiles' boxes do, and its chevron and title stay where they were. */
+gridview.files.tiles .item-cell.heading-row.row-start { margin-left: 4px; }
+gridview.files.tiles .item-cell.heading-row.row-end { margin-right: 4px; }
+gridview.files.tiles .group-slot .group-header.group-heading { margin-left: 8px; }
+gridview.files.content .group-slot .group-header.group-heading { margin-left: 16px; }
+gridview.files .group-slot .group-header { border-spacing: 8px; }
+/* Grouped icon sizes (VIEW-022), as Windows 11 heads their groups: a
+   heading's row is a line of text tall, not a tile (src/theme/fonts.rs),
+   and the heading runs on over the row
+   (src/folder_view/cells/heading_span.rs). */
+gridview.files.icon-groups .group-slot .group-header.group-heading { margin-left: 8px; }
+/* There a tile draws its padding, hover, selection and focus on its own
+   box, as Tiles does, so the slots of a heading's row draw none of a
+   tile's. */
+gridview.files.icon-groups > child { padding: 0; margin: 0; }
+gridview.files.icon-groups > child > box:not(.group-slot) { padding: 12px 10px; margin: 1px 2px; }
+/* GTK's theme gives every box in a tile a 12px margin; a heading's have
+   none, as in Tiles. */
+gridview.files.icon-groups > child > .group-slot box { margin: 0; }
+gridview.files.icon-groups > child:hover,
+gridview.files.icon-groups > child:active,
+gridview.files.icon-groups > child:selected,
+gridview.files.icon-groups > child:selected:hover { background: none; }
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
+gridview.files.icon-groups > child:focus-visible { outline: none; box-shadow: none; }
+gridview.files.icon-groups > child > box:not(.group-slot) {
+  border-radius: 4px;
+  transition: background-color 83ms linear;
+}
+/* The box, not the slot round it, lights up under the pointer, as in
+   Tiles: between two boxes and under a short one is empty space. */
+gridview.files.icon-groups > child > box:not(.group-slot):hover { background-color: @ox_item_hover; }
+gridview.files.icon-groups > child > box:not(.group-slot):active,
+gridview.files.icon-groups > child:selected > box:not(.group-slot) { background-color: @ox_item_selected; }
+gridview.files.icon-groups > child:selected > box:not(.group-slot):hover { background-color: @ox_item_selected_hover; }
+gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) {
+  outline: 1px solid @ox_item_focus_outer;
+  outline-offset: -1px;
+}
+gridview.files.icon-groups > child:focus-visible > box:not(.group-slot) {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
+  /* The focus ring's inner line on the box too, not on the taller cell,
+     so one ring hugs the icon and its name as in Windows 11. */
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
+/* A heading's row acts as one, as Windows 11's does (VIEW-022): the
+   pointer anywhere over it lights the whole row in the items' hover
+   colour, the row is filled as selected while its group is
+   collapsed with every item selected, and the keyboard on the heading
+   draws a 1px outline round the whole row, after a click too. The heading and
+   the slots carrying its line each draw their part (row-start, row-end),
+   following the row's state (src/folder_view/cells.rs). Details draws
+   these on its rows. */
+gridview.files .item-cell.heading-row { transition: background-color 83ms linear; }
+gridview.files .item-cell.heading-row.row-start { border-radius: 4px 0 0 4px; }
+gridview.files .item-cell.heading-row.row-end { border-radius: 0 4px 4px 0; }
+gridview.files .item-cell.heading-row.row-start.row-end { border-radius: 4px; }
+gridview.files .item-cell.heading-row.row-hover { background-color: @ox_item_hover; }
+gridview.files > child:selected > .item-cell.heading-row,
+gridview.files .item-cell.heading-row.row-filled { background-color: @ox_item_selected; }
+gridview.files > child:selected > .item-cell.heading-row.row-hover,
+gridview.files .item-cell.heading-row.row-filled.row-hover { background-color: @ox_item_selected_hover; }
+gridview.files .item-cell.heading-row.row-focus {
+  box-shadow: inset 0 1px @ox_item_focus_outer, inset 0 -1px @ox_item_focus_outer;
+}
+gridview.files .item-cell.heading-row.row-focus.row-start {
+  box-shadow: inset 0 1px @ox_item_focus_outer, inset 0 -1px @ox_item_focus_outer,
+    inset 1px 0 @ox_item_focus_outer;
+}
+gridview.files .item-cell.heading-row.row-focus.row-end {
+  box-shadow: inset 0 1px @ox_item_focus_outer, inset 0 -1px @ox_item_focus_outer,
+    inset -1px 0 @ox_item_focus_outer;
+}
+gridview.files .item-cell.heading-row.row-focus.row-start.row-end,
+gridview.files.content > child:focus-within > .item-cell.heading-row {
+  box-shadow: inset 0 0 0 1px @ox_item_focus_outer;
 }
 
 /* The type-to-select hint is accent-coloured, and muted when no name
@@ -216,15 +687,30 @@ gridview.files.compact > child > box { margin: 0; border-spacing: 0; }
 .empty-state .empty-title { color: @ox_text; font-weight: 500; }
 .empty-state image { opacity: .6; color: @ox_muted; }
 .empty-state button { padding: 8px 20px; }
+/* An empty folder keeps its list and says so near its top, under the
+   column titles, in small grey text as Windows Explorer does. */
+.empty-folder-note { color: @ox_muted; }
+/* An empty list that has the keyboard has no item to ring, so the note
+   takes the items' ring (ACC-016): no Tab stop is invisible. */
+.folder-pane-overlay.keyboard-on-empty-list > label.empty-folder-note {
+  padding: 4px 10px;
+  margin: -4px -10px;
+  border-radius: 4px;
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px @ox_item_focus_inner;
+}
 
 /* ---- Drag and drop (DND-007, DND-011, DND-026; style.css
    .file-dragging .drag-source, .file-drop-active, .tab-drag-hint) ---- */
 /* Items this window is dragging out fade until the drag ends. */
 .files .drag-source { opacity: 0.55; }
-/* The folder a drop would go into: the whole view for the folder shown,
-   or the row or tile of a folder under the pointer. No outline means no
-   drop. */
-columnview.files.file-drop-active, gridview.files.file-drop-active,
+/* The folder a drop would go into: the whole view for the folder shown
+   (or an empty folder's whole page), or the row or tile of a folder under
+   the pointer. No outline means no drop. The details view draws it on its
+   rows' area: its own outline is painted over by that area. */
+columnview.files.file-drop-active > listview, gridview.files.file-drop-active,
+.empty-folder-area.file-drop-active,
 columnview.files > listview > row.file-drop-active,
 gridview.files > child.file-drop-active {
   outline: 2px solid @ox_accent;
@@ -244,7 +730,18 @@ gridview.files > child.file-drop-active { background-color: @ox_selected; }
   box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
 }
 /* The picture that follows the pointer: the first item's art and, for
-   several items, their number on an accent badge. */
+   several items, their number on an accent badge; under them, over this
+   app's drop targets, Windows 11's label that says what a release would
+   do ("→ Move to Documents"): a small light box with a thin border, the
+   glyph in the accent colour (DND-028). */
+.drag-icon .drag-label {
+  padding: 3px 8px;
+  border: 1px solid @ox_border;
+  border-radius: 4px;
+  background-color: @ox_chrome;
+  color: @ox_text;
+}
+.drag-icon .drag-label image { color: @ox_accent; }
 .drag-icon .drag-count {
   min-width: 20px;
   min-height: 20px;
@@ -266,6 +763,33 @@ window.ox .files entry.rename-field {
   border-bottom-color: @ox_accent;
   box-shadow: inset 0 -1px @ox_accent;
 }
+/* In Compact view (VIEW-067) the field fits the closer rows, as Windows
+   11's does: no taller than its line of text and its border, overhanging
+   2px above and below, so the item keeps its height and nothing below it
+   moves. */
+window.ox.compact-density .files entry.rename-field {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-top: -2px;
+  margin-bottom: -2px;
+}
+
+/* Windows' balloon under that field when a typed or pasted character is
+   refused (OPS-010): the tooltip's look, with a tail pointing at the field. */
+popover.name-balloon > contents {
+  padding: 6px 9px 8px 9px;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+  background-color: @ox_tooltip;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+}
+popover.name-balloon > arrow {
+  background-color: @ox_tooltip;
+  border: 1px solid @ox_flyout_stroke;
+}
+popover.name-balloon label { color: @ox_text; }
+popover.name-balloon .name-balloon-characters { margin-left: 16px; }
 
 
 /* ---- Split view (VIEW-059) ---- */
@@ -281,8 +805,8 @@ window.ox .files entry.rename-field {
 }
 .active-pane > .pane-caption { color: @ox_text; border-bottom-color: @ox_accent; }
 .inactive-pane > .pane-caption { border-bottom-color: @ox_border; }
-.inactive-pane > .folder-pane-host { opacity: 0.75; }
-.inactive-pane:hover > .folder-pane-host { opacity: 0.9; }
+.inactive-pane > stack > .folder-pane-host { opacity: 0.75; }
+.inactive-pane:hover > stack > .folder-pane-host { opacity: 0.9; }
 /* The divider between the panes: a 1px border line that turns into the
    accent while it is dragged or hovered, as the sidebar's resizer. */
 paned.pane-split > separator {
@@ -291,3 +815,107 @@ paned.pane-split > separator {
   background-image: none;
 }
 paned.pane-split > separator:hover { background-color: @ox_accent; }
+
+/* Windows' info bar above the items, as Network shows it while discovery
+   cannot run (window/network_info_bar.rs): the caution tokens of C35,
+   the whole width of the folder panes, the text at the start. */
+window.ox box.info-bar {
+  border-bottom: 1px solid @ox_caution_border;
+  background-color: @ox_caution_bg;
+  color: @ox_caution_text;
+}
+window.ox box.info-bar button {
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: @ox_caution_text;
+  box-shadow: none;
+}
+window.ox box.info-bar button.info-bar-text { padding: 7px 14px; }
+window.ox box.info-bar button.info-bar-close { min-width: 0; padding: 4px 10px; border-radius: 4px; margin: 2px 6px; }
+window.ox box.info-bar button:hover { background-color: mix(@ox_caution_bg, @ox_caution_border, .35); }
+
+/* The file organizer's suggestion bar (window/organizer_bar.rs), the
+   owner's: an informational bar in the selection blue, under the
+   command bar, above Network's info bar. */
+window.ox box.organizer-bar {
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid @ox_border;
+  background-color: @ox_selected;
+}
+window.ox box.organizer-bar button { min-height: 0; padding: 4px 12px; }
+
+/* ---- Gallery (HOME-026 to HOME-028) ---- */
+/* Justified rows of photos 4px apart (src/folder_view/gallery_view.rs),
+   one heading with the months on screen above them and the date
+   scrubber at the right edge in place of a scroll bar. */
+.gallery-view { background-color: @ox_bg; color: @ox_text; }
+.gallery-view .gallery-heading {
+  font-weight: 600;
+  min-height: 20px;
+  padding: 10px 16px 8px 16px;
+}
+.gallery-view gallery.files { background-color: @ox_bg; margin: 0 56px 12px 16px; }
+gallery.files > child.gallery-tile {
+  border-radius: 4px;
+  background-color: @ox_item_hover;
+  outline: none;
+}
+gallery.files > child.gallery-tile > picture { margin: 0; }
+gallery.files > child.gallery-tile:hover { outline: 1px solid alpha(@ox_text, .35); outline-offset: -1px; }
+/* Selected: a frame in the accent colour around the photo; the keyboard's
+   ring sits outside the tile, in the gap, so both show. */
+gallery.files > child.gallery-tile:selected {
+  background-color: @ox_item_selected;
+  box-shadow: inset 0 0 0 2px @ox_accent;
+}
+gallery.files > child.gallery-tile:selected > picture { margin: 4px; }
+gallery.files > child.gallery-tile.keyboard-focus {
+  outline: 2px solid @ox_item_focus_outer;
+  outline-offset: 1px;
+}
+/* A photo cut to the clipboard, dragged out or hidden fades. The cells'
+   classes are on the tile's picture itself (CellOwners::style_cell styles
+   the picture, which has no .item-art inside), so the other views' `.cut
+   .item-art` never faded a cut photo. */
+gallery.files > child.gallery-tile > picture.cut,
+gallery.files > child.gallery-tile > picture.drag-source,
+gallery.files > child.gallery-tile > picture.hidden-item { opacity: .5; }
+.gallery-view scrubber { min-width: 40px; margin: 0 4px 12px 0; color: @ox_muted; }
+.gallery-view scrubber .scrubber-arrow { min-height: 20px; min-width: 20px; padding: 2px; }
+.gallery-view scrubber .scrubber-track { min-width: 40px; }
+.gallery-view scrubber .scrubber-track:hover { background-color: alpha(@ox_text, .04); border-radius: 4px; }
+.gallery-view scrubber .scrubber-year { font-size: smaller; }
+.gallery-view scrubber .scrubber-thumb { min-height: 3px; background-color: @ox_scrubber_mark; }
+.gallery-view scrubber .scrubber-pointer { min-height: 3px; background-color: @ox_muted; }
+/* The month under the pointer on the scrubber, drawn as a tooltip. */
+.gallery-view .gallery-scrubber-month {
+  background-color: @ox_tooltip;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+  padding: 6px 9px 8px 9px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 4px 8px @ox_shadow_key;
+}
+
+/* Colour tags: an 8 px dot per colour by a tagged item's name, and in the
+   item menu's Tags (ox_core::tags). Drawn by CSS, never in code. */
+.tag-dots {
+  margin-left: 4px;
+  margin-right: 4px;
+}
+
+.tag-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+}
+
+.tag-dot.tag-red { background-color: @ox_tag_red; }
+.tag-dot.tag-orange { background-color: @ox_tag_orange; }
+.tag-dot.tag-yellow { background-color: @ox_tag_yellow; }
+.tag-dot.tag-green { background-color: @ox_tag_green; }
+.tag-dot.tag-blue { background-color: @ox_tag_blue; }
+.tag-dot.tag-purple { background-color: @ox_tag_purple; }
+.tag-dot.tag-gray { background-color: @ox_tag_gray; }

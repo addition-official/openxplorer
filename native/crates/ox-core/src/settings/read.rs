@@ -15,11 +15,14 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use super::choices::ContextMenu;
 use super::labels::bookmark_fallback_label;
 use super::model::{Bookmark, RecentEntry, SettingsData, MAX_BOOKMARKS, MAX_HIDDEN, MAX_ORDER, MAX_RECENT};
-use super::preferences::PreferencesUpdate;
+use super::preferences::{Preferences, PreferencesUpdate};
 use super::python_conversions::{python_count, python_str};
 use super::stored_location::{normalise, require_share};
+use super::view_options::ViewOptions;
+use super::windows_mode::add_late_settings;
 use super::{FileState, Settings, SettingsError};
 use crate::location::{safe_label, LocationError};
 use crate::private_storage::{private_directory, private_file, read_limited_text, PrivateFileOptions};
@@ -41,9 +44,10 @@ pub(super) fn read_file(directory: &Path, settings: &mut SettingsData) -> FileSt
 }
 
 /// The state a read left the file in.
-fn file_state_after(outcome: Result<(), SettingsError>) -> FileState {
+fn file_state_after(outcome: Result<bool, SettingsError>) -> FileState {
     match outcome {
-        Ok(()) => FileState::Sound,
+        Ok(false) => FileState::Sound,
+        Ok(true) => FileState::LateWindowsSettings,
         // No file yet is a first start, not a problem (Python's
         // `except FileNotFoundError: pass`).
         Err(error) if error.is_not_found() => FileState::Sound,
@@ -57,7 +61,7 @@ fn file_state_after(outcome: Result<(), SettingsError>) -> FileState {
 
 /// [`read_file`], stopping at the first problem: the private-storage checks
 /// of the directory and the file come first, then the contents.
-fn try_read_file(directory: &Path, settings: &mut SettingsData) -> Result<(), SettingsError> {
+fn try_read_file(directory: &Path, settings: &mut SettingsData) -> Result<bool, SettingsError> {
     // Reading never creates the directory, but one that exists (or a
     // symlink in its place) must pass the private-directory check.
     if directory.exists() || directory.is_symlink() {
@@ -90,8 +94,9 @@ fn read_warning(error: &impl Display) -> String {
 }
 
 /// Validates a parsed file into `settings`, section by section in the
-/// order Python reads them.
-fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<(), SettingsError> {
+/// order Python reads them. Returns whether Pure Windows mode gained
+/// settings ([`add_late_settings`]).
+pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<bool, SettingsError> {
     let Some(sections) = source.as_object() else {
         return Err(SettingsError::invalid(crate::i18n::gettext(
             "Settings must be a JSON object.",
@@ -109,10 +114,71 @@ fn read_sections(source: &Value, settings: &mut SettingsData) -> Result<(), Sett
     let order = location_section(sections, "quickOrder", MAX_ORDER)?;
     settings.quick_order = normalised_without_duplicates(&order);
     if let Some(preferences) = sections.get("preferences") {
-        let update = PreferencesUpdate::from_json(preferences)?;
+        let mut update = PreferencesUpdate::from_json(preferences)?;
+        forget_the_old_default_menu(preferences, &mut update);
+        forget_the_old_default_item_counts(preferences, &mut update);
+        forget_the_old_default_network_icons(preferences, &mut update);
         settings.preferences.apply(&update);
+        keep_shared_previews_off(preferences, &mut settings.preferences);
+        return Ok(add_late_settings(preferences, &mut settings.preferences));
     }
-    Ok(())
+    Ok(false)
+}
+
+/// A stored classic menu (`"win10"`) the user never chose in this app,
+/// which the Python app and older releases wrote as their default, gives
+/// way to the compact Windows 11 menu, now the default. A classic menu
+/// chosen since carries `classicMenuChosen` and stays (SET-016).
+fn forget_the_old_default_menu(values: &Value, update: &mut PreferencesUpdate) {
+    let chosen = values.get("classicMenuChosen").and_then(Value::as_bool) == Some(true);
+    if update.context_menu == Some(ContextMenu::Win10) && !chosen {
+        update.context_menu = None;
+    }
+}
+
+/// Folder item counts stored on (`viewOptions.countFolderItems`), which
+/// older releases wrote as their default with any other view option, give
+/// way to Explorer's empty folder Size, now the default, unless they were
+/// turned on since (`itemCountsChosen`, VIEW-037).
+fn forget_the_old_default_item_counts(values: &Value, update: &mut PreferencesUpdate) {
+    let chosen = values.get("itemCountsChosen").and_then(Value::as_bool) == Some(true);
+    if let (false, Some(options)) = (chosen, update.view_options.as_mut()) {
+        options.count_folder_items = false;
+    }
+}
+
+/// Icons in network folders stored (`viewOptions.remotePreviews: false`),
+/// which 2.0.19 to 2.0.26 wrote as their default with any other view
+/// option, give way to thumbnails there, the default again, unless they
+/// were turned off since (`remotePreviewsOffChosen`, VIEW-058). A stored
+/// `true` stays, and so does icons chosen in 2.0.18, whose default was
+/// thumbnails: its file stored them with every other view option at its
+/// default, which 2.0.19 to 2.0.26 never stored at all.
+fn forget_the_old_default_network_icons(values: &Value, update: &mut PreferencesUpdate) {
+    let chosen = values.get("remotePreviewsOffChosen").and_then(Value::as_bool) == Some(true);
+    let Some(options) = update.view_options.as_mut() else {
+        return;
+    };
+    let icons_alone = ViewOptions {
+        remote_previews: false,
+        ..ViewOptions::default()
+    };
+    if !chosen && *options != icons_alone {
+        options.remote_previews = true;
+    }
+}
+
+/// Thumbnails are one setting for every folder (VIEW-058), but the display
+/// style dialog Folder Options replaced could turn them off in the shared
+/// view alone (`viewDefaults.showPreviews`), which is no longer read; that
+/// choice turns the setting off, as off wins over `viewOptions`.
+fn keep_shared_previews_off(values: &Value, preferences: &mut Preferences) {
+    let shared = values
+        .get("viewDefaults")
+        .and_then(|style| style.get("showPreviews"));
+    if shared == Some(&Value::Bool(false)) {
+        preferences.view_options.show_previews = false;
+    }
 }
 
 /// The first `limit` items of a section of objects; a missing section is
@@ -254,7 +320,7 @@ mod tests {
 
     /// A read of `settings.json` that failed with the operating-system
     /// error `error`.
-    fn failed_read(error: io::Error) -> Result<(), SettingsError> {
+    fn failed_read(error: io::Error) -> Result<bool, SettingsError> {
         let path = Path::new("/state/winspace/settings.json");
         Err(SettingsError::from(StorageError::io(path, error)))
     }
@@ -373,13 +439,16 @@ mod tests {
     fn preference_types_follow_python() {
         let Outcome { settings, .. } = read(&json!({"preferences": {
             "textSize": 150.0, "networkInterval": 30.0, "sidebarWidth": true,
-            "details": "no", "showHidden": true, "columnWidths": {"name": 300, "type": true, "css": 1}
+            "details": "yes", "showHidden": true, "columnWidths": {"name": 300, "type": true, "css": 1}
         }}));
         let preferences = settings.preferences;
         assert_eq!(preferences.text_size, 100);
         assert_eq!(preferences.network_interval, 30);
         assert_eq!(preferences.sidebar_width, None);
-        assert!(preferences.show_details_pane);
+        assert!(
+            !preferences.show_details_pane,
+            "a text is not a choice: the default"
+        );
         assert!(preferences.show_hidden);
         let columns = preferences.column_widths.unwrap();
         assert_eq!(columns.get(Column::Name), Some(300));

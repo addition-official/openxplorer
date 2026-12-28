@@ -16,28 +16,45 @@
 //! | [`network`] | SMB sign-in, credentials, mounts, sign-out and discovery | `session_credentials.py`, `auth_bridge.py`, `mount_support.py`, `winspace.py` |
 //! | [`clipboard`] | File clipboard formats shared with GNOME and KDE | `file_clipboard.py` |
 //! | [`format`](mod@format) | Size and date text | `ui/app.js` |
+//! | [`grouping`] | Explorer's Group by: the choice, and the groups of names and dates | (new, after Windows Explorer) |
 //! | [`folder_locations`] | Moving a standard folder safely | `folder_locations.py` |
 //! | [`transfer`] | Copy, move, Trash and permanent delete | `operations.py` |
 //! | [`gio_node`] | The transfer engine's GIO and GVfs adapter | `gio_backend.py` |
+//! | [`admin_copy`] | Whether a copy or move may finish under `admin://`, and where | (new) |
+//! | [`admin_delete`] | Permanent deletion of a whole folder under `admin://`, through a privileged helper | (new) |
 //! | [`i18n`] | The interface's translations: gettext catalogues in the desktop's language | (new, after Dolphin) |
 //! | [`search`] | The metadata-only filename search cache and its index service | `search_index.py`, `index_service.py`, `local_watch.py` |
 //! | [`archive`] | ZIP browsing, opening a member as a private copy, extraction and compression | `archives.py`, `zip_extraction.py`, `native_opening.py`, `winspace.py` |
 //! | [`versions`] | Previous versions and the read-only rule for snapshots | `previous_versions.py`, `file_services.py`, `ui/snapshot-meta.js` |
 //! | [`sizes`] | On-demand folder sizes | `folder_sizes.py`, `mount_support.py` |
 //! | [`checksums`] | File checksums for Properties | (new, after Dolphin) |
+//! | [`directory_file`] | A folder's icon in its `.directory` file, shared with Dolphin | (new, after Dolphin) |
 //! | [`permissions`] | Editing POSIX permissions from Properties | (new, after Dolphin) |
 //! | [`integration`] | Default apps, Show in folder, Brave's download folder, opening files, Open in Terminal | `desktop_integration.py`, `reveal_integration.py`, `filemanager_bus.py`, `brave_integration.py`, `activation.py`, `native_opening.py`, `terminal_integration.py`, `app_catalog.py` |
 //! | [`update`] | Update checks, installation, restart and the running-instance guard | `updater.py`, `runtime_guard.py`, `winspace.py` |
 //! | [`session`] | Tab handoff state and `FileManager1` request validation | `window_state.py` |
+//! | [`windows_glyphs`] | Glyphs read at run time from the Windows symbol font the user chooses | (new) |
+//! | [`windows_icons`] | Icons read at run time from Windows icon files the user chooses | (new) |
 //! | [`ops`] | File operations as the interface starts them: New, Rename, paste conflicts, the Delete plan, copy and move, Duplicate, the Recycle Bin, Undo and tab moves | `winspace.py`, `file_services.py`, `gio_backend.py`, `tab_transfers.py`, `ui/app.js` |
+//! | [`git`] | The Git status of a folder's items and its repository's branch, from the `git` program | (new, after Dolphin's Git plugin) |
+//! | [`system_error`] | The system's error in Windows' words, and its code | (new, after Windows) |
 
+pub mod admin_copy;
+pub mod admin_delete;
 pub mod archive;
 pub mod checksums;
 pub mod clipboard;
+pub mod directory_file;
+pub mod drive;
 pub mod entry;
 pub mod folder_locations;
 pub mod format;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing;
 pub mod gio_node;
+pub mod git;
+pub mod grouping;
 pub mod i18n;
 pub mod integration;
 pub mod location;
@@ -45,14 +62,21 @@ pub mod network;
 pub mod ops;
 pub mod permissions;
 pub mod places;
+pub(crate) mod safe_walk;
 pub mod search;
 pub mod service_actions;
 pub mod session;
 pub mod settings;
 pub mod sizes;
+pub mod system_error;
+pub mod tags;
+pub mod thumbnail_cache;
 pub mod transfer;
+pub mod typed_addresses;
 pub mod update;
 pub mod versions;
+pub mod windows_glyphs;
+pub mod windows_icons;
 
 mod private_storage;
 mod random;

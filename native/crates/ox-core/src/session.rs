@@ -13,16 +13,19 @@
 //! | `tab` | [`TabSnapshot`]: a tab's navigation state | `tab_snapshot` |
 //! | `file_manager` | [`FileManagerRequest`]: `ShowFolders`, `ShowItems`, `ShowItemProperties` | `filemanager_request` |
 //! | `error` | [`WindowStateError`] with the app's messages | both |
-//! | `saved` | [`SavedSession`]: the tabs a start reopens (TAB-053) | — |
+//! | `saved` | [`SavedWindows`] and [`SavedSession`]: the windows and tabs a start reopens (TAB-053) | — |
+//! | `named` | [`NamedSessions`]: tabs saved under a name to open again (TAB-061) | — |
 
 mod error;
 mod file_manager;
+mod named;
 mod saved;
 mod tab;
 
 pub use error::WindowStateError;
 pub use file_manager::{FileManagerMethod, FileManagerRequest, MAX_REQUEST_LOCATIONS};
-pub use saved::{SavedSession, SavedTab, MAX_SAVED_TABS};
+pub use named::{NamedSession, NamedSessions, TabSessionsError, MAX_NAMED_SESSIONS, MAX_SESSION_NAME_CHARS};
+pub use saved::{SavedSession, SavedTab, SavedWindows, MAX_SAVED_TABS, MAX_SAVED_WINDOWS};
 pub use tab::{
     SettingsSection, SortDirection, SortField, TabSnapshot, MAX_HISTORY_ENTRIES, MAX_SCROLL,
     MAX_SELECTED_ITEMS,

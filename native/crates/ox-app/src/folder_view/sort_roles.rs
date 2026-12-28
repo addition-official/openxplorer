@@ -31,6 +31,30 @@ pub(crate) enum SortRole {
     Group,
     /// Where a symbolic link points.
     LinkTarget,
+    /// When a photo was taken, else when it was modified: Gallery's sort
+    /// ([`photo_date`]), not offered in the Sort menu.
+    Taken,
+    /// How much room a drive has left: This PC's Free Space, as Windows
+    /// 11 sorts its drives by it; no file has any, so it leaves the
+    /// folders' order to the name. This and the next three are This PC's
+    /// own, offered in its Sort menu only.
+    FreeSpace,
+    /// A drive's file system, such as NTFS or ext4.
+    FileSystem,
+    /// How full a drive is.
+    PercentFull,
+    /// A saved network location's address.
+    NetworkLocation,
+}
+
+impl SortRole {
+    /// The keys only This PC sorts by.
+    pub(crate) const PLACE_ONLY: [SortRole; 4] = [
+        SortRole::FreeSpace,
+        SortRole::FileSystem,
+        SortRole::PercentFull,
+        SortRole::NetworkLocation,
+    ];
 }
 
 impl SortRole {
@@ -55,6 +79,11 @@ impl SortRole {
             SortRole::Owner => "owner",
             SortRole::Group => "group",
             SortRole::LinkTarget => "linkTarget",
+            SortRole::Taken => "taken",
+            SortRole::FreeSpace => "freeSpace",
+            SortRole::FileSystem => "fileSystem",
+            SortRole::PercentFull => "percentFull",
+            SortRole::NetworkLocation => "networkLocation",
         }
     }
 
@@ -68,6 +97,11 @@ impl SortRole {
             SortRole::Owner => gettext_static("Owner"),
             SortRole::Group => gettext_static("User group"),
             SortRole::LinkTarget => gettext_static("Link destination"),
+            SortRole::Taken => gettext_static("Date taken"),
+            SortRole::FreeSpace => gettext_static("Free Space"),
+            SortRole::FileSystem => gettext_static("File System"),
+            SortRole::PercentFull => gettext_static("Percent Full"),
+            SortRole::NetworkLocation => gettext_static("Network Location"),
         }
     }
 
@@ -81,7 +115,7 @@ impl SortRole {
         };
         match self {
             SortRole::Created => a.meta.created.cmp(&b.meta.created),
-            SortRole::Accessed => a.meta.accessed.cmp(&b.meta.accessed),
+            SortRole::Accessed => accessed_date(a).cmp(&accessed_date(b)),
             SortRole::Extension => natural(
                 text(extension(&a.name, a.is_dir)),
                 text(extension(&b.name, b.is_dir)),
@@ -93,8 +127,25 @@ impl SortRole {
                 text(a.meta.link_target.as_deref()),
                 text(b.meta.link_target.as_deref()),
             ),
+            SortRole::Taken => photo_date(a).cmp(&photo_date(b)),
+            SortRole::FreeSpace
+            | SortRole::FileSystem
+            | SortRole::PercentFull
+            | SortRole::NetworkLocation => Ordering::Equal,
         }
     }
+}
+
+/// 最近使用视图用“最近使用时间”作为访问时间，普通目录则回退到文件系统的访问时间。
+pub(crate) fn accessed_date(entry: &ox_core::entry::Entry) -> Option<i64> {
+    entry.meta.recent_used.or(entry.meta.accessed)
+}
+
+/// The date Gallery files a photo under: when it was taken, from its
+/// EXIF, else when it was last modified.
+pub(crate) fn photo_date(entry: &ox_core::entry::Entry) -> Option<i64> {
+    let taken = entry.meta.taken.and_then(|seconds| i64::try_from(seconds).ok());
+    taken.or(entry.modified)
 }
 
 /// The extension of a file called `name`; folders and names without a dot
@@ -132,6 +183,8 @@ impl SortBy {
         }
         SortRole::ALL
             .into_iter()
+            .chain([SortRole::Taken])
+            .chain(SortRole::PLACE_ONLY)
             .find(|role| role.as_str() == key)
             .map(SortBy::Role)
     }
@@ -151,7 +204,7 @@ mod tests {
     use super::*;
     use crate::test_support::file_entry;
 
-    fn item_owned_by(name: &str, owner: Option<&str>, created: Option<u64>) -> FileItem {
+    fn item_owned_by(name: &str, owner: Option<&str>, created: Option<i64>) -> FileItem {
         let mut entry = file_entry(name);
         entry.meta.owner = owner.map(str::to_owned);
         entry.meta.created = created;

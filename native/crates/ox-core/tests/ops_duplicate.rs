@@ -11,8 +11,7 @@ mod snapshots;
 
 use std::fs;
 
-use ox_core::ops::{duplicate_items, summarize, OperationContext, OperationSummary, OpsError, UndoRecord};
-use ox_core::transfer::TransferMode;
+use ox_core::ops::{duplicate_items, OperationContext, OpsError, UndoRecord};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -22,7 +21,7 @@ use snapshots::{snapshot_protection, READ_ONLY};
 fn duplicate_names_each_copy_like_keep_both_and_reports_the_copies() {
     let temp = tempfile::tempdir().unwrap();
     fs::write(temp.path().join("report.pdf"), b"pdf").unwrap();
-    fs::write(temp.path().join("report (copy 2).pdf"), b"older duplicate").unwrap();
+    fs::write(temp.path().join("report - Copy.pdf"), b"older duplicate").unwrap();
     fs::create_dir(temp.path().join("Folder.v1")).unwrap();
     fs::write(temp.path().join("Folder.v1").join("inside.txt"), b"inside").unwrap();
     let items = [
@@ -33,18 +32,21 @@ fn duplicate_names_each_copy_like_keep_both_and_reports_the_copies() {
     let outcome = block_on(duplicate_items(&items, &OperationContext::default(), |_| {})).unwrap();
 
     let copies = vec![
-        file_uri(&temp.path().join("report (copy 3).pdf")),
-        file_uri(&temp.path().join("Folder.v1 (copy 2)")),
+        file_uri(&temp.path().join("report - Copy (2).pdf")),
+        file_uri(&temp.path().join("Folder.v1 - Copy")),
     ];
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
     assert_eq!(outcome.created, copies);
     assert_eq!(outcome.undo, Some(UndoRecord::Duplicate { copies }));
-    assert_eq!(fs::read(temp.path().join("report (copy 3).pdf")).unwrap(), b"pdf");
     assert_eq!(
-        fs::read(temp.path().join("report (copy 2).pdf")).unwrap(),
+        fs::read(temp.path().join("report - Copy (2).pdf")).unwrap(),
+        b"pdf"
+    );
+    assert_eq!(
+        fs::read(temp.path().join("report - Copy.pdf")).unwrap(),
         b"older duplicate"
     );
-    let inside = temp.path().join("Folder.v1 (copy 2)").join("inside.txt");
+    let inside = temp.path().join("Folder.v1 - Copy").join("inside.txt");
     assert_eq!(fs::read(inside).unwrap(), b"inside");
 }
 
@@ -60,9 +62,9 @@ fn duplicate_copies_items_of_several_folders_into_their_own_folders() {
 
     let outcome = block_on(duplicate_items(&items, &OperationContext::default(), |_| {})).unwrap();
 
-    assert_eq!(fs::read(folders.source().join("a (copy 2).txt")).unwrap(), b"a");
+    assert_eq!(fs::read(folders.source().join("a - Copy.txt")).unwrap(), b"a");
     assert_eq!(
-        fs::read(folders.destination().join("a (copy 2).txt")).unwrap(),
+        fs::read(folders.destination().join("a - Copy.txt")).unwrap(),
         b"b"
     );
     assert_eq!(outcome.created.len(), 2);
@@ -93,7 +95,7 @@ fn duplicate_refuses_roots_shares_and_protected_folders() {
 }
 
 #[test]
-fn a_cancelled_duplicate_reports_one_cancellation_and_copies_nothing() {
+fn a_cancelled_duplicate_says_nothing_and_copies_nothing() {
     let folders = Folders::new();
     fs::write(folders.source().join("a.txt"), b"a").unwrap();
     fs::write(folders.destination().join("b.txt"), b"b").unwrap();
@@ -110,11 +112,51 @@ fn a_cancelled_duplicate_reports_one_cancellation_and_copies_nothing() {
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
     assert!(outcome.created.is_empty());
     assert_eq!(outcome.undo, None);
-    let report = "0 completed.\nCancelled. Completed items remain in place.";
-    assert_eq!(
-        summarize(TransferMode::Copy, &outcome.result),
-        OperationSummary::Report(report.into())
-    );
     assert_eq!(fs::read_dir(folders.source()).unwrap().count(), 1);
     assert_eq!(fs::read_dir(folders.destination()).unwrap().count(), 1);
+}
+
+/// Skip with "Do this for all current items" about a folder that refused
+/// the duplicate holds for the later folders too: items from two folders
+/// that both went away are asked about once (Codex review of #286).
+///
+/// parity: OPS-047, OPS-023
+#[test]
+fn skip_all_about_one_folder_holds_for_the_next_folder() {
+    use std::sync::{Arc, Mutex};
+
+    use ox_core::ops::FailureAsker;
+    use ox_core::transfer::{FailedItem, FailureAnswer};
+
+    let temp = tempfile::tempdir().unwrap();
+    let (first, second) = (temp.path().join("First"), temp.path().join("Second"));
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    fs::write(first.join("a.txt"), b"a").unwrap();
+    fs::write(second.join("b.txt"), b"b").unwrap();
+    let items = [file_uri(&first.join("a.txt")), file_uri(&second.join("b.txt"))];
+    // Both folders go away before the duplicate runs.
+    fs::remove_dir_all(&first).unwrap();
+    fs::remove_dir_all(&second).unwrap();
+    let asked = Arc::new(Mutex::new(Vec::<FailedItem>::new()));
+    let log = Arc::clone(&asked);
+    let context = OperationContext {
+        item_failure: Some(FailureAsker::new(move |item: &FailedItem| {
+            log.lock().unwrap().push(item.clone());
+            FailureAnswer::SkipAll
+        })),
+        ..OperationContext::default()
+    };
+
+    let outcome = block_on(duplicate_items(&items, &context, |_| {})).unwrap();
+
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1, "asked once: {asked:?}");
+    assert!(asked[0].more_items, "the second folder follows");
+    assert_eq!(outcome.result.errors.len(), 2, "{:?}", outcome.result);
+    assert_eq!(
+        outcome.result.presented, outcome.result.errors,
+        "both were the user's answer"
+    );
+    assert!(!outcome.result.cancelled);
 }

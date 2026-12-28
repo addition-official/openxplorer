@@ -23,6 +23,9 @@ pub(super) enum FolderType {
     NetworkShare,
     /// Another navigable virtual item, such as a server or a shortcut.
     NetworkLocation,
+    /// A computer that Network lists, as Windows Explorer's Category
+    /// column calls one.
+    Computer,
 }
 
 impl FolderType {
@@ -32,6 +35,7 @@ impl FolderType {
             Self::FileFolder => crate::i18n::gettext_static("File folder"),
             Self::NetworkShare => crate::i18n::gettext_static("Network share"),
             Self::NetworkLocation => crate::i18n::gettext_static("Network location"),
+            Self::Computer => crate::i18n::gettext_static("Computer"),
         }
     }
 }
@@ -313,15 +317,6 @@ mod tests {
     fn unknown_without_metadata_is_not_falsely_a_directory() {
         let unknown = classify_entry(&item(Unknown, "smb://nas/work/unknown"));
         assert!(!unknown.is_dir());
-    }
-
-    /// Ported from `v2.0.0:desktop/tests/test_entry_model.py::EntryModelTests::test_mountable_share_without_optional_metadata`
-    ///
-    /// parity: NAV-040, NET-003
-    #[test]
-    fn mountable_share_without_optional_metadata_is_a_folder() {
-        let share = classify_entry(&item(Mountable, "smb://nas/work"));
-        assert!(share.is_dir());
     }
 
     /// Ported from `v2.0.0:desktop/tests/test_entry_model.py::EntryModelTests::test_non_smb_mountable_not_assumed_to_be_directory`

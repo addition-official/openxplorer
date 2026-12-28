@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::folder_pane::FolderPane;
+use super::folder_pane::{FolderPane, FolderView};
 use super::{BrowserWindow, WindowAction};
 
 /// Touchpad movement, in pixels, that makes one step: about a wheel
@@ -28,7 +28,7 @@ impl BrowserWindow {
 
     /// Lets Ctrl+wheel over `pane` step through its layouts; a split tab's
     /// other pane becomes active first.
-    fn zoom_with_wheel(&self, pane: &FolderPane) {
+    pub(super) fn zoom_with_wheel(&self, pane: &FolderPane) {
         let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
         let pending = Rc::new(Cell::new(0.0_f64));
@@ -60,10 +60,18 @@ impl BrowserWindow {
     /// Shows the layout `steps` steps bigger (smaller when negative) and
     /// saves it. Unlike choosing a view in the menu, zooming keeps the
     /// selected item in sight instead of going back to the top.
-    pub(super) fn zoom_view(&self, steps: i32) {
+    pub(crate) fn zoom_view(&self, steps: i32) {
+        // Home has one layout.
+        if !self.is_action_enabled(WindowAction::View.name()) {
+            return;
+        }
         let pane = self.folder_pane();
         let view = pane.view();
-        let zoomed = view.zoomed(steps);
+        let zoomed = if pane.shows_gallery() {
+            gallery_zoomed(view, steps)
+        } else {
+            view.zoomed(steps)
+        };
         if zoomed == view {
             return;
         }
@@ -79,6 +87,25 @@ impl BrowserWindow {
             ));
         }
     }
+}
+
+/// Gallery's size `steps` notches bigger (smaller when negative) than
+/// `view`: it steps through the four named icon sizes only (HOME-031).
+fn gallery_zoomed(view: FolderView, steps: i32) -> FolderView {
+    use crate::folder_view::gallery_view::nearest_named;
+    use crate::folder_view::icon_size::IconSize;
+    let FolderView::Icons(size) = view else {
+        return FolderView::Icons(IconSize::MEDIUM);
+    };
+    // Largest first, as the View menu lists them.
+    let named = IconSize::NAMED;
+    let at = named
+        .iter()
+        .position(|candidate| *candidate == nearest_named(size))
+        .unwrap_or(2);
+    let at = i64::try_from(at).unwrap_or(2) - i64::from(steps);
+    let at = usize::try_from(at.clamp(0, 3)).unwrap_or(2);
+    FolderView::Icons(named[at])
 }
 
 /// The whole steps that `delta_y` of a scroll in `unit` adds to the

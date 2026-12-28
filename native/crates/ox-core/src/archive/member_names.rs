@@ -30,7 +30,7 @@ const FALLBACK_FOLDER_NAME: &str = "Extracted files";
 ///
 /// Python's `safe_member` raised an `IndexError` for the names `.` and `./`,
 /// which made the whole listing fail; here they are simply unsafe.
-pub(crate) fn is_safe_member(name: &str) -> bool {
+pub fn is_safe_member(name: &str) -> bool {
     let has_forbidden_character =
         name.contains('\\') || name.chars().any(|character| character.is_ascii_control());
     let is_overlong = name.chars().count() > MAX_MEMBER_NAME_CHARS;
@@ -60,8 +60,8 @@ fn extension(file_name: &str) -> Option<&str> {
 }
 
 /// ARC-009: the new folder name an extraction suggests for an archive
-/// named `archive_name`: the name without `.zip` or a TAR ending such as
-/// `.tar.gz` (in any case) and without
+/// named `archive_name`: the name without `.zip`, `.7z`, `.rar`, `.iso`
+/// or a TAR ending such as `.tar.gz` (in any case) and without
 /// trailing spaces or dots, or "Extracted files" when nothing is left.
 ///
 /// # Errors
@@ -78,14 +78,23 @@ pub fn suggested_folder_name(archive_name: &str) -> Result<String, LocationError
 }
 
 /// The endings of the archives the app browses and extracts itself:
-/// ZIP, and TAR plain or compressed (ARC-022, ARC-024). Longer endings
-/// come first, so `.tar.gz` is removed whole.
-const ARCHIVE_EXTENSIONS: [&str; 11] = [
+/// ZIP, TAR plain or compressed, 7z, RAR and ISO 9660 disc images
+/// (ARC-022, ARC-024). Longer endings come first, so `.tar.gz` is removed
+/// whole.
+const ARCHIVE_EXTENSIONS: [&str; 14] = [
     ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tbz", ".txz", ".tzst", ".tar", ".zip",
+    ".7z", ".rar", ".iso",
 ];
 
+/// The ending of a 7z archive.
+const SEVEN_ZIP_EXTENSION: &str = ".7z";
+/// The ending of a RAR archive.
+const RAR_EXTENSION: &str = ".rar";
+/// The ending of an ISO 9660 disc image.
+const ISO_EXTENSION: &str = ".iso";
+
 /// The content types of those archives.
-const ARCHIVE_TYPES: [&str; 10] = [
+const ARCHIVE_TYPES: [&str; 17] = [
     "application/zip",
     "application/x-zip",
     "application/x-zip-compressed",
@@ -96,19 +105,61 @@ const ARCHIVE_TYPES: [&str; 10] = [
     "application/x-xz-compressed-tar",
     "application/x-zstd-compressed-tar",
     "application/x-gtar",
+    "application/x-7z-compressed",
+    "application/vnd.rar",
+    "application/x-rar",
+    "application/x-rar-compressed",
+    "application/x-cd-image",
+    "application/x-iso9660-image",
+    "application/vnd.efi.iso",
 ];
 
 /// Whether the app browses and extracts the file named `name` of
-/// `content_type` itself: a ZIP, or a TAR plain or compressed with gzip,
-/// bzip2, XZ or Zstandard.
+/// `content_type` itself: a ZIP, a TAR plain or compressed with gzip,
+/// bzip2, XZ or Zstandard, a 7z, a RAR or an ISO 9660 disc image.
 pub fn is_supported_archive(name: &str, content_type: Option<&str>) -> bool {
     let by_type = content_type.is_some_and(|content_type| ARCHIVE_TYPES.contains(&content_type));
     by_type || archive_extension(name).is_some()
 }
 
+/// Whether one member of the archive named `name` is read without reading
+/// those before it, judged by its ending: a ZIP's, a plain TAR's or a disc
+/// image's. A compressed TAR, a 7z and a RAR may have to be unpacked from
+/// their start for each one, too much work for a folder of thumbnails.
+pub fn reads_members_directly(name: &str) -> bool {
+    [".zip", ".tar", ISO_EXTENSION]
+        .iter()
+        .any(|ending| has_ending(name, ending))
+}
+
 /// Whether `name` ends as a TAR does, plain or compressed.
 pub(crate) fn has_tar_name(name: &str) -> bool {
-    archive_extension(name).is_some_and(|start| !name[start..].eq_ignore_ascii_case(".zip"))
+    archive_extension(name).is_some_and(|start| {
+        let ending = &name[start..];
+        ![".zip", SEVEN_ZIP_EXTENSION, RAR_EXTENSION, ISO_EXTENSION]
+            .iter()
+            .any(|other| ending.eq_ignore_ascii_case(other))
+    })
+}
+
+/// Whether `name` ends as a 7z does.
+pub(crate) fn has_seven_zip_name(name: &str) -> bool {
+    has_ending(name, SEVEN_ZIP_EXTENSION)
+}
+
+/// Whether `name` ends as a RAR does.
+pub(crate) fn has_rar_name(name: &str) -> bool {
+    has_ending(name, RAR_EXTENSION)
+}
+
+/// Whether `name` ends as an ISO 9660 disc image does.
+pub(crate) fn has_iso_name(name: &str) -> bool {
+    has_ending(name, ISO_EXTENSION)
+}
+
+/// Whether `name`'s archive ending is `ending`, in any case.
+fn has_ending(name: &str, ending: &str) -> bool {
+    archive_extension(name).is_some_and(|start| name[start..].eq_ignore_ascii_case(ending))
 }
 
 /// The archive ending of `name`, in any case.
@@ -227,5 +278,22 @@ mod tests {
         // The Python app kept ".tar", which it did not extract itself.
         assert_eq!(suggested_folder_name("archive.tar"), Ok("archive".to_owned()));
         assert!(suggested_folder_name("a\u{1}b.zip").is_err());
+    }
+
+    /// parity: ARC-022
+    #[test]
+    fn rar_archives_and_iso_images_are_browsed_and_named_without_their_ending() {
+        assert!(is_supported_archive("Photos.RAR", None));
+        assert!(is_supported_archive("x", Some("application/vnd.rar")));
+        assert!(is_supported_archive("Install.iso", None));
+        assert!(is_supported_archive("x", Some("application/x-cd-image")));
+        assert!(!is_supported_archive("backup.img", None));
+        assert!(has_rar_name("a.Rar") && !has_tar_name("a.rar") && !has_tar_name("a.iso"));
+        assert!(has_iso_name("Disc.ISO") && !has_iso_name("Disc.rar"));
+        assert_eq!(suggested_folder_name("Photos.rar"), Ok("Photos".to_owned()));
+        assert_eq!(
+            suggested_folder_name("Ubuntu 24.04.ISO"),
+            Ok("Ubuntu 24.04".to_owned())
+        );
     }
 }

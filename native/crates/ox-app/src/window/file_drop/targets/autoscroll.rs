@@ -26,7 +26,7 @@ const EDGE: f64 = 40.0;
 const MAX_STEP: f64 = 24.0;
 
 /// How often a hovering drag scrolls.
-const TICK: Duration = Duration::from_millis(30);
+pub(in crate::window) const TICK: Duration = Duration::from_millis(30);
 
 /// The running scroll of one zone: its scrolled window, how far each
 /// tick moves it, and the timer.
@@ -39,8 +39,9 @@ pub(in crate::window) struct DragScroll {
 
 /// How far a zone `height` pixels tall scrolls per tick with the pointer
 /// at `y`: up (negative) near the top, down near the bottom, faster
-/// closer to the edge; 0 elsewhere.
-pub(super) fn scroll_step(y: f64, height: f64) -> f64 {
+/// closer to the edge; 0 elsewhere. Along a zone that scrolls sideways,
+/// as the tab strip, `y` and `height` are along its width.
+pub(in crate::window) fn scroll_step(y: f64, height: f64) -> f64 {
     if height <= 2.0 * EDGE {
         return 0.0;
     }
@@ -56,30 +57,29 @@ pub(super) fn scroll_step(y: f64, height: f64) -> f64 {
 
 impl BrowserWindow {
     /// A drag hovers at `y` of `widget`: scrolls the scrolled window that
-    /// holds it while the pointer is near its top or bottom edge. True
-    /// while it scrolls.
-    pub(super) fn scroll_drag_near_edge(&self, widget: &gtk::Widget, y: f64) -> bool {
+    /// holds it while the pointer is near its top or bottom edge.
+    pub(super) fn scroll_drag_near_edge(&self, widget: &gtk::Widget, y: f64) {
         let scroller = widget
             .downcast_ref::<gtk::ScrolledWindow>()
             .cloned()
             .or_else(|| widget.ancestor(gtk::ScrolledWindow::static_type()).and_downcast());
         let Some(scroller) = scroller else {
-            return false;
+            return;
         };
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
         let point = graphene::Point::new(0.0, y as f32);
         let Some(in_scroller) = widget.compute_point(&scroller, &point) else {
-            return false;
+            return;
         };
         let step = scroll_step(f64::from(in_scroller.y()), f64::from(scroller.height()));
         if step.abs() < f64::EPSILON {
             self.stop_drag_scroll();
-            return false;
+            return;
         }
         if let Some(running) = self.imp().drag_scroll.borrow().as_ref() {
             if running.scroller == scroller {
                 running.step.set(step);
-                return true;
+                return;
             }
         }
         self.stop_drag_scroll();
@@ -107,7 +107,6 @@ impl BrowserWindow {
             step: shared_step,
             timer,
         }));
-        true
     }
 
     /// Stops the scroll a hovering drag started, if any.

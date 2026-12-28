@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
-    ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy, ZipFormatError,
-    MAX_LISTED_ENTRIES, PREVIEW_NOTICE,
+    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
+    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
 };
 use ox_core::transfer::Cancellation;
 
@@ -150,6 +150,36 @@ fn only_the_selected_member_is_copied_read_only() {
     );
 }
 
+/// A picture the app shows itself is read into memory under the rules of a
+/// copy, up to the caller's limit, and leaves nothing on the disk.
+///
+/// parity: ARC-006
+#[test]
+fn a_member_is_read_into_memory_without_a_copy() {
+    let link = TestMember::with_unix_mode("link.png", file_type::SYMLINK | 0o777, b"/etc/passwd");
+    let fixture = BrowseFixture::bank(&[link]);
+    let read = |member: &str, limit: u64| {
+        fixture
+            .browser
+            .read_member(&file_uri(&fixture.archive), member, limit, &fixture.cancel)
+    };
+
+    assert_eq!(read("Documents/bank.txt", 13).expect("read"), b"old statement");
+    assert_eq!(
+        read("Documents/bank.txt", 12).unwrap_err(),
+        ArchiveError::PreviewLimitReached
+    );
+    assert_eq!(
+        read("../escape.txt", 100).unwrap_err(),
+        ArchiveError::NotARegularMember
+    );
+    assert_eq!(
+        read("link.png", 100).unwrap_err(),
+        ArchiveError::MemberNotPreviewable
+    );
+    assert!(!fixture.previews.exists());
+}
+
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_traversal_rejected`.
 ///
 /// parity: ARC-006
@@ -213,7 +243,7 @@ fn a_file_that_is_not_a_zip_reports_a_bad_zip() {
     let error = fixture.list("").unwrap_err();
 
     assert_eq!(error, ArchiveError::Format(ZipFormatError::NotAZip));
-    assert_eq!(error.to_string(), "File is not a zip file");
+    assert_eq!(error.to_string(), "The Compressed (zipped) Folder is invalid.");
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_central_directory_allocation_bounded`.
@@ -383,8 +413,8 @@ fn an_unsafe_folder_is_not_listed() {
     }
 }
 
-/// ARC-006: encrypted members, and members too large or compressed too
-/// much, are listed but cannot be opened.
+/// ARC-006: members too large or compressed too much are listed but
+/// cannot be opened; an encrypted member can, once its password is given.
 ///
 /// parity: ARC-006
 #[test]
@@ -395,11 +425,16 @@ fn encrypted_and_oversized_members_are_listed_but_not_opened() {
 
     let listing = fixture.list("").expect("the archive lists");
 
-    assert!(listing.entries.iter().all(|entry| !entry.can_open));
+    let openable: Vec<(&str, bool)> = listing
+        .entries
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.can_open))
+        .collect();
+    assert_eq!(openable, [("bomb.txt", false), ("secret.txt", true)]);
     assert!(listing.entries.iter().any(|entry| entry.is_encrypted));
     assert_eq!(
         fixture.preview("secret.txt").unwrap_err(),
-        ArchiveError::EncryptedMember
+        ArchiveError::PasswordRequired
     );
     assert_eq!(
         fixture.preview("bomb.txt").unwrap_err(),
@@ -438,4 +473,132 @@ fn opening_a_member_twice_makes_two_copies() {
 
     assert_ne!(first.path, second.path);
     assert_eq!(files_below(&fixture.previews).len(), 2);
+}
+
+/// Copies opened from an archive do not pile up in memory until logout
+/// (they are in the runtime folder): a new copy removes the copies older
+/// than `PREVIEW_LIFETIME`, and leaves newer ones and anything else in
+/// the preview root alone.
+///
+/// parity: ARC-026
+#[test]
+fn a_new_preview_removes_old_copies_and_nothing_else() {
+    let fixture = BrowseFixture::bank(&[]);
+    let old = fixture.preview("readme.txt").expect("a first copy");
+    let fresh = fixture.preview("Documents/bank.txt").expect("a second copy");
+    let other = fixture.previews.join("notes");
+    fs::create_dir(&other).expect("another folder");
+    let old_folder = old.path.parent().expect("its folder").to_path_buf();
+    let long_ago = std::time::SystemTime::now() - (PREVIEW_LIFETIME + std::time::Duration::from_mins(1));
+    fs::File::open(&old_folder)
+        .and_then(|folder| folder.set_modified(long_ago))
+        .expect("aged");
+
+    let third = fixture.preview("readme.txt").expect("a third copy");
+
+    assert!(!old_folder.exists(), "the old copy is removed");
+    assert!(fresh.path.is_file(), "a newer copy stays");
+    assert!(third.path.is_file(), "the new copy is there");
+    assert!(other.is_dir(), "what is not a copy stays");
+}
+
+/// Removing a copy removes it with its private folder only; a path that is
+/// not a copy in a preview folder is left alone.
+///
+/// parity: ARC-026
+#[test]
+fn removing_a_copy_removes_its_folder_only() {
+    let fixture = BrowseFixture::bank(&[]);
+    let copy = fixture.preview("readme.txt").expect("a copy");
+    let kept = fixture.preview("Documents/bank.txt").expect("another copy");
+    let not_a_copy = fixture.previews.join("notes").join("readme.txt");
+    fs::create_dir(not_a_copy.parent().expect("a folder")).expect("a folder");
+    fs::write(&not_a_copy, b"mine").expect("a file");
+
+    remove_preview_copy(&copy.path);
+    remove_preview_copy(&not_a_copy);
+
+    assert!(!copy.path.parent().expect("its folder").exists());
+    assert!(kept.path.is_file(), "the other copy stays");
+    assert!(not_a_copy.is_file(), "a file outside a preview folder stays");
+}
+
+/// A stored ZIP of one member, `name`, holding `data` but recording
+/// `recorded_size` as its size, with the checksum of `data`.
+fn zip_recording_size(name: &str, data: &[u8], recorded_size: u32) -> Vec<u8> {
+    let crc = crc32fast::hash(data);
+    let packed = u32::try_from(data.len()).expect("a small member");
+    let name_length = u16::try_from(name.len()).expect("a short name");
+    let mut zip = Vec::new();
+    zip.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+    for value in [20_u16, 0, 0, 0, 0x5821] {
+        zip.extend_from_slice(&value.to_le_bytes());
+    }
+    for value in [crc, packed, recorded_size] {
+        zip.extend_from_slice(&value.to_le_bytes());
+    }
+    zip.extend_from_slice(&name_length.to_le_bytes());
+    zip.extend_from_slice(&0_u16.to_le_bytes());
+    zip.extend_from_slice(name.as_bytes());
+    zip.extend_from_slice(data);
+    let directory_start = u32::try_from(zip.len()).expect("a small archive");
+    zip.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+    for value in [0x0314_u16, 20, 0, 0, 0, 0x5821] {
+        zip.extend_from_slice(&value.to_le_bytes());
+    }
+    for value in [crc, packed, recorded_size] {
+        zip.extend_from_slice(&value.to_le_bytes());
+    }
+    for value in [name_length, 0, 0, 0, 0] {
+        zip.extend_from_slice(&value.to_le_bytes());
+    }
+    zip.extend_from_slice(&(0o100_644_u32 << 16).to_le_bytes());
+    zip.extend_from_slice(&0_u32.to_le_bytes());
+    zip.extend_from_slice(name.as_bytes());
+    let directory_length = u32::try_from(zip.len()).expect("a small archive") - directory_start;
+    zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+    for value in [0_u16, 0, 1, 1] {
+        zip.extend_from_slice(&value.to_le_bytes());
+    }
+    zip.extend_from_slice(&directory_length.to_le_bytes());
+    zip.extend_from_slice(&directory_start.to_le_bytes());
+    zip.extend_from_slice(&0_u16.to_le_bytes());
+    zip
+}
+
+/// A member whose data ends before the size the archive records is not
+/// opened as a shorter copy, as Extract All refuses it too (found by
+/// fuzzing).
+///
+/// parity: ARC-006
+#[test]
+fn a_member_shorter_than_its_recorded_size_is_not_opened() {
+    let temporary = tempfile::tempdir().expect("a temporary folder");
+    let previews = temporary.path().join("previews");
+    let browser = in_memory_browser(zip_recording_size("readme.txt", b"", 40), &previews);
+    let cancel = Cancellation::new();
+    let listing = browser
+        .list("file:///short.zip", "", &cancel)
+        .expect("the archive lists");
+    assert_eq!(
+        listing.entries[0].kind,
+        ArchiveEntryKind::File {
+            size: 40,
+            compressed_size: 0
+        }
+    );
+    let result = browser.preview_member("file:///short.zip", "readme.txt", &cancel);
+    assert_eq!(result.unwrap_err(), ArchiveError::TruncatedMember);
+    let left = if previews.exists() {
+        files_below(&previews)
+    } else {
+        Vec::new()
+    };
+    assert!(left.is_empty(), "{left:?}");
+    // A member as long as it says is opened.
+    let browser = in_memory_browser(zip_recording_size("readme.txt", b"hello", 5), &previews);
+    let copy = browser
+        .preview_member("file:///whole.zip", "readme.txt", &cancel)
+        .expect("the member opens");
+    assert_eq!(fs::read(&copy.path).expect("the copy"), b"hello");
 }

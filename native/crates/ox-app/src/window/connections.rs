@@ -28,6 +28,8 @@ pub(super) struct ExternalHandlers {
     pub(super) places: Option<glib::SignalHandlerId>,
     /// On the application's `layout-reset` signal.
     pub(super) layout: Option<glib::SignalHandlerId>,
+    /// On the application's `folder-views-changed` signal.
+    pub(super) folder_views: Option<glib::SignalHandlerId>,
     /// On the volume monitor's mount and volume signals.
     pub(super) volumes: Vec<glib::SignalHandlerId>,
     /// On the application's `journal-changed` signal, which relabels Undo
@@ -45,6 +47,7 @@ impl BrowserWindow {
     /// Follows the window's own widgets.
     pub(super) fn connect_signals(&self) {
         self.follow_selection();
+        self.follow_share_service(super::share::SHARE_PORTAL);
         self.connect_search();
         let search_cache = self.follow_search_cache();
         self.imp().handlers.borrow_mut().search_cache = search_cache;
@@ -54,18 +57,15 @@ impl BrowserWindow {
         self.connect_tab_drag_and_drop();
         self.follow_skin();
         self.install_view_zoom();
-        for pane in self.folder_panes() {
-            pane.connect_loading_line_changed(glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move || {
-                    window.update_status();
-                    window.show_stop_or_refresh();
-                }
-            ));
-        }
         gestures::connect_history_buttons(
             self,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[upgrade_or]
+                false,
+                move || window.takes_navigation_input()
+            ),
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -81,17 +81,24 @@ impl BrowserWindow {
         for handler in handlers.skin {
             self.skin().disconnect(handler);
         }
-        for handler in [handlers.places, handlers.layout, handlers.journal]
-            .into_iter()
-            .flatten()
+        for handler in [
+            handlers.places,
+            handlers.layout,
+            handlers.folder_views,
+            handlers.journal,
+        ]
+        .into_iter()
+        .flatten()
         {
             self.context().disconnect(handler);
         }
         if let Some(handler) = handlers.clipboard {
             self.clipboard().disconnect(handler);
         }
-        for handler in handlers.volumes {
-            self.volume_monitor().disconnect(handler);
+        if let Some(monitor) = crate::volume_monitor::ready() {
+            for handler in handlers.volumes {
+                monitor.disconnect(handler);
+            }
         }
         for handler in handlers.search_cache {
             self.context().search_cache().disconnect(handler);

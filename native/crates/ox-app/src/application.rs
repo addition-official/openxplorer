@@ -21,7 +21,8 @@ mod clock_format;
 mod command_line;
 mod file_dialogs;
 mod requests;
-mod state;
+pub(crate) mod state;
+mod stay_ready;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -51,11 +52,6 @@ pub(crate) enum AppAction {
     /// Brings the window whose id is the `u32` target to the front
     /// (`focusWindow`).
     FocusWindow,
-    /// Brings back the window whose id is the first value of the
-    /// `(u, s, as)` target and opens there the folder (the second, empty
-    /// when unknown) or reveals the items (the third): the Show button of
-    /// a background operation's notification (INT-026).
-    ShowDestination,
     /// Lists the open windows (`showWindows`, the launcher's "Open
     /// windows…").
     Windows,
@@ -71,7 +67,6 @@ impl AppAction {
         match self {
             AppAction::NewWindow => "new-window",
             AppAction::FocusWindow => "focus-window",
-            AppAction::ShowDestination => "show-destination",
             AppAction::Windows => "windows",
             AppAction::Settings => "settings",
             AppAction::Quit => "quit",
@@ -92,7 +87,7 @@ enum Launch {
     Interactive,
     /// The developer snapshot hook ([`crate::snapshot`]): one window, saved
     /// as a picture, in an instance of its own.
-    Snapshot(SnapshotRequest),
+    Snapshot(Box<SnapshotRequest>),
 }
 
 /// Brings the window with `id` to the front (`focusWindow`), or says that
@@ -116,7 +111,7 @@ mod imp {
     use ox_core::settings::Settings;
 
     use super::file_dialogs::{self, ChooserRoute};
-    use super::{AppState, Launch};
+    use super::{stay_ready, AppState, Launch};
 
     /// Private state of [`super::Application`].
     #[derive(Debug, Default)]
@@ -176,14 +171,42 @@ mod imp {
         /// Names the application, then creates the shared state once GTK
         /// has started.
         fn startup(&self) {
-            self.parent_startup();
             let app = self.obj();
+            // The session manager tells a registered app that the session
+            // is about to end (`query-end`), when the open tabs are saved
+            // for the next start (TAB-053). GTK registers during startup.
+            if let Launch::Interactive = app.launch() {
+                crate::thumbnails::trace::watch_main_loop();
+                crate::crash_guard::start_run();
+                app.set_register_session(true);
+                app.connect_query_end(|app| {
+                    crate::window::save_front_session(app.upcast_ref());
+                    crate::crash_guard::end_run();
+                });
+                // A run that lasts a minute has not crashed while it
+                // started, so it no longer counts towards a crash loop.
+                glib::timeout_add_seconds_local_once(crate::crash_guard::START_SECONDS, || {
+                    crate::crash_guard::survived_start();
+                });
+            }
+            crate::startup_trace::mark("startup");
+            self.parent_startup();
             app.name_for_the_desktop();
             if let Some(state) = AppState::new(app.upcast_ref(), Settings::open_default()) {
                 self.state.set(state).expect("GTK starts an application once");
+                crate::startup_trace::mark("state");
             }
             if let Launch::Interactive = app.launch() {
                 app.report_unfinished_operations();
+                super::sweep_archive_copies_at_start();
+                if let Some(state) = self.state.get() {
+                    state.save_late_windows_settings();
+                    stay_ready::follow(app.upcast_ref(), state.context());
+                    state.check_for_updates_soon();
+                    state.count_launch_for_star_prompt();
+                    state.arm_default_prompt();
+                    state.forget_removed_shortcut_apps_soon();
+                }
             }
         }
 
@@ -218,6 +241,10 @@ mod imp {
             if let Some(state) = self.state.get() {
                 state.shut_down();
             }
+            if let Launch::Interactive = self.obj().launch() {
+                super::sweep_archive_copies();
+                crate::crash_guard::end_run();
+            }
             self.parent_shutdown();
         }
 
@@ -228,6 +255,33 @@ mod imp {
     }
 
     impl GtkApplicationImpl for Application {}
+}
+
+/// Removes the copies opened from archives that are older than
+/// [`ox_core::archive::PREVIEW_LIFETIME`]; newer ones may still be on
+/// their way into an application, and go at the next start (ARC-026).
+fn sweep_archive_copies() {
+    ox_core::archive::remove_old_previews(
+        &ox_core::archive::default_preview_root(),
+        ox_core::archive::PREVIEW_LIFETIME,
+    );
+}
+
+/// At start, on a worker thread: what an earlier run left of the copies
+/// opened from archives, in the runtime folder, which lives in memory, and
+/// of the copies taken out of ZIPs, in the cache, older than a day
+/// (ARC-026).
+fn sweep_archive_copies_at_start() {
+    // Without a thread the copies wait for the next copy or start.
+    let _ = std::thread::Builder::new()
+        .name("ox-archive-copies".into())
+        .spawn(|| {
+            sweep_archive_copies();
+            ox_core::archive::remove_old_copies(
+                &ox_core::archive::copies_root(),
+                ox_core::archive::COPY_LIFETIME,
+            );
+        });
 }
 
 glib::wrapper! {
@@ -300,8 +354,7 @@ impl Application {
         RuntimeInfo::install(self);
     }
 
-    /// Adds `app.new-window`, `app.focus-window`, `app.show-destination`,
-    /// `app.windows`,
+    /// Adds `app.new-window`, `app.focus-window`, `app.windows`,
     /// `app.settings` and `app.quit`, which the launcher's quick actions
     /// and the windows menu run.
     fn install_actions(&self) {
@@ -320,40 +373,12 @@ impl Application {
                 }
             })
             .build();
-        let show_destination = gio::ActionEntry::builder(AppAction::ShowDestination.name())
-            .parameter_type(Some(&<(u32, String, Vec<String>)>::static_variant_type()))
-            .activate(|app: &Self, _, target| {
-                if let Some(target) = target.and_then(glib::Variant::get) {
-                    app.show_destination(target);
-                }
-            })
-            .build();
         let windows = Self::state_entry(AppAction::Windows, AppState::show_windows);
         let settings = Self::state_entry(AppAction::Settings, AppState::open_settings);
         let quit = Self::state_entry(AppAction::Quit, |state, app| {
             state.quit_safely(app);
         });
-        self.add_action_entries([
-            new_window,
-            focus_window,
-            show_destination,
-            windows,
-            settings,
-            quit,
-        ]);
-    }
-
-    /// Opens a finished operation's destination in the window that ran
-    /// it, or the active window once that one has closed.
-    fn show_destination(&self, (id, folder, items): (u32, String, Vec<String>)) {
-        let window = self
-            .window_by_id(id)
-            .and_downcast::<crate::window::BrowserWindow>();
-        let Some(window) = window.or_else(|| active_window(self.upcast_ref())) else {
-            return;
-        };
-        let folder = (!folder.is_empty()).then_some(folder.as_str());
-        window.show_destination(folder, &items);
+        self.add_action_entries([new_window, focus_window, windows, settings, quit]);
     }
 
     /// An action that runs `run` on the application state.
@@ -440,18 +465,16 @@ fn refuse_command_line(error: &CommandLineError) -> glib::ExitCode {
 /// the launch exits with status 2, before it reaches the running
 /// instance (`argparse` in `main`).
 fn check_command_line(arguments: &[String]) -> Result<(), CommandLineError> {
-    let (options, locations): (Vec<&String>, Vec<&String>) = arguments
-        .iter()
-        .skip(1)
-        .partition(|argument| argument.starts_with("--"));
+    let parsed = crate::arguments::Arguments::parse(arguments);
     let has_option = |option: CommandOption| {
         let name = format!("--{}", option.name());
-        options.iter().any(|given| **given == name)
+        parsed.has(&name)
     };
-    let resolved = locations
-        .into_iter()
+    let resolved = parsed
+        .locations
+        .iter()
         .map(gio::File::for_commandline_arg)
-        .map(|file| ox_core::location::normalise(&file.uri()))
+        .map(|file| ox_core::network::normalise_opened(&file.uri()))
         .collect::<Result<Vec<_>, _>>()?;
     CommandRequest::from_options(has_option, resolved).map(drop)
 }
@@ -470,8 +493,27 @@ fn choose_renderer(arguments: &[String]) {
 /// unless the user already chose one (`is_chosen`), which is kept.
 fn renderer_for(arguments: &[String], is_chosen: bool) -> Option<&'static str> {
     let option = format!("--{}", CommandOption::SoftwareRendering.name());
-    let asks_software = arguments.iter().skip(1).any(|argument| *argument == option);
+    let asks_software = crate::arguments::Arguments::parse(arguments).has(&option);
     (asks_software && !is_chosen).then_some(SOFTWARE_RENDERER)
+}
+
+/// Raises the soft limit on open files to the hard one, as many desktop
+/// apps do: the usual soft limit of 1024 is reached by a library that
+/// leaks descriptors (GTK 4.14's media backend leaked about ten for each
+/// player), and `GLib` aborts the app once it cannot make a pipe. Left as
+/// it is when the limit cannot be read or raised.
+fn raise_open_file_limit() {
+    let limit = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+    if let Some(maximum) = limit
+        .maximum
+        .filter(|maximum| limit.current.is_some_and(|current| current < *maximum))
+    {
+        let raised = rustix::process::Rlimit {
+            current: Some(maximum),
+            maximum: Some(maximum),
+        };
+        let _ = rustix::process::setrlimit(rustix::process::Resource::Nofile, raised);
+    }
 }
 
 /// What to tell a user whose `--software-rendering` reached a running
@@ -490,12 +532,35 @@ fn software_rendering_notice(asks: bool, is_remote: bool, renderer: Option<&str>
 /// `OPENXPLORER_SNAPSHOT` set it saves a picture of one window and quits
 /// instead (see `snapshot.rs`); otherwise the launch guard runs first.
 /// The interface's translations are loaded before any text is made
-/// (INT-031).
+/// (INT-031), from this build channel's catalogue (`I18N_DOMAIN`).
+/// Started with `--ox-read-media-details`, it is the Details tab's reader
+/// process instead, which shows nothing (see `media_details.rs`), with
+/// `--ox-play-media` the details pane's player process (`media_player.rs`),
+/// with `--ox-decode-picture` a picture decoder (see `picture_guard`), and
+/// with `--ox-draw-vector-picture` it draws one vector picture for the app
+/// (see `picture_guard/vector.rs`).
 pub fn run() -> glib::ExitCode {
-    ox_core::i18n::install();
-    let arguments: Vec<String> = std::env::args().collect();
+    raise_open_file_limit();
+    let arguments = crate::arguments::of_this_process();
+    if let Some(status) = crate::media_details::run_as_reader(&arguments) {
+        return status;
+    }
+    if let Some(status) = crate::media_player::run_as_player(&arguments) {
+        return status;
+    }
+    if let Some(status) = crate::picture_guard::run_as_decoder(&arguments) {
+        return status;
+    }
+    if let Some(status) = crate::picture_guard::run_as_drawer(&arguments) {
+        return status;
+    }
+    // After the helper processes the app starts again of itself, which
+    // write no steps of a start.
+    crate::startup_trace::mark("main");
+    crate::crash_guard::install_panic_hook();
+    ox_core::i18n::install(crate::config::I18N_DOMAIN);
     let launch = match SnapshotRequest::from_environment() {
-        Ok(Some(request)) => Launch::Snapshot(request),
+        Ok(Some(request)) => Launch::Snapshot(Box::new(request)),
         Ok(None) => Launch::Interactive,
         Err(error) => {
             eprintln!("OpenXplorer snapshot: {error}");
@@ -556,6 +621,16 @@ mod tests {
         assert_eq!(renderer_for(&software, false), Some("cairo"));
         assert_eq!(renderer_for(&software, true), None);
         assert_eq!(renderer_for(&words(&["openxplorer", "/tmp"]), false), None);
+        assert_eq!(
+            renderer_for(&words(&["openxplorer", "--", "--software-rendering"]), false),
+            None
+        );
+    }
+
+    #[test]
+    fn select_accepts_an_option_like_filename_after_the_terminator() {
+        assert!(check_command_line(&words(&["openxplorer", "--select", "--", "--quit"])).is_ok());
+        assert!(check_command_line(&words(&["openxplorer", "--select", "--"])).is_err());
     }
 
     /// The dock groups the windows under the launcher: the program name

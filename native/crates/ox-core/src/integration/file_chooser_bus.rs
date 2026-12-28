@@ -15,6 +15,9 @@
 //! Safety rule "only the portal may ask": a call is served only when its
 //! sender owns `org.freedesktop.portal.Desktop`, so another program on the
 //! session bus cannot pop up dialogs or read back what the user chose.
+//! Likewise a handle's `Close` is accepted only from the portal connection
+//! that made the request, so another program that guesses the handle path
+//! cannot close the user's dialog.
 //!
 //! **The bus is answered from a thread of its own.** `GDBus` answers an
 //! object's calls, its `Properties.GetAll` included, on the main context
@@ -32,6 +35,8 @@
 
 use std::cell::RefCell;
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -75,6 +80,9 @@ const ACCESS_DENIED_ERROR: &str = "org.freedesktop.DBus.Error.AccessDenied";
 /// The D-Bus error for a refused call.
 const INVALID_ARGS_ERROR: &str = "org.freedesktop.DBus.Error.InvalidArgs";
 
+/// The D-Bus error for a method a handle object does not have.
+const UNKNOWN_METHOD_ERROR: &str = "org.freedesktop.DBus.Error.UnknownMethod";
+
 /// The D-Bus error for a call the app could not show.
 const FAILED_ERROR: &str = "org.freedesktop.DBus.Error.Failed";
 
@@ -102,12 +110,22 @@ pub struct ChooserCall {
     /// The caller's window, `x11:<id>` or `wayland:<handle>`, possibly
     /// empty.
     pub parent_window: String,
+    /// The calling application, as the dialog remembers its folder
+    /// ([`caller_key`](super::caller_key)): the portal's application ID,
+    /// else `exe:` and the file name of the program that asked. `None`
+    /// when neither could be found out.
+    pub caller: Option<String>,
     /// Where the window sends the answer.
     pub reply: ChooserReply,
 }
 
 /// What the app does with a call: shows it, or refuses at once.
 type CallHandler = dyn Fn(ChooserCall) -> Result<(), ChooserNotShown>;
+
+/// Finds the program of a caller the portal gives no application ID, from
+/// the bus connection and the request handle: [`caller_program`], or a
+/// test's own.
+type CallerLookup = dyn Fn(gio::DBusConnection, String) -> Pin<Box<dyn Future<Output = Option<String>>>>;
 
 /// A method call's outcome on its way back to the dispatch thread: the
 /// reply's body, or a D-Bus error's name and message.
@@ -135,6 +153,9 @@ impl fmt::Debug for ChooserReply {
 struct ReplyState {
     request: ChooserRequest,
     connection: gio::DBusConnection,
+    /// The unique bus name of the portal connection that made the request,
+    /// the only one whose `Close` is accepted.
+    requester: String,
     /// Takes the reply back to the dispatch thread, until it is sent.
     responder: RefCell<Option<oneshot::Sender<Outcome>>>,
     handle: RefCell<Option<gio::RegistrationId>>,
@@ -150,6 +171,24 @@ impl ChooserReply {
     /// Whether the call has been answered.
     pub fn is_answered(&self) -> bool {
         self.state.responder.borrow().is_none()
+    }
+
+    /// A reply no application waits for, over `connection`: the developer
+    /// snapshot hook shows a Save dialog with it for a picture
+    /// (`OPENXPLORER_SAVE_DIALOG`). Answering it does nothing.
+    #[doc(hidden)]
+    pub fn unattended(request: ChooserRequest, connection: gio::DBusConnection) -> Self {
+        let (responder, _nobody) = oneshot::channel();
+        Self {
+            state: Rc::new(ReplyState {
+                request,
+                connection,
+                requester: String::new(),
+                responder: RefCell::new(Some(responder)),
+                handle: RefCell::new(None),
+                on_close: RefCell::new(None),
+            }),
+        }
     }
 
     /// Runs `on_close` when the portal closes the dialog (its `Request`'s
@@ -206,14 +245,22 @@ struct IncomingCall {
 /// The dispatch thread: its main loop, which unexporting stops.
 struct Dispatch {
     registration: gio::RegistrationId,
-    main_loop: glib::MainLoop,
+    main_loop: Option<glib::MainLoop>,
+    /// Dropped once [`Self::main_loop`] is: the thread waits for that
+    /// before it ends, so it lets go of its main context last (see
+    /// [`start_dispatch`]).
+    released: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
+    /// The task on the exporting thread's main context that serves the
+    /// calls the dispatch thread forwards.
+    serving: Option<glib::JoinHandle<()>>,
 }
 
 /// The backend on one bus connection.
 pub struct FileChooserBus {
     connection: gio::DBusConnection,
     handler: Rc<CallHandler>,
+    caller_lookup: Rc<CallerLookup>,
     dispatch: Option<Dispatch>,
 }
 
@@ -238,8 +285,21 @@ impl FileChooserBus {
         Self {
             connection,
             handler: Rc::new(handler),
+            caller_lookup: Rc::new(|connection, handle| {
+                Box::pin(async move { caller_program(&connection, &handle).await })
+            }),
             dispatch: None,
         }
+    }
+
+    /// Lets a test find the caller's program its own way, such as
+    /// slowly. Set it before [`Self::export`].
+    #[doc(hidden)]
+    pub fn set_caller_lookup(
+        &mut self,
+        lookup: impl Fn(gio::DBusConnection, String) -> Pin<Box<dyn Future<Output = Option<String>>>> + 'static,
+    ) {
+        self.caller_lookup = Rc::new(lookup);
     }
 
     /// Whether the object is exported.
@@ -260,14 +320,20 @@ impl FileChooserBus {
             return Ok(());
         }
         let (calls, mut incoming) = call_queue::unbounded::<IncomingCall>();
-        let dispatch = start_dispatch(&self.connection, calls)?;
+        let mut dispatch = start_dispatch(&self.connection, calls)?;
         let handler = Rc::clone(&self.handler);
+        let caller_lookup = Rc::clone(&self.caller_lookup);
         let connection = self.connection.clone();
-        glib::spawn_future_local(async move {
+        dispatch.serving = Some(glib::spawn_future_local(async move {
             while let Some(call) = incoming.next().await {
-                glib::spawn_future_local(answer(connection.clone(), call, Rc::clone(&handler)));
+                glib::spawn_future_local(answer(
+                    connection.clone(),
+                    call,
+                    Rc::clone(&handler),
+                    Rc::clone(&caller_lookup),
+                ));
             }
-        });
+        }));
         self.dispatch = Some(dispatch);
         Ok(())
     }
@@ -281,9 +347,27 @@ impl FileChooserBus {
         // The ID came from this connection and was not unregistered yet,
         // so this cannot fail; GDBus allows it from any thread.
         let _ = self.connection.unregister_object(dispatch.registration);
-        dispatch.main_loop.quit();
+        if let Some(main_loop) = dispatch.main_loop.take() {
+            // Quit from inside the loop: `quit` before the thread reaches
+            // `run`, as when another instance has the name, is lost, and
+            // the join below then never returns.
+            let context = main_loop.context();
+            glib::idle_source_new(None, glib::Priority::DEFAULT, move || {
+                main_loop.quit();
+                glib::ControlFlow::Break
+            })
+            .attach(Some(&context));
+        }
+        // The loop is let go of first, then the thread told it may end.
+        dispatch.released.take();
         if let Some(thread) = dispatch.thread.take() {
             let _ = thread.join();
+        }
+        // Left to end by itself, it is woken from whichever thread lets go
+        // of the object last. When this thread's main context goes in that
+        // moment, that thread would destroy the task, which belongs here.
+        if let Some(serving) = dispatch.serving.take() {
+            serving.abort();
         }
     }
 }
@@ -297,11 +381,19 @@ impl Drop for FileChooserBus {
 /// Starts the dispatch thread, registers the object there and waits for
 /// the outcome. The thread forwards each method call to `calls` and
 /// returns its outcome to the caller when it comes back.
+///
+/// Once its loop stops, the thread waits until the [`Dispatch`] has let
+/// go of the loop, so the thread drops the last reference to its main
+/// context itself. What still waits there, such as the reply to a call
+/// nobody answered, is then dropped on the thread it belongs to: dropped
+/// on another thread, `GLib` 2.86 and later report a critical
+/// (`g_source_get_context` on a destroyed source).
 fn start_dispatch(
     connection: &gio::DBusConnection,
     calls: call_queue::UnboundedSender<IncomingCall>,
 ) -> Result<Dispatch, ChooserRegistrationFailed> {
     let (ready, registered) = mpsc::channel::<Result<(gio::RegistrationId, glib::MainLoop), glib::Error>>();
+    let (released, release) = mpsc::channel::<()>();
     let connection = connection.clone();
     let thread = std::thread::Builder::new()
         .name(DISPATCH_THREAD.to_owned())
@@ -314,6 +406,8 @@ fn start_dispatch(
                 let _ = ready.send(registration.map(|id| (id, main_loop.clone())));
                 if is_registered {
                     main_loop.run();
+                    // Returns once the Dispatch dropped its sender.
+                    let _ = release.recv();
                 }
             });
         })
@@ -321,8 +415,10 @@ fn start_dispatch(
     match registered.recv() {
         Ok(Ok((registration, main_loop))) => Ok(Dispatch {
             registration,
-            main_loop,
+            main_loop: Some(main_loop),
+            released: Some(released),
             thread: Some(thread),
+            serving: None,
         }),
         Ok(Err(error)) => {
             let _ = thread.join();
@@ -373,7 +469,12 @@ fn register_forwarding(
 
 /// Checks the sender and the arguments of `call`, exports its handle
 /// object and hands it to `handler`; refuses with a D-Bus error otherwise.
-async fn answer(connection: gio::DBusConnection, call: IncomingCall, handler: Rc<CallHandler>) {
+async fn answer(
+    connection: gio::DBusConnection,
+    call: IncomingCall,
+    handler: Rc<CallHandler>,
+    caller_lookup: Rc<CallerLookup>,
+) {
     let IncomingCall {
         sender,
         method,
@@ -383,14 +484,17 @@ async fn answer(connection: gio::DBusConnection, call: IncomingCall, handler: Rc
     let refuse = |responder: oneshot::Sender<Outcome>, name: &'static str, message: String| {
         let _ = responder.send(Err((name, message)));
     };
-    if !comes_from_portal(&connection, sender.as_deref()).await {
-        refuse(
-            responder,
-            ACCESS_DENIED_ERROR,
-            "Only the desktop portal may open OpenXplorer's file dialogs.".to_owned(),
-        );
-        return;
-    }
+    let requester = match sender {
+        Some(sender) if comes_from_portal(&connection, Some(&sender)).await => sender,
+        _ => {
+            refuse(
+                responder,
+                ACCESS_DENIED_ERROR,
+                "Only the desktop portal may open OpenXplorer's file dialogs.".to_owned(),
+            );
+            return;
+        }
+    };
     // GDBus has already checked the argument types against INTERFACE_XML.
     let Some((handle, app_id, parent_window, title, options)) = parameters.get::<(
         glib::variant::ObjectPath,
@@ -412,6 +516,7 @@ async fn answer(connection: gio::DBusConnection, call: IncomingCall, handler: Rc
     let state = Rc::new(ReplyState {
         request: request.clone(),
         connection: connection.clone(),
+        requester,
         responder: RefCell::new(Some(responder)),
         handle: RefCell::new(None),
         on_close: RefCell::new(None),
@@ -427,8 +532,19 @@ async fn answer(connection: gio::DBusConnection, call: IncomingCall, handler: Rc
             return;
         }
     }
+    let program = if app_id.is_empty() {
+        caller_lookup(connection.clone(), handle.as_str().to_owned()).await
+    } else {
+        None
+    };
+    // The portal may have closed the request meanwhile: it was answered
+    // "other" then, and a window shown now could never answer.
+    if state.responder.borrow().is_none() {
+        return;
+    }
     let call = ChooserCall {
         request,
+        caller: super::caller_key(&app_id, program.as_deref()),
         app_id: app_id.chars().take(MAX_ID_CHARS).collect(),
         parent_window: parent_window.chars().take(MAX_ID_CHARS).collect(),
         reply: ChooserReply {
@@ -443,6 +559,30 @@ async fn answer(connection: gio::DBusConnection, call: IncomingCall, handler: Rc
             let _ = connection.unregister_object(handle);
         }
     }
+}
+
+/// The file name of the program that asked the portal for a dialog, for
+/// a caller the portal gives no application ID: the request handle names
+/// the caller's bus connection, and the bus daemon its process. `None`
+/// when the caller is gone, or its process is not visible from here (as
+/// inside a Flatpak sandbox).
+async fn caller_program(connection: &gio::DBusConnection, handle: &str) -> Option<String> {
+    let name = super::caller_bus_name(handle)?;
+    let reply = connection
+        .call_future(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetConnectionUnixProcessID",
+            Some(&(name,).to_variant()),
+            None,
+            gio::DBusCallFlags::NO_AUTO_START,
+            OWNER_TIMEOUT_MS,
+        )
+        .await
+        .ok()?;
+    let (pid,) = reply.get::<(u32,)>()?;
+    super::program_of(pid)
 }
 
 /// Whether `sender` owns `org.freedesktop.portal.Desktop`, asked of the
@@ -470,8 +610,9 @@ async fn comes_from_portal(connection: &gio::DBusConnection, sender: Option<&str
 }
 
 /// Exports the call's `Request` object at `handle`; its `Close` ends the
-/// call. The object holds the state weakly, so it never keeps a finished
-/// call alive.
+/// call when it comes from the portal connection that made the request,
+/// and is refused with an access error from anyone else. The object holds
+/// the state weakly, so it never keeps a finished call alive.
 fn export_handle(
     connection: &gio::DBusConnection,
     handle: &str,
@@ -484,11 +625,24 @@ fn export_handle(
     let state = Rc::downgrade(state);
     connection
         .register_object(handle, &interface)
-        .method_call(move |_, _, _, _, _, _, invocation| {
-            invocation.return_value(None);
-            if let Some(state) = state.upgrade() {
-                state.close();
+        .method_call(move |_, sender, _, _, method, _, invocation| {
+            if method != "Close" {
+                invocation.return_dbus_error(UNKNOWN_METHOD_ERROR, "The request has no such method.");
+                return;
             }
+            let Some(state) = state.upgrade() else {
+                invocation.return_value(None);
+                return;
+            };
+            if sender != Some(state.requester.as_str()) {
+                invocation.return_dbus_error(
+                    ACCESS_DENIED_ERROR,
+                    "Only the desktop portal that opened this dialog may close it.",
+                );
+                return;
+            }
+            invocation.return_value(None);
+            state.close();
         })
         .build()
 }

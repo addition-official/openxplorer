@@ -13,13 +13,17 @@ use ox_core::ops::{list_recycle_bin, JournalDirection};
 use ox_core::settings::{PreferencesUpdate, Settings};
 use ox_core::transfer::Cancellation;
 
+use super::command_bar::command_bar_names;
 use super::file_ops_support::{
-    dialog_over, is_enabled, open_dialog, require_private_trash, select_names, wait_for_no_dialog,
+    dialog_over, failure_question, is_enabled, open_dialog, require_private_trash, select_names,
+    wait_for_no_dialog,
 };
-use crate::folder_view::details::cell_text;
+use super::name_conflicts::{button, question_window, texts};
+use crate::folder_view::details::shown_cell_text;
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
-use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::file_drop::DropAction;
+use crate::window::folder_pane::PanePage;
 
 /// Moves `path` to the Trash, as another file manager would.
 fn trash(path: &Path) {
@@ -30,11 +34,13 @@ fn trash(path: &Path) {
 
 /// Panics unless everything in the Recycle Bin came from this test run's
 /// temporary folders, so emptying it can delete nothing of the user's
-/// (the Trash of another mounted volume is listed too).
-fn require_only_test_items_in_the_recycle_bin() {
+/// (the Trash of another mounted volume is listed too). Returns how many
+/// items it holds.
+fn require_only_test_items_in_the_recycle_bin() -> usize {
     let items = glib::MainContext::default()
         .block_on(list_recycle_bin(&Cancellation::new()))
         .expect("a readable Recycle Bin");
+    let count = items.len();
     let temp = std::env::temp_dir();
     for item in items {
         let from_test = item
@@ -46,6 +52,7 @@ fn require_only_test_items_in_the_recycle_bin() {
             "the Recycle Bin holds an item from outside the test: {item:?}"
         );
     }
+    count
 }
 
 /// parity: OPS-040, OPS-041
@@ -62,16 +69,122 @@ fn the_recycle_bin_lists_trashed_items_and_restore_puts_them_back() {
     });
     select_names(&test, &["Budget for restoring.txt"]);
 
+    // The classic menu ("Show more options"); the compact one is checked
+    // in page_menus.rs.
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
     test.window
         .right_click(test.window.folder_model().first_selected());
     let labels = test.window.context_menu().row_labels();
     test.window.context_menu().popdown();
     test.activate("restore", None);
 
-    assert_eq!(labels, ["Restore", "Delete permanently", "-", "Properties"]);
+    assert_eq!(labels, ["Restore", "-", "Cut", "-", "Delete", "-", "Properties"]);
     wait_until("the file to be back", || original.is_file());
-    wait_until("the toast", || {
-        test.window.shown_message() == "1 item(s) restored."
+    super::file_ops_support::assert_ended_without_a_message(&test);
+}
+
+/// The command bar's Restore button.
+fn restore_button(test: &TestWindow) -> gtk::Button {
+    descendants::<gtk::Button>(test.window.command_bar())
+        .into_iter()
+        .find(|button| button.has_css_class("restore-command"))
+        .expect("the bar has Restore")
+}
+
+/// In the Recycle Bin, as in Windows 11, the command bar shows Empty
+/// Recycle Bin and Restore all items after View; Restore all items reads
+/// Restore the selected items while items are selected, and puts back
+/// every item.
+///
+/// parity: OPS-041, OPS-042
+#[gtk::test]
+fn the_command_bar_restores_all_items_or_the_selected_ones_in_the_recycle_bin() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let names = ["Restore me first.txt", "Restore me too.txt"];
+    for name in names {
+        fixture.write(name);
+        trash(&fixture.path(name));
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the folder");
+    let elsewhere = command_bar_names(&test);
+    test.activate("go-to", Some(TRASH_URI));
+    wait_until("the trashed files to be listed", || {
+        let shown = test.names();
+        names.iter().all(|name| shown.contains(&(*name).to_owned()))
+    });
+    let after_view = |test: &TestWindow| {
+        let shown = command_bar_names(test);
+        let view = shown
+            .iter()
+            .position(|name| name == "View")
+            .expect("the bar has View");
+        shown[view + 1..].to_vec()
+    };
+
+    assert!(
+        !elsewhere.contains(&"Empty Recycle Bin".to_owned()),
+        "{elsewhere:?}"
+    );
+    assert!(
+        !elsewhere.contains(&"Restore all items".to_owned()),
+        "{elsewhere:?}"
+    );
+    assert_eq!(
+        after_view(&test)[..4],
+        ["|", "Empty Recycle Bin", "Restore all items", "See more"]
+    );
+    select_names(&test, &["Restore me first.txt"]);
+    wait_until("the selected items' Restore", || {
+        after_view(&test).contains(&"Restore the selected items".to_owned())
+    });
+    assert_eq!(
+        restore_button(&test).action_name().as_deref(),
+        Some("win.restore")
+    );
+    select_names(&test, &[]);
+    wait_until("Restore all items again", || {
+        after_view(&test).contains(&"Restore all items".to_owned())
+    });
+    let restore = restore_button(&test);
+    assert_eq!(restore.action_name().as_deref(), Some("win.restore-all-items"));
+    assert!(restore.is_sensitive());
+    // A search that matches nothing still leaves the items to restore.
+    test.window.search_box().entry().set_text("zzz-no-such-item");
+    wait_until("the search to match nothing", || {
+        !test.window.is_loading() && test.window.folder_pane().page() == Some(PanePage::Empty)
+    });
+    assert!(restore.is_sensitive(), "the Recycle Bin still holds items");
+    test.window.search_box().entry().set_text("");
+    wait_until("the items again", || test.names().len() >= names.len());
+    restore.emit_clicked();
+
+    wait_until("both files to be back", || {
+        names.iter().all(|name| fixture.path(name).is_file())
+    });
+}
+
+/// The Recycle Bin row counts a file trashed while the window is open:
+/// its watch, now made off the GTK thread so a stalled trash backend
+/// cannot hold a new window (and an open file dialog with it), still
+/// follows the Recycle Bin.
+///
+/// parity: INT-032
+#[gtk::test]
+fn the_recycle_bin_row_follows_files_trashed_while_a_window_is_open() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    // The first count, made as the window opens.
+    wait_until("the first count", || {
+        test.window.recycle_bin_row_count().is_some()
+    });
+    let before = test.window.recycle_bin_row_count().expect("counted");
+    fixture.write("Trashed while open.txt");
+    trash(&fixture.path("Trashed while open.txt"));
+    wait_until("the row to count it", || {
+        test.window.recycle_bin_row_count() == Some(before + 1)
     });
 }
 
@@ -105,7 +218,10 @@ fn the_recycle_bin_shows_and_sorts_by_original_location_and_date_deleted() {
     });
 
     assert!(shown(SortColumn::OriginalLocation) && shown(SortColumn::Deleted));
-    assert!(!shown(SortColumn::Modified), "Date deleted takes its place");
+    assert!(
+        shown(SortColumn::Modified),
+        "Date modified shows too, as in Windows 11"
+    );
     assert_eq!(ours(), ["Budget.txt", "Agenda.txt"], "Alpha before Zeta");
     let model = test.window.folder_model();
     let budget = (0..model.n_items())
@@ -114,16 +230,22 @@ fn the_recycle_bin_shows_and_sorts_by_original_location_and_date_deleted() {
         .expect("Budget.txt is listed");
     let alpha = fixture.path("Alpha").display().to_string();
     assert_eq!(
-        cell_text(
+        shown_cell_text(
             SortColumn::OriginalLocation,
             &budget,
-            ox_core::format::DateStyle::Absolute
+            ox_core::format::DateStyle::Absolute,
+            true
         ),
         alpha
     );
-    let unknown = ox_core::format::date_short_time_text(None);
+    let unknown = ox_core::format::date_short_time_text(None::<i64>);
     assert_ne!(
-        cell_text(SortColumn::Deleted, &budget, ox_core::format::DateStyle::Absolute),
+        shown_cell_text(
+            SortColumn::Deleted,
+            &budget,
+            ox_core::format::DateStyle::Absolute,
+            true
+        ),
         unknown,
         "the deletion date is known"
     );
@@ -148,8 +270,12 @@ fn delete_in_the_recycle_bin_deletes_only_the_chosen_items_for_good() {
     test.activate("trash", None);
     let dialog = open_dialog(&test);
 
-    assert_eq!(dialog.title_text(), "Delete permanently?");
-    dialog.press("Delete permanently");
+    assert_eq!(dialog.title_text(), "Delete File");
+    assert_eq!(
+        dialog.message_text(),
+        "Are you sure you want to permanently delete this file?"
+    );
+    dialog.press("Yes");
     wait_until("the item to leave the Recycle Bin", || {
         !is_listed("Delete me for good.txt")
     });
@@ -160,35 +286,220 @@ fn delete_in_the_recycle_bin_deletes_only_the_chosen_items_for_good() {
     );
 }
 
+/// Deleting a Recycle Bin item that another program removed while the
+/// question showed asks "Item Not Found" in the progress window, as
+/// Windows does, and Skip ends the delete without a word.
+///
+/// parity: OPS-043, OPS-047, OPS-023
+#[gtk::test]
+fn deleting_an_item_gone_from_the_recycle_bin_asks_item_not_found() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Gone meanwhile.txt");
+    trash(&fixture.path("Gone meanwhile.txt"));
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed file to be listed", || {
+        test.names().contains(&"Gone meanwhile.txt".to_owned())
+    });
+    select_names(&test, &["Gone meanwhile.txt"]);
+    let item = test.window.folder_model().selected_uris();
+
+    test.activate("trash", None);
+    let dialog = open_dialog(&test);
+    // Another program empties it out of the Recycle Bin meanwhile.
+    gio::File::for_uri(&item[0])
+        .delete(None::<&gio::Cancellable>)
+        .expect("the item leaves the Recycle Bin");
+    dialog.press("Yes");
+    let failed = failure_question(&test);
+
+    assert_eq!(failed.caption_shown(), "Item Not Found");
+    let texts = failed.failure_texts();
+    assert!(
+        texts[0].starts_with("Could not find this item\n\nThis is no longer located in Recycle Bin."),
+        "{texts:?}"
+    );
+    assert!(texts.contains(&"Gone meanwhile.txt".to_owned()), "{texts:?}");
+    assert_eq!(failed.failure_button_labels(), ["Try Again", "Skip", "Cancel"]);
+    failed.press_failure("Skip");
+    wait_until("the delete to end", || !test.window.is_writing_files());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(dialog_over(&test).is_none(), "nothing is said afterwards");
+}
+
+/// Empty Recycle Bin asks Windows' question, "Delete Multiple Items",
+/// with Yes and No, and the empty Recycle Bin then says "This folder is
+/// empty." as any empty folder does.
+///
 /// parity: OPS-040, OPS-042
 #[gtk::test]
 fn empty_recycle_bin_asks_then_deletes_everything_in_it() {
     require_private_trash();
     let fixture = Fixture::standard();
     fixture.write("Old draft.txt");
+    fixture.write("Old notes.txt");
     trash(&fixture.path("Old draft.txt"));
-    require_only_test_items_in_the_recycle_bin();
+    trash(&fixture.path("Old notes.txt"));
     let test = TestWindow::open(TRASH_URI);
-    wait_until("the trashed file to be listed", || !test.names().is_empty());
+    // The Trash backend may list a new item late, so they are counted only
+    // once both show.
+    wait_until("the trashed files to be listed", || {
+        let names = test.names();
+        ["Old draft.txt", "Old notes.txt"]
+            .iter()
+            .all(|name| names.iter().any(|shown| shown == name))
+    });
+    let count = require_only_test_items_in_the_recycle_bin();
+    wait_until("every item in the Recycle Bin", || test.names().len() == count);
 
+    // The classic menu; the compact one is checked in page_menus.rs.
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
     test.window.right_click(None);
     let labels = test.window.context_menu().row_labels();
     test.window.context_menu().popdown();
     test.activate("empty-recycle-bin", None);
     let dialog = open_dialog(&test);
 
-    assert_eq!(labels, ["Empty Recycle Bin", "Refresh"]);
-    assert_eq!(dialog.title_text(), "Empty Recycle Bin?");
-    assert_eq!(dialog.button_labels(), ["Cancel", "Empty Recycle Bin"]);
-    dialog.press("Empty Recycle Bin");
+    assert_eq!(
+        labels,
+        [
+            "View",
+            "Sort by",
+            "Group by",
+            "Refresh",
+            "-",
+            "Empty Recycle Bin",
+            "-",
+            "Properties"
+        ]
+    );
+    super::file_ops_support::assert_windows_message_box(dialog.upcast_ref(), "Yes");
+    assert_eq!(dialog.title_text(), "Delete Multiple Items");
+    assert_eq!(
+        dialog.message_text(),
+        format!("Are you sure you want to permanently delete these {count} items?")
+    );
+    assert_eq!(dialog.button_labels(), ["Yes", "No"]);
+    dialog.press("Yes");
     wait_until("the Recycle Bin to be empty", || test.names().is_empty());
-    wait_until("the empty Recycle Bin text", || {
-        test.window.folder_pane().empty_page().title() == "Recycle Bin is empty"
+    wait_until("the empty folder note", || {
+        test.window.folder_pane().shows_empty_note()
     });
+    assert_eq!(
+        test.window.folder_pane().page(),
+        Some(PanePage::Listing),
+        "no page of its own"
+    );
     let left = glib::MainContext::default()
         .block_on(list_recycle_bin(&Cancellation::new()))
         .expect("a readable Recycle Bin");
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// Empty Recycle Bin deletes only the items it asked about: one deleted
+/// while the question shows stays in the Recycle Bin.
+///
+/// parity: OPS-042
+#[gtk::test]
+fn empty_recycle_bin_keeps_an_item_deleted_while_it_asks() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Asked about.txt");
+    fixture.write("Arrived later.txt");
+    trash(&fixture.path("Asked about.txt"));
+    require_only_test_items_in_the_recycle_bin();
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed file to be listed", || {
+        test.names().contains(&"Asked about.txt".to_owned())
+    });
+
+    test.activate("empty-recycle-bin", None);
+    let dialog = open_dialog(&test);
+    trash(&fixture.path("Arrived later.txt"));
+    dialog.press("Yes");
+
+    wait_until("only the later item to be left", || {
+        test.names() == ["Arrived later.txt"]
+    });
+    let left = glib::MainContext::default()
+        .block_on(list_recycle_bin(&Cancellation::new()))
+        .expect("a readable Recycle Bin");
+    let left: Vec<_> = left.into_iter().map(|item| item.name).collect();
+    assert_eq!(left, ["Arrived later.txt"]);
+}
+
+/// Another program empties the Recycle Bin, and `other`, of the same name
+/// as the item that was there, goes to it and is kept under the name that
+/// became free.
+fn reuse_the_name_for(fixture: &Fixture, other: &str) {
+    let bin = glib::user_data_dir().join("Trash");
+    for folder in ["files", "info"] {
+        for item in std::fs::read_dir(bin.join(folder)).expect("the private Trash") {
+            std::fs::remove_file(item.expect("an item").path()).expect("the item goes");
+        }
+    }
+    trash(&fixture.path(other));
+    let name = Path::new(other).file_name().expect("a name");
+    let kept = std::fs::read(bin.join("files").join(name)).expect("the name is used again");
+    assert_eq!(kept, b"not asked about");
+}
+
+/// Yes never deletes an item the question was not about: another one that
+/// took the name of the one asked about, in the Recycle Bin, while the
+/// question showed is left alone, and the one asked about is said to be
+/// gone. So with Delete and Shift+Delete of a selected item, and with Empty
+/// Recycle Bin from the Recycle Bin and from the sidebar.
+///
+/// parity: OPS-042, OPS-043
+#[gtk::test]
+fn yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about() {
+    require_private_trash();
+    for route in ["trash", "delete-permanently", "empty-recycle-bin", "sidebar"] {
+        let fixture = Fixture::standard();
+        let name = format!("Minutes {route}.txt");
+        let other = format!("Later/{name}");
+        fixture.write(&name);
+        std::fs::create_dir(fixture.path("Later")).expect("a folder");
+        std::fs::write(fixture.path(&other), b"not asked about").expect("another file");
+        trash(&fixture.path(&name));
+        require_only_test_items_in_the_recycle_bin();
+        let test = TestWindow::open(TRASH_URI);
+        wait_until("the trashed file to be listed", || test.names() == [name.clone()]);
+        if route == "sidebar" {
+            let window = test.window.clone();
+            glib::spawn_future_local(async move { window.empty_trash().await });
+        } else {
+            select_names(&test, &[&name]);
+            test.activate(route, None);
+        }
+        let dialog = open_dialog(&test);
+
+        reuse_the_name_for(&fixture, &other);
+        dialog.press("Yes");
+        drop(dialog);
+        let kept = glib::user_data_dir().join("Trash/files").join(&name);
+        let progress = crate::window::progress_window::ProgressWindow::of(&test.context);
+        let asks = || {
+            let mut actions = progress.actions().into_iter();
+            actions.any(|action| action.asks_about_failure())
+        };
+        wait_until("the delete to come to the item", || asks() || !kept.exists());
+        assert!(
+            kept.exists(),
+            "{route}: deleted, though nobody was asked about it"
+        );
+        let failed = failure_question(&test);
+
+        assert_eq!(failed.caption_shown(), "Item Not Found", "{route}");
+        failed.press_failure("Skip");
+        wait_until("the delete to end", || !test.window.is_writing_files());
+        let kept = std::fs::read(kept).unwrap_or_default();
+        assert_eq!(kept, b"not asked about", "{route}: left in the Recycle Bin");
+        drop(test);
+        // The next route starts with an empty Recycle Bin.
+        let uri = gio::File::for_uri(&format!("{TRASH_URI}{}", name.replace(' ', "%20")));
+        uri.delete(None::<&gio::Cancellable>).expect("the item goes");
+    }
 }
 
 /// With "Ask before emptying the Recycle Bin" off, Empty Recycle Bin
@@ -234,11 +545,15 @@ fn the_sidebar_recycle_bin_shows_it_is_full_and_empties_from_anywhere() {
     require_only_test_items_in_the_recycle_bin();
     let test = TestWindow::open(&fixture.uri());
     let sidebar = test.window.sidebar();
+    // The row's accessible description, which says how full the bin is;
+    // as in Windows 11, no tooltip shows it.
     let bin_tooltip = || {
-        let index = sidebar.labels().iter().position(|label| label == "Recycle Bin");
-        let index = i32::try_from(index.expect("the sidebar shows the Recycle Bin")).unwrap_or(0);
-        let row = sidebar.list().row_at_index(index).expect("its row");
-        row.tooltip_text().map(String::from).unwrap_or_default()
+        sidebar
+            .entries_for_tests()
+            .into_iter()
+            .find(|entry| entry.label == "Recycle Bin")
+            .map(|entry| entry.tooltip)
+            .unwrap_or_default()
     };
     assert!(sidebar.labels().contains(&"Recent files".to_owned()));
     // Earlier tests in this run may have left items of their own.
@@ -254,7 +569,7 @@ fn the_sidebar_recycle_bin_shows_it_is_full_and_empties_from_anywhere() {
     assert_eq!(labels[..3], ["Open", "Open in new tab", "Open in new window"]);
     assert!(empty.is_sensitive(), "something to empty");
     test.activate("empty-trash", None);
-    open_dialog(&test).press("Empty Recycle Bin");
+    open_dialog(&test).press("Yes");
 
     wait_until("the empty Recycle Bin", || bin_tooltip() == "Recycle Bin · Empty");
     assert_eq!(test.window.current_uri(), Some(fixture.uri()), "the folder stays");
@@ -275,7 +590,6 @@ fn items_dropped_on_the_recycle_bin_go_to_the_trash() {
         DropAction::Copy,
     );
     assert!(taken, "{}", test.window.shown_message());
-    open_dialog(&test).press("Move to Trash");
 
     wait_until("the dropped file to be listed", || {
         test.names().contains(&"Drop me in the bin.txt".to_owned())
@@ -317,6 +631,87 @@ fn items_dragged_out_of_the_recycle_bin_are_moved_into_the_folder() {
     );
 }
 
+/// A Recycle Bin item dragged into a folder that has its name asks
+/// "Replace or Skip Files" in the progress window, as Windows does, and
+/// Skip leaves it in the Recycle Bin without a word.
+///
+/// parity: OPS-046, OPS-026, OPS-023
+#[gtk::test]
+fn an_item_dragged_out_onto_a_taken_name_asks_replace_or_skip_files() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Bring me back here.txt");
+    trash(&fixture.path("Bring me back here.txt"));
+    fixture.write("Documents/Bring me back here.txt");
+    let bin = TestWindow::open(TRASH_URI);
+    wait_until("the trashed file to be listed", || {
+        bin.names().contains(&"Bring me back here.txt".to_owned())
+    });
+    select_names(&bin, &["Bring me back here.txt"]);
+    let trashed = bin.window.folder_model().selected_uris();
+
+    let documents = TestWindow::open(&fixture.uri_of("Documents"));
+    assert!(documents.window.drop_files(&trashed, None, DropAction::Copy));
+    let window = question_window(&documents);
+    let shown = texts(&window);
+
+    assert!(
+        shown.contains(&"The destination already has a file named \"Bring me back here.txt\"".to_owned()),
+        "{shown:?}"
+    );
+    button(&window, "Skip this file").emit_clicked();
+    wait_until("the move to end", || !documents.window.is_writing_files());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(dialog_over(&documents).is_none(), "nothing is said afterwards");
+    assert!(
+        gio::File::for_uri(&trashed[0]).query_exists(None::<&gio::Cancellable>),
+        "still in the Recycle Bin"
+    );
+}
+
+/// A right-button drop of Recycle Bin items asks before anything moves,
+/// with Move here (bold) and Cancel only, as items can only be moved out
+/// of the Recycle Bin; Cancel leaves them there and Move here moves them.
+///
+/// parity: OPS-046, DND-027
+#[gtk::test]
+fn a_right_drop_of_recycle_bin_items_asks_before_moving_them() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Ask before moving.txt");
+    trash(&fixture.path("Ask before moving.txt"));
+    let bin = TestWindow::open(TRASH_URI);
+    wait_until("the trashed file to be listed", || {
+        bin.names().contains(&"Ask before moving.txt".to_owned())
+    });
+    select_names(&bin, &["Ask before moving.txt"]);
+    let trashed = bin.window.folder_model().selected_uris();
+    let documents = TestWindow::open(&fixture.uri_of("Documents"));
+    let moved = fixture.path("Documents").join("Ask before moving.txt");
+    let ask = DropAction::Ask(crate::window::file_drop::DragOrigin::ThisApp);
+
+    assert!(documents.window.drop_files(&trashed, None, ask));
+    let menu = documents.window.drop_menu();
+    wait_until("the drop menu", || menu.is_mapped());
+    let labels = menu.row_labels();
+    let bold = menu.emphasised_labels();
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    let moved_before_the_answer = moved.exists();
+    menu.popdown();
+    wait_until("the menu to close", || !menu.is_mapped());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    let moved_after_cancel = moved.exists();
+    assert!(documents.window.drop_files(&trashed, None, ask));
+    wait_until("the drop menu", || menu.is_mapped());
+    menu.click_row("Move here");
+
+    assert_eq!(labels, ["Move here", "-", "Cancel"]);
+    assert_eq!(bold, ["Move here"]);
+    assert!(!moved_before_the_answer, "nothing moves before the answer");
+    assert!(!moved_after_cancel, "Cancel leaves the item in the Recycle Bin");
+    wait_until("the item to be moved into Documents", || moved.is_file());
+}
+
 /// Undo asks before it moves a copy that changed after the copy to the
 /// Recycle Bin; Cancel keeps the copy and the Undo step.
 ///
@@ -333,12 +728,13 @@ fn undoing_a_copy_that_changed_since_asks_and_cancel_keeps_it() {
     wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
     test.activate("paste", None);
     let copy = fixture.path("Documents/Notes 2.txt");
-    wait_until("the copy", || test.window.shown_message() == "1 item(s) copied.");
+    wait_until("the copy", || copy.is_file());
+    super::file_ops_support::assert_ended_without_a_message(&test);
     let edited = std::fs::File::options()
         .write(true)
         .open(&copy)
         .expect("the copy exists");
-    let a_minute_ahead = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let a_minute_ahead = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
     edited.set_modified(a_minute_ahead).expect("the copy is ours");
 
     test.activate("undo", None);
@@ -346,11 +742,96 @@ fn undoing_a_copy_that_changed_since_asks_and_cancel_keeps_it() {
     assert_eq!(question.title_text(), "Undo copy?");
     assert_eq!(
         question.message_text(),
-        "“Notes 2.txt” was changed after it was copied. Undo moves it to the Recycle Bin anyway?"
+        "“Notes 2.txt” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?"
     );
     question.press("Cancel");
     wait_for_no_dialog(&test);
 
     assert!(copy.is_file(), "the copy stays");
-    assert_eq!(test.window.journal_label(JournalDirection::Undo), "Undo: Copy");
+    assert_eq!(test.window.journal_label(JournalDirection::Undo), "Undo Copy");
+}
+
+/// As in Windows, an item in the Recycle Bin is not opened: a
+/// double-click on a file or a folder shows its Properties, and nothing
+/// is launched or browsed.
+///
+/// parity: OPS-040
+#[gtk::test]
+fn opening_an_item_in_the_recycle_bin_shows_its_properties() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Opened from the bin.txt");
+    std::fs::create_dir(fixture.path("Opened folder")).expect("a fixture folder");
+    fixture.write("Opened folder/inside.txt");
+    trash(&fixture.path("Opened from the bin.txt"));
+    trash(&fixture.path("Opened folder"));
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed items to be listed", || {
+        let names = test.names();
+        names.contains(&"Opened from the bin.txt".to_owned()) && names.contains(&"Opened folder".to_owned())
+    });
+
+    test.window
+        .activate_item(test.position_of("Opened from the bin.txt"));
+    let file = test.wait_for_properties("Opened from the bin Properties");
+    test.window.activate_item(test.position_of("Opened folder"));
+    let folder = test.wait_for_properties("Opened folder Properties");
+
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    assert_eq!(
+        test.window.current_uri().as_deref(),
+        Some(TRASH_URI),
+        "still in the Recycle Bin"
+    );
+    // As Windows shows it: where the item came from and when it was
+    // deleted, not the Recycle Bin as its location.
+    let general = super::item_dialogs::tab(&file, "general");
+    wait_until("the properties to be read", || {
+        super::item_dialogs::value_after(&general, "Origin:").is_some()
+    });
+    let origin = super::item_dialogs::value_after(&general, "Origin:");
+    assert_eq!(
+        origin.as_deref(),
+        Some(fixture.root().display().to_string().as_str())
+    );
+    assert_eq!(super::item_dialogs::value_after(&general, "Location:"), None);
+    let deleted = super::item_dialogs::value_after(&general, "Deleted:").unwrap_or_default();
+    assert!(!deleted.is_empty(), "the date it was deleted shows");
+    // A trashed folder's contents are counted where the Trash keeps them.
+    let folder_page = super::item_dialogs::tab(&folder, "general");
+    wait_until("the trashed folder to be counted", || {
+        super::item_dialogs::value_after(&folder_page, "Contains:").as_deref() == Some("1 Files, 0 Folders")
+    });
+    file.close();
+    folder.close();
+}
+
+/// Properties, from the menu of an item in the Recycle Bin, describes the
+/// item instead of saying that its address is not supported.
+///
+/// parity: OPS-040
+#[gtk::test]
+fn properties_of_an_item_in_the_recycle_bin_shows_where_it_came_from() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Described in the bin.txt");
+    trash(&fixture.path("Described in the bin.txt"));
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed file to be listed", || {
+        test.names().contains(&"Described in the bin.txt".to_owned())
+    });
+    select_names(&test, &["Described in the bin.txt"]);
+
+    test.activate("properties", None);
+
+    let window = test.wait_for_properties("Described in the bin Properties");
+    let general = super::item_dialogs::tab(&window, "general");
+    wait_until("the properties to be read", || {
+        super::item_dialogs::value_after(&general, "Origin:").is_some()
+    });
+    assert_eq!(
+        super::item_dialogs::value_after(&general, "Origin:").as_deref(),
+        Some(fixture.root().display().to_string().as_str())
+    );
+    window.close();
 }

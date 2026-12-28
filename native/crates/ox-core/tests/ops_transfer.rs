@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The paste-conflict check and copy, move and delete requests on
+//! Copy, move and delete requests on
 //! temporary local files through the production GIO adapter. The transfer
 //! engine's own safety rules are tested in `transfer.rs`; these cases cover
-//! what the interface's requests add around it. The Delete plan, Duplicate,
+//! what the interface's requests add around it. The paste-conflict check
+//! and its answers are in `ops_name_conflicts.rs`; the Delete plan, Duplicate,
 //! moving to the Trash and Undo are in `ops_delete_plan.rs`,
 //! `ops_duplicate.rs`, `ops_recycle_bin.rs` and `ops_undo.rs`.
 
@@ -13,12 +14,14 @@ mod ops_support;
 mod snapshots;
 
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use ox_core::ops::{find_conflicts, run_transfer, OperationContext, OpsError, TransferRequest, UndoRecord};
-use ox_core::transfer::{Cancellation, ConflictPolicy, Progress, ProgressScope, TransferMode, MAX_ITEMS};
+use ox_core::ops::{
+    run_answered_items, run_free_items, run_resolved_transfer, run_transfer, scan_name_conflicts,
+    OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
+};
+use ox_core::transfer::{Cancellation, ConflictPolicy, ItemCount, Progress, ProgressScope, TransferMode};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -32,79 +35,6 @@ fn request(mode: TransferMode, sources: &[&Path], folder: &Path, policy: Conflic
         destination_folder: Some(file_uri(folder)),
         policy,
     }
-}
-
-/// parity: OPS-027
-#[test]
-fn conflicts_list_the_items_whose_names_are_taken_hidden_and_dangling_ones_included() {
-    let folders = Folders::new();
-    let (src, dst) = (folders.source(), folders.destination());
-    for name in ["free.txt", "taken.txt", ".hidden", "link"] {
-        fs::write(src.join(name), b"incoming").unwrap();
-    }
-    fs::write(dst.join("taken.txt"), b"existing").unwrap();
-    fs::write(dst.join(".hidden"), b"existing").unwrap();
-    symlink("missing-target", dst.join("link")).unwrap();
-    let uris: Vec<String> = ["free.txt", "taken.txt", ".hidden", "link"]
-        .iter()
-        .map(|name| file_uri(&src.join(name)))
-        .collect();
-
-    let conflicts = block_on(find_conflicts(&uris, &file_uri(&dst), &Cancellation::new())).unwrap();
-
-    assert_eq!(conflicts, uris[1..]);
-}
-
-/// parity: OPS-027, OPS-035
-#[test]
-fn a_conflict_check_needs_a_folder_and_between_one_and_the_maximum_items() {
-    let folders = Folders::new();
-    let file = folders.source().join("a.txt");
-    fs::write(&file, b"a").unwrap();
-    let cancel = Cancellation::new();
-    let one = [file_uri(&file)];
-    let too_many = vec![file_uri(&file); MAX_ITEMS + 1];
-
-    let into_file = block_on(find_conflicts(&one, &file_uri(&file), &cancel));
-    let none = block_on(find_conflicts(&[], &file_uri(&folders.destination()), &cancel));
-    let oversized = block_on(find_conflicts(
-        &too_many,
-        &file_uri(&folders.destination()),
-        &cancel,
-    ));
-    let share = block_on(find_conflicts(
-        &["smb://nas/share".into()],
-        "file:///tmp",
-        &cancel,
-    ));
-
-    let open_folder = "Open a destination folder before pasting.";
-    assert_eq!(into_file, Err(OpsError::Failed(open_folder.into())));
-    let count = OpsError::Failed("Select between 1 and 100,000 items.".into());
-    assert_eq!(none, Err(count.clone()));
-    assert_eq!(oversized, Err(count));
-    assert!(
-        matches!(share, Err(OpsError::Failed(message)) if message.starts_with("Open the network share first"))
-    );
-}
-
-/// A cancelled check must never read as "no conflicts", which would start
-/// the copy the user just stopped.
-#[test]
-fn a_cancelled_conflict_check_reports_the_cancellation() {
-    let folders = Folders::new();
-    fs::write(folders.source().join("a.txt"), b"incoming").unwrap();
-    let uris = [file_uri(&folders.source().join("a.txt"))];
-    let cancelled = Cancellation::new();
-    cancelled.cancel();
-
-    let conflicts = block_on(find_conflicts(
-        &uris,
-        &file_uri(&folders.destination()),
-        &cancelled,
-    ));
-
-    assert_eq!(conflicts, Err(OpsError::Cancelled));
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_rc2.py::DispatchTests::test_operate_dispatch_protects_backup_descendants`.
@@ -225,6 +155,313 @@ fn progress_is_reported_and_the_last_report_says_the_run_is_complete() {
     assert!(file_reports
         .iter()
         .all(|report| report.scope == ProgressScope::File));
+}
+
+/// Every report says how many items the run has finished out of how
+/// many, as the progress window's "Items remaining" needs: the files in
+/// the copied folders once the free-space check has counted them, and
+/// the name of the item being handled.
+///
+/// parity: OPS-021
+#[test]
+fn progress_counts_every_file_and_names_the_current_one() {
+    let folders = Folders::new();
+    let album = folders.source().join("Album");
+    fs::create_dir(&album).unwrap();
+    for name in ["one.jpg", "two.jpg", "three.jpg"] {
+        fs::write(album.join(name), name).unwrap();
+    }
+    fs::write(folders.source().join("notes.txt"), b"notes").unwrap();
+    let reports: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let sink = Arc::clone(&reports);
+
+    let copy = request(
+        TransferMode::Copy,
+        &[&album, &folders.source().join("notes.txt")],
+        &folders.destination(),
+        ConflictPolicy::Skip,
+    );
+    block_on(run_transfer(
+        &copy,
+        &OperationContext::default(),
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let reports = reports.lock().unwrap();
+    let counted: Vec<ItemCount> = reports.iter().filter_map(|report| report.items).collect();
+    assert!(!counted.is_empty(), "the reports count the items");
+    assert!(counted.iter().all(|count| count.total == 4), "{counted:?}");
+    assert!(
+        counted.windows(2).all(|pair| pair[0].done <= pair[1].done),
+        "{counted:?}"
+    );
+    assert_eq!(
+        reports.last().unwrap().items,
+        Some(ItemCount { done: 4, total: 4 })
+    );
+    let names: Vec<&str> = reports
+        .iter()
+        .filter_map(|report| report.name.as_deref())
+        .collect();
+    for name in ["Album", "one.jpg", "two.jpg", "three.jpg", "notes.txt"] {
+        assert!(names.contains(&name), "{name} is named: {names:?}");
+    }
+}
+
+/// A deletion, which measures nothing first, counts the selected items.
+///
+/// parity: OPS-021
+#[test]
+fn a_deletion_counts_the_selected_items() {
+    let folders = Folders::new();
+    let names = ["a.txt", "b.txt"];
+    for name in names {
+        fs::write(folders.source().join(name), name).unwrap();
+    }
+    let reports: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let sink = Arc::clone(&reports);
+    let delete = TransferRequest {
+        mode: TransferMode::Delete,
+        uris: names
+            .iter()
+            .map(|name| file_uri(&folders.source().join(name)))
+            .collect(),
+        destination_folder: None,
+        policy: ConflictPolicy::Skip,
+    };
+
+    block_on(run_transfer(
+        &delete,
+        &OperationContext::default(),
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let counted: Vec<ItemCount> = reports
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|report| report.items)
+        .collect();
+    assert_eq!(
+        counted,
+        [
+            ItemCount { done: 0, total: 2 },
+            ItemCount { done: 1, total: 2 },
+            ItemCount { done: 2, total: 2 },
+        ]
+    );
+}
+
+/// A context whose Replace overwrites, so these progress tests never put
+/// fixture files in the Recycle Bin.
+fn overwriting() -> OperationContext {
+    OperationContext {
+        replaced_files: ReplacedFiles::Overwrite,
+        ..OperationContext::default()
+    }
+}
+
+/// A paste whose conflicts were answered runs in several steps, and
+/// the action reads complete only when its last group is: an earlier
+/// step's end is its share of the paste, not the whole.
+///
+/// parity: OPS-021, OPS-028
+#[test]
+fn a_paste_run_in_groups_is_complete_only_after_its_last_group() {
+    let folders = Folders::new();
+    for name in ["new.txt", "taken.txt"] {
+        fs::write(folders.source().join(name), name).unwrap();
+    }
+    fs::write(folders.destination().join("taken.txt"), "old").unwrap();
+    let reports: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let sink = Arc::clone(&reports);
+    let uris: Vec<String> = ["new.txt", "taken.txt"]
+        .iter()
+        .map(|name| file_uri(&folders.source().join(name)))
+        .collect();
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &uris,
+        &file_uri(&folders.destination()),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+
+    block_on(run_resolved_transfer(
+        &scan,
+        &[Resolution::Replace],
+        &overwriting(),
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let fractions: Vec<f64> = reports
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|report| report.scope == ProgressScope::Batch)
+        .map(|report| report.fraction)
+        .collect();
+    let (last, earlier) = fractions.split_last().expect("batch reports");
+    assert!((last - 1.0).abs() < f64::EPSILON, "{fractions:?}");
+    assert!(earlier.iter().all(|fraction| *fraction < 1.0), "{fractions:?}");
+    assert!(
+        fractions.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{fractions:?}"
+    );
+}
+
+/// A paste of one answered conflict runs as one step,
+/// whose item counts are the whole paste's, for "Items remaining".
+///
+/// parity: OPS-021, OPS-028
+#[test]
+fn a_paste_run_as_one_group_counts_its_items() {
+    let folders = Folders::new();
+    fs::write(folders.source().join("taken.txt"), "new").unwrap();
+    fs::write(folders.destination().join("taken.txt"), "old").unwrap();
+    let reports: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let sink = Arc::clone(&reports);
+    let uris = [file_uri(&folders.source().join("taken.txt"))];
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &uris,
+        &file_uri(&folders.destination()),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+
+    block_on(run_resolved_transfer(
+        &scan,
+        &[Resolution::Replace],
+        &overwriting(),
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let last = reports.lock().unwrap().last().and_then(|report| report.items);
+    assert_eq!(last, Some(ItemCount { done: 1, total: 1 }));
+}
+
+/// A paste with name conflicts copies the items without one first, then
+/// the answered ones, in several steps. Each step's reports are the whole
+/// paste's: what the paste writes, the conflicts included until they are
+/// answered, and its files, so the percentage, the time remaining and the
+/// items remaining move while the first step copies instead of staying at
+/// 0% until it ends (issue 586).
+///
+/// parity: OPS-021, OPS-028
+#[test]
+fn a_paste_run_in_groups_reports_the_whole_pastes_size_and_items() {
+    const MIB: usize = 1024 * 1024;
+    let folders = Folders::new();
+    let files = [("new 1.bin", MIB), ("new 2.bin", 2 * MIB), ("taken.bin", 3 * MIB)];
+    for (name, size) in files {
+        fs::write(folders.source().join(name), vec![1_u8; size]).unwrap();
+    }
+    fs::write(folders.destination().join("taken.bin"), "old").unwrap();
+    let whole = 6 * MIB as u64;
+    let uris: Vec<String> = files
+        .iter()
+        .map(|(name, _)| file_uri(&folders.source().join(name)))
+        .collect();
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &uris,
+        &file_uri(&folders.destination()),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+    let context = overwriting();
+    let first_step: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let answered: Arc<Mutex<Vec<Progress>>> = Arc::default();
+
+    let sink = Arc::clone(&first_step);
+    let done = block_on(run_free_items(&scan, &context, move |progress| {
+        sink.lock().unwrap().push(progress);
+    }))
+    .unwrap();
+    let sink = Arc::clone(&answered);
+    block_on(run_answered_items(
+        &[Resolution::Replace],
+        done,
+        &context,
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let first_step = first_step.lock().unwrap();
+    let bytes: Vec<_> = first_step.iter().filter_map(|report| report.bytes).collect();
+    assert!(
+        bytes.iter().all(|bytes| bytes.batch_size == Some(whole)),
+        "{bytes:?}"
+    );
+    assert!(
+        bytes
+            .iter()
+            .any(|bytes| bytes.batch_written > 0 && bytes.batch_written < whole),
+        "the percentage moves during the first step: {bytes:?}"
+    );
+    let counts: Vec<ItemCount> = first_step.iter().filter_map(|report| report.items).collect();
+    assert!(!counts.is_empty(), "items remaining during the first step");
+    assert!(
+        counts.iter().all(|count| count.total == 3 && count.done <= 2),
+        "{counts:?}"
+    );
+    let answered = answered.lock().unwrap();
+    let last_bytes = answered.iter().rev().find_map(|report| report.bytes);
+    assert_eq!(
+        last_bytes.map(|bytes| (bytes.batch_written, bytes.batch_size)),
+        Some((whole, Some(whole)))
+    );
+    let last_count = answered.iter().rev().find_map(|report| report.items);
+    assert_eq!(last_count, Some(ItemCount { done: 3, total: 3 }));
+}
+
+/// A paste without name conflicts runs as one step, so its byte reports
+/// carry what the whole paste writes: one large file moves the action's
+/// percentage and gives a time remaining while it is copied, as Windows'
+/// progress window does, instead of staying at 0% until it is done.
+///
+/// parity: OPS-021
+#[test]
+fn a_paste_of_one_large_file_reports_how_much_it_writes() {
+    let folders = Folders::new();
+    let big = folders.source().join("big.bin");
+    fs::write(&big, vec![7_u8; 3 * 1024 * 1024]).unwrap();
+    let reports: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let sink = Arc::clone(&reports);
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &[file_uri(&big)],
+        &file_uri(&folders.destination()),
+        &Cancellation::new(),
+    ))
+    .unwrap();
+    assert!(!scan.has_conflicts());
+
+    block_on(run_resolved_transfer(
+        &scan,
+        &[],
+        &OperationContext::default(),
+        move |progress| sink.lock().unwrap().push(progress),
+    ))
+    .unwrap();
+
+    let sizes: Vec<Option<u64>> = reports
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|report| report.bytes)
+        .map(|bytes| bytes.batch_size)
+        .collect();
+    assert!(!sizes.is_empty(), "byte reports");
+    assert!(
+        sizes.iter().all(|size| *size == Some(3 * 1024 * 1024)),
+        "{sizes:?}"
+    );
 }
 
 /// Each item's batch report reaches the panel, even right after the

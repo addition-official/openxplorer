@@ -126,6 +126,32 @@ class ProcessCleanupTests(MarkedProcessTestCase):
         self.assertEqual(raised.exception.returncode, 3)
 
 
+class LiveGroupMemberTests(unittest.TestCase):
+    """live_group_members() reads the process table and leaves zombies out."""
+
+    def write_stat(self, proc: Path, pid: int, comm: str, state: str, group: int) -> None:
+        (proc / str(pid)).mkdir()
+        (proc / str(pid) / 'stat').write_text(f'{pid} ({comm}) {state} 1 {group} {group} 0 -1\n')
+
+    def test_zombies_and_other_groups_are_not_members(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            self.write_stat(proc, 10, 'gvfsd', 'Z', 7)
+            self.write_stat(proc, 11, 'odd ) name', 'S', 7)
+            self.write_stat(proc, 12, 'Xvfb', 'S', 8)
+            (proc / 'self').mkdir()
+            self.assertEqual(check.live_group_members(7, proc), [11])
+
+    def test_only_zombies_leave_the_group_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            self.write_stat(proc, 10, 'gvfsd', 'Z', 7)
+            self.assertEqual(check.live_group_members(7, proc), [])
+
+    def test_without_a_process_table_it_cannot_tell(self) -> None:
+        self.assertIsNone(check.live_group_members(7, Path('/nonexistent-proc')))
+
+
 @unittest.skipUnless(all(shutil.which(tool) for tool in ISOLATION_TOOLS),
                      'needs xvfb-run, Xvfb, xauth and dbus-run-session')
 class IsolatedRunTests(MarkedProcessTestCase):
@@ -410,6 +436,10 @@ class DrawnIconTests(unittest.TestCase):
             'a path builder': SourceLine('glyphs.rs', 'let path = gsk::PathBuilder::new();'),
             'a Cairo context': SourceLine('glyphs.rs', 'fn draw(context: &cairo::Context) {'),
             'Cairo imported': SourceLine('glyphs.rs', 'use gtk::cairo;'),
+            'Cairo renamed': SourceLine('glyphs.rs', 'use gtk::cairo as x;'),
+            'Cairo renamed in braces': SourceLine('glyphs.rs', 'use gtk::{cairo as shapes, gdk};'),
+            'a Cairo context in full': SourceLine(
+                'glyphs.rs', 'let context = gtk::cairo::Context::new(&surface);'),
             'a drawing area': SourceLine('glyphs.rs', 'let area = gtk::DrawingArea::new();'),
             'a drawing area in a template': SourceLine(
                 'resources/ui/art.ui', '<object class="GtkDrawingArea" id="art"/>'),
@@ -458,6 +488,16 @@ class DrawnIconTests(unittest.TestCase):
         self.write('resources/ui/address-bar.ui', '<object class="GtkImage" id="icon"/>')
         self.write('resources/icons/icons.gresource.xml',
                    '<file>scalable/actions/ox-add-20-symbolic.svg</file>')
+        self.assertEqual(check.drawn_icon_lines(self.root), [])
+
+    def test_cairo_input_regions_pass(self) -> None:
+        """Cairo's Region and RectangleInt, which set where presses reach a window, draw nothing."""
+        self.write('ox-app/src/resize_edges.rs', '\n'.join([
+            'let rectangle = gtk::cairo::RectangleInt::new(x, y, width, height);',
+            'surface.set_input_region(Some(&gtk::cairo::Region::create_rectangle(&rectangle)));',
+            'let region = cairo::Region::create();',
+            'use gtk::cairo::RectangleInt;',
+        ]))
         self.assertEqual(check.drawn_icon_lines(self.root), [])
 
     def test_the_vendored_svg_files_are_not_read(self) -> None:

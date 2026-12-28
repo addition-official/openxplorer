@@ -23,14 +23,17 @@
 //! refuses is never renamed: the change fails instead.
 //!
 //! The submodules split the work: `read` reads the file, `mutate` holds
-//! the changes, and `save` locks and writes. Reading and saving rely on
+//! the changes, and `save` locks and writes. [`backup`] writes the
+//! settings to a file of their own and reads them back. Reading and saving rely on
 //! the private-storage rules of `crate::private_storage`.
 //!
 //! The `winspace` directory name is a compatibility contract; do not rename
 //! it.
 
+pub mod backup;
 mod choices;
 mod error;
+mod file_icons;
 mod labels;
 mod model;
 mod mutate;
@@ -39,29 +42,50 @@ mod preferences;
 mod python_conversions;
 mod read;
 mod save;
+mod shortcuts;
 mod stored_location;
 #[cfg(test)]
 mod test_support;
 mod tree_options;
 mod view_options;
 mod view_properties;
+mod windows_mode;
 
 use std::path::{Path, PathBuf};
 
 pub use crate::private_storage::{StorageError, StorageRefusal};
-pub use choices::{Appearance, ContextMenu, Theme, View};
+pub use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
+pub use choices::{
+    Appearance, ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
+    View, ZipOpening,
+};
 pub use error::SettingsError;
+pub use file_icons::{
+    file_name_ending, is_file_icon, is_file_icon_kind, FileIcons, FILE_ICON_ARTS, FILE_ICON_KINDS,
+    MAX_FILE_ICONS,
+};
 pub use model::{Bookmark, RecentEntry, SettingsData};
 pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};
 pub use pane_options::DetailsPaneOptions;
 pub use preferences::{
-    Column, ColumnWidth, ColumnWidths, Preferences, PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE,
+    favorite_key, gallery_folder_key, own_style_place, Column, ColumnWidth, ColumnWidths, Preferences,
+    PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
     NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
+pub use shortcuts::{
+    is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,
+};
 pub use view_options::{ViewOptions, DEFAULT_DETAILS_COLUMNS, PREVIEW_SIZE_LIMIT};
+pub use windows_mode::{
+    differing, turn_off, turn_on, windows_mode, WindowsMode, WindowsModeChange, WindowsSetting,
+    WINDOWS_SETTINGS,
+};
 
 pub use tree_options::FolderTreeOptions;
-pub use view_properties::{may_remember, FolderView, ViewProperties, ViewScope, MAX_FOLDER_VIEWS};
+pub use view_properties::{
+    may_remember, saved_style_for, template_for, FolderTemplate, FolderView, SubfolderStyle, ViewProperties,
+    ViewScope, MAX_FOLDER_VIEWS,
+};
 
 use crate::location::same_location;
 use save::{replace_private_file, OldFile, SettingsLock};
@@ -84,6 +108,9 @@ pub struct Settings {
 enum FileState {
     /// Read completely, or not created yet.
     Sound,
+    /// Read completely, and Pure Windows mode gained settings that a release
+    /// since it was turned on registered; the file does not hold them yet.
+    LateWindowsSettings,
     /// Not read completely: private storage refused the file or its
     /// directory (a symlink, hard link, FIFO, other owner, or an open that
     /// failed), reading it failed, or its contents are too large, not UTF-8,
@@ -112,7 +139,7 @@ impl FileState {
             // Safety rule "never erase unreadable settings".
             FileState::Unreadable(_) => OldFile::KeepAsBackup,
             // Read completely, or written by the last change: nothing is lost.
-            FileState::Sound | FileState::BackedUp(_) => OldFile::Discard,
+            FileState::Sound | FileState::LateWindowsSettings | FileState::BackedUp(_) => OldFile::Discard,
         }
     }
 }
@@ -174,7 +201,7 @@ impl Settings {
     /// unreadable file, where that file was kept.
     pub fn warning(&self) -> Option<&str> {
         match &self.file_state {
-            FileState::Sound => None,
+            FileState::Sound | FileState::LateWindowsSettings => None,
             FileState::Unreadable(message) | FileState::BackedUp(message) => Some(message),
         }
     }
@@ -202,6 +229,40 @@ impl Settings {
             data.preferences.apply(update);
             Ok(data.preferences.clone())
         })
+    }
+
+    /// Turns Pure Windows mode on or off from the preferences as the file
+    /// now holds them, so the earlier values it remembers and the objects
+    /// it changes in part are read under the lock, after every change
+    /// queued before. Returns the resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_windows_mode(&mut self, on: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let update = if on {
+                turn_on(&data.preferences)
+            } else {
+                turn_off(&data.preferences)
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Saves the settings the last read added to Pure Windows mode, which a
+    /// release since it was turned on registered. Does nothing when there
+    /// are none, so they are saved once.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn save_late_windows_settings(&mut self) -> Result<(), SettingsError> {
+        if self.file_state == FileState::LateWindowsSettings {
+            self.mutate(|_| Ok(()))?;
+        }
+        Ok(())
     }
 
     /// Hides or shows the sidebar section saved as `key`, changing only
@@ -245,6 +306,144 @@ impl Settings {
             }
             let update = PreferencesUpdate {
                 hidden_sidebar_places: Some(places),
+                ..PreferencesUpdate::default()
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Adds the file at `uri` to Favorites, at the end, or removes it
+    /// (HOME-014), changing only that entry of `favorites` as the file now
+    /// holds it. Favorites change whatever Home shows, as Windows 11's Add
+    /// to Favorites always pins to Home's Favorites; Home lists them while
+    /// "Open Quick access on Home" is on. Returns the resulting
+    /// preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_favorite(&mut self, uri: &str, favorite: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            // Compared and kept in the canonical form, so the address
+            // GIO gives the file finds the favorite it added (HOME-014).
+            let Some(key) = favorite_key(uri) else {
+                return Ok(data.preferences.clone());
+            };
+            let mut favorites = data.preferences.favorites.clone();
+            favorites.retain(|kept| favorite_key(kept).as_ref() != Some(&key));
+            if favorite {
+                favorites.push(key);
+            }
+            let update = PreferencesUpdate {
+                favorites: Some(favorites),
+                ..PreferencesUpdate::default()
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Follows a rename or move of the item at `from` to `to` in Favorites
+    /// (HOME-036): a favorite that is that item, or is inside it when it is
+    /// a folder, keeps its place in the list under its new address, as
+    /// Windows' Favorites go on naming a renamed file. Nothing else changes,
+    /// and nothing is saved when no favorite is affected. Returns the
+    /// resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn move_favorites(&mut self, from: &str, to: &str) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let (Some(from), Some(to)) = (favorite_key(from), favorite_key(to)) else {
+                return Ok(data.preferences.clone());
+            };
+            let Some(favorites) = moved_favorites(&data.preferences.favorites, &from, &to) else {
+                return Ok(data.preferences.clone());
+            };
+            let update = PreferencesUpdate {
+                favorites: Some(favorites),
+                ..PreferencesUpdate::default()
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Adds the folder at `uri` to Gallery's collection, at the end, or
+    /// removes it (HOME-025), changing only that entry of
+    /// `galleryFolders` as the file now holds it. Only local folders are
+    /// kept. Returns the resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_gallery_folder(&mut self, uri: &str, added: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let Some(key) = gallery_folder_key(uri) else {
+                return Ok(data.preferences.clone());
+            };
+            let mut folders = data.preferences.gallery_folders.clone();
+            folders.retain(|kept| gallery_folder_key(kept).as_ref() != Some(&key));
+            if added {
+                folders.push(key);
+            }
+            let update = PreferencesUpdate {
+                gallery_folders: Some(folders),
+                ..PreferencesUpdate::default()
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Gives the items of `kind` the icon `icon`, or their usual one with
+    /// `None` (LOOK-029), changing only that entry of `fileIcons` as the
+    /// file now holds it. A kind or icon the app does not know changes
+    /// nothing. Returns the resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_file_icon(&mut self, kind: &str, icon: Option<&str>) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let mut icons = data.preferences.file_icons.clone();
+            // At the most kept, a new kind would push out another one.
+            if icon.is_some() && !icons.contains_key(kind) && icons.len() >= MAX_FILE_ICONS {
+                return Err(SettingsError::invalid(crate::i18n::gettext(
+                    "No more icons can be chosen. Reset one first.",
+                )));
+            }
+            match icon {
+                Some(icon) => icons.insert(kind.to_owned(), icon.to_owned()),
+                None => icons.remove(kind),
+            };
+            let update = PreferencesUpdate {
+                file_icons: Some(icons),
+                ..PreferencesUpdate::default()
+            };
+            data.preferences.apply(&update);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Folds or unfolds the section of Home with the key `key`
+    /// (HOME-016), changing only that key of `homeFolded`. Returns the
+    /// resulting preferences.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_home_folded(&mut self, key: &str, folded: bool) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let mut keys = data.preferences.home_folded.clone();
+            keys.retain(|kept| kept != key);
+            if folded {
+                keys.push(key.to_owned());
+            }
+            let update = PreferencesUpdate {
+                home_folded: Some(keys),
                 ..PreferencesUpdate::default()
             };
             data.preferences.apply(&update);
@@ -323,17 +522,21 @@ impl Settings {
     ///
     /// Every error of [`update_preferences`](Self::update_preferences).
     pub fn forget_recent(&mut self, opened_before: Option<u64>) -> Result<(), SettingsError> {
-        let mut kept = self.data.clone();
-        if !mutate::forget_recent(&mut kept, opened_before) {
-            return Ok(());
+        let lock = SettingsLock::acquire(&self.directory)?;
+        let mut updated = self.clone();
+        updated.reload();
+        // Another process may have remembered a file since our last read.
+        // Decide whether a write is needed only after taking the lock.
+        if mutate::forget_recent(&mut updated.data, opened_before) {
+            updated.save_while_locked(&lock)?;
         }
-        self.mutate(move |data| {
-            mutate::forget_recent(data, opened_before);
-            Ok(())
-        })
+        *self = updated;
+        Ok(())
     }
 
-    /// Saves a folder or shared display style.
+    /// Saves a folder or shared display style. A style for every folder
+    /// (Windows' Apply to Folders) also becomes Downloads' Group by, which
+    /// is otherwise kept apart from the shared style (VIEW-022).
     ///
     /// # Errors
     ///
@@ -345,14 +548,56 @@ impl Settings {
         scope: ViewScope,
     ) -> Result<Preferences, SettingsError> {
         self.mutate(|data| {
+            data.preferences.remember_view(uri, properties, scope);
+            Ok(data.preferences.clone())
+        })
+    }
+
+    /// Optimizes the folder at `uri` for `template`, as the Customize tab
+    /// of its Properties does on OK or Apply (PROP-036): the folder, and
+    /// its sub-folders when `subfolders` is set, show the template's view
+    /// of the style the folder had, where `downloads` is the Downloads
+    /// folder, so Downloads keeps the Group by it shows (VIEW-022). Only
+    /// the settings are written.
+    ///
+    /// # Errors
+    ///
+    /// The settings cannot be written, or `uri` is not a folder whose
+    /// style may be kept.
+    pub fn customize_folder(
+        &mut self,
+        uri: &str,
+        downloads: Option<&str>,
+        template: FolderTemplate,
+        subfolders: bool,
+    ) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
             let preferences = &mut data.preferences;
-            view_properties::remember(
-                &mut preferences.folder_views,
-                &mut preferences.view_defaults,
-                uri,
-                properties,
-                scope,
-            );
+            let style = template.style(&preferences.view_in(uri, downloads));
+            if !view_properties::customize(&mut preferences.folder_views, uri, template, style, subfolders) {
+                return Err(SettingsError::invalid(crate::i18n::gettext(
+                    "This folder's settings cannot be kept.",
+                )));
+            }
+            Ok(preferences.clone())
+        })
+    }
+
+    /// Forgets every folder's display style, the shared one, the view the
+    /// Python app reads and the Group by chosen in Downloads, so every
+    /// folder shows the default style, Details (Windows' Reset Folders),
+    /// and Downloads is grouped by date again. Whether hidden files show
+    /// stays, as Reset Folders leaves it in Windows.
+    ///
+    /// # Errors
+    ///
+    /// The settings cannot be written.
+    pub fn reset_folder_views(&mut self) -> Result<Preferences, SettingsError> {
+        self.mutate(|data| {
+            let preferences = &mut data.preferences;
+            view_properties::reset(&mut preferences.folder_views, &mut preferences.view_defaults);
+            preferences.view = View::default();
+            preferences.downloads_group_by = None;
             Ok(preferences.clone())
         })
     }
@@ -393,14 +638,42 @@ impl Settings {
             self.file_state.old_file(),
         )?;
         if let Some(backup) = backup {
-            let message = format!(
-                "Your previous settings could not be read and were kept as “{}”.",
-                backup.display()
+            let message = crate::i18n::format_message(
+                "Your previous settings could not be read and were kept as “{path}”.",
+                &[("path", &backup.display().to_string())],
             );
             self.file_state = FileState::BackedUp(message);
+        } else if self.file_state == FileState::LateWindowsSettings {
+            self.file_state = FileState::Sound;
         }
         Ok(())
     }
+}
+
+/// `favorites` with the item at `from` moved to `to`, both in their
+/// canonical form ([`favorite_key`]): the favorite that is it, and every
+/// one inside it, renamed in place. `None` when no favorite is affected.
+fn moved_favorites(favorites: &[String], from: &str, to: &str) -> Option<Vec<String>> {
+    if from == to {
+        return None;
+    }
+    let inside = format!("{}/", from.trim_end_matches('/'));
+    let mut moved = false;
+    let favorites = favorites
+        .iter()
+        .map(|kept| {
+            if kept == from {
+                moved = true;
+                to.to_owned()
+            } else if let Some(rest) = kept.strip_prefix(&inside) {
+                moved = true;
+                format!("{}/{rest}", to.trim_end_matches('/'))
+            } else {
+                kept.clone()
+            }
+        })
+        .collect();
+    moved.then_some(favorites)
 }
 
 #[cfg(test)]

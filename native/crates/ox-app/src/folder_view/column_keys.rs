@@ -90,15 +90,33 @@ fn order_after_sort_key(column: SortColumn, current: SortOrder) -> SortOrder {
 }
 
 /// Makes every column title of `view` focusable and gives it the keys.
+/// The titles are paired with their columns in the order the view lays
+/// them out now, not the order it built them in, so "Date modified" is
+/// never named or sorted as another column. The row of titles is named
+/// and described once, where a screen reader would otherwise read it as
+/// every title's name and hint joined.
 pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
+    let hint = title_hint();
+    if let Some(header) = view.header() {
+        header.update_property(&[
+            gtk::accessible::Property::Label(&ox_core::i18n::gettext("Column headers")),
+            gtk::accessible::Property::Description(&hint),
+        ]);
+    }
     let titles = title_buttons(view.column_view());
-    for (column, title) in SortColumn::ALL.into_iter().zip(titles) {
+    for (column, title) in view.column_order().into_iter().zip(titles) {
+        // GTK gives a title the column-header role, which GTK's AT-SPI
+        // bridge sends as a "filler" Orca does not read as a control
+        // (through GTK 4.20). It is a button that sorts, as Narrator reads
+        // Windows 11's "Date modified, split button". GTK takes a new role
+        // only until the title is realized.
+        if !title.is_realized() {
+            title.set_accessible_role(gtk::AccessibleRole::Button);
+        }
         title.set_focusable(true);
         // A click sorts and leaves focus in the list, as before.
         title.set_focus_on_click(false);
-        title.update_property(&[gtk::accessible::Property::Description(&ox_core::i18n::gettext(
-            "Enter sorts by this column; Left and Right resize it; Home fits it to the listed items",
-        ))]);
+        title.update_property(&[gtk::accessible::Property::Description(&hint)]);
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(glib::clone!(
             #[weak]
@@ -119,6 +137,13 @@ pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
         title.add_controller(keys);
         add_column_resizer(view, column, &title);
     }
+}
+
+/// What every title says of its keys, after the way it sorts.
+pub(crate) fn title_hint() -> String {
+    ox_core::i18n::gettext(
+        "Enter sorts by this column; Left and Right resize it; Home fits it to the listed items",
+    )
 }
 
 /// Adds "Resize <column> column" (`.column-resizer`) to the title of
@@ -198,10 +223,16 @@ fn run_title_key(view: &DetailsView, title: &gtk::Widget, column: SortColumn, ac
         }
         TitleKey::FitToItems => {
             let list = view.column_view();
+            #[expect(clippy::cast_possible_truncation, reason = "the room is a few pixels")]
+            let room = if column == SortColumn::Name {
+                view.name_check_room() as i32
+            } else {
+                0
+            };
             let text_widths = view
                 .cell_texts(column, FIT_ITEMS)
                 .iter()
-                .map(|text| list.create_pango_layout(Some(text)).pixel_size().0)
+                .map(|text| list.create_pango_layout(Some(text)).pixel_size().0 + room)
                 .collect::<Vec<_>>();
             let width = fitted_width(column, text_widths);
             view_column.set_expand(false);

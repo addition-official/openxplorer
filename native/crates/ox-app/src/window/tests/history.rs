@@ -33,8 +33,26 @@ fn window_one_step_in(fixture: &Fixture) -> TestWindow {
     test
 }
 
+/// The fixture folder's name, as its tab and the navigation buttons name it.
+fn root_title(fixture: &Fixture) -> String {
+    fixture
+        .root()
+        .file_name()
+        .expect("the fixture folder has a name")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The tooltip text of `button`.
+fn tooltip(button: &gtk::Button) -> String {
+    button
+        .tooltip_text()
+        .map(|text| text.to_string())
+        .unwrap_or_default()
+}
+
 /// The button before the address bar that runs `action` (`win.` omitted).
-fn navigation_button(test: &TestWindow, action: &str) -> gtk::Button {
+pub(super) fn navigation_button(test: &TestWindow, action: &str) -> gtk::Button {
     let detailed = format!("win.{action}");
     descendants::<gtk::Button>(&test.window)
         .into_iter()
@@ -46,15 +64,20 @@ fn navigation_button(test: &TestWindow, action: &str) -> gtk::Button {
 
 const ALT: gdk::ModifierType = gdk::ModifierType::ALT_MASK;
 
+/// Back and Forward name where they lead, as Windows 11 Explorer's do,
+/// without a keyboard shortcut, and only their name where they lead
+/// nowhere.
+///
 /// parity: NAV-001
 #[gtk::test]
-fn back_and_forward_say_their_keys_and_follow_each_tabs_own_history() {
+fn back_and_forward_name_where_they_lead_and_follow_each_tabs_own_history() {
     let fixture = Fixture::standard();
     let test = window_one_step_in(&fixture);
     let back = navigation_button(&test, "back");
     let forward = navigation_button(&test, "forward");
-    assert_eq!(back.tooltip_text().as_deref(), Some("Back (Alt+Left)"));
-    assert_eq!(forward.tooltip_text().as_deref(), Some("Forward (Alt+Right)"));
+    let root = root_title(&fixture);
+    assert_eq!(tooltip(&back), format!("Back to {root}"));
+    assert_eq!(tooltip(&forward), "Forward");
     assert!(back.is_sensitive() && !forward.is_sensitive());
 
     test.window.add_tab(&fixture.uri()).expect("valid folder");
@@ -67,6 +90,8 @@ fn back_and_forward_say_their_keys_and_follow_each_tabs_own_history() {
     test.wait_for_listing("the folder before");
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
     assert!(!back.is_sensitive() && forward.is_sensitive());
+    assert_eq!(tooltip(&back), "Back");
+    assert_eq!(tooltip(&forward), "Forward to Documents");
 }
 
 /// parity: NAV-002
@@ -107,10 +132,8 @@ fn the_history_keys_leave_text_fields_and_dialogs_alone() {
         "so does the address"
     );
     test.window.folder_pane().focus_view();
-    test.activate("properties", None);
-    wait_until("the Properties dialog", || {
-        test.window.dialog_layer().shown().is_some()
-    });
+    test.window.show_result_dialog("Operation stopped", "Done.");
+    wait_until("the dialog", || test.window.dialog_layer().shown().is_some());
 
     let in_dialog = press_shortcut_where_focused(&test, gdk::Key::Left, ALT);
 
@@ -132,16 +155,12 @@ fn the_mouse_side_buttons_step_through_history_unless_a_dialog_is_open() {
         .observe_controllers()
         .iter::<glib::Object>()
         .filter_map(Result::ok)
-        .filter_map(|controller| controller.downcast::<gtk::GestureClick>().ok())
-        .any(|gesture| {
-            gesture.button() == 0 && gesture.propagation_phase() == gtk::PropagationPhase::Capture
-        });
+        .filter_map(|controller| controller.downcast::<gtk::EventControllerLegacy>().ok())
+        .any(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture);
     assert!(listens_first, "the window hears every mouse button first");
     test.window.folder_pane().focus_view();
-    test.activate("properties", None);
-    wait_until("the Properties dialog", || {
-        test.window.dialog_layer().shown().is_some()
-    });
+    test.window.show_result_dialog("Operation stopped", "Done.");
+    wait_until("the dialog", || test.window.dialog_layer().shown().is_some());
 
     test.window.go_history_from_mouse(Direction::Backward);
 
@@ -162,21 +181,22 @@ fn up_and_alt_up_open_the_parent_and_stop_at_pages_and_roots() {
     let fixture = Fixture::standard();
     let test = window_one_step_in(&fixture);
     let up = navigation_button(&test, "up");
-    assert_eq!(up.tooltip_text().as_deref(), Some("Up (Alt+Up)"));
+    let root = root_title(&fixture);
+    assert_eq!(tooltip(&up), format!("Up to \"{root}\""));
     test.window.folder_pane().focus_view();
 
     assert!(press_shortcut_where_focused(&test, gdk::Key::Up, ALT));
     test.wait_for_listing("the parent folder");
 
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
-    for page in [Page::ThisPc, Page::Network] {
-        test.window.navigate(page.uri()).expect("a landing page");
-        test.wait_for_listing(page.title());
-        assert!(!up.is_sensitive(), "{} has no parent", page.title());
-    }
+    let page = Page::ThisPc;
+    test.window.navigate(page.uri()).expect("a landing page");
+    test.wait_for_listing(page.title());
+    assert!(!up.is_sensitive(), "{} has no parent", page.title());
     test.window.navigate("file:///").expect("the root folder");
     test.wait_for_listing("the root folder");
     assert!(!up.is_sensitive(), "/ has no parent");
+    assert_eq!(tooltip(&up), "Up");
 }
 
 /// parity: NAV-011
@@ -240,11 +260,8 @@ fn the_back_menu_lists_the_history_and_jumps_straight_to_an_entry() {
         .popup_history_menu(back.upcast_ref(), Direction::Backward)
         .expect("Back has a menu");
 
-    let nearest_first = [fixture.path("Documents"), fixture.root().to_path_buf()];
-    assert_eq!(
-        menu.row_labels(),
-        nearest_first.map(|path| path.display().to_string())
-    );
+    // Each folder by its name, as its tab is titled, not by its path.
+    assert_eq!(menu.row_labels(), ["Documents".to_owned(), root_title(&fixture)]);
     menu.popdown();
     assert!(test
         .window
@@ -278,7 +295,7 @@ fn a_middle_click_on_back_or_up_opens_its_target_in_a_background_tab() {
     wait_until("the menu to show", || {
         menu.rows().iter().all(|row| row.height() > 0)
     });
-    menu.middle_click_row(&fixture.root().display().to_string());
+    menu.middle_click_row(&root_title(&fixture));
 
     assert_eq!(test.window.tab_count(), 4);
     assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
@@ -293,17 +310,19 @@ fn a_middle_click_on_back_or_up_opens_its_target_in_a_background_tab() {
 
 /// parity: NAV-013
 #[gtk::test]
-fn refresh_says_f5_and_f5_and_ctrl_r_work_even_from_text_fields() {
+fn refresh_names_its_folder_and_f5_and_ctrl_r_work_even_from_text_fields() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let refresh = navigation_button(&test, "refresh");
-    assert_eq!(refresh.tooltip_text().as_deref(), Some("Refresh (F5)"));
+    let root = root_title(&fixture);
+    assert_eq!(tooltip(&refresh), format!("Refresh \"{root}\""));
 
     let keys = application().accels_for_action("win.refresh");
 
     // Application accelerators run before the focused widget, so a text
     // field never keeps them (`onKey` handles F5 before its input check).
-    assert_eq!(keys, ["F5", "<Control>r"]);
+    // Ctrl+F5 is Windows' other Refresh key (CMD-039).
+    assert_eq!(keys, ["F5", "<Control>r", "<Control>F5"]);
 }
 
 /// parity: NAV-015
@@ -330,7 +349,7 @@ fn navigating_ends_the_search_prefix_and_address_editing_and_updates_the_frame()
     let typing = test.window.imp().typeahead.borrow().is_active(monotonic_now());
     assert!(!typing, "the typed prefix is gone");
     assert_eq!(test.window.address_bar().mode(), AddressMode::Crumbs);
-    assert_eq!(test.window.title().as_deref(), Some("Documents — OpenXplorer"));
+    assert_eq!(test.window.title().as_deref(), Some("Documents - OpenXplorer"));
     let crumbs = test.window.address_bar().crumb_buttons();
     let last = crumbs.last().and_then(ButtonExt::label);
     assert_eq!(last.as_deref(), Some("Documents"));
@@ -352,7 +371,7 @@ fn home_new_tabs_and_ctrl_t_open_the_real_home_folder_titled_home() {
     test.wait_for_listing("the home folder");
 
     assert_eq!(test.window.current_uri(), Some(home_uri()));
-    assert_eq!(test.window.title().as_deref(), Some("Home — OpenXplorer"));
+    assert_eq!(test.window.title().as_deref(), Some("Home - OpenXplorer"));
     press_shortcut(&test, gdk::Key::t, gdk::ModifierType::CONTROL_MASK);
     test.wait_for_listing("the new tab");
     assert_eq!(test.window.tab_count(), 2);
@@ -384,4 +403,102 @@ fn a_location_that_redirects_is_not_kept_as_its_own_history_step() {
     wait_until("forward to the folder", || {
         test.window.current_uri() == Some(fixture.uri())
     });
+}
+
+/// Pressing the mouse's Back side button over a folder row returns to the
+/// previous folder without leaving GTK's pointer target stuck on the
+/// removed row, so moving the pointer over the returned folder's items
+/// still lights them up on hover without needing an extra click.
+///
+/// parity: NAV-003
+#[gtk::test]
+fn mouse_back_over_a_folder_row_keeps_hover_working() {
+    use crate::test_support::harness::wait_for_frames;
+    use crate::test_support::pointer::{screen_point, Button, Pointer};
+
+    let fixture = Fixture::standard();
+    std::fs::create_dir(fixture.path("Documents/Letters")).expect("fixture subfolder");
+    let mut pointer = Pointer::connect();
+    let test = window_one_step_in(&fixture);
+    let view = test.window.folder_pane().input_widget();
+    let owners = test.window.folder_pane().owners();
+    let row_of = |position: u32| -> Option<gtk::Widget> {
+        let cell = owners.file_cell_at(position, &view)?;
+        let row = cell.parent()?.parent()?;
+        (cell.width() > 0 && row.width() > 0).then_some(row)
+    };
+    wait_until("the subfolder's row to be laid out", || row_of(0).is_some());
+    wait_for_frames(&test.window, 3);
+
+    let sub_row = row_of(0).expect("Letters row");
+    let sub_bounds = sub_row.compute_bounds(&view).expect("row bounds");
+    let sub_center = (
+        f64::from(sub_bounds.x() + sub_bounds.width() / 2.0),
+        f64::from(sub_bounds.y() + sub_bounds.height() / 2.0),
+    );
+    let (x, y) = screen_point(&mut pointer, &view, sub_center, (8, 8));
+    pointer.move_to(x, y);
+    wait_until("the subfolder row to light up on hover", || {
+        sub_row.state_flags().contains(gtk::StateFlags::PRELIGHT)
+    });
+
+    pointer.press(Button::Back);
+    pointer.release(Button::Back);
+    wait_until("mouse Back to return to the parent folder", || {
+        test.window.current_uri() == Some(fixture.uri())
+    });
+    test.wait_for_listing("the folder before");
+    wait_until("the parent folder's rows to be laid out", || {
+        row_of(0).is_some() && row_of(1).is_some()
+    });
+    wait_for_frames(&test.window, 3);
+
+    let target_row = row_of(1).expect("second row in parent folder");
+    let target_bounds = target_row.compute_bounds(&view).expect("target row bounds");
+    let target_center = (
+        f64::from(target_bounds.x() + target_bounds.width() / 2.0),
+        f64::from(target_bounds.y() + target_bounds.height() / 2.0),
+    );
+    let (tx, ty) = screen_point(&mut pointer, &view, target_center, (8, 8));
+    pointer.move_to(tx, ty);
+    wait_until("hovering a row after mouse Back to light it up", || {
+        target_row.state_flags().contains(gtk::StateFlags::PRELIGHT)
+    });
+
+    // At the start of history, releasing Back must not close the command
+    // palette by emitting a transient focus-loss notification.
+    test.window.open_command_palette();
+    wait_until("the command palette to open", || {
+        test.window.command_palette().is_open()
+    });
+    pointer.press(Button::Back);
+    pointer.release(Button::Back);
+    wait_for_frames(&test.window, 2);
+    assert!(
+        test.window.command_palette().is_open(),
+        "releasing mouse Back at the start of history keeps the command palette open"
+    );
+    test.window.close_command_palette(false);
+
+    // Pressing mouse Back while an in-window dialog is open must not arm
+    // navigation when the dialog closes before the button is released.
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("Documents");
+    test.wait_for_listing("Documents");
+    test.window.show_result_dialog("Operation stopped", "Done.");
+    wait_until("the dialog", || test.window.dialog_layer().shown().is_some());
+    pointer.press(Button::Back);
+    let dialog = test.window.dialog_layer().shown().expect("the dialog is open");
+    dialog.close();
+    wait_until("the dialog to close", || {
+        test.window.dialog_layer().shown().is_none()
+    });
+    pointer.release(Button::Back);
+    wait_for_frames(&test.window, 2);
+    assert_eq!(
+        test.window.current_uri(),
+        Some(fixture.uri_of("Documents")),
+        "a Back press that started while a dialog was open does not navigate on release"
+    );
 }

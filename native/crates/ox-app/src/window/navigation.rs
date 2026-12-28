@@ -6,19 +6,26 @@
 //! scroll position; moving to another location forgets the selection and
 //! the scroll position, and showing another tab puts its own back. As in
 //! Dolphin, Back and Forward return to where the view was, and going up
-//! selects the folder just left.
+//! selects the folder just left. Search results are a step of the
+//! history too ([`super::search_steps`]).
 //! [`super::location_view`] draws the result into the frame.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::location::{self, normalise_navigation, parent_location, LocationError, VirtualPlace};
+use ox_core::location::{
+    self, normalise_navigation, parent_location, ArchiveLocation, LocationError, VirtualPlace,
+};
+use ox_core::places::KnownFolder;
+use ox_core::search::SearchFacets;
 
-use crate::history::LeftView;
+use crate::history::{LeftView, SearchStep};
 use crate::locations::{self, Page};
+use crate::settings_page::SettingsView;
 
 use super::loading::LoadMode;
-use super::session::{Direction, PaneSide, TabId, TabPlacement, TabPosition};
+use super::search_steps::ResultsView;
+use super::session::{Direction, PaneSide, Tab, TabId, TabPlacement, TabPosition};
 use super::BrowserWindow;
 
 /// Where keyboard focus goes when a tab is shown.
@@ -30,6 +37,15 @@ pub(super) enum FocusOnShow {
     /// Nowhere: a click or a focus change in a split tab's other pane made
     /// it active, and focus is going there already.
     Keep,
+}
+
+/// What leaving a location does to the search shown there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LeftSearch {
+    /// It ends, unless the strip's pin keeps it (SRCH-005).
+    MayKeep,
+    /// It ends.
+    End,
 }
 
 /// What a tab needs to be put back on screen.
@@ -54,8 +70,9 @@ struct SavedTabView {
 impl BrowserWindow {
     /// The canonical location for an address: the home folder for its
     /// legacy page names, a landing page by URI, the home folder or a
-    /// landing page by title, the Recycle Bin or a folder in it, else a
-    /// folder relative to the current one (see [`Self::resolve_relative`]).
+    /// landing page by title, the Recycle Bin or Recent or a location in
+    /// them, else a folder relative to the current one (see
+    /// [`Self::resolve_relative`]).
     ///
     /// # Errors
     ///
@@ -63,10 +80,19 @@ impl BrowserWindow {
     pub(super) fn resolve_address(&self, address: &str) -> Result<String, LocationError> {
         let typed = address.trim();
         if locations::is_home_alias(typed) {
-            return Ok(self.imp().locations.borrow().home_uri());
+            return Ok(self.home_location());
+        }
+        // Settings and its pages, each a location of its own.
+        if let Some(view) = SettingsView::from_uri(typed) {
+            return Ok(view.uri());
         }
         if let Some(page) = Page::from_uri(typed) {
             return Ok(page.uri().to_owned());
+        }
+        // Gallery's own address (HOME-018); its title is matched below,
+        // after a folder of that name.
+        if VirtualPlace::from_uri(typed) == Some(VirtualPlace::Gallery) {
+            return Ok(VirtualPlace::Gallery.uri().to_owned());
         }
         // Recent locations, which the app lists itself (SIDE-026).
         let recent_locations = VirtualPlace::RecentLocations;
@@ -77,19 +103,94 @@ impl BrowserWindow {
         if let Some(place) = self.place_titled(typed) {
             return Ok(place);
         }
-        if let Some(recycle_bin) = recycle_bin_location(typed)? {
-            return Ok(recycle_bin);
+        // A mapped drive letter, `Z:\Plans`, is the share mapped to it, as
+        // in Windows (B1).
+        if let Some(mapped) = ox_core::location::mapped_drive_location(typed, &self.mapped_drives()) {
+            return Ok(mapped);
         }
-        self.resolve_relative(address)
+        if let Some(listed) = gio_folder_location(typed)? {
+            return Ok(listed);
+        }
+        if let Some(inside) = ArchiveLocation::parse(typed)? {
+            return Ok(inside.uri());
+        }
+        let resolved = self.resolve_relative(address)?;
+        Ok(self.typed_path_through_zip(&resolved).unwrap_or(resolved))
     }
 
-    /// The home folder or landing page whose title is `typed` ("Home",
-    /// "This PC", "Network"), as the address bar shows them.
+    /// The location inside a ZIP that the path `uri` runs through, as the
+    /// address bar shows a ZIP browsed as a folder:
+    /// `/home/ana/Downloads/tidewater.zip/tidewater` (ARC-026). Only while
+    /// ZIPs open like folders: "In a pop-up window" never shows a ZIP in
+    /// the tab, so the path stays a path, which names no folder.
+    pub(super) fn typed_path_through_zip(&self, uri: &str) -> Option<String> {
+        if self.opens_zips_as_folders() {
+            path_through_zip(uri)
+        } else {
+            None
+        }
+    }
+
+    /// The letter and location of each share mapped to a drive letter
+    /// ("Projects (Z:)"), saved or for this session.
+    pub(super) fn mapped_drives(&self) -> Vec<(char, String)> {
+        self.places()
+            .network
+            .iter()
+            .filter_map(|location| {
+                let letter = crate::dialogs::drive_letter(&location.label)?.chars().next()?;
+                Some((letter, location.uri.clone()))
+            })
+            .collect()
+    }
+
+    /// The place whose title is `typed` ("Home", "This PC", "Network",
+    /// "Recycle Bin", "Recent", "Recent locations", "Settings" and what
+    /// the address bar shows for a page of Settings), as the address bar
+    /// shows them: "Home" leads where the navigation pane's Home does, the
+    /// home folder or, while "Open Quick access on Home" is on, the Home
+    /// page. Typing "Recycle Bin" and pressing Enter opens it, as in
+    /// Windows 11 File Explorer; a
+    /// folder of that name in the current folder still comes first, as for
+    /// the other titles.
     pub(super) fn place_titled(&self, typed: &str) -> Option<String> {
         if typed.trim().eq_ignore_ascii_case("home") {
-            return Some(self.imp().locations.borrow().home_uri());
+            return Some(self.home_location());
         }
-        Page::from_title(typed).map(|page| page.uri().to_owned())
+        Page::from_title(typed)
+            .map(|page| page.uri().to_owned())
+            .or_else(|| Self::settings_location_titled(typed))
+            .or_else(|| listed_place(VirtualPlace::from_title(typed)))
+    }
+
+    /// The standard folder (Desktop, Documents, Downloads, Music, Pictures
+    /// or Videos) that `typed` names, in English or as the navigation pane
+    /// names it, ignoring case and surrounding spaces, as Windows 11 File
+    /// Explorer opens the user's Documents when "Documents" is typed in any
+    /// folder; `None` for other text, and for a standard folder that is
+    /// the home folder itself.
+    pub(super) fn standard_folder_titled(&self, typed: &str) -> Option<String> {
+        let wanted = typed.trim().to_lowercase();
+        if wanted.is_empty() {
+            return None;
+        }
+        let home = self.home_location();
+        self.context()
+            .known_folders()
+            .into_iter()
+            .filter(|place| !location::same_location(&place.uri, &home))
+            .find(|place| {
+                let Some(folder) = place
+                    .known_folder
+                    .filter(|folder| KnownFolder::QUICK_ACCESS.contains(folder))
+                else {
+                    return false;
+                };
+                [folder.english_name(), folder.label(), place.label.as_str()]
+                    .iter()
+                    .any(|name| name.to_lowercase() == wanted)
+            })
+            .map(|place| place.uri)
     }
 
     /// `address` as a location, relative to the current folder, or to the
@@ -100,13 +201,20 @@ impl BrowserWindow {
     /// The address is not a location the app can open.
     pub(super) fn resolve_relative(&self, address: &str) -> Result<String, LocationError> {
         let base = self.address_base();
-        location::normalise_location(address, Some(&base), &glib::home_dir())
+        location::normalise_shown(address, Some(&base), &glib::home_dir())
     }
 
     /// Where a relative address starts: the current folder, or the home
     /// folder on a landing page and before the first tab.
     fn address_base(&self) -> String {
-        let folder = self.current_uri().filter(|uri| Page::from_uri(uri).is_none());
+        let folder = self
+            .current_uri()
+            .filter(|uri| Page::from_uri(uri).is_none())
+            .map(|uri| match ArchiveLocation::from_uri(&uri) {
+                // Inside a ZIP, relative to the folder that holds it.
+                Some(inside) => parent_location(&inside.archive_uri).unwrap_or(uri),
+                None => uri,
+            });
         folder.unwrap_or_else(|| self.imp().locations.borrow().home_uri())
     }
 
@@ -143,6 +251,33 @@ impl BrowserWindow {
         placement: TabPlacement,
         position: TabPosition,
     ) -> Result<(), LocationError> {
+        self.add_tab_showing(address, placement, position, None)
+    }
+
+    /// Adds a tab opened from the active one on the results of `search`
+    /// in `address`, a step after the folder, as if searched there
+    /// (SRCH-042): a middle-click on Back to "Search Results in Documents".
+    ///
+    /// # Errors
+    ///
+    /// The address is not a location the app can open; nothing changes.
+    pub(super) fn open_search_tab(
+        &self,
+        address: &str,
+        placement: TabPlacement,
+        search: SearchStep,
+    ) -> Result<(), LocationError> {
+        self.add_tab_showing(address, placement, self.opened_tab_position(), Some(search))
+    }
+
+    /// Adds a tab for `address` at `position`, showing `search` there.
+    fn add_tab_showing(
+        &self,
+        address: &str,
+        placement: TabPlacement,
+        position: TabPosition,
+        search: Option<SearchStep>,
+    ) -> Result<(), LocationError> {
         let uri = self.resolve_address(address)?;
         // A file dialog keeps one tab and no Settings (INT-032): a new tab
         // goes to the location in the one there is.
@@ -154,12 +289,46 @@ impl BrowserWindow {
         }
         self.save_tab_view();
         let id = self.imp().session.borrow_mut().add_at(&uri, placement, position);
+        if let Some(search) = search {
+            if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
+                tab.history.push_search(search);
+            }
+        }
         if self.imp().session.borrow().is_active(id) {
             self.show_tab(id);
+            // As any other way of opening a folder does, a tab opened in
+            // front takes the keyboard into its list, also from the "+"
+            // button or for another application (SEL-020), and also from
+            // the tab strip: Ctrl+T on a focused tab, or Enter on "+", is
+            // no browsing of the tabs, which keeps the keyboard there.
+            if !self.focus_is_in_text_field() {
+                self.folder_pane().focus_view();
+            }
         } else {
             self.render_tabs();
         }
         Ok(())
+    }
+
+    /// Adds a tab at the end and shows it at `uri`, as a tab that came
+    /// there from `origin`: Back in it goes to `origin`. Settings opens
+    /// so, in a tab of its own that Back leaves for the folder shown
+    /// before. A file dialog keeps its one tab (INT-032).
+    pub(super) fn add_tab_from(&self, origin: &str, uri: &str) {
+        if self.is_picking() && self.tab_count() >= 1 {
+            return;
+        }
+        self.save_tab_view();
+        let id = {
+            let mut session = self.imp().session.borrow_mut();
+            let id = session.add_at(origin, TabPlacement::Foreground, TabPosition::End);
+            if let Some(tab) = session.tab_mut(id) {
+                tab.history.push(uri);
+                tab.opened_for_settings = Page::from_uri(uri) == Some(Page::Settings);
+            }
+            id
+        };
+        self.show_tab(id);
     }
 
     /// Adds a tab for `address` at the end and shows it: Ctrl+T, and
@@ -184,16 +353,24 @@ impl BrowserWindow {
         if self.refuse_while_active_tab_moves() {
             return Ok(());
         }
+        let to_settings = Page::from_uri(&uri) == Some(Page::Settings);
+        // A file dialog shows no Settings (INT-032), typed or not.
+        if to_settings && self.is_picking() {
+            return Ok(());
+        }
         let left = self.current_uri();
         let Some(id) = self.push_location(&uri) else {
             return self.add_tab(&uri);
         };
-        self.leave_location();
+        self.leave_location(LeftSearch::MayKeep);
         self.render_navigation();
+        // Up in Settings leaves a page, not a folder with an item to select.
+        let left = left.filter(|_| !to_settings);
         if let Some(child) = left.as_deref().and_then(|left| child_toward(&uri, left)) {
             self.reveal_when_listed(id, child);
         }
         self.load_tab(id, LoadMode::Navigate);
+        self.focus_files_after_navigation();
         Ok(())
     }
 
@@ -220,7 +397,7 @@ impl BrowserWindow {
     /// Adds `uri` to the active tab's history, remembering where the view
     /// was in the location it leaves; the tab, or `None` before the window
     /// has one.
-    fn push_location(&self, uri: &str) -> Option<TabId> {
+    pub(super) fn push_location(&self, uri: &str) -> Option<TabId> {
         let view = self.left_view();
         let mut session = self.imp().session.borrow_mut();
         let tab = session.active_mut()?;
@@ -232,14 +409,18 @@ impl BrowserWindow {
             }
         }
         tab.forget_location_state();
+        // Taken to a folder, a tab opened for Settings is a folder's tab.
+        if Page::from_uri(uri) != Some(Page::Settings) {
+            tab.opened_for_settings = false;
+        }
         Some(tab.id)
     }
 
     /// Where the view is in the active tab's folder: what Back or Forward
     /// returns to; `None` on a landing page, which does not scroll.
-    fn left_view(&self) -> Option<LeftView> {
+    pub(super) fn left_view(&self) -> Option<LeftView> {
         let uri = self.current_uri()?;
-        if Page::from_uri(&uri).is_some() {
+        if Page::drawn_at(&uri).is_some() {
             return None;
         }
         let pane = self.folder_pane();
@@ -261,19 +442,39 @@ impl BrowserWindow {
     }
 
     /// Clears what belonged to the folder the active tab leaves: the
-    /// filter, the selection and the type-to-select prefix.
-    fn leave_location(&self) {
+    /// filter, the selection and the type-to-select prefix. A search the
+    /// strip's pin keeps goes on in the folder opened, unless `search`
+    /// ends it: Back and Forward show each step's own search (SRCH-042).
+    fn leave_location(&self, search: LeftSearch) {
         self.change_model(|| {
-            self.leave_search();
+            match search {
+                LeftSearch::MayKeep => self.leave_search(),
+                LeftSearch::End => self.end_search(),
+            }
             self.folder_pane().model().select_none();
         });
+        self.forget_results_view();
         self.reset_typeahead();
     }
 
     /// Remembers both panes of the active tab before another tab is shown,
     /// including an inactive pane scrolled without receiving focus.
     pub(super) fn save_tab_view(&self) {
+        self.keep_settings_search();
         self.save_beside_view();
+        // Search results still being found again: the tab keeps where it
+        // was in them.
+        let results_view = self.imp().results_view.borrow().clone();
+        if let Some(view) = results_view {
+            if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+                if tab.id == view.tab {
+                    tab.selected = view.selected;
+                    tab.focused = view.focused;
+                    tab.scroll = view.scroll;
+                    return;
+                }
+            }
+        }
         self.save_selection();
         let pane = self.folder_pane();
         let scroll = pane.scroll_position();
@@ -307,40 +508,72 @@ impl BrowserWindow {
     /// [`Self::show_tab`], with keyboard focus going where `focus` says,
     /// and the pane beside it when the tab is split.
     pub(super) fn show_tab_with(&self, id: TabId, focus: FocusOnShow) {
+        // A rename a slow click scheduled is for the pane clicked.
+        self.cancel_slow_click_rename();
         self.keep_activations_of(id);
         self.reset_typeahead();
         self.hide_message();
-        self.show_dialog_of_tab(id);
         let Some(view) = self.saved_tab_view(id) else {
             return;
         };
         let had_focus =
             focus == FocusOnShow::Restore && self.folder_panes().iter().any(|pane| pane.view_has_focus());
         self.imp().active_side.set(view.side);
+        // The pane that kept the tab's rows, if one did (pane_pool.rs), in
+        // the style the pane it replaces would have shown.
+        if let Some(hidden) = self.show_pane_of(id, view.side) {
+            if let Some(uri) = self.current_uri() {
+                self.sync_flipped_pane_style(self.folder_pane(), hidden, &view.store, &uri);
+            }
+        }
+        // A pane that shows this tab at its location already keeps the
+        // style it shows, as the pane beside does: the pane just left when
+        // the other becomes active again, or the pane that stays when the
+        // other closes and takes its style along. A choice made there a
+        // moment ago may not be saved yet, and the saved style would undo
+        // it.
         if let Some(uri) = self.current_uri() {
-            self.follow_folder_style(&uri);
+            if !self.folder_pane().is_styled_for(&view.store, &uri) {
+                self.follow_folder_style(&view.store, &uri);
+            }
         }
         self.change_model(|| {
             let model = self.folder_pane().model();
-            self.search_box().clear();
+            // A pane that showed another tab's items (pane_pool.rs) lets go
+            // of them first, so clearing its search does not list them again.
+            if !model.shows_store(&view.store) {
+                model.set_store(None::<&gio::ListStore>);
+            }
+            self.clear_search_box_quietly();
             model.set_query("");
+            // A pane may come from a tab that searched with options
+            // (pane_pool.rs); a tab's own search comes back after.
+            model.set_facets(SearchFacets::default(), SearchFacets::default());
             model.set_store(Some(&view.store));
             model.select_uris(&view.selected);
         });
         self.render_navigation();
+        self.restore_settings_search(id);
         self.update_content();
         self.update_details_pane();
-        self.refresh_free_space();
         self.show_pane_view_state();
         self.show_beside_pane();
         let pane = self.folder_pane();
         pane.restore_scroll_position(view.scroll);
         if had_focus {
             pane.focus_view();
-            if let Some(uri) = view.focused {
+            if let Some(uri) = view.focused.clone() {
                 pane.focus_item_later(uri);
             }
         }
+        // A tab on search results shows them again (SRCH-042), and where
+        // it was in them once they are found.
+        self.show_step_search_restoring(Some(ResultsView {
+            tab: id,
+            selected: view.selected,
+            focused: view.focused,
+            scroll: view.scroll,
+        }));
         if view.needs_listing {
             self.load_tab(id, LoadMode::Navigate);
         } else if view.changed_while_hidden {
@@ -366,9 +599,10 @@ impl BrowserWindow {
 
     /// Closes a tab; closing the last one closes the window, after asking
     /// as its Close button does (`closeTab` calls `askClose`). A tab that
-    /// is being dragged stays (TAB-003).
+    /// is being dragged stays (TAB-003), and so does every other tab while
+    /// one is dragged along the row ([`Self::refuse_while_tabs_move`]).
     pub(super) fn close_tab(&self, id: TabId) {
-        if self.refuse_while_moving(id) {
+        if self.refuse_while_moving(id) || self.refuse_while_tabs_move() {
             return;
         }
         if self.tab_count() <= 1 {
@@ -381,8 +615,13 @@ impl BrowserWindow {
 
     /// Takes tab `id` out after another window took it: it is not
     /// remembered as closed, and the last tab leaving closes the window.
-    pub(super) fn release_moved_tab(&self, id: TabId) {
+    pub(super) fn release_moved_tab(&self, id: TabId, destination: Option<&BrowserWindow>) {
         if self.tab_count() <= 1 {
+            // Properties opened here go on with the tab's new window, with
+            // any change they hold (PROP-001).
+            if let Some(destination) = destination {
+                destination.adopt_properties_windows(self);
+            }
             self.request_close();
             return;
         }
@@ -393,11 +632,21 @@ impl BrowserWindow {
     /// in front.
     fn remove_tab(&self, id: TabId) {
         self.save_tab_view();
-        self.discard_dialog_of_tab(id);
-        let was_active = self.imp().session.borrow().is_active(id);
+        self.forget_snapshot_tab(id);
+        let (was_active, beside) = {
+            let session = self.imp().session.borrow();
+            let beside = session.tab(id).and_then(Tab::beside).map(|beside| beside.id);
+            (session.is_active(id), beside)
+        };
         self.imp().session.borrow_mut().remove(id);
+        let release = |window: &Self| {
+            for gone in std::iter::once(id).chain(beside) {
+                window.release_pane_of(gone);
+            }
+        };
         if !was_active {
             self.render_tabs();
+            release(self);
             return;
         }
         let next = self.imp().session.borrow().active_id();
@@ -405,6 +654,8 @@ impl BrowserWindow {
             Some(next) => self.show_tab(next),
             None => self.close(),
         }
+        // After the next tab is shown, in the pane that kept it if one did.
+        release(self);
     }
 
     /// Shows the tab next to the active one in `direction`, wrapping
@@ -420,13 +671,29 @@ impl BrowserWindow {
     /// scroll position, and re-reads the shared settings. While searching
     /// it refreshes the search instead ([`Self::refresh_search`]).
     pub(super) fn refresh(&self) {
+        // A folder grouped by date counts from today, also after a night
+        // the computer slept through.
+        self.follow_the_day();
         if self.refresh_search() {
             return;
         }
         self.context().reload_settings();
         self.save_selection();
+        // Refresh on Network or a computer reads the computers expanded in
+        // the navigation pane again too.
+        let on_network = self.current_uri().is_some_and(|uri| {
+            Page::from_uri(&uri) == Some(Page::Network) || ox_core::location::is_smb_server(&uri)
+        });
+        if on_network {
+            self.relist_expanded_computers();
+        }
         let active = self.imp().session.borrow().active_id();
         if let Some(id) = active {
+            // The user asks for it: a share another application asked to
+            // show may be mounted now (Try again, NET-004).
+            if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
+                tab.waits_to_mount = false;
+            }
             self.load_tab(id, LoadMode::Reload);
         }
     }
@@ -453,9 +720,32 @@ impl BrowserWindow {
         let Some(id) = self.step_history(steps) else {
             return;
         };
-        self.leave_location();
+        self.leave_location(LeftSearch::End);
         self.render_navigation();
         self.load_tab(id, LoadMode::Navigate);
+        // Search results the step showed run again there (SRCH-042).
+        self.show_step_search();
+        self.focus_files_after_navigation();
+    }
+
+    /// Puts the keyboard in the folder the tab went to, wherever the click or
+    /// key came from: the navigation pane, a crumb, a landing page, a command
+    /// or the address bar. Typing to select then works at once, instead of
+    /// going to a button or a row the navigation left behind. A text field
+    /// that keeps the keyboard, such as an Open dialog's file name, and the
+    /// tab strip, which the keyboard may be working in while another tab
+    /// changes folder, are left alone.
+    fn focus_files_after_navigation(&self) {
+        // Settings takes the keyboard itself as it is shown
+        // (`show_page_for`).
+        if self.shows_settings() || self.focus_is_in_text_field() {
+            return;
+        }
+        let on_tabs = GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(self.tab_strip()));
+        if on_tabs {
+            return;
+        }
+        self.folder_pane().focus_view();
     }
 
     /// The mouse's Back or Forward side button: one step through the
@@ -481,6 +771,12 @@ impl BrowserWindow {
             tab.left_views.remember(left, view);
         }
         tab.forget_location_state();
+        // Back at a folder, a tab opened for Settings is a folder's tab,
+        // as when it is taken to one (`push_location`): Forward to
+        // Settings does not make it a Settings tab again.
+        if Page::from_uri(tab.uri()) != Some(Page::Settings) {
+            tab.opened_for_settings = false;
+        }
         if let Some(returned) = tab.left_views.take(tab.history.position()) {
             tab.selected = returned.current.into_iter().collect();
             tab.scroll_after_listing = Some(returned.scroll);
@@ -489,20 +785,54 @@ impl BrowserWindow {
         Some(tab.id)
     }
 
-    /// Opens the folder that contains the current one.
+    /// Opens the folder that contains the current one, or This PC from
+    /// the root of a drive (see [`up_from`]).
     pub(super) fn go_up(&self) {
-        let parent = self.current_uri().as_deref().and_then(parent_location);
+        let drives = super::location_view::DriveCrumb::of_volumes(&self.imp().volumes.borrow());
+        let full_path = self.shows_full_path();
+        let parent = self
+            .current_uri()
+            .as_deref()
+            .and_then(|uri| up_from(uri, &drives, full_path));
         if let Some(parent) = parent {
             self.navigate_or_report(&parent);
         }
     }
 
-    /// Opens the home folder in the active tab (Alt+Home), as the sidebar's
-    /// Home does.
+    /// Opens Home in the active tab (Alt+Home), as the sidebar's Home
+    /// does.
     pub(super) fn go_home(&self) {
-        let home = self.imp().locations.borrow().home_uri();
+        let home = self.home_location();
         self.navigate_or_report(&home);
     }
+
+    /// Where Home leads: the Home page with Quick access, Recent and
+    /// Favorites while its option is on (HOME-012), else the home folder,
+    /// as in the Python app (NAV-038).
+    pub(super) fn home_location(&self) -> String {
+        if self.context().settings_data().preferences.home_quick_access {
+            return Page::Home.uri().to_owned();
+        }
+        self.imp().locations.borrow().home_uri()
+    }
+}
+
+/// Where Up leads from `uri`: the folder that contains it, but This PC
+/// from the root of one of `drives`, as Windows 11 File Explorer goes up
+/// from a USB drive to This PC, which the crumbs start at too, unless the
+/// address bar shows the `full_path`.
+pub(super) fn up_from(
+    uri: &str,
+    drives: &[super::location_view::DriveCrumb],
+    full_path: bool,
+) -> Option<String> {
+    let is_drive_root = drives
+        .iter()
+        .any(|drive| location::same_location(&drive.root, uri));
+    if is_drive_root && !full_path {
+        return Some(Page::ThisPc.uri().to_owned());
+    }
+    parent_location(uri)
 }
 
 /// The child of `ancestor` on the way down to `descendant`, as Up and the
@@ -518,22 +848,66 @@ fn child_toward(ancestor: &str, descendant: &str) -> Option<String> {
     }
 }
 
-/// The Recycle Bin by its title or URI, or a folder in it, for `typed`;
-/// `None` for any other address. The Python app could not show the Trash;
-/// the native app lists it like a folder (OPS-040).
+/// The location inside a ZIP that the local path `uri` runs through: the
+/// first ancestor that is a ZIP or TAR file, then the folders after it. `None`
+/// when no ancestor is a ZIP, or for anything but a local path (a share
+/// would answer slowly here, on the main thread).
+fn path_through_zip(uri: &str) -> Option<String> {
+    // A share mounted through GVfs has a local path too, which would be
+    // read over the network here.
+    if !uri.starts_with("file:") {
+        return None;
+    }
+    let path = gio::File::for_uri(uri).path()?;
+    let zip = path.ancestors().skip(1).find(|ancestor| {
+        let is_zip_name = ancestor
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| ox_core::archive::is_supported_archive(name, None));
+        is_zip_name && ancestor.is_file()
+    })?;
+    let rest = path.strip_prefix(zip).ok()?;
+    let mut member = String::new();
+    for component in rest.components() {
+        member.push_str(component.as_os_str().to_str()?);
+        member.push('/');
+    }
+    let root = ArchiveLocation::root(&ox_core::location::file_uri(zip));
+    ox_core::archive::is_safe_member_name(&member).then(|| root.member(&member).uri())
+}
+
+/// The URI of `place` when it is one the app lists like a folder and the
+/// navigation pane may leave out (SIDE-034): the Recycle Bin, Recent or
+/// Recent locations, and Gallery (HOME-018).
+pub(super) fn listed_place(place: Option<VirtualPlace>) -> Option<String> {
+    place
+        .filter(|place| {
+            matches!(
+                place,
+                VirtualPlace::RecycleBin
+                    | VirtualPlace::Recent
+                    | VirtualPlace::RecentLocations
+                    | VirtualPlace::Gallery
+            )
+        })
+        .map(|place| place.uri().to_owned())
+}
+
+/// The Recycle Bin or Recent by its title or URI, or a location in it,
+/// for `typed`; `None` for any other address. The Python app could show
+/// neither; the native app lists both like folders, as GIO's `trash:` and
+/// `recent:` (OPS-040, SIDE-026).
 ///
 /// # Errors
 ///
-/// A `trash:` address that is not a canonical location.
-fn recycle_bin_location(typed: &str) -> Result<Option<String>, LocationError> {
-    let is_titled = VirtualPlace::from_title(typed) == Some(VirtualPlace::RecycleBin);
-    if !is_titled && !typed.starts_with("trash:") {
-        return Ok(None);
-    }
-    let address = if is_titled {
-        VirtualPlace::RecycleBin.uri()
-    } else {
-        typed
+/// A `trash:` or `recent:` address that is not a canonical location.
+fn gio_folder_location(typed: &str) -> Result<Option<String>, LocationError> {
+    let titled = VirtualPlace::from_title(typed)
+        .filter(|place| matches!(place, VirtualPlace::RecycleBin | VirtualPlace::Recent));
+    let address = match titled {
+        Some(place) => place.uri(),
+        None if typed.starts_with("trash:") || typed.starts_with("recent:") => typed,
+        None => return Ok(None),
     };
     normalise_navigation(address, None, &glib::home_dir()).map(Some)
 }

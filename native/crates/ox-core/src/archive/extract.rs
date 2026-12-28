@@ -32,6 +32,7 @@ mod lift;
 mod limits;
 mod output;
 mod plan;
+pub(super) use plan::check_link_target;
 mod staging;
 mod unpack;
 
@@ -40,20 +41,22 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::sync::Arc;
 
-pub use lift::lift_single_folder;
+pub use lift::{lift_same_named_folder, lift_single_folder, private_extraction_name};
 pub use limits::ExtractionLimits;
 pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::ExtractionSummary;
 
-use super::source::{open_archive, ArchiveOpener};
+use super::progress::JobProgress;
+use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
-use super::ArchiveError;
-use crate::location::{is_smb_server, normalise, validate_name};
+use super::{ArchiveError, ArchivePassword};
+use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::transfer::{
     Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
 };
-use plan::{plan, ExtractionPlan};
-use staging::ExtractionStaging;
+use plan::{check_storable, plan, plan_selected, ExtractionPlan, PathKind};
+pub(super) use staging::is_staging_name;
+use staging::{ExtractionStaging, Output};
 use unpack::Unpacking;
 
 /// Receives progress on the worker thread the extraction runs on.
@@ -97,6 +100,14 @@ pub struct ZipExtractor {
     emit: ProgressCallback,
     write_guard: Option<Box<WriteGuard>>,
     limits: ExtractionLimits,
+    /// The members to extract, as path segments, when only some are:
+    /// files, and folders with everything in them.
+    selection: Option<Vec<Vec<String>>>,
+    /// The new folder is a private step of an extraction into the existing
+    /// destination folder.
+    into_existing: bool,
+    /// The password encrypted members are decrypted with.
+    password: Option<ArchivePassword>,
 }
 
 impl fmt::Debug for ZipExtractor {
@@ -133,7 +144,53 @@ impl ZipExtractor {
             emit: Box::new(|_| {}),
             write_guard: None,
             limits: ExtractionLimits::default(),
+            selection: None,
+            into_existing: false,
+            password: None,
         }
+    }
+
+    /// Extracts only `members` (as the archive browser names them: `Docs/`
+    /// for a folder and everything in it, `Docs/a.txt` for a file), at
+    /// their paths inside the new folder, for copying items out of a ZIP
+    /// (ARC-026). Only those members are checked, with every rule; a
+    /// link, special file or unsafe name inside them, which the archive
+    /// browser hides, is left out and counted in
+    /// [`ExtractionSummary::left_out`].
+    #[must_use]
+    pub fn with_selection(mut self, members: &[String]) -> Self {
+        let selected = members
+            .iter()
+            .map(|member| {
+                member
+                    .trim_end_matches('/')
+                    .split('/')
+                    .map(str::to_owned)
+                    .collect::<Vec<String>>()
+            })
+            .filter(|segments| segments.iter().all(|segment| !segment.is_empty()))
+            .collect();
+        self.selection = Some(selected);
+        self
+    }
+
+    /// Marks the new folder as the private folder of an extraction into
+    /// the existing destination folder, whose items the caller then moves
+    /// in (see [`private_extraction_name`]). Errors then name the
+    /// destination folder rather than the private folder.
+    #[must_use]
+    pub fn into_existing_folder(mut self) -> Self {
+        self.into_existing = true;
+        self
+    }
+
+    /// Decrypts encrypted members with `password` (ARC-016). Without it,
+    /// an archive with an encrypted member to extract is refused with
+    /// [`ArchiveError::PasswordRequired`] before anything is written.
+    #[must_use]
+    pub fn with_password(mut self, password: ArchivePassword) -> Self {
+        self.password = Some(password);
+        self
     }
 
     /// Receives progress for the transfer panel. It is called on the
@@ -175,8 +232,9 @@ impl ZipExtractor {
         archive_uri: &str,
         cancel: &Cancellation,
     ) -> Result<ExtractionSummary, ArchiveError> {
-        let archive = open_archive(self.opener.as_ref(), archive_uri, cancel)?;
-        let plan = plan(archive.members(), &self.limits, cancel)?;
+        let archive = open_archive(&self.opener, archive_uri, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))?;
+        let plan = plan(archive.members(), archive.link_targets(), &self.limits, cancel)?;
         Ok(plan.summary)
     }
 
@@ -208,23 +266,64 @@ impl ZipExtractor {
         request: &ExtractionRequest,
         cancel: &Cancellation,
     ) -> Result<ExtractedFolder, ArchiveError> {
-        let archive_uri = normalise(&request.archive_uri)?;
-        let destination_uri = normalise(&request.destination_uri)?;
-        let destination = self.prepare_destination(&destination_uri, &request.folder_name, cancel)?;
+        // Once the user cancelled, GIO aborts the call in progress with an
+        // error of its own; each step that asks GIO maps it to Cancelled.
+        let archive_uri = normalise_item(&request.archive_uri)?;
+        let destination_uri = normalise_item(&request.destination_uri)?;
+        let destination = self
+            .prepare_destination(&destination_uri, &request.folder_name, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))?;
         let name = request.folder_name.clone();
-        self.report("Checking ZIP contents…".to_owned(), 0.0);
-        let mut archive = open_archive(self.opener.as_ref(), &archive_uri, cancel)?;
-        let plan = plan(archive.members(), &self.limits, cancel)?;
-        self.check_member_destinations(destination.new_folder.as_ref(), &plan, cancel)?;
+        self.report(crate::i18n::gettext("Checking the archive…"), 0.0);
+        let mut archive = open_archive_to_extract(&self.opener, &archive_uri, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))?;
+        // ARC-026: a copy out of the archive checks only what it copies.
+        let plan = match &self.selection {
+            Some(selected) => plan_selected(archive.members(), selected, &self.limits, cancel)?,
+            None => plan(archive.members(), archive.link_targets(), &self.limits, cancel)?,
+        };
+        // ARC-014: refused only where the destination cannot store a name.
+        let filesystem = destination.folder.filesystem(Some(cancel));
+        check_storable(&plan, filesystem.and_then(|info| info.kind).as_deref())?;
+        // ARC-012, ARC-016: a link is checked against the folder the
+        // archive is unpacked in. Into an existing folder that is a private
+        // folder whose items are then moved in beside what the folder
+        // already holds, through which a link could lead anywhere, so an
+        // archive with a link is refused there before anything is written.
+        if self.into_existing {
+            if let Some(link) = plan.members.iter().find(|member| member.kind == PathKind::Link) {
+                return Err(ArchiveError::LinkIntoExistingFolder(link.segments.join("/")));
+            }
+        }
+        self.check_password(&mut archive, &plan)
+            .map_err(|error| error.unless_cancelled(cancel))?;
+        self.check_member_destinations(destination.new_folder.as_ref(), &plan, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))?;
         cancel.check()?;
-        let mut staging = ExtractionStaging::create(destination.folder.as_ref(), cancel)?;
+        let output = if self.into_existing {
+            Output::InsideExisting(&name)
+        } else {
+            Output::NewFolder(&name)
+        };
+        let mut staging = ExtractionStaging::create(destination.folder.as_ref(), output, cancel)
+            .map_err(|error| error.unless_cancelled(cancel))?;
         let mut unpacking = Unpacking::new(self, plan.summary, cancel);
         if let Err(error) = unpacking.run(&mut archive, &plan, &mut staging, destination.new_folder.as_ref())
         {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
         let files = plan.summary.file_count;
-        self.report(format!("Extracted {files} files into {name}"), 1.0);
+        let finished = JobProgress {
+            files_total: unpack::count(files),
+            ..JobProgress::default()
+        };
+        let label = crate::i18n::ngettext(
+            "Extracted {count} file into {name}",
+            "Extracted {count} files into {name}",
+            unpack::count(files),
+        );
+        let label = crate::i18n::format_message(&label, &[("count", &files.to_string()), ("name", &name)]);
+        self.emit(finished.finished_report(label));
         Ok(ExtractedFolder {
             uri: destination.new_folder.uri(),
             name,
@@ -278,6 +377,29 @@ impl ZipExtractor {
         Ok(Destination { folder, new_folder })
     }
 
+    /// ARC-016: before anything is written, an encrypted file to extract
+    /// needs the password, and the password must open each one's
+    /// encryption header. One wrong password in 256 passes that check; the
+    /// file's CRC-32 then stops the extraction, which removes everything.
+    /// Files of a 7z encrypted with the same key are checked by the first
+    /// of them: checking each would decode a whole solid block here, or
+    /// make the slow key once more for every block.
+    fn check_password(&self, archive: &mut OpenedArchive, plan: &ExtractionPlan) -> Result<(), ArchiveError> {
+        let mut checked_key = None;
+        for member in &plan.members {
+            let is_encrypted = archive.members()[member.index].is_encrypted();
+            if member.kind != PathKind::File || !is_encrypted {
+                continue;
+            }
+            let key = archive.key_source_of(member.index);
+            if key.is_none() || key != checked_key {
+                archive.open_member(member.index, self.password.as_ref())?;
+                checked_key = key;
+            }
+        }
+        Ok(())
+    }
+
     /// ARC-020: asks the write guard about every path the extraction would
     /// create below `folder`, so a member such as `.snapshot/…` stops it
     /// before anything is written.
@@ -311,13 +433,20 @@ impl ZipExtractor {
         }
     }
 
-    /// Reports progress to the transfer panel.
+    /// Sends `progress` to the transfer panel.
+    fn emit(&mut self, progress: Progress) {
+        (self.emit)(progress);
+    }
+
+    /// Reports a step without bytes to the transfer panel.
     fn report(&mut self, label: String, fraction: f64) {
         (self.emit)(Progress {
             label,
             fraction,
             scope: ProgressScope::Batch,
             bytes: None,
+            items: None,
+            name: None,
         });
     }
 }

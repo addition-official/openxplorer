@@ -66,44 +66,138 @@ fn the_home_row_is_selected_in_the_home_folder() {
     assert_eq!(selected.map(|row| row.index()), Some(0), "Home is the first row");
 }
 
+/// Quick access stays in the navigation pane; This PC lists the drives,
+/// and network locations once one is saved (owner decision 2026-11-06).
 #[gtk::test]
-fn this_pc_lists_quick_access_devices_and_network_locations() {
+fn this_pc_lists_devices_and_drives_and_no_quick_access() {
     let test = TestWindow::open(Page::ThisPc.uri());
     let landing = test.window.folder_pane().landing();
-    assert_eq!(
-        landing::section_titles(landing),
-        ["Quick access", "Devices and drives", "Network locations"]
+    assert_eq!(landing::section_titles(landing), ["Devices and drives"]);
+}
+
+/// This PC opens with nothing selected, as Windows 11's does ("2 items"
+/// and no selection in the status bar), and the keyboard on its first
+/// tile, so the arrows and Space start there.
+///
+/// parity: HOME-001
+#[gtk::test]
+fn this_pc_opens_with_the_first_tile_focused_and_nothing_selected() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the first folder");
+
+    test.window.navigate("This PC").expect("a page");
+    let landing = test.window.folder_pane().landing();
+    wait_until("This PC's tiles", || !landing::tile_groups(landing).is_empty());
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+
+    let groups = landing::tile_groups(landing);
+    let first = groups[0].1[0].clone();
+    let focus = gtk::prelude::GtkWindowExt::focus(&test.window);
+    assert!(
+        focus.is_some_and(|focus| focus == first || focus.is_ancestor(&first)),
+        "the first tile has the keyboard"
     );
-    test.window
-        .navigate(Page::Network.uri())
-        .expect("the Network page");
-    test.wait_for_listing("the Network page");
-    assert_eq!(
-        landing::section_titles(landing),
-        ["Discovered servers", "Connected & saved locations"]
+    let selected: usize = groups
+        .iter()
+        .map(|(flow, _)| flow.selected_children().len())
+        .sum();
+    assert_eq!(selected, 0, "nothing is selected");
+    let status = test.window.status_bar().texts();
+    assert_eq!(status.1, "", "no selection in the status bar: {status:?}");
+    // "N items |", as Windows 11 ends the count (checked 2026-11-22).
+    assert!(test.window.status_bar().shows_selection_divider());
+    assert!(!test.window.status_bar().shows_trailing_divider());
+}
+
+/// Opening This PC, and switching the Details pane there, draws its
+/// drives' capacity bars without GTK warning that a bar has a negative
+/// size (`GtkGizmo (progress) reported min width -2`).
+#[gtk::test]
+fn this_pc_draws_its_capacity_bars_without_gtk_warnings() {
+    let recorder = crate::test_support::gtk_log::LogRecorder::start();
+    let test = TestWindow::open(Page::ThisPc.uri());
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+    test.open_details_pane();
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+    test.activate("details-pane", None);
+    crate::test_support::harness::wait_for_frames(&test.window, 3);
+    let warnings = recorder.warnings();
+    drop(recorder);
+
+    let landing = test.window.folder_pane().landing();
+    assert!(
+        !landing::tile_groups(landing).is_empty(),
+        "This PC shows its drives"
+    );
+    assert!(
+        !warnings.iter().any(|warning| warning.contains("reported min")),
+        "{warnings:?}"
     );
 }
 
+/// The status bar reads as Windows 11 Explorer's: "4 items", then, past
+/// a divider shown only with a selection, "1 item selected  20 bytes",
+/// the size only while every selected item is a file. This PC counts its
+/// tiles as items.
+///
+/// parity: VIEW-050, HOME-001
 #[gtk::test]
-fn the_status_bar_says_ready_on_a_page_and_counts_a_folder() {
+fn the_status_bar_counts_this_pc_and_a_folder() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(Page::ThisPc.uri());
-    assert_eq!(
-        test.window.status_bar().texts(),
-        ("Ready".to_owned(), String::new())
-    );
+    let status_bar = test.window.status_bar();
+    let landing = test.window.folder_pane().landing();
+    for (flow, _) in landing::tile_groups(landing) {
+        flow.unselect_all();
+    }
+    let tiles: usize = landing::tile_groups(landing)
+        .iter()
+        .map(|(_, tiles)| tiles.len())
+        .sum();
+    let items = if tiles == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{tiles} items")
+    };
+    wait_until("This PC's tiles counted", || {
+        status_bar.texts() == (items.clone(), String::new())
+    });
+    // Windows 11 ends the count with a divider even with nothing
+    // selected: "3 items |" (checked on Windows 11, 2026-11-22).
+    assert!(status_bar.shows_selection_divider());
+    assert!(!status_bar.shows_trailing_divider());
     test.window.navigate(&fixture.uri()).expect("the fixture folder");
     test.wait_for_listing("the fixture folder");
-    test.window.folder_model().select_only(0);
-    let (count, selection) = test.window.status_bar().texts();
-    assert!(
-        count.starts_with("4 items  "),
-        "the files' size follows the count: {count:?}"
+    assert_eq!(status_bar.texts(), ("4 items".to_owned(), String::new()));
+    assert!(status_bar.shows_selection_divider(), "\"4 items |\"");
+    assert!(!status_bar.shows_trailing_divider(), "nothing is selected");
+    let model = test.window.folder_model();
+    assert_eq!(model.name_at(1).as_deref(), Some("Notes 2.txt"));
+    model.select_only(1);
+    assert_eq!(
+        status_bar.texts(),
+        ("4 items".to_owned(), "1 item selected  20\u{a0}bytes".to_owned())
     );
-    let first = test.window.folder_model().name_at(0).expect("a first item");
+    assert!(status_bar.shows_selection_divider());
+    // Windows ends the selection with a divider too: "15 items | 1 item
+    // selected 4 bytes |".
+    assert!(status_bar.shows_trailing_divider());
+    model.select_only(0);
+    assert_eq!(
+        status_bar.texts().1,
+        "1 item selected",
+        "a folder has no size here"
+    );
     assert!(
-        selection.starts_with(&first),
-        "the one selected item is described: {selection:?}"
+        status_bar.shows_selection_divider() && status_bar.shows_trailing_divider(),
+        "\"4 items | 1 item selected |\""
+    );
+    model.select_all();
+    assert_eq!(
+        status_bar.texts().1,
+        "4 items selected",
+        "nor has a selection with a folder"
     );
 }
 
@@ -124,9 +218,22 @@ fn pinning_the_current_folder_adds_it_to_quick_access() {
         pins.iter().map(|pin| pin.uri.as_str()).collect::<Vec<_>>(),
         [fixture.uri()]
     );
+    // Taking the pin request proves the first one has ended.
+    wait_until("the pin request to end", || test.window.start_pinning());
+    test.window.end_pinning();
+    assert_eq!(
+        test.window.shown_message().as_str(),
+        "",
+        "pinning shows no message"
+    );
     test.activate("pin-folder", None);
     let message = test.window.shown_message();
-    assert_eq!(message.as_str(), "Already pinned to Quick access.");
+    assert_eq!(
+        message.as_str(),
+        "",
+        "pinning again does nothing, as Windows Explorer"
+    );
+    assert_eq!(test.context.settings_data().pins.len(), 1, "nor pins it twice");
 }
 
 #[gtk::test]
@@ -157,34 +264,38 @@ fn settle_layout(test: &TestWindow) {
     wait_for(Duration::from_millis(100));
 }
 
+/// Nothing selected, the pane counts the folder's items, as Windows'
+/// pane does; one file shows Windows 11's Details rows.
+///
+/// parity: PROP-009
 #[gtk::test]
 fn the_details_pane_lists_a_file_and_the_folder() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    test.open_details_pane();
     let pane = test.window.details_pane();
-    let folder = pane.shown_properties();
     // The Python backend lists hidden items only while they are shown
     // (`enumerate_folder(uri, showHidden)`), and app.js counts that list.
-    assert_eq!(
-        property(&folder, "Items"),
-        Some("4"),
+    assert!(
+        pane.shown_name().ends_with(" (4 items)"),
         "hidden items are not listed"
     );
-    assert_eq!(property(&folder, "Storage"), Some("This computer"));
+    let folder_address = fixture.root().display().to_string();
     test.activate("hidden", None);
-    let with_hidden = pane.shown_properties();
-    assert_eq!(
-        property(&with_hidden, "Items"),
-        Some("5"),
+    assert!(
+        pane.shown_name().ends_with(" (5 items)"),
         "shown hidden items count"
     );
     test.activate("hidden", None);
     test.window.folder_model().select_only(1);
     let file = pane.shown_properties();
     let names: Vec<&str> = file.iter().map(|property| property.name.as_str()).collect();
-    assert_eq!(names, ["Type", "Size", "Modified", "Location"]);
-    let folder_address = fixture.root().display().to_string();
-    assert_eq!(property(&file, "Location"), Some(folder_address.as_str()));
+    assert_eq!(
+        names[..4],
+        ["Type", "Size", "File location", "Date modified"],
+        "then Date created, where the file system keeps it"
+    );
+    assert_eq!(property(&file, "File location"), Some(folder_address.as_str()));
 }
 
 /// One selected image shows its picture and dimensions in the details
@@ -207,28 +318,46 @@ fn the_details_pane_previews_an_image_and_names_its_dimensions() {
     test.select_named("Beach.png");
 
     wait_until("the picture", || !descendants::<gtk::Picture>(pane).is_empty());
+    // The metadata reader's wording, as Properties' Details tab says it.
     wait_until("the dimensions", || {
-        property(&pane.shown_properties(), "Dimensions") == Some("4 × 3 pixels")
+        property(&pane.shown_properties(), "Dimensions") == Some("4 x 3")
     });
     // A redraw for another reason, such as a size scan's progress, keeps
     // the picture and its dimensions instead of reading them again.
     let picture = descendants::<gtk::Picture>(pane).remove(0);
     test.window.update_details_pane();
     assert_eq!(descendants::<gtk::Picture>(pane), [picture]);
-    assert_eq!(
-        property(&pane.shown_properties(), "Dimensions"),
-        Some("4 × 3 pixels")
-    );
-    test.activate("properties", None);
-    let frame = test.wait_for_dialog("the Properties dialog");
-    wait_until("the dimensions in Properties", || {
-        super::item_dialogs::texts(&frame).contains(&"4 × 3 pixels".to_owned())
-    });
-    frame.close();
+    assert_eq!(property(&pane.shown_properties(), "Dimensions"), Some("4 x 3"));
     test.window.folder_model().select_none();
     wait_until("the folder's art again", || {
         descendants::<gtk::Picture>(pane).is_empty()
     });
+}
+
+/// A picture too large to decode (30,000 × 30,000 pixels, refused from
+/// its header) keeps its type icon in the details pane instead of
+/// holding the window up, and still lists its dimensions, as Windows'
+/// details pane does.
+///
+/// parity: PROP-011, PROP-013
+#[gtk::test]
+fn a_picture_too_large_to_preview_keeps_its_icon_and_lists_its_dimensions() {
+    let fixture = Fixture::standard();
+    crate::picture_guard::huge_png(&fixture.path("Huge poster.png"));
+    let test = TestWindow::open(&fixture.uri());
+    if !test.window.details_pane().is_visible() {
+        test.activate("details-pane", None);
+    }
+    let pane = test.window.details_pane();
+    test.select_named("Huge poster.png");
+
+    wait_until("the dimensions", || {
+        property(&pane.shown_properties(), "Dimensions").is_some_and(|size| size.contains("30000"))
+    });
+    assert!(
+        descendants::<gtk::Picture>(pane).is_empty(),
+        "no preview: the type icon stays"
+    );
 }
 
 /// The pane's menu makes it follow the pointer and drop a field, and
@@ -239,6 +368,8 @@ fn the_details_pane_previews_an_image_and_names_its_dimensions() {
 fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    test.open_details_pane();
     let pane = test.window.details_pane();
     for label in ["Show the item under the pointer", "Size"] {
         let menu = pane.show_options_menu(1.0, 1.0);
@@ -273,10 +404,7 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
     assert!(property(&shown, "Type").is_some());
     assert!(property(&shown, "Size").is_none(), "Size is turned off");
     test.window.pointer_over_items(&view, None);
-    assert!(
-        property(&pane.shown_properties(), "Items").is_some(),
-        "the folder again"
-    );
+    assert!(pane.shown_name().ends_with(" items)"), "the folder again");
     wait_until("the options saved", || {
         let saved = Settings::open(test.settings_directory())
             .data()
@@ -284,6 +412,23 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
             .clone();
         saved.details_pane_options.follow_hover && !saved.details_pane_options.shows("Size")
     });
+
+    // Settings > Files & folders > "Details pane options menu" off, as in
+    // Windows: no menu, and the pane works with the default options; the
+    // saved ones come back with the menu.
+    let menu_offered = |on: bool| {
+        let update = ox_core::settings::PreferencesUpdate {
+            details_pane_options_menu: Some(on),
+            ..ox_core::settings::PreferencesUpdate::default()
+        };
+        test.change_preferences(&update);
+    };
+    menu_offered(false);
+    assert!(!pane.offers_options_menu());
+    assert_eq!(pane.options(), ox_core::settings::DetailsPaneOptions::default());
+    menu_offered(true);
+    assert!(pane.offers_options_menu());
+    assert!(pane.options().follow_hover, "the saved options again");
 }
 
 /// parity: SIDE-022

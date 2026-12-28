@@ -1,40 +1,26 @@
 name: Native distribution packages
-# Runs the native check driver on each supported distribution's own GTK,
-# GLib and GVfs, and builds, verifies and publishes the preview package of
-# that distribution's format, plus the Flatpak every distribution can
-# install. native/packaging/README.md describes the formats; native-checks.yml
-# stays the quick check on the minimum supported Rust.
+# Builds, verifies and publishes the preview package of each supported
+# distribution's format, plus the Flatpak every distribution can install, for
+# trying a branch. native/packaging/README.md describes the formats.
+# native-checks.yml runs the tests on the same distributions, and checks.yml
+# builds the packages of a release.
 on:
-  pull_request:
-    # One list for both triggers, shared through a YAML anchor so the two
-    # cannot drift apart.
-    paths: &packaged-paths
-      # The app, its packaging and tools, and the licences the packages ship.
-      # The 1.1.x updater the packages must satisfy is read from tag v2.0.0
-      # (native/tools/python_app.py).
-      - 'native/**'
-      - 'licenses/**'
-      - 'LICENSE'
-      - 'THIRD_PARTY_NOTICES.md'
-      - '.github/workflows/native-distros.yml'
-  push:
-    branches: [main]
-    paths: *packaged-paths
   workflow_dispatch:
+# Run it on a branch with "Run workflow". A new run on a branch other than main
+# cancels the one it replaces, so superseded packages are never built or
+# stored.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 # The jobs only read the repository.
 permissions:
   contents: read
-env:
-  # Skips the few tests whose results depend on the distribution's GVfs,
-  # Python or Node versions; the Native Rust checks job runs them.
-  OX_DISTRO_CI: "1"
 
 jobs:
   distribution:
     name: ${{ matrix.name }}
-    # Public code is checked on a hosted runner, never the production LAN host.
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     container:
       image: ${{ matrix.image }}
     strategy:
@@ -66,41 +52,60 @@ jobs:
             image: debian:13
             family: debian
             format: deb
+          # The AppImage, built on the oldest supported base as the .deb is.
+          - name: AppImage
+            image: ubuntu:24.04
+            family: debian
+            format: appimage
     env:
       CARGO_TERM_COLOR: always
     steps:
       - name: Install Git, so the checkout is a repository
         # The source archives and the packages' timestamps come from the last
         # commit, which a checkout without Git does not have.
+        # Tries again with fresh metadata: a mirror may be down, or behind the
+        # package list it is asked to serve.
         run: |
-          case "${{ matrix.family }}" in
-            fedora) dnf -y install git-core ;;
-            opensuse) zypper --non-interactive install git-core ;;
-            arch) pacman -Syu --noconfirm --needed git ;;
-            debian) apt-get update && apt-get install -y git ca-certificates ;;
-          esac
+          install_git() {
+            case "${{ matrix.family }}" in
+              fedora) dnf -y install git-core ;;
+              opensuse) zypper --non-interactive install git-core ;;
+              arch) pacman -Syu --noconfirm --needed git ;;
+              debian) apt-get update && apt-get install -y git ca-certificates ;;
+            esac
+          }
+          for pause in 15 45 90; do
+            install_git && exit 0
+            sleep "$pause"
+            case "${{ matrix.family }}" in
+              fedora) dnf clean all ;;
+              opensuse) zypper clean --all ;;
+            esac
+          done
+          install_git
       # Actions are pinned to a commit, so a moved tag cannot change what runs.
       # persist-credentials: false keeps the token out of .git/config, where
       # later steps could read it.
       - name: Check out the repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the build, check and packaging tools
         # Also adds the unprivileged user "builder" that the next steps use.
         run: sh native/packaging/ci/prepare-container.sh "${{ matrix.family }}"
-      - name: Install Rust 1.92.0 and stable with rustup
+      - name: Install Rust 1.95.0 and stable with rustup
         run: runuser -u builder -- sh native/packaging/ci/install-rust.sh
-      - name: Run the native check driver
-        run: runuser -u builder -- sh native/packaging/ci/run-checks.sh
       - name: Build and verify the ${{ matrix.format }} package
         run: runuser -u builder -- sh native/packaging/ci/build-package.sh "${{ matrix.format }}"
       - name: Publish the package as a workflow artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openxplorer-native-${{ matrix.family }}-${{ matrix.format }}
           path: dist/native/
           if-no-files-found: error
+          # Preview packages are for trying a change, not for keeping; the
+          # release packages come from checks.yml.
+          retention-days: ${{ github.ref != 'refs/heads/main' && 3 || 7 }}
 
   flatpak:
     name: Flatpak
@@ -114,14 +119,71 @@ jobs:
       options: --privileged
     steps:
       - name: Check out the repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the preview Flatpak and publish its bundle
+      # As in checks.yml's release job: updating the image's runtimes in
+      # the container's overlay fails with "Invalid cross-device link"
+      # (flatpak/flatpak-github-actions#267), so they move to the runner's
+      # own disk first.
+      - name: Move the Flatpak installation off the container's overlay
+        run: |
+          mkdir "$RUNNER_TEMP/flatpak"
+          cp -a /var/lib/flatpak/. "$RUNNER_TEMP/flatpak/"
+          rm -rf /var/lib/flatpak
+          ln -s "$RUNNER_TEMP/flatpak" /var/lib/flatpak
+      - name: Build the preview Flatpak
         # Builds offline from native/packaging/flatpak/cargo-sources.json and
-        # uploads io.winspace.Development.Native.flatpak as an artifact.
+        # leaves io.winspace.Development.Native.flatpak for the next step,
+        # since the action's own upload cannot shorten the retention.
         uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           manifest-path: native/packaging/flatpak/io.winspace.Development.Native.yml
           bundle: io.winspace.Development.Native.flatpak
           cache-key: flatpak-builder-${{ hashFiles('native/Cargo.lock') }}
+          upload-artifact: false
+      - name: Publish the bundle as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: io.winspace.Development.Native-x86_64.flatpak
+          path: io.winspace.Development.Native.flatpak
+          if-no-files-found: error
+          retention-days: ${{ github.ref != 'refs/heads/main' && 3 || 7 }}
+
+  # Keeps only the newest packages. Once every package of this run is
+  # published, deletes the preview packages of every run older than the newest
+  # successful one, on any branch, including this run's own when a newer run
+  # already succeeded. Storage then holds one build instead of one per push,
+  # and a run whose packages failed keeps the previous ones.
+  prune-artifacts:
+    name: Delete earlier preview packages
+    needs: [distribution, flatpak]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One cleanup at a time, so two never delete the same artifact.
+    concurrency:
+      group: ${{ github.workflow }}-prune-artifacts
+      cancel-in-progress: false
+    permissions:
+      actions: write
+    steps:
+      - name: Delete preview packages older than the newest successful run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/native-distros.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // 0')
+          keep=$(( newest > GITHUB_RUN_ID ? newest : GITHUB_RUN_ID ))
+          # Lists every page before deleting, since deleting shifts the pages.
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq "
+            .artifacts[]
+            | select(.expired | not)
+            | select(.workflow_run.id < $keep)
+            | select((.name | startswith(\"openxplorer-native-\")) or .name == \"io.winspace.Development.Native-x86_64.flatpak\")
+            | .id")
+          for id in $ids; do
+            if ! gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" 2>"$RUNNER_TEMP/delete.err"; then
+              # Already expired or deleted.
+              grep -q 'HTTP 404' "$RUNNER_TEMP/delete.err" || { cat "$RUNNER_TEMP/delete.err" >&2; exit 1; }
+            fi
+          done

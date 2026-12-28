@@ -279,7 +279,7 @@ fn a_configured_backup_folder_can_be_copied_from_but_not_into() {
     assert!(restored.errors.is_empty(), "{restored:?}");
     assert_eq!(read(&live), "current version");
     assert_eq!(
-        read(&fixture.destination_folder.join("photo (copy 2).jpg")),
+        read(&fixture.destination_folder.join("photo - Copy.jpg")),
         "saved version"
     );
 }
@@ -323,7 +323,7 @@ fn a_version_is_restored_as_a_copy_only_outside_snapshots() {
     assert_eq!(read(&live), "today");
     assert_eq!(read(&version), "monday");
     assert_eq!(
-        read(&fixture.destination_folder.join("report (copy 2).txt")),
+        read(&fixture.destination_folder.join("report - Copy.txt")),
         "monday"
     );
 }
@@ -403,4 +403,20 @@ fn listing_rows_are_marked_read_only_with_one_snapshot_of_the_rule() {
 
     let read_only: Vec<bool> = rows.iter().map(|uri| protected.is_protected(uri)).collect();
     assert_eq!(read_only, [true, true, false]);
+}
+
+/// A copy goes into a folder whose name is not UTF-8 or holds a line break
+/// too, unless it is in a snapshot.
+///
+/// parity: PROP-025
+#[test]
+fn a_version_is_restored_into_a_folder_with_an_unreadable_name() {
+    let fixture = Fixture::new();
+    for name in ["Fold%E9r", "two%0Alines"] {
+        let folder = format!("{}/{name}", file_uri(&fixture.destination_folder));
+        let destination = fixture.versions.restore_destination(&folder);
+        assert_eq!(destination.expect("a live folder"), folder);
+        let snapshot = format!("{}/.snapshot/{name}", file_uri(&fixture.source_folder));
+        assert!(fixture.versions.restore_destination(&snapshot).is_err());
+    }
 }

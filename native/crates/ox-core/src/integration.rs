@@ -49,6 +49,7 @@
 //! | `file_manager_request` | Checking FileManager1 requests | `window_state.py` |
 //! | `file_chooser_bus`, `file_chooser_request` | The `FileChooser` portal backend for Open and Save dialogs | (new) |
 //! | `file_dialogs` | The opt-in that prefers that backend | (new) |
+//! | `launch_shortcut` | The opt-in that makes Super+E open the app on KDE Plasma | (new) |
 //! | `brave` | Brave's download folder | `brave_integration.py` |
 //! | `activation`, `opening` | What activating does; opening a file | `activation.py`, `native_opening.py` |
 //! | `applications`, `app_catalog` | Installed applications, Open with, editors | `app_catalog.py` |
@@ -56,6 +57,11 @@
 //! | `mime_type` | The handled MIME types | `desktop_integration.py`, `activation.py` |
 //! | `sandbox`, `host_command` | Flatpak detection; running host programs | (new) |
 //! | `disk_tools` | Disks, the Disk Image Mounter and a disk-usage analyser | (new) |
+//! | `drive_format` | Formatting a removable drive through UDisks | (new) |
+//! | `email_portal` | Share: emailing files through the desktop's Email portal | (new) |
+//! | `wallpaper_portal` | Set as background through the desktop's Wallpaper portal | (new) |
+//! | `bluetooth_sender` | Send to ▸ Bluetooth device: the desktop's Bluetooth file sender | (new) |
+//! | `phone_link` | Send to ▸ a phone paired with KDE Connect or GSConnect | (new) |
 //! | `program` | Starting a program the user chose: drops, custom commands | (new) |
 //! | `private_file`, `worker` | Atomic private writes; worker threads | the Python modules' helpers |
 
@@ -63,53 +69,74 @@ mod activation;
 mod app_catalog;
 mod applications;
 mod background_portal;
+mod bluetooth_sender;
 mod brave;
 mod default_apps;
+mod dialog_folders;
 mod disk_tools;
+mod drive_format;
+mod email_portal;
 mod file_chooser_bus;
 mod file_chooser_request;
 mod file_dialogs;
 mod file_manager_bus;
 mod file_manager_request;
 pub(crate) mod host_command;
+mod launch_shortcut;
 mod mime_type;
 mod opening;
+mod phone_link;
 mod private_file;
 mod program;
 mod reveal;
 mod sandbox;
 mod terminal;
+mod wallpaper_portal;
 mod worker;
 
 pub use activation::{choose_application, Activation, OpenError};
-pub use app_catalog::{editor_shortcuts, unique_applications, EditorShortcut};
+pub use app_catalog::{default_text_editor, editor_shortcuts, unique_applications, EditorShortcut};
 pub use applications::{ApplicationDatabase, ApplicationInfo, InstalledApplications};
 pub use background_portal::{
     request_autostart, AutostartRequest, BackgroundError, DESKTOP_PORTAL_NAME, DESKTOP_PORTAL_PATH,
 };
+pub use bluetooth_sender::BluetoothSender;
 pub use brave::{
     BraveActivity, BraveChannel, BraveError, BraveIntegration, BravePaths, BraveProfile, BraveReach,
-    BraveStatus, Confirmation, DownloadPreference, ProcessTable, ProfileFailure, SandboxedBrave, SyncOutcome,
-    MANUAL_SETTINGS_URL,
+    BraveStatus, Confirmation, DownloadPreference, DownloadPrompt, ProcessTable, ProfileFailure,
+    RestoredSettings, SandboxedBrave, SyncOutcome, MANUAL_SETTINGS_URL,
 };
 pub use default_apps::{
     DefaultApps, DefaultAppsError, DefaultsStatus, DesktopId, MimeDefaults, RestoreScope, XdgMime,
-    ZipAssociation, APP_ID, RESTORE_NOTE,
+    ZipAssociation, APP_ID, IS_FLATHUB, RESTORE_NOTE,
+};
+pub use dialog_folders::{
+    caller_bus_name, caller_key, folder_uri, program_of, remembered_location, start_folders, AppFolders,
+    DialogFolders, StartFolder, DIALOG_FOLDERS_FILE, MAX_APPS,
 };
 pub use disk_tools::{is_disk_image, DiskTool};
+pub use drive_format::{
+    available_file_systems, default_file_system, drive_facts, format_drive, set_drive_label, DriveFacts,
+    FileSystem, FormatError, FormatRequest, Formatted, Relabelled, UDISKS_NAME,
+};
+pub use email_portal::{
+    compose_email, email_portal_version, open_attachments, EmailError, ATTACHMENTS_VERSION, EMAIL_INTERFACE,
+    MAX_ATTACHMENTS,
+};
 pub use file_chooser_bus::{
     ChooserCall, ChooserNotShown, ChooserRegistrationFailed, ChooserReply, FileChooserBus,
     PORTAL_BACKEND_PATH,
 };
 pub use file_chooser_request::{
-    checked_name, glob_matches, options_from_entries, path_variant, Choice, ChooserAnswer, ChooserMethod,
-    ChooserMode, ChooserRequest, ChooserRequestError, FileFilter, FilterPattern, FILE_CHOOSER_INTERFACE,
-    MAX_LIST_ITEMS, RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_SUCCESS,
+    checked_name, glob_matches, options_from_entries, path_variant, Choice, ChooserAnswer, ChooserListing,
+    ChooserMethod, ChooserMode, ChooserRequest, ChooserRequestError, FileFilter, FilterPattern,
+    FILE_CHOOSER_INTERFACE, MAX_LIST_ITEMS, RESPONSE_CANCELLED, RESPONSE_OTHER, RESPONSE_SUCCESS,
 };
 pub use file_dialogs::{
     desktops_from, preferred_value, with_preference, without_preference, DisabledFileDialogs,
-    FileDialogError, FileDialogPaths, FileDialogRegistration, PortalRestart, FILE_CHOOSER_KEY,
-    KDE_PORTAL_VARIABLE, PORTAL_SERVICE,
+    FileDialogError, FileDialogPaths, FileDialogRegistration, PortalDir, PortalRestart, SystemdSession,
+    FILE_CHOOSER_KEY, GRAPHICAL_SESSION_TARGET, GTK_PORTAL_VARIABLE, KDE_PORTAL_VARIABLE,
+    PORTAL_DIR_VARIABLE, PORTAL_SERVICE,
 };
 pub use file_manager_bus::{
     BusStatus, FileManagerBus, RegistrationFailed, RequestNotOpened, BUS_NAME, OBJECT_PATH,
@@ -117,18 +144,29 @@ pub use file_manager_bus::{
 pub use file_manager_request::{
     FileManagerMethod, FileManagerRequest, FileManagerRequestError, MAX_REQUEST_LOCATIONS,
 };
+pub use launch_shortcut::{
+    GlobalShortcuts, KdeShortcuts, KeySequence, LaunchShortcut, LaunchShortcutStatus, RestoredShortcut,
+    ShortcutAction, ShortcutError, NEW_WINDOW_ACTION, SHORTCUT_SERVICE, SUPER_E,
+};
 pub use mime_type::MimeType;
 pub use opening::{
     DefaultOpener, Launcher, OpenTarget, PreparedOpen, FOLDER_CONTENT_TYPE, UNKNOWN_CONTENT_TYPE,
 };
+pub use phone_link::{host_sees_path, reachable_phones, send_to_phone, Phone, PhoneError, PhoneService};
 pub use program::spawn_program;
 pub use reveal::{
     DisabledReveal, RevealError, RevealPaths, RevealRegistration, AUTOSTART_FILE, FLATPAK_OPT_IN_FILE,
     MANAGED_MARKER, SERVICE_FILE,
 };
-pub use sandbox::Sandbox;
+pub(crate) use sandbox::host_data_home;
+pub use sandbox::{running_from_appimage, Sandbox};
 pub use terminal::{
-    checked_directory, command_in_terminal, find_terminal, launch_terminal, open_terminal_in_background,
-    prepare_directory, terminal_arguments, DirectoryChecks, ExecutableSearch, LaunchedTerminal,
-    PreparedDirectory, Terminal, TerminalError, TerminalKind, HOLD_SCRIPT, SYSTEM_PATH,
+    checked_directory, command_in_terminal, desktop_entries_of, desktop_terminals, find_command_terminal,
+    find_terminal, launch_terminal, open_terminal_in_background, prepare_directory, session_command_terminal,
+    session_terminal, terminal_arguments, DesktopTerminalConfig, DirectoryChecks, ExecutableSearch,
+    LaunchedTerminal, PreferredTerminal, PreparedDirectory, Terminal, TerminalError, TerminalKind,
+    HOLD_SCRIPT, SYSTEM_PATH,
+};
+pub use wallpaper_portal::{
+    open_picture, set_wallpaper_file, wallpaper_portal_version, WallpaperError, WALLPAPER_INTERFACE,
 };

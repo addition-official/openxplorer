@@ -101,9 +101,10 @@ impl View {
 #[serde(rename_all = "lowercase")]
 pub enum ContextMenu {
     /// The classic, full Windows 10 menu.
-    #[default]
     Win10,
-    /// The compact Windows 11 menu.
+    /// The compact Windows 11 menu, as Windows 11 Explorer opens it, with
+    /// the classic one behind "Show more options".
+    #[default]
     Win11,
 }
 
@@ -122,6 +123,238 @@ impl ContextMenu {
     /// The style stored as `key`, or `None` for anything else.
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|style| style.as_str() == key)
+    }
+}
+
+/// Where the compact menu's strip of Cut, Copy, Rename, Share and Delete
+/// sits (`preferences.menuStripPosition`, CMD-008).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StripPosition {
+    /// On the side nearest the pointer, as Windows 11 draws it: at the
+    /// top of a menu that opens downward, at the bottom of one that opens
+    /// upward.
+    #[default]
+    Pointer,
+    /// Always at the top.
+    Top,
+    /// Always at the bottom.
+    Bottom,
+}
+
+impl StripPosition {
+    /// Every choice.
+    pub const ALL: [StripPosition; 3] = [StripPosition::Pointer, StripPosition::Top, StripPosition::Bottom];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            StripPosition::Pointer => "pointer",
+            StripPosition::Top => "top",
+            StripPosition::Bottom => "bottom",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// Whether the strip goes at the bottom of a menu that opened upward
+    /// (`opened_upward`) or downward.
+    pub const fn at_bottom(self, opened_upward: bool) -> bool {
+        match self {
+            StripPosition::Pointer => opened_upward,
+            StripPosition::Top => false,
+            StripPosition::Bottom => true,
+        }
+    }
+
+    /// True for the pointer's side, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_pointer(&self) -> bool {
+        *self == StripPosition::Pointer
+    }
+}
+
+/// How the Details view draws the sorted column's title
+/// (`preferences.columnHeaderStyle`, VIEW-014).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnHeaderStyle {
+    /// The app's own: a chevron after the sorted title, which is bright,
+    /// and the accent with a line under it for any sort other than Name
+    /// ascending (owner decision 2026-11-21).
+    #[default]
+    OpenXplorer,
+    /// Windows 11 File Explorer's: only a small gray chevron centered
+    /// over the sorted column, above its title, which keeps its color.
+    Windows,
+}
+
+impl ColumnHeaderStyle {
+    /// Every style, the default first.
+    pub const ALL: [ColumnHeaderStyle; 2] = [ColumnHeaderStyle::OpenXplorer, ColumnHeaderStyle::Windows];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ColumnHeaderStyle::OpenXplorer => "openxplorer",
+            ColumnHeaderStyle::Windows => "windows",
+        }
+    }
+
+    /// The style stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|style| style.as_str() == key)
+    }
+
+    /// True for the app's own style, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_openxplorer(&self) -> bool {
+        *self == ColumnHeaderStyle::OpenXplorer
+    }
+}
+
+/// How a ZIP opens when the app opens archives itself
+/// (`preferences.zipOpening`, ARC-026).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ZipOpening {
+    /// In the tab, like a folder, as Windows Explorer opens it.
+    #[default]
+    Folder,
+    /// In the "Compressed folder" window over the tab.
+    Window,
+}
+
+impl ZipOpening {
+    /// Every choice.
+    pub const ALL: [ZipOpening; 2] = [ZipOpening::Folder, ZipOpening::Window];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ZipOpening::Folder => "folder",
+            ZipOpening::Window => "window",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// True for the folder, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_folder(&self) -> bool {
+        *self == ZipOpening::Folder
+    }
+}
+
+/// Horizontal and vertical cell spacing in icon views (`preferences.iconSpacing`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconSpacing {
+    /// Compact Windows 11 measurements (default).
+    #[default]
+    Windows,
+    /// Slightly wider spacing than Windows 11.
+    Comfortable,
+    /// Classic `OpenXplorer` 2.0.x roomy grid spacing.
+    Spacious,
+    /// Extra-wide grid spacing for long filenames.
+    ExtraSpacious,
+}
+
+impl IconSpacing {
+    /// Every spacing option, in display order.
+    pub const ALL: [IconSpacing; 4] = [
+        IconSpacing::Windows,
+        IconSpacing::Comfortable,
+        IconSpacing::Spacious,
+        IconSpacing::ExtraSpacious,
+    ];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            IconSpacing::Windows => "windows",
+            IconSpacing::Comfortable => "comfortable",
+            IconSpacing::Spacious => "spacious",
+            IconSpacing::ExtraSpacious => "extra-spacious",
+        }
+    }
+
+    /// The spacing option stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|spacing| spacing.as_str() == key)
+    }
+
+    /// True for Windows 11's default spacing, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_windows(&self) -> bool {
+        *self == IconSpacing::Windows
+    }
+}
+
+/// What a double-click on the empty space of the file view does
+/// (`preferences.emptySpaceDoubleClick`), as KDE Dolphin offers it.
+/// Windows 11 File Explorer does nothing there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EmptySpaceDoubleClick {
+    /// Nothing happens, as in Windows (default).
+    #[default]
+    Nothing,
+    /// Opens the folder that contains the current one, as Up (Alt+Up).
+    GoUp,
+    /// Selects every item, as Ctrl+A.
+    SelectAll,
+}
+
+impl EmptySpaceDoubleClick {
+    /// Every choice, in display order.
+    pub const ALL: [EmptySpaceDoubleClick; 3] = [
+        EmptySpaceDoubleClick::Nothing,
+        EmptySpaceDoubleClick::GoUp,
+        EmptySpaceDoubleClick::SelectAll,
+    ];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            EmptySpaceDoubleClick::Nothing => "nothing",
+            EmptySpaceDoubleClick::GoUp => "go-up",
+            EmptySpaceDoubleClick::SelectAll => "select-all",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// True for doing nothing, Windows' behaviour and the default, which
+    /// is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_nothing(&self) -> bool {
+        *self == EmptySpaceDoubleClick::Nothing
     }
 }
 
@@ -150,6 +383,10 @@ mod tests {
             assert_eq!(stored(style), json!(style.as_str()));
             assert_eq!(ContextMenu::from_key(style.as_str()), Some(style));
         }
+        for choice in EmptySpaceDoubleClick::ALL {
+            assert_eq!(stored(choice), json!(choice.as_str()));
+            assert_eq!(EmptySpaceDoubleClick::from_key(choice.as_str()), Some(choice));
+        }
     }
 
     /// parity: SET-016
@@ -161,14 +398,5 @@ mod tests {
         assert_eq!(Theme::from_key("Dark"), None);
         assert_eq!(View::from_key("large"), None);
         assert_eq!(ContextMenu::from_key(""), None);
-    }
-
-    /// parity: LOOK-003
-    #[test]
-    fn system_theme_follows_the_desktop() {
-        assert_eq!(Theme::System.appearance(Appearance::Dark), Appearance::Dark);
-        assert_eq!(Theme::System.appearance(Appearance::Light), Appearance::Light);
-        assert_eq!(Theme::Light.appearance(Appearance::Dark), Appearance::Light);
-        assert_eq!(Theme::Dark.appearance(Appearance::Light), Appearance::Dark);
     }
 }

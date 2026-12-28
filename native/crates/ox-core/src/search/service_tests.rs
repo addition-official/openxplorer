@@ -197,3 +197,65 @@ fn too_many_changed_folders_force_a_full_rescan() {
     assert!(state.forced_rescans.contains(&local.root));
     assert_eq!(state.dirty.len(), 1);
 }
+
+/// A watched folder that becomes build output, such as a `venv` that gets
+/// its `pyvenv.cfg` after it was indexed, leaves the cache with what was
+/// stored below it, and is no longer watched.
+///
+/// parity: SRCH-030, SRCH-031
+#[test]
+fn a_folder_that_becomes_a_virtual_environment_leaves_the_cache() {
+    let local = LocalRoot::new();
+    fs::create_dir(local.tree.join("venv")).unwrap();
+    fs::write(local.tree.join("venv/left_pad.py"), "x").unwrap();
+    let service = local.start_service(ServiceLimits::default());
+    local.tick_until(&service, "the first scan is ready", |root| {
+        root.status == RootStatus::Ready
+    });
+    assert_eq!(found_names(&local.index, "left_pad"), ["left_pad.py"]);
+
+    fs::write(local.tree.join("venv/pyvenv.cfg"), "home = /usr/bin").unwrap();
+
+    local.tick_until(&service, "the virtual environment leaves the cache", |root| {
+        found_names(&local.index, "left_pad").is_empty() && root.watch_count == 1
+    });
+    assert!(found_names(&local.index, "venv").is_empty());
+}
+
+/// A cached search finds names by their words; `tag:blue` then shows only
+/// the hits tagged blue, read with each hit since the cache keeps no tags.
+#[test]
+fn a_cached_search_narrows_to_a_colour_tag() {
+    use crate::tags::{self, TagColour};
+
+    let _switch = tags::test_switch();
+    let local = LocalRoot::new();
+    if !tags::keeps_user_attributes(&local.tree) {
+        return;
+    }
+    for name in ["report blue.txt", "report plain.txt"] {
+        fs::write(local.tree.join(name), "x").unwrap();
+    }
+    tags::set_colour(&local.tree.join("report blue.txt"), TagColour::Blue, true).unwrap();
+    let service = local.start_service(super::limits::ServiceLimits::default());
+    service.refresh(&local.root).unwrap();
+    local.tick_until(&service, "the first scan is ready", |root| {
+        root.status == RootStatus::Ready
+    });
+    assert_eq!(
+        found_names(&local.index, "report"),
+        ["report blue.txt", "report plain.txt"]
+    );
+    let before = tags::set_enabled(true);
+    let typed = super::TypedQuery::parse("report tag:blue");
+    assert_eq!(typed.words, "report");
+    let matcher = typed.facets.matcher(&glib::DateTime::now_local().unwrap());
+    let shown: Vec<String> = super::fixtures::search(&local.index, &typed.words)
+        .into_iter()
+        .map(super::SearchHit::into_entry)
+        .filter(|entry| matcher.matches(entry))
+        .map(|entry| entry.name)
+        .collect();
+    tags::set_enabled(before);
+    assert_eq!(shown, ["report blue.txt"]);
+}

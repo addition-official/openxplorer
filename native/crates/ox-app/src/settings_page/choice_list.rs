@@ -77,6 +77,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.obj().build();
+            crate::tooltip_guard::release_tooltip_on_close(&*self.obj());
         }
     }
 
@@ -146,7 +147,13 @@ impl ChoiceList {
     /// A bordered button with the chosen option's label and a chevron,
     /// which opens the list.
     fn new_button(&self) -> gtk::MenuButton {
-        let label = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+        // A choice longer than the row has room for ends in "…" rather
+        // than widening the page; the list shows it whole.
+        let label = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         content.append(&label);
         content.append(&icons::image(Icon::ChevronDown16, CHEVRON_GLYPH));
@@ -160,6 +167,7 @@ impl ChoiceList {
             .valign(gtk::Align::Center)
             .css_classes(["choice-button"])
             .build();
+        crate::accessible_names::describe_menu_button(&button, None);
         self.imp().button.set(Some(&button));
         button
     }
@@ -201,7 +209,18 @@ impl ChoiceList {
             label.set_text(&chosen);
         }
         if let Some(button) = self.imp().button.upgrade() {
-            button.update_property(&[gtk::accessible::Property::Description(&chosen)]);
+            // The toggle inside takes the keyboard, so it says the choice
+            // too. Named after the choice unless a row's title names it,
+            // never after the open list inside the button.
+            let toggle = crate::accessible_names::menu_button_toggle(&button);
+            let named = [Some(button.upcast()), toggle.map(Cast::upcast)];
+            for widget in named.iter().flatten() {
+                let widget: &gtk::Widget = widget;
+                widget.update_property(&[
+                    gtk::accessible::Property::Label(&chosen),
+                    gtk::accessible::Property::Description(&chosen),
+                ]);
+            }
         }
         let selected = self.selected();
         let mut position = 0;
@@ -232,16 +251,21 @@ impl ChoiceList {
     /// When no option is labelled `label`.
     #[cfg(test)]
     pub(crate) fn choose_labelled(&self, label: &str) {
+        assert!(self.try_choose_labelled(label), "the drop-down offers {label:?}");
+    }
+
+    /// Chooses the option labelled `label` as a click on its row does;
+    /// false when no option is labelled so. The snapshot hook's scenes use
+    /// it.
+    pub(crate) fn try_choose_labelled(&self, label: &str) -> bool {
         let options = self.imp().options.borrow().clone();
-        let position = options
-            .iter()
-            .position(|option| option == label)
-            .unwrap_or_else(|| panic!("the drop-down offers {label:?}"));
-        let row = self
-            .list()
-            .row_at_index(i32::try_from(position).expect("a few options"))
-            .expect("every option has a row");
-        row.activate();
+        let Some(position) = options.iter().position(|option| option == label) else {
+            return false;
+        };
+        let row = i32::try_from(position)
+            .ok()
+            .and_then(|position| self.list().row_at_index(position));
+        row.is_some_and(|row| row.activate())
     }
 
     fn focus_chosen_row(&self) {

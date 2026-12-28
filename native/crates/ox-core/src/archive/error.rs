@@ -7,7 +7,7 @@
 //! branches of `dispatch` in `v2.0.0:desktop/winspace.py`.
 
 use crate::location::LocationError;
-use crate::transfer::{Cancellation, TransferError};
+use crate::transfer::{Cancellation, StagedName, TransferError};
 
 use super::zip::ZipFormatError;
 
@@ -22,8 +22,8 @@ pub enum ArchiveError {
     #[error("{}", crate::i18n::gettext("Operation cancelled."))]
     Cancelled,
     /// The archive is damaged or uses a ZIP feature the reader does not
-    /// support.
-    #[error(transparent)]
+    /// support, said in Windows' words.
+    #[error("{}", .0.user_message())]
     Format(#[from] ZipFormatError),
     /// Reading the archive or writing the destination failed, or the write
     /// guard refused a protected location. [`TransferError::NotMounted`]
@@ -43,6 +43,101 @@ pub enum ArchiveError {
     )]
     DamagedArchive,
 
+    /// A 7z archive whose headers or data are damaged or cut short, or a
+    /// file named `.7z` that holds no 7z archive.
+    #[error(
+        "{}",
+        crate::i18n::gettext("This 7z archive is damaged or incomplete. Use an archive manager.")
+    )]
+    DamagedSevenZip,
+
+    /// ARC-016: a 7z archive encrypts its headers, so not even its names
+    /// can be read without the password, which the built-in reader does
+    /// not ask for there; a 7z whose files alone are encrypted is read
+    /// with the password.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This 7z archive is encrypted, which isn't supported. To open it, use a different archive app."
+        )
+    )]
+    SevenZipEncryption,
+
+    /// ARC-016: a 7z archive uses a compression method other than LZMA,
+    /// LZMA2, the filters 7-Zip pairs with them or `BZip2`.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This 7z archive uses a compression method that isn't supported. To open it, use a different archive app."
+        )
+    )]
+    SevenZipMethod,
+
+    /// A 7z archive was replaced or changed between reading its headers
+    /// and decoding its data.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This 7z archive changed while it was read. Nothing was extracted. Open it again."
+        )
+    )]
+    SevenZipChanged,
+
+    /// The compressed stream requests more decoder memory than the
+    /// built-in reader allows, before any dictionary is allocated.
+    #[error(
+        "{}",
+        crate::i18n::gettext("This archive requires too much decoder memory. Use an archive manager.")
+    )]
+    DecoderMemoryLimit,
+
+    /// A RAR archive the program reading it could not read: damaged, cut
+    /// short, encrypted, split into volumes or of a kind it lacks.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This RAR archive is damaged, encrypted or uses a feature that isn't supported. To open it, use a different archive app."
+        )
+    )]
+    DamagedRar,
+
+    /// ARC-016: a RAR member is encrypted, which the reader cannot
+    /// decrypt.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This RAR archive is encrypted, which isn't supported. To open it, use a different archive app."
+        )
+    )]
+    RarEncryption,
+
+    /// Neither program that reads RAR is installed.
+    #[error(
+        "{}",
+        crate::i18n::gettext("Install libarchive-tools (bsdtar) or unar to open RAR archives.")
+    )]
+    RarToolMissing,
+
+    /// Only `unar` is installed, which reads only RAR archives with a
+    /// local path.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "To open RAR archives on a network location, install libarchive-tools (bsdtar), or copy the archive to this computer."
+        )
+    )]
+    RarNotLocal,
+
+    /// An ISO 9660 image whose descriptors or folders are damaged or cut
+    /// short, or a file named `.iso` that holds no ISO 9660 image.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This disc image is damaged or has no ISO 9660 file system. To open it, mount it instead."
+        )
+    )]
+    DamagedIso,
+
     // Reading: v2.0.0:desktop/archives.py and v2.0.0:desktop/native_opening.py.
     /// ARC-005: the central directory is over 32 MiB.
     #[error(
@@ -56,6 +151,15 @@ pub enum ArchiveError {
         crate::i18n::gettext("The archive has more than 100,000 members. Use an archive manager.")
     )]
     TooManyMembers,
+    /// ARC-005: a TAR's member names add up to more than 32 MiB, the size
+    /// of the largest ZIP directory the viewer reads.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "The archive's file names are too long for the built-in viewer. Use an archive manager."
+        )
+    )]
+    TarNamesTooLarge,
     /// ARC-007: the share cannot seek, which reading a ZIP needs.
     #[error(
         "{}",
@@ -64,6 +168,14 @@ pub enum ArchiveError {
         )
     )]
     NotSeekable,
+    /// ARC-023: the destination cannot seek, which writing a 7z needs.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "A 7z archive cannot be written here. Create it in a local folder, then copy it here."
+        )
+    )]
+    SevenZipNotSeekable,
 
     // Browsing and previewing: v2.0.0:desktop/archives.py.
     /// The folder to list is not a safe member path.
@@ -86,12 +198,6 @@ pub enum ArchiveError {
         crate::i18n::gettext("This archive member is missing or duplicated. Use an archive manager.")
     )]
     MissingOrDuplicatedMember,
-    /// The member to open is encrypted.
-    #[error(
-        "{}",
-        crate::i18n::gettext("Encrypted ZIP members require an archive manager.")
-    )]
-    EncryptedMember,
     /// The member to open is a link or special file, has an altered name,
     /// is over 256 MiB or compressed more than 1,000 times.
     #[error(
@@ -126,8 +232,9 @@ pub enum ArchiveError {
         crate::i18n::gettext("The archive's nesting exceeds the 128-level safety limit.")
     )]
     NestingTooDeep,
-    /// ARC-014: a path segment is empty, `.`, `..`, has a colon, ends in a
-    /// space or dot, or is over 255 bytes.
+    /// ARC-014: a path segment is empty, `.`, `..` or over 255 bytes, or it
+    /// has a colon or ends in a space or dot, which the destination may not
+    /// store.
     #[error(
         "{}",
         crate::i18n::gettext(
@@ -135,7 +242,8 @@ pub enum ArchiveError {
         )
     )]
     PathUnsafeForShares,
-    /// ARC-014: a path segment is a Windows device name such as `CON`.
+    /// ARC-014: a path segment is a Windows device name such as `CON`, which
+    /// the destination may not store.
     #[error(
         "{}",
         crate::i18n::gettext(
@@ -146,12 +254,48 @@ pub enum ArchiveError {
     /// ARC-016: a member is a symbolic link, FIFO, device or socket.
     #[error("{}", crate::i18n::gettext("The archive contains a symbolic link or special file. Nothing was extracted. Use an archive manager."))]
     LinkOrSpecialFile,
-    /// ARC-016: a member is encrypted.
+    /// ARC-016: a TAR's symbolic link, named here, is absolute or leads
+    /// out of the folder the archive is extracted into.
     #[error(
         "{}",
-        crate::i18n::gettext("Password-protected ZIPs need an external archive manager in this release.")
+        crate::i18n::format_message(
+            "“{name}” is a link to a place outside the extracted folder. Nothing was extracted.",
+            &[("name", .0)]
+        )
     )]
-    PasswordProtected,
+    UnsafeLink(String),
+    /// ARC-012, ARC-016: a TAR's symbolic link, named here, in an archive
+    /// extracted into a folder that already exists, whose items could
+    /// change where the link leads; links are only extracted into a new
+    /// folder.
+    #[error(
+        "{}",
+        crate::i18n::format_message(
+            "“{name}” is a link, and links are only extracted into a new folder. Nothing was extracted.",
+            &[("name", .0)]
+        )
+    )]
+    LinkIntoExistingFolder(String),
+    /// A member to open or extract is encrypted and no password was
+    /// given: the window asks for it and tries again.
+    #[error(
+        "{}",
+        crate::i18n::gettext("This archive is password protected. Enter its password to open it.")
+    )]
+    PasswordRequired,
+    /// The password given does not decrypt an encrypted member.
+    #[error("{}", crate::i18n::gettext("The password is incorrect. Try again."))]
+    WrongPassword,
+    /// ARC-016: a member is encrypted with the PKWARE strong encryption
+    /// or an AES variant the built-in reader does not know; `WinZip` AES
+    /// itself is decrypted with the password.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This ZIP uses an encryption method that isn't supported. To open it, use a different archive app."
+        )
+    )]
+    UnsupportedEncryption,
     /// ARC-016: a member uses a method other than stored, deflate, bzip2
     /// or LZMA.
     #[error(
@@ -249,11 +393,19 @@ pub enum ArchiveError {
     /// Compress was given nothing it can put in a ZIP.
     #[error("{}", crate::i18n::gettext("Select files or folders to compress."))]
     NothingToCompress,
-    /// ARC-023: the new ZIP would need ZIP64, which the writer does not
-    /// write.
+    /// A password was given for a TAR, a format without encryption.
     #[error(
         "{}",
-        crate::i18n::gettext("ZIP files over 4 GiB or with more than 65,535 items need an archive manager.")
+        crate::i18n::gettext("TAR archives can't be password protected. Choose ZIP or 7z instead.")
+    )]
+    PasswordNotSupported,
+    /// ARC-023: the selection holds more than 1,000,000 items, or a file
+    /// grew past 4 GiB after the compression planned it smaller.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "OpenXplorer cannot compress more than 1,000,000 items or a file that grows while it is compressed. Use an archive manager."
+        )
     )]
     TooLargeToCompress,
     /// ARC-023: two selected items have the same name, which one ZIP folder
@@ -270,8 +422,8 @@ pub enum ArchiveError {
         crate::i18n::gettext("An item with this name already exists. Nothing was replaced.")
     )]
     ArchiveExists,
-    /// ARC-023: a file held more or fewer bytes when it was written into
-    /// a `.tar.xz` than when it was measured.
+    /// ARC-023: a source became a link or special file, or held more or
+    /// fewer bytes when written into a `.tar.xz` than when measured.
     #[error(
         "{}",
         crate::i18n::gettext("An item changed while it was compressed. Nothing was created.")
@@ -299,6 +451,90 @@ pub enum ArchiveError {
         /// Why it could not be removed.
         cleanup: TransferError,
     },
+    /// ARC-023: the compression failed and its staging file could not be
+    /// removed either.
+    #[error(
+        "{}",
+        crate::i18n::format_message(
+            "{cause}\nThe incomplete archive remains at {staging_uri}. Inspect it before removing it. {cleanup}",
+            &[
+                ("cause", &cause.to_string()),
+                ("staging_uri", staging_uri),
+                ("cleanup", &cleanup.to_string()),
+            ]
+        )
+    )]
+    ArchiveLeftBehind {
+        /// Why the compression stopped.
+        cause: Box<ArchiveError>,
+        /// Where the incomplete archive is: under its final name, or its
+        /// staging name on a share or device.
+        staging_uri: String,
+        /// Why it could not be removed.
+        cleanup: TransferError,
+    },
+
+    // Editing an archive in place: new in the native app (ARC-030).
+    /// ARC-030: the archive is not a ZIP, TAR or 7z file on this PC, a
+    /// format the editor writes, or is a link to one.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC. Extract this archive to change its contents."
+        )
+    )]
+    EditNotSupported,
+    /// ARC-030: the archive's file or its folder may not be written.
+    #[error(
+        "{}",
+        crate::i18n::gettext("This archive is read-only, so OpenXplorer cannot change it.")
+    )]
+    ArchiveReadOnly,
+    /// ARC-030: the archive holds encrypted items, which it cannot be
+    /// rewritten without.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive is password-protected, so OpenXplorer cannot change it. Use an archive manager."
+        )
+    )]
+    EditEncrypted,
+    /// ARC-030: the archive holds hard links, special files or items with
+    /// altered names, which a rewritten archive could not keep.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
+        )
+    )]
+    EditWouldLoseItems,
+    /// ARC-030: another program changed, moved or replaced the archive
+    /// while it was being rewritten; the edit was not saved.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "Another program changed the archive while OpenXplorer was updating it. Your change was not saved."
+        )
+    )]
+    ArchiveChangedDuringEdit,
+    /// ARC-030: an item inside the archive already has the name.
+    #[error(
+        "{}",
+        crate::i18n::format_message(
+            "This archive already holds an item named {name}. Nothing was changed.",
+            &[("name", name)]
+        )
+    )]
+    MemberExists {
+        /// The name that is taken.
+        name: String,
+    },
+    /// ARC-030: an item the edit names is no longer in the archive.
+    #[error(
+        "{}",
+        crate::i18n::gettext("An item is no longer in this archive. Refresh the folder and try again.")
+    )]
+    MemberMissing,
 }
 
 impl ArchiveError {
@@ -321,6 +557,15 @@ impl ArchiveError {
             ArchiveError::Cancelled
         } else {
             self
+        }
+    }
+
+    /// This error naming the new folder or archive rather than the
+    /// private staging `name` it was built under.
+    pub(crate) fn naming(self, name: &StagedName) -> Self {
+        match self {
+            ArchiveError::Backend(error) => ArchiveError::Backend(name.apply(error)),
+            other => other,
         }
     }
 }

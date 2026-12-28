@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Rubber-band selection: dragging from blank space draws a rectangle that
-//! selects the items it touches while it moves (SEL-012).
+//! Rubber-band selection: dragging from blank space, or from the empty part
+//! of an unselected details row, draws a rectangle that selects the items
+//! it touches while it moves (SEL-012). A click on that empty part, with
+//! no drag, still selects the row, as Windows 11's full-row select does.
 //!
 //! Ports Dolphin's `KItemListRubberBand` and `KItemListController`'s band
 //! handling: a plain band selects exactly the items it touches, Shift adds
 //! them to the selection the band started from, and Ctrl toggles them. The
 //! view scrolls when the pointer nears its edge, and in the details view the
-//! band takes whole rows. GTK 4.14's own band applies only when it ends and
+//! band takes a row once it touches any of its columns, as Windows 11's
+//! full-row select does, but not from the empty space past the last
+//! column. GTK 4.14's own band applies only when it ends and
 //! adds with Ctrl, so the window draws its own: [`banded_selection`] is the
 //! rule, the drag gesture feeds it, and the folder pane draws the rectangle.
 
@@ -31,6 +35,10 @@ const SCROLL_STEP: f64 = 14.0;
 
 /// How often the view scrolls while the pointer is at its edge.
 const SCROLL_TICK: Duration = Duration::from_millis(30);
+
+/// The name of the view's controller that ends a band whose release was
+/// lost.
+pub(super) const RELEASE_WATCH: &str = "rubber-band-release-watch";
 
 /// What a band does with the selection it starts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +137,29 @@ impl BrowserWindow {
                     drag.set_state(gtk::EventSequenceState::Denied);
                     return;
                 }
+                // On the empty part of a row the band leaves the press to
+                // the row until it moves: a click there selects the row on
+                // release, as Windows' full-row select does. Once the
+                // pointer moves BAND_THRESHOLD, less than GTK's drag
+                // threshold, the band claims the press below, so the row
+                // neither selects nor drags its item.
+                // Beside an item's box in the icon sizes, Tiles and Content,
+                // a mouse or pen press is the band's at once: left to GTK's
+                // slot round the box, it would focus and select the item and
+                // open it on a double-click, where Windows 11 has empty space.
+                // A finger there draws no band, as before the room was blank
+                // space: the band would take the swipe at 4 pixels, before
+                // the scroller's own threshold, and a swipe must scroll.
+                if window.folder_pane().owners().is_beside_item_box(&view, x, y) {
+                    let touch = drag
+                        .current_event_device()
+                        .is_some_and(|device| device.source() == gdk::InputSource::Touchscreen);
+                    if touch {
+                        drag.set_state(gtk::EventSequenceState::Denied);
+                        return;
+                    }
+                    drag.set_state(gtk::EventSequenceState::Claimed);
+                }
                 let mode = BandMode::from_modifiers(drag.current_event_state());
                 window.begin_band(&view, (x, y), mode);
             }
@@ -144,6 +175,8 @@ impl BrowserWindow {
                 if let Some(band) = window.imp().rubber_band.borrow_mut().as_mut() {
                     band.mode = BandMode::from_modifiers(drag.current_event_state());
                 }
+                let drawn = &window.imp().bands_drawn;
+                drawn.set(drawn.get().wrapping_add(1));
                 drag.set_state(gtk::EventSequenceState::Claimed);
                 window.move_band((x + dx, y + dy));
             }
@@ -158,6 +191,27 @@ impl BrowserWindow {
             self,
             move |_, _| window.end_band()
         ));
+        // A release the drag never hears of, as some remote and nested
+        // sessions lose, must not leave the band drawn over the view: the
+        // pointer moving with no button held ends it. The drag forgets its
+        // press too, so the next press starts afresh.
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_name(Some(RELEASE_WATCH));
+        motion.connect_motion(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            drag,
+            move |motion, _, _| window.end_band_released(motion, &drag)
+        ));
+        motion.connect_leave(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            drag,
+            move |motion| window.end_band_released(motion, &drag)
+        ));
+        view.add_controller(motion);
         view.connect_unmap(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -212,7 +266,7 @@ impl BrowserWindow {
     }
 
     /// Whether a band is drawn now.
-    fn band_is_shown(&self) -> bool {
+    pub(super) fn band_is_shown(&self) -> bool {
         self.imp()
             .rubber_band
             .borrow()
@@ -237,9 +291,12 @@ impl BrowserWindow {
         let pane = band.pane.clone();
         let (dx, dy) = scroll_offsets(&band.view);
         let start = (band.start.0 - dx, band.start.1 - dy);
-        let mut rect = rect_between(start, band.pointer);
+        // Drawn where the pointer drags it, in every view, as Explorer
+        // draws its band; in the details view a row is as wide as its
+        // columns, so the band takes it from any column but not from the
+        // empty space past the last one.
+        let rect = rect_between(start, band.pointer);
         let content_rect = rect_between(band.start, (band.pointer.0 + dx, band.pointer.1 + dy));
-        let full_rows = band.view.is::<gtk::ColumnView>();
         for (position, row) in pane.owners().shown_items(&band.view) {
             let Some(mut bounds) = row.compute_bounds(&band.view) else {
                 continue;
@@ -248,12 +305,7 @@ impl BrowserWindow {
             bounds.offset(dx as f32, dy as f32);
             band.bounds.insert(position, bounds);
         }
-        let touched = touched_positions(&band.bounds, &content_rect, full_rows);
-        if full_rows {
-            #[expect(clippy::cast_precision_loss, reason = "a widget's pixel width")]
-            let width = band.view.width() as f32;
-            rect = graphene::Rect::new(0.0, rect.y(), width, rect.height());
-        }
+        let touched = touched_positions(&band.bounds, &content_rect);
         let selected = banded_selection(&band.initial, &touched, band.mode);
         let positions: Vec<u32> = selected.into_iter().collect();
         let shown = band.view.clone();
@@ -325,6 +377,19 @@ impl BrowserWindow {
         glib::ControlFlow::Continue
     }
 
+    /// Ends the band and resets `drag` when `motion`'s event, a move over
+    /// the view or the pointer leaving it, comes with no button held: the
+    /// release was lost.
+    fn end_band_released(&self, motion: &gtk::EventControllerMotion, drag: &gtk::GestureDrag) {
+        let released = !motion
+            .current_event_state()
+            .contains(gdk::ModifierType::BUTTON1_MASK);
+        if released && self.imp().rubber_band.borrow().is_some() {
+            self.end_band();
+            drag.reset();
+        }
+    }
+
     /// Ends the band: the selection stays as it was drawn.
     pub(super) fn end_band(&self) {
         let Some(mut band) = self.imp().rubber_band.take() else {
@@ -359,23 +424,31 @@ fn edge_step(band: &Band) -> (f64, f64) {
 pub(super) type BandState = RefCell<Option<Band>>;
 
 /// Hit-tests in content coordinates, including cached bounds of rows that
-/// have scrolled outside GTK's realized viewport.
-fn touched_positions(
-    bounds: &BTreeMap<u32, graphene::Rect>,
-    rect: &graphene::Rect,
-    full_rows: bool,
-) -> BTreeSet<u32> {
+/// have scrolled outside GTK's realized viewport. An item is touched when
+/// the band overlaps it on both axes; a band dragged straight down or
+/// across, with no width or height, touches what its line crosses.
+fn touched_positions(bounds: &BTreeMap<u32, graphene::Rect>, rect: &graphene::Rect) -> BTreeSet<u32> {
     bounds
         .iter()
         .filter_map(|(position, bounds)| {
-            let inside = if full_rows {
-                bounds.y() < rect.y() + rect.height() && rect.y() < bounds.y() + bounds.height()
-            } else {
-                bounds.intersection(rect).is_some()
-            };
-            inside.then_some(*position)
+            let across = overlaps(rect.x(), rect.width(), bounds.x(), bounds.width());
+            let down = overlaps(rect.y(), rect.height(), bounds.y(), bounds.height());
+            (across && down).then_some(*position)
         })
         .collect()
+}
+
+/// Whether the band's span from `start` over `length` overlaps an item's
+/// span from `item_start` over `item_length`. A band with no length on an
+/// axis is a line, which overlaps an item it lies within.
+fn overlaps(start: f32, length: f32, item_start: f32, item_length: f32) -> bool {
+    let end = start + length;
+    let item_end = item_start + item_length;
+    if length <= 0.0 {
+        item_start <= start && start < item_end
+    } else {
+        start < item_end && item_start < end
+    }
 }
 
 #[cfg(test)]
@@ -418,11 +491,18 @@ mod tests {
         ]);
         let wide = graphene::Rect::new(0.0, 0.0, 80.0, 250.0);
         let short = graphene::Rect::new(0.0, 0.0, 80.0, 150.0);
-        assert_eq!(touched_positions(&bounds, &wide, false), set(&[1, 2]));
+        assert_eq!(touched_positions(&bounds, &wide), set(&[1, 2]));
         assert_eq!(
-            touched_positions(&bounds, &short, false),
+            touched_positions(&bounds, &short),
             set(&[1]),
             "scrolled-away rows leave a shrinking band"
         );
+        let past_the_columns = graphene::Rect::new(160.0, 0.0, 80.0, 250.0);
+        assert!(
+            touched_positions(&bounds, &past_the_columns).is_empty(),
+            "a band beside the rows touches none of them"
+        );
+        let straight_down = graphene::Rect::new(40.0, 0.0, 0.0, 150.0);
+        assert_eq!(touched_positions(&bounds, &straight_down), set(&[1]));
     }
 }

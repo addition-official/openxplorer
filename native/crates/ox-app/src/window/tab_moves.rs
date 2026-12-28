@@ -7,9 +7,10 @@
 //! `applyPendingTabRestore` of `v2.0.0:desktop/ui/app.js`, and the handoff of
 //! `v2.0.0:desktop/tab_transfers.py`. Every window lives in this process, so a
 //! tab moves as a [`MovedTab`], the state `prepareTabTransfer` sent: its
-//! history, selection, scroll position, view, sort and Settings page. The
-//! destination restores the history, view and sort at once, and the
-//! selection and scroll position once its folder is listed. The drag
+//! history, selection, scroll position, view, sort and Settings page, and
+//! a location it was still going to. The destination restores the
+//! history, view and sort at once, goes on to that location, and restores
+//! the selection and scroll position once its folder is listed. The drag
 //! gesture that moves tabs is in [`drag`].
 //!
 //! Safety rule "the original is kept until the destination has the tab"
@@ -28,13 +29,11 @@ use gtk::{gio, glib};
 use crate::folder_view::sorting::SortOrder;
 use crate::history::{History, HistoryViews};
 use crate::icons::Icon;
-use crate::locations::Page;
-use crate::settings_page::SettingsView;
 
 use super::actions::tab_action;
 use super::folder_pane::FolderView;
 use super::menu_popover::{MenuEntry, MenuItem};
-use super::session::TabId;
+use super::session::{PaneSide, Tab, TabId};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -61,14 +60,6 @@ pub(super) enum TabMoveRefusal {
     /// The tab closed, or the destination is the window it is in.
     #[error("{}", ox_core::i18n::gettext("Choose a different, ready OpenXplorer window."))]
     NoDestination,
-    /// The drag ended without a place that takes the tab.
-    #[error(
-        "{}",
-        ox_core::i18n::gettext(
-            "Tab move cancelled. To detach, release below the tab strip or use Move tab to new window."
-        )
-    )]
-    Cancelled,
 }
 
 /// What a tab takes along when it moves to another window
@@ -89,8 +80,52 @@ pub(super) struct MovedTab {
     view: FolderView,
     /// The details' sort order, also the window's.
     sort: SortOrder,
-    /// The page Settings shows, for the Settings tab.
-    settings_view: Option<SettingsView>,
+    /// Whether the tab was opened for Settings (Ctrl+, or the gear) and
+    /// has shown nothing else since: a saved session leaves such a tab
+    /// out, in the window it moves to as well.
+    opened_for_settings: bool,
+    /// A location the tab was still going to, looked up or mounted,
+    /// which the destination goes on to (VIEW-068).
+    opening: Option<String>,
+    /// The side of the window the pane above shows on: the right one when
+    /// it is the active pane of a split tab on the right.
+    side: PaneSide,
+    /// The other pane of a split tab, which moves along (VIEW-059).
+    beside: Option<MovedPane>,
+}
+
+/// The pane beside the active one of a split tab that moves, with what it
+/// takes along of its own.
+#[derive(Debug, Clone)]
+struct MovedPane {
+    /// Where it has been and where it is.
+    history: History,
+    /// The view it left in each place of its history (NAV-008).
+    left_views: HistoryViews,
+    /// The selected items' URIs.
+    selected: Vec<String>,
+    /// The vertical scroll position.
+    scroll: f64,
+}
+
+impl MovedPane {
+    /// What the pane `pane` takes along.
+    fn of(pane: &Tab) -> Self {
+        Self {
+            history: pane.history.clone(),
+            left_views: pane.left_views.clone(),
+            selected: pane.selected.clone(),
+            scroll: pane.scroll_after_listing.unwrap_or(pane.scroll),
+        }
+    }
+}
+
+/// Gives the pane `tab`, just added, what the moved pane `moved` took
+/// along; the selection and scroll position come back once it is listed.
+fn receive_pane(tab: &mut Tab, moved: MovedPane) {
+    tab.selected = moved.selected;
+    tab.left_views = moved.left_views;
+    tab.scroll_after_listing = Some(moved.scroll);
 }
 
 /// The menu that moves tab `id` into one of `windows`, which lists each
@@ -145,49 +180,56 @@ impl OtherWindow {
 impl BrowserWindow {
     /// True while the window writes files or shows a dialog: its tabs
     /// stay, and it takes no tab (TAB-031, TAB-037).
-    fn is_busy_for_tab_moves(&self) -> bool {
-        self.is_writing_files() || self.shows_dialog()
-    }
-
-    /// True when tab `id` must stay here: the window is busy, or the tab
-    /// has Properties, open or withdrawn (`tabCanMove`, PROP-008).
-    pub(super) fn keeps_tab(&self, id: TabId) -> bool {
-        self.is_busy_for_tab_moves() || self.has_properties(id)
-    }
-
-    /// True while a dialog of this window is open.
-    pub(super) fn shows_dialog(&self) -> bool {
-        let this = self.upcast_ref::<gtk::Window>();
-        let toplevels = gtk::Window::list_toplevels();
-        toplevels
-            .iter()
-            .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
-            .any(|window| window.is_visible() && window.transient_for().as_ref() == Some(this))
+    pub(super) fn is_busy_for_tab_moves(&self) -> bool {
+        // A file dialog keeps its one tab: a second one would make closing
+        // it ask about tabs, behind the caller's back (INT-032).
+        self.is_writing_files() || self.has_open_dialog() || self.is_picking()
     }
 
     /// What tab `id` takes along when it moves, with the selection and
-    /// scroll position of the tab in front as they are now.
+    /// scroll position of the tab in front as they are now. A tab whose
+    /// listing has yet to put its view back, as one that just moved here,
+    /// takes the view it waits for: the view here does not show it yet.
     fn moved_tab(&self, id: TabId) -> Option<MovedTab> {
-        if self.imp().session.borrow().is_active(id) {
+        let shows_its_view = {
+            let session = self.imp().session.borrow();
+            session.is_active(id)
+                && session
+                    .tab(id)
+                    .is_some_and(|tab| tab.scroll_after_listing.is_none())
+        };
+        if shows_its_view {
             self.save_tab_view();
+            self.save_beside_view();
         }
+        // A carried tab out of its strip: the pane in front shows the tab
+        // beside it.
+        let (view, sort) = self.carried_tab_style(id).unwrap_or_else(|| {
+            (
+                self.folder_pane().view(),
+                self.folder_pane().details().sort_order(),
+            )
+        });
         let session = self.imp().session.borrow();
         let tab = session.tab(id)?;
-        let is_settings = Page::from_uri(tab.uri()) == Some(Page::Settings);
         Some(MovedTab {
             history: tab.history.clone(),
             left_views: tab.left_views.clone(),
             selected: tab.selected.clone(),
-            scroll: tab.scroll,
-            view: self.folder_pane().view(),
-            sort: self.folder_pane().details().sort_order(),
-            settings_view: is_settings.then(|| self.settings_page().view()),
+            scroll: tab.scroll_after_listing.unwrap_or(tab.scroll),
+            view,
+            sort,
+            opened_for_settings: tab.opened_for_settings,
+            opening: tab.opening.as_ref().map(|opening| opening.target().to_owned()),
+            side: tab.side,
+            beside: tab.beside().map(MovedPane::of),
         })
     }
 
     /// Adds `tab`, moved from another window, before tab `before` or at
-    /// the end, and shows it (`receiveTransferredTab`). A Settings tab
-    /// shows this window's Settings at its page instead of a second one.
+    /// the end, and shows it (`receiveTransferredTab`). A tab at Settings
+    /// moves like any other, with the pages and folders it visited, so
+    /// Back and Forward go on where they were.
     ///
     /// # Errors
     ///
@@ -197,23 +239,73 @@ impl BrowserWindow {
         if self.is_busy_for_tab_moves() {
             return Err(TabMoveRefusal::DestinationBusy);
         }
-        if let Some(view) = tab.settings_view {
-            self.open_settings(Some(view));
-            return Ok(());
-        }
         self.save_tab_view();
         let uri = tab.history.current().to_owned();
-        let id = self.imp().session.borrow_mut().insert_moved(tab.history, before);
-        if let Some(received) = self.imp().session.borrow_mut().tab_mut(id) {
-            received.selected = tab.selected;
-            received.left_views = tab.left_views;
-            received.scroll_after_listing = Some(tab.scroll);
+        let active = MovedPane {
+            history: tab.history,
+            left_views: tab.left_views,
+            selected: tab.selected,
+            scroll: tab.scroll,
+        };
+        let id = self.insert_moved_panes(active, tab.side, tab.beside, before);
+        if let Some(moved) = self.imp().session.borrow_mut().tab_mut(id) {
+            moved.opened_for_settings = tab.opened_for_settings;
         }
         self.context().remember_network(&uri);
         self.show_view(tab.view);
         self.folder_pane().details().sort_by(tab.sort);
         self.show_tab(id);
+        // The pane beside shows in the view and order of the active one,
+        // as when the tab was split here.
+        if self.imp().session.borrow().active().is_some_and(Tab::is_split) {
+            self.copy_pane_view(self.active_side(), self.active_side().other());
+            self.show_beside_pane();
+        }
+        if let Some(target) = tab.opening {
+            self.resume_opening(id, &target);
+        }
         Ok(())
+    }
+
+    /// Adds the panes of a moved tab before tab `before` or at the end:
+    /// `active` on `side`, and the pane `beside` it on the other side when
+    /// the tab is split, as it was in its window. The id of the active
+    /// pane, which is in front.
+    fn insert_moved_panes(
+        &self,
+        active: MovedPane,
+        side: PaneSide,
+        beside: Option<MovedPane>,
+        before: Option<TabId>,
+    ) -> TabId {
+        let mut session = self.imp().session.borrow_mut();
+        let Some(beside) = beside else {
+            let id = session.insert_moved(active.history.clone(), before);
+            if let Some(tab) = session.tab_mut(id) {
+                receive_pane(tab, active);
+            }
+            return id;
+        };
+        // A split opens its new pane on the right, in front: the left pane
+        // comes first, and the left one is made active again after.
+        let (left, right) = match side {
+            PaneSide::Start => (active, beside),
+            PaneSide::End => (beside, active),
+        };
+        let left_id = session.insert_moved(left.history.clone(), before);
+        if let Some(tab) = session.tab_mut(left_id) {
+            receive_pane(tab, left);
+        }
+        if let Some(right_id) = session.split_active(right.history.current()) {
+            if let Some(tab) = session.tab_mut(right_id) {
+                tab.history = right.history.clone();
+                receive_pane(tab, right);
+            }
+            if side == PaneSide::Start {
+                session.activate_beside();
+            }
+        }
+        session.active_id().unwrap_or(left_id)
     }
 
     /// Hands tab `id` to `destination`, before its tab `before` or at the
@@ -232,7 +324,7 @@ impl BrowserWindow {
         if destination == self {
             return Err(TabMoveRefusal::NoDestination);
         }
-        if self.keeps_tab(id) {
+        if self.is_busy_for_tab_moves() {
             return Err(TabMoveRefusal::SourceBusy);
         }
         let tab = self.moved_tab(id).ok_or(TabMoveRefusal::NoDestination)?;
@@ -247,7 +339,7 @@ impl BrowserWindow {
     ///
     /// Why the tab stays: this window is busy, or the tab closed.
     fn detach_tab(&self, id: TabId) -> Result<BrowserWindow, TabMoveRefusal> {
-        if self.keeps_tab(id) {
+        if self.is_busy_for_tab_moves() {
             return Err(TabMoveRefusal::SourceBusy);
         }
         let tab = self.moved_tab(id).ok_or(TabMoveRefusal::NoDestination)?;
@@ -266,7 +358,7 @@ impl BrowserWindow {
         match self.detach_tab(id) {
             Ok(window) => {
                 window.present_as_new_window();
-                self.release_moved_tab(id);
+                self.release_moved_tab(id, Some(&window));
             }
             Err(refusal) => self.show_message(&refusal.to_string()),
         }
@@ -284,7 +376,7 @@ impl BrowserWindow {
             return;
         };
         match self.hand_over_tab(id, &destination, None) {
-            Ok(()) => self.release_moved_tab(id),
+            Ok(()) => self.release_moved_tab(id, Some(&destination)),
             Err(refusal) => self.show_message(&refusal.to_string()),
         }
     }
@@ -298,7 +390,7 @@ impl BrowserWindow {
     /// "Move tab to window…": lists the other windows under tab `id`
     /// (`moveTabMenu`), or says why the tab cannot move.
     pub(super) fn show_move_tab_menu(&self, id: TabId) {
-        if self.keeps_tab(id) {
+        if self.is_busy_for_tab_moves() {
             self.show_message(&TabMoveRefusal::SourceBusy.to_string());
             return;
         }
@@ -312,7 +404,7 @@ impl BrowserWindow {
         windows
             .into_iter()
             .filter_map(|window| window.downcast::<BrowserWindow>().ok())
-            .filter(|window| window != self)
+            .filter(|window| window != self && !window.is_picking())
             .map(|window| OtherWindow {
                 id: window.id(),
                 title: window.title().map_or_else(
@@ -324,6 +416,12 @@ impl BrowserWindow {
             .collect()
     }
 
+    /// The ids of the windows "Move tab to window" offers, for tests.
+    #[cfg(test)]
+    pub(super) fn tab_move_window_ids(&self) -> Vec<u32> {
+        self.other_windows().iter().map(|window| window.id).collect()
+    }
+
     /// Adds the tab-moving actions: the tab menu's two items and the
     /// window list's items.
     pub(super) fn install_tab_move_actions(&self) {
@@ -333,15 +431,24 @@ impl BrowserWindow {
                 let Some((tab, window_id)) = target.and_then(glib::Variant::get::<(u64, u32)>) else {
                     return;
                 };
-                window.move_tab_into_window(TabId::from_raw(tab), window_id);
+                let tab = TabId::from_raw(tab);
+                if !window.refuse_while_moving(tab) {
+                    window.move_tab_into_window(tab, window_id);
+                }
             })
             .build();
+        // A tab that is being dragged stays where it is (TAB-003).
         self.add_action_entries([
-            tab_action(
-                WindowAction::MoveTabToNewWindow,
-                BrowserWindow::move_tab_to_new_window,
-            ),
-            tab_action(WindowAction::MoveTabToWindow, BrowserWindow::show_move_tab_menu),
+            tab_action(WindowAction::MoveTabToNewWindow, |window, tab| {
+                if !window.refuse_while_moving(tab) {
+                    window.move_tab_to_new_window(tab);
+                }
+            }),
+            tab_action(WindowAction::MoveTabToWindow, |window, tab| {
+                if !window.refuse_while_moving(tab) {
+                    window.show_move_tab_menu(tab);
+                }
+            }),
             into_window,
         ]);
     }
@@ -432,6 +539,10 @@ mod tests {
             .expect("a window has a tab")
     }
 
+    fn run_tab_action_without_target(window: &BrowserWindow, action: WindowAction) {
+        WidgetExt::activate_action(window, &action.detailed_name(), None).expect("the window has the action");
+    }
+
     fn run_tab_action(window: &BrowserWindow, action: WindowAction, target: &glib::Variant) {
         WidgetExt::activate_action(window, &action.detailed_name(), Some(target))
             .expect("the window has the action");
@@ -460,7 +571,7 @@ mod tests {
     #[gtk::test]
     fn a_tab_moved_to_a_new_window_keeps_its_folder_history_selection_and_scroll() {
         let first = Fixture::standard();
-        let many = Fixture::with_files(200);
+        let many = Fixture::with_files(80);
         let test = window_with_a_travelled_tab(&first, &many);
         let moved = active_tab(&test.window);
 
@@ -499,6 +610,132 @@ mod tests {
             "the original went once the new window had it"
         );
         assert!(!tab_ids(&test.window).contains(&moved));
+    }
+
+    /// A tab at Settings moves like any other: Settings opened from a
+    /// folder, then Appearance, moved to a new window, still goes Back to
+    /// General and to the folder.
+    ///
+    /// parity: TAB-029, TAB-038, SET-001
+    #[gtk::test]
+    fn a_settings_tab_moved_to_a_new_window_keeps_its_history() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        run_tab_action_without_target(&test.window, WindowAction::Settings);
+        test.window
+            .navigate("ox:settings/appearance")
+            .expect("Appearance");
+        let moved = active_tab(&test.window);
+
+        run_tab_action(
+            &test.window,
+            WindowAction::MoveTabToNewWindow,
+            &moved.to_variant(),
+        );
+        let opened = OpenedWindows::only(&[&test.window]);
+        let window = opened.window();
+
+        assert!(window.shows_settings());
+        assert_eq!(window.current_uri().as_deref(), Some("ox:settings/appearance"));
+        let history = window
+            .imp()
+            .session
+            .borrow()
+            .active()
+            .map(|tab| tab.history.clone());
+        let mut expected = crate::history::History::new(&fixture.uri());
+        expected.push("ox:settings/general");
+        expected.push("ox:settings/appearance");
+        assert_eq!(history, Some(expected));
+        let back = window.lookup_action(WindowAction::Back.name());
+        assert!(
+            back.is_some_and(|back| back.is_enabled()),
+            "Back leads to General"
+        );
+        assert!(!tab_ids(&test.window).contains(&moved));
+        // The tab was opened for Settings, so a saved session leaves it
+        // out here as it did where it came from.
+        let kept = window
+            .imp()
+            .session
+            .borrow()
+            .active()
+            .map(|tab| tab.opened_for_settings);
+        assert_eq!(kept, Some(true));
+    }
+
+    /// A window made for a moved Settings tab shows Settings as any
+    /// window does: no status bar and no command bar, which are about
+    /// files, and the column of categories. The tab arrives before the
+    /// window is on screen, so what shows is decided by the tab's
+    /// location and not by what is drawn yet: it is right from the start,
+    /// and stays right once the window is presented.
+    ///
+    /// parity: TAB-029, SET-001
+    #[gtk::test]
+    fn a_window_made_for_a_moved_settings_tab_has_no_file_bars() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        run_tab_action_without_target(&test.window, WindowAction::Settings);
+        let moved = active_tab(&test.window);
+        assert!(!test.window.status_bar().get_visible());
+
+        let window = test.window.detach_tab(moved).expect("a new window");
+        let shows = |when: &str| {
+            assert!(window.shows_settings(), "Settings, {when}");
+            assert!(!window.status_bar().get_visible(), "no status bar, {when}");
+            assert!(!window.command_bar().get_visible(), "no command bar, {when}");
+            assert!(window.shows_settings_column(), "the categories, {when}");
+        };
+        shows("before the window is on screen");
+
+        window.present_as_new_window();
+        let _opened = OpenedWindows::only(&[&test.window]);
+        test.window.release_moved_tab(moved, Some(&window));
+        settle();
+        shows("once it is presented");
+        assert!(
+            test.window.status_bar().get_visible(),
+            "the folder has its status bar"
+        );
+    }
+
+    /// A tab moved on again before its new window listed it, as a tab moved
+    /// to a new window and straight on to another before that window drew
+    /// its folder, keeps its selection and scroll position: its window has
+    /// not shown them yet, so they come from the tab, not from its view.
+    ///
+    /// parity: TAB-039
+    #[gtk::test]
+    fn a_tab_moved_on_before_its_window_listed_it_keeps_its_selection_and_scroll() {
+        let first = Fixture::standard();
+        let many = Fixture::with_files(80);
+        let test = window_with_a_travelled_tab(&first, &many);
+        let moved = active_tab(&test.window);
+        let other = test.open_beside(&first.uri());
+
+        // A new window has the tab, shown, its folder not listed yet.
+        let window = test.window.detach_tab(moved).expect("a new window");
+        window.present_as_new_window();
+        let tab = active_tab(&window);
+        window
+            .hand_over_tab(tab, &other.window, None)
+            .expect("the other window takes the tab");
+        let _opened = OpenedWindows::only(&[&test.window, &other.window]);
+        window.release_moved_tab(tab, Some(&other.window));
+        test.window.release_moved_tab(moved, Some(&window));
+
+        wait_until("the moved tab to be listed", || other.window.is_listed());
+        wait_until("the selection", || {
+            other.window.folder_model().selected_items().len() == 1
+        });
+        assert_eq!(
+            other.window.folder_model().selected_items()[0].entry().name,
+            "file 0042.txt"
+        );
+        wait_until("the scroll position", || {
+            other.window.folder_pane().scroll_position() > 599.0
+        });
     }
 
     /// parity: TAB-029
@@ -547,7 +784,7 @@ mod tests {
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
         let other = test.open_beside(&fixture.uri_of("Documents"));
-        let title = "Documents — OpenXplorer";
+        let title = "Documents - OpenXplorer";
         wait_until("the other window's title", || {
             other.window.title().is_some_and(|shown| shown == title)
         });

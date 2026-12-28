@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The window's network and device commands: Map network location, Keep
-//! in Network, Remove saved location, Open in new window, Discover
-//! servers, Sign out, Disconnect, Eject and Safely remove.
+//! The window's network and device commands: Map network drive, Keep
+//! in Network, Remove saved location, Open in new window, Sign out,
+//! Disconnect, Eject and Safely remove. Network discovers computers when
+//! it is listed ([`super::loading`]).
 //!
-//! Ports `connectDialog`, `removeBookmark`, the Keep in Network item of
-//! `networkLocationMenu` and `discoverNetwork` in `v2.0.0:desktop/ui/app.js`, and
+//! Ports `connectDialog`, `removeBookmark` and the Keep in Network item of
+//! `networkLocationMenu` in `v2.0.0:desktop/ui/app.js`, and
 //! `connect` and `after_connect` in `v2.0.0:desktop/winspace.py`. Sign out is in
 //! [`super::network_sign_out`], the device commands in
 //! [`super::mounting`].
@@ -15,7 +16,9 @@ use ox_core::network::{connect_share, ConnectedShare};
 use ox_core::settings::{BookmarkAction, BookmarkKind, BookmarkRequest, SettingsError};
 
 use crate::devices::Removal;
-use crate::dialogs::{map_network_dialog, MapRequest, ShareKeeping};
+use crate::dialogs::{
+    drive_letter, map_network_dialog_with, network_location_dialog, MapRequest, ShareKeeping,
+};
 use crate::network::user_recent_servers;
 use crate::places::network_row;
 use crate::settings_store::Change;
@@ -25,8 +28,8 @@ use super::actions::{plain_action, text_action};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
-/// Connect's label while Map network location connects.
-const CONNECTING: &str = "Connecting…";
+/// Finish's label while Map network drive connects.
+const CONNECTING: &str = crate::i18n::message_id("Connecting…");
 
 /// A settings change that adds or removes the share `uri` under Network.
 fn share_change(action: BookmarkAction, uri: String, label: String) -> Change {
@@ -34,6 +37,16 @@ fn share_change(action: BookmarkAction, uri: String, label: String) -> Change {
         let request = BookmarkRequest::new(uri, label);
         settings.bookmark(action, BookmarkKind::Share, &request)
     })
+}
+
+/// Which connect dialog opens: Map network drive or Add a network
+/// location.
+#[derive(Debug, Clone, Copy)]
+enum ConnectDialog {
+    /// Windows 11's Map network drive.
+    MapNetworkDrive,
+    /// The Type list, starting at a web address.
+    AddNetworkLocation,
 }
 
 /// Adds a mapped folder to the recent servers GTK's Other Locations and
@@ -63,8 +76,10 @@ impl BrowserWindow {
                 WindowAction::MapNetworkLocation,
                 BrowserWindow::open_map_network_dialog,
             ),
-            plain_action(WindowAction::DiscoverServers, BrowserWindow::discover_servers),
-            plain_action(WindowAction::StopDiscovery, BrowserWindow::stop_discovery),
+            plain_action(
+                WindowAction::AddNetworkLocation,
+                BrowserWindow::open_network_location_dialog,
+            ),
             text_action(WindowAction::KeepInNetwork, BrowserWindow::keep_in_network),
             text_action(
                 WindowAction::RemoveSavedLocation,
@@ -84,16 +99,35 @@ impl BrowserWindow {
         ]);
     }
 
-    /// Map network location: asks for a share, then connects it.
+    /// Map network drive: asks for a share, then connects it.
     fn open_map_network_dialog(&self) {
-        let dialog = map_network_dialog(
+        self.open_connect_dialog(ConnectDialog::MapNetworkDrive);
+    }
+
+    /// "Add a network location": the same dialog at a web address.
+    fn open_network_location_dialog(&self) {
+        self.open_connect_dialog(ConnectDialog::AddNetworkLocation);
+    }
+
+    /// Opens the connect dialog `kind` names, connecting what it asks for.
+    fn open_connect_dialog(&self, kind: ConnectDialog) {
+        let on_connect = glib::clone!(
+            #[weak(rename_to = window)]
             self,
-            glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |dialog, request| window.connect_mapped_share(dialog, request)
-            ),
+            move |dialog: &Dialog, request: MapRequest| window.connect_mapped_share(dialog, request)
         );
+        let dialog = match kind {
+            ConnectDialog::MapNetworkDrive => {
+                let network = self.network_locations();
+                let taken: Vec<&str> = network
+                    .iter()
+                    .filter_map(|row| drive_letter(&row.label))
+                    .collect();
+                let with_letters = self.context().settings_data().preferences.show_drive_letters;
+                map_network_dialog_with(self, &taken, with_letters, on_connect)
+            }
+            ConnectDialog::AddNetworkLocation => network_location_dialog(self, on_connect),
+        };
         dialog.open();
     }
 
@@ -105,13 +139,24 @@ impl BrowserWindow {
         let signing_out = self.context().network().sign_out_registry();
         let window = self.downgrade();
         let form = dialog.downgrade();
-        dialog.run(CONNECTING, async move {
-            let connected = connect_share(&prompts, &signing_out, &request.address, &request.label).await;
+        dialog.run(ox_core::i18n::gettext_static(CONNECTING), async move {
+            let connected = connect_share(
+                &prompts,
+                &signing_out,
+                &request.address,
+                &request.label,
+                request.credentials,
+            )
+            .await;
             let (Some(window), Some(dialog)) = (window.upgrade(), form.upgrade()) else {
                 return;
             };
             match connected {
-                Ok(share) => window.keep_mapped_share(&dialog, share, request.keeping),
+                Ok(share) => {
+                    let label = request.label_for(&share.label);
+                    let share = ConnectedShare { label, ..share };
+                    window.keep_mapped_share(&dialog, share, request.keeping);
+                }
                 Err(error) => dialog.show_error(&error.to_string()),
             }
         });
@@ -122,12 +167,15 @@ impl BrowserWindow {
     /// (`after_connect`). A save that fails keeps the dialog open with the
     /// reason.
     pub(super) fn keep_mapped_share(&self, dialog: &Dialog, share: ConnectedShare, keeping: ShareKeeping) {
-        self.context().remember_network(&share.uri);
         if keeping == ShareKeeping::ThisSessionOnly {
+            // The row keeps the drive letter for the session, as the
+            // mapping lasts until sign-out in Windows.
+            self.context().remember_mapped_share(&share.uri, &share.label);
             dialog.finish();
             self.navigate_or_report(&share.uri);
             return;
         }
+        self.context().remember_network(&share.uri);
         // A share kept in the sidebar is offered to Files and the GTK file
         // chooser too; one for this session only leaves no record.
         add_recent_server(&share);
@@ -157,27 +205,32 @@ impl BrowserWindow {
         let network = self.network_locations();
         let label = network_row(&network, uri).map(|row| row.label.clone());
         let change = share_change(BookmarkAction::Add, uri.to_owned(), label.unwrap_or_default());
-        self.change_network_settings(change, None);
+        self.change_network_settings(change);
     }
 
     /// Remove saved location: deletes the saved entry only; the share stays
     /// mounted and its credentials stay saved (NET-017).
     fn remove_saved_location(&self, uri: &str) {
-        let change = share_change(BookmarkAction::Remove, uri.to_owned(), String::new());
-        self.change_network_settings(change, Some("Saved location removed."));
+        self.forget_saved_location(uri);
     }
 
-    /// Saves `change`, then shows `done`, or why it failed.
-    fn change_network_settings(&self, change: Change, done: Option<&'static str>) {
+    /// Deletes the saved entry of `uri` from the settings.
+    pub(super) fn forget_saved_location(&self, uri: &str) {
+        let change = share_change(BookmarkAction::Remove, uri.to_owned(), String::new());
+        self.change_network_settings(change);
+    }
+
+    /// Saves `change`; only a failure is shown.
+    fn change_network_settings(&self, change: Change) {
         self.context().change_settings(
             change,
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |result: Result<(), SettingsError>| match (result, done) {
-                    (Ok(()), Some(message)) => window.show_message(message),
-                    (Ok(()), None) => {}
-                    (Err(error), _) => window.show_message(&error.to_string()),
+                move |result: Result<(), SettingsError>| {
+                    if let Err(error) = result {
+                        window.show_message(&error.to_string());
+                    }
                 }
             ),
         );
@@ -185,7 +238,7 @@ impl BrowserWindow {
 
     /// Open in new window: another window of the app showing `uri`,
     /// refused as Ctrl+N is while an update installs (TAB-043).
-    fn open_in_new_window(&self, uri: &str) {
+    pub(in crate::window) fn open_in_new_window(&self, uri: &str) {
         if let Some(refusal) = self.context().updates().new_window_refusal() {
             self.show_message(&refusal);
             return;
@@ -200,34 +253,5 @@ impl BrowserWindow {
             return;
         }
         window.present_as_new_window();
-    }
-
-    /// Discover servers: looks for advertised SMB servers, redrawing the
-    /// Network page as they are found.
-    pub(super) fn discover_servers(&self) {
-        let discoverer = self.context().network().discoverer();
-        self.network().discovery().start(
-            discoverer,
-            glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move || window.render_landing()
-            ),
-        );
-        self.render_landing();
-    }
-
-    /// Starts discovery the first time the window shows the Network page
-    /// (`load` in app.js).
-    pub(super) fn discover_servers_once(&self) {
-        if !self.network().discovery().state().has_started {
-            self.discover_servers();
-        }
-    }
-
-    /// Stop: ends discovery and ignores what it would still find.
-    fn stop_discovery(&self) {
-        self.network().discovery().stop();
-        self.render_landing();
     }
 }

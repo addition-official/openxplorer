@@ -1,140 +1,164 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Properties of several selected items (PROP-002), as Dolphin's
-//! `KPropertiesDialog(KFileItemList)` and Explorer's Properties of a
-//! multiple selection show them: a General tab with how many files and
-//! folders are selected, their common type and folder, and their combined
-//! size and content, which the folders' sizes are measured for; and a
-//! Permissions tab whose change applies to all of them, when the user owns
-//! every one, and keeps every bit the user did not change.
+//! Properties of several selected items (PROP-002), as Windows 11's
+//! Properties of a multiple selection show them: titled with the first two
+//! names (`a.txt, b.txt, ... Properties`), a General tab with how many
+//! files and folders are selected, their common type and folder, their
+//! combined size, size on disk and content, counting up as the folders are
+//! measured, and their Read-only and Hidden attributes
+//! ([`super::selection_attributes`]); and a Security tab whose change
+//! applies to all of them, when the user owns every one, and keeps every
+//! bit the user did not change.
 
-use gtk::glib;
+use std::rc::Rc;
+use std::sync::Arc;
+
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use ox_core::entry::Entry;
 use ox_core::format;
 use ox_core::location::parent_location;
 use ox_core::permissions::Account;
-use ox_core::sizes::{scan_folder_size_in_background, ScanStatus};
 use ox_core::transfer::Cancellation;
 
-use super::folder_sizes::counts_text;
+use super::folder_count::{count_folders, FolderCountRows, Totals};
+use super::item_window::{can_edit_permissions, can_rename, PropertiesContext};
 use super::metadata::{read_properties, ItemProperties};
 use super::permissions_editor::{permissions_editor, EditedItems};
-use super::tabs::PropertiesTabs;
-use super::view::{can_edit_permissions, PropertiesContext};
-use super::{PropertiesTab, CALCULATING, READING};
+use super::selection_attributes::SelectionAttributes;
+use super::window::{divider, page, PropertiesWindow, Rows};
+use super::{PropertiesTab, READING};
 use crate::dialog::{note, quiet_text, PropertyGrid};
 use crate::icons::{Art, ArtImage};
+use crate::window::BrowserWindow;
 
-/// The Permissions tab when some item cannot be changed here.
+/// The Security tab when some item cannot be changed here.
 const NOT_EDITABLE: &str = crate::i18n::message_id(
     "Permissions can be changed together only for items you own, outside previous \
                             versions and shares.",
 );
 
-/// The General and Permissions tabs of a multiple selection.
-#[derive(Debug, Clone)]
-pub(crate) struct SelectionProperties {
-    root: gtk::Box,
-    cancel: Cancellation,
-}
-
-impl SelectionProperties {
-    /// The Properties of `entries`, which are at least two, opened on
-    /// General or Permissions as `initial` says. It starts measuring the
-    /// folders and reading the items' permissions at once.
-    pub(crate) fn new(entries: Vec<Entry>, context: &PropertiesContext, initial: PropertiesTab) -> Self {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        root.add_css_class("properties-view");
-        let tabs = PropertiesTabs::new();
-        root.append(tabs.tab_row());
-        root.append(tabs.pages());
-        let general = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let permissions = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        tabs.add_page(PropertiesTab::General, &general);
-        tabs.add_page(PropertiesTab::Permissions, &permissions);
-        tabs.select_tab(initial);
-        let cancel = Cancellation::new();
-        let size = fill_general(&general, &entries, context);
-        measure(&entries, &size, &cancel);
-        permissions.append(&quiet_text(ox_core::i18n::gettext_static(READING)));
-        read_permissions(&permissions, entries, context.clone());
-        Self { root, cancel }
-    }
-
-    /// The dialog's title: `<count> items Properties`.
-    pub(crate) fn dialog_title(count: usize) -> String {
-        ox_core::i18n::format_message("{count} items Properties", &[("count", &count.to_string())])
-    }
-
-    /// The widget, for the dialog's body.
-    pub(crate) fn widget(&self) -> &gtk::Box {
-        &self.root
-    }
-
-    /// Stops measuring the folders.
-    pub(crate) fn cancel_work(&self) {
-        self.cancel.cancel();
+/// The title of a selection's Properties, as Windows 11 writes it: the
+/// first two names, then `, ...` when more are selected
+/// (`a.txt, b.txt, ... Properties`).
+pub(crate) fn selection_title(names: &[String]) -> String {
+    let first = names.first().map_or("", String::as_str);
+    let second = names.get(1).map_or("", String::as_str);
+    let arguments = [("first", first), ("second", second)];
+    if names.len() > 2 {
+        ox_core::i18n::format_message("{first}, {second}, ... Properties", &arguments)
+    } else {
+        ox_core::i18n::format_message("{first}, {second} Properties", &arguments)
     }
 }
 
-/// The Size and Contains values, which measuring the folders updates.
-#[derive(Debug, Clone)]
-struct SizeRows {
-    size: gtk::Label,
-    contains: gtk::Label,
+/// Opens the Properties of `entries`, which are at least two, on General
+/// or Security as `initial` says. It starts measuring the folders and
+/// reading the items' permissions at once.
+pub(crate) fn open_selection_properties(
+    opener: &BrowserWindow,
+    entries: Vec<Entry>,
+    context: &PropertiesContext,
+    initial: PropertiesTab,
+) -> PropertiesWindow {
+    let art = entries.first().map(Art::for_entry);
+    let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
+    let window = PropertiesWindow::new(&selection_title(&names), art, Some(opener));
+    window.hold_sheet_size();
+    let general = page();
+    let security = page();
+    window.add_tab(
+        PropertiesTab::General.page_name(),
+        PropertiesTab::General.label(),
+        &general,
+    );
+    window.add_tab(
+        PropertiesTab::Security.page_name(),
+        PropertiesTab::Security.label(),
+        &security,
+    );
+    window.select_tab(initial.page_name());
+    let cancel = Cancellation::new();
+    window.track_work(cancel.clone());
+    let rows = fill_general(&general, &entries, context);
+    measure(&entries, &rows, &cancel);
+    // Read-only and Hidden change the items after Security's change, which
+    // acts on their names before Hidden renames them.
+    let attributes = SelectionAttributes::new(&window, &entries, Arc::clone(&context.versions));
+    general.append(&divider());
+    let row = Rows::new();
+    row.add_control(&ox_core::i18n::gettext("Attributes"), &attributes.widget());
+    general.append(row.widget());
+    window.add_pending_last(Rc::<SelectionAttributes>::clone(&attributes));
+    security.append(&quiet_text(ox_core::i18n::gettext_static(READING)));
+    let standard_folders = entries
+        .iter()
+        .map(|entry| opener.is_standard_folder(entry.opened_uri()))
+        .collect();
+    let read = ReadItems {
+        entries,
+        standard_folders,
+        context: context.clone(),
+        window: window.downgrade(),
+        attributes,
+    };
+    read_permissions(&security, read);
+    window
 }
 
-/// Fills the General tab and returns its Size and Contains values.
-fn fill_general(panel: &gtk::Box, entries: &[Entry], context: &PropertiesContext) -> SizeRows {
-    let files = entries.iter().filter(|entry| !entry.is_dir).count();
-    let folders = entries.len() - files;
+/// What the items' permissions are read for.
+struct ReadItems {
+    entries: Vec<Entry>,
+    /// Which entries are standard folders, which keep their names.
+    standard_folders: Vec<bool>,
+    context: PropertiesContext,
+    window: glib::WeakRef<PropertiesWindow>,
+    /// The General tab's Read-only and Hidden.
+    attributes: Rc<SelectionAttributes>,
+}
+
+/// Fills the General tab and returns its Size, Size on disk and Contains
+/// values.
+fn fill_general(panel: &gtk::Box, entries: &[Entry], context: &PropertiesContext) -> FolderCountRows {
+    let files = entries.iter().filter(|entry| !counts_as_folder(entry)).count() as u64;
+    let folders = entries.len() as u64 - files;
     let header = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .css_classes(["property-file"])
+        .css_classes(["properties-header"])
         .build();
     if let Some(first) = entries.first() {
-        header.append(&ArtImage::new(Art::for_entry(first), 48));
+        header.append(&ArtImage::new(Art::for_entry(first), 32));
     }
     let heading = gtk::Label::builder()
-        .label(counts_text(files as u64, folders as u64))
+        .label(format::contents_text(files, folders))
         .xalign(0.0)
         .hexpand(true)
-        .css_classes(["property-name-heading"])
+        .selectable(true)
         .build();
     header.append(&heading);
     panel.append(&header);
-    let grid = PropertyGrid::new();
-    grid.add_row(&ox_core::i18n::gettext("Type"), &common_type(entries));
-    grid.add_row(
+    panel.append(&divider());
+    let kind = Rows::new();
+    kind.add(&ox_core::i18n::gettext("Type"), &common_type(entries));
+    kind.add_line(
         &ox_core::i18n::gettext("Location"),
         &common_location(entries, context),
     );
-    let bytes: u64 = entries
-        .iter()
-        .filter_map(|entry| entry.size.filter(|_| !entry.is_dir))
-        .sum();
-    let has_folders = folders > 0;
-    let size = grid.add_row(
-        &ox_core::i18n::gettext("Size"),
-        &if has_folders {
-            CALCULATING.to_owned()
-        } else {
-            format::pretty_bytes(bytes)
-        },
-    );
-    let contains = grid.add_row(
-        &ox_core::i18n::gettext("Contains"),
-        &if has_folders {
-            CALCULATING.to_owned()
-        } else {
-            counts_text(files as u64, 0)
-        },
-    );
-    panel.append(grid.widget());
-    SizeRows { size, contains }
+    panel.append(kind.widget());
+    panel.append(&divider());
+    let sizes = Rows::new();
+    let size = sizes.add(&ox_core::i18n::gettext("Size"), "");
+    let on_disk = sizes.add(&ox_core::i18n::gettext("Size on disk"), "");
+    let contains = sizes.add(&ox_core::i18n::gettext("Contains"), "");
+    panel.append(sizes.widget());
+    FolderCountRows {
+        size,
+        on_disk,
+        contains,
+    }
 }
 
-/// The items' type when they share one, else "Multiple types".
+/// The items' type when they share one, else "Multiple Types", as
+/// Windows writes it.
 fn common_type(entries: &[Entry]) -> String {
     let first = entries
         .first()
@@ -143,7 +167,7 @@ fn common_type(entries: &[Entry]) -> String {
     if entries.iter().all(|entry| entry.type_label == first) {
         ox_core::i18n::format_message("All of type {first}", &[("first", first)])
     } else {
-        ox_core::i18n::gettext_static("Multiple types").to_owned()
+        ox_core::i18n::gettext_static("Multiple Types").to_owned()
     }
 }
 
@@ -161,59 +185,110 @@ fn common_location(entries: &[Entry], context: &PropertiesContext) -> String {
     }
 }
 
-/// Measures the selected folders one after another and shows the
-/// combined size and content once every one is measured.
-fn measure(entries: &[Entry], rows: &SizeRows, cancel: &Cancellation) {
+/// Whether `entry` is counted and measured as a folder: a folder, but not
+/// a link to one, which is a file here as one link's Properties show it
+/// and as Windows counts a shortcut.
+pub(super) fn counts_as_folder(entry: &Entry) -> bool {
+    entry.is_dir && !entry.is_symlink
+}
+
+/// Reads the space each selected file takes, then counts the selected
+/// folders one after another, showing the totals as they climb.
+fn measure(entries: &[Entry], rows: &FolderCountRows, cancel: &Cancellation) {
     let folders: Vec<String> = entries
         .iter()
-        .filter(|entry| entry.is_dir)
+        .filter(|entry| counts_as_folder(entry))
         .map(|entry| entry.uri.clone())
         .collect();
-    if folders.is_empty() {
-        return;
-    }
-    let mut bytes: u64 = entries
+    let files: Vec<(String, Option<u64>)> = entries
         .iter()
-        .filter_map(|entry| entry.size.filter(|_| !entry.is_dir))
-        .sum();
-    let mut files = entries.iter().filter(|entry| !entry.is_dir).count() as u64;
-    let mut subfolders = folders.len() as u64;
+        .filter(|entry| !counts_as_folder(entry))
+        // A link to a folder is measured as the link itself.
+        .map(|entry| {
+            (
+                entry.uri.clone(),
+                (!entry.is_dir).then(|| entry.size.unwrap_or_default()),
+            )
+        })
+        .collect();
     let rows = rows.clone();
     let cancel = cancel.clone();
     glib::spawn_future_local(async move {
-        let mut is_complete = true;
-        for uri in folders {
-            let noop = |_: &ox_core::sizes::FolderSize| {};
-            match scan_folder_size_in_background(uri, cancel.clone(), noop).await {
-                Ok(size) => {
-                    bytes += size.bytes;
-                    files += size.files;
-                    subfolders += size.folders;
-                    is_complete &= size.status == ScanStatus::Complete;
-                }
-                Err(_) => is_complete = false,
-            }
+        let mut totals = Totals::zero();
+        for (uri, bytes) in files {
+            let (bytes, allocated) = match bytes {
+                Some(bytes) => (bytes, size_on_disk(&uri, &cancel).await),
+                None => link_sizes(&uri, &cancel).await,
+            };
+            totals.bytes = totals.bytes.saturating_add(bytes);
+            totals.files += 1;
+            totals.on_disk = totals
+                .on_disk
+                .zip(allocated)
+                .map(|(total, allocated)| total.saturating_add(allocated));
             if cancel.is_cancelled() {
                 return;
             }
         }
-        let at_least = if is_complete { "" } else { "≥ " };
-        rows.size
-            .set_text(&format!("{at_least}{}", format::pretty_bytes(bytes)));
-        rows.contains
-            .set_text(&format!("{at_least}{}", counts_text(files, subfolders)));
+        totals.folders = folders.len() as u64;
+        count_folders(folders, totals, &rows, &cancel);
     });
 }
 
-/// Reads every item's permissions, then fills the Permissions tab: the
+/// The bytes the file at `uri` takes on disk; for a link, the file it
+/// points to, as the Size row counts it (a listed link has its target's
+/// size). `None` when it cannot be read, its backend does not say, or
+/// `cancel` stops the reading, as closing the dialog does.
+async fn size_on_disk(uri: &str, cancel: &Cancellation) -> Option<u64> {
+    let info = query(uri, gio::FileQueryInfoFlags::NONE, cancel).await?;
+    info.has_attribute("standard::allocated-size")
+        .then(|| info.attribute_uint64("standard::allocated-size"))
+}
+
+/// The size of the link at `uri` itself and the bytes it takes on disk,
+/// for a link to a folder, which is not measured as the folder.
+async fn link_sizes(uri: &str, cancel: &Cancellation) -> (u64, Option<u64>) {
+    let Some(info) = query(uri, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancel).await else {
+        return (0, None);
+    };
+    let allocated = info
+        .has_attribute("standard::allocated-size")
+        .then(|| info.attribute_uint64("standard::allocated-size"));
+    (u64::try_from(info.size()).unwrap_or_default(), allocated)
+}
+
+/// The size attributes of the item at `uri`, read off the main thread.
+async fn query(uri: &str, flags: gio::FileQueryInfoFlags, cancel: &Cancellation) -> Option<gio::FileInfo> {
+    let (sender, receiver) = async_channel::bounded(1);
+    gio::File::for_uri(uri).query_info_async(
+        "standard::size,standard::allocated-size",
+        flags,
+        glib::Priority::DEFAULT,
+        Some(cancel.cancellable()),
+        move |result| {
+            let _ = sender.try_send(result);
+        },
+    );
+    receiver.recv().await.ok()?.ok()
+}
+
+/// Reads every item's permissions, then fills the Security tab: the
 /// items' owner and group, and the editor when every item can be
-/// changed here.
-fn read_permissions(panel: &gtk::Box, entries: Vec<Entry>, context: PropertiesContext) {
+/// changed here; and lets the General tab's Read-only and Hidden be
+/// changed where every item allows it.
+fn read_permissions(panel: &gtk::Box, read: ReadItems) {
     let panel = panel.downgrade();
     glib::spawn_future_local(async move {
+        let ReadItems {
+            entries,
+            standard_folders,
+            context,
+            window,
+            attributes,
+        } = read;
         let mut items: Vec<ItemProperties> = Vec::new();
         for entry in entries {
-            let Ok(properties) = read_properties(entry.navigation_uri().to_owned()).await else {
+            let Ok(properties) = read_properties(entry.opened_uri().to_owned()).await else {
                 items.clear();
                 break;
             };
@@ -229,6 +304,12 @@ fn read_permissions(panel: &gtk::Box, entries: Vec<Entry>, context: PropertiesCo
             panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));
             return;
         };
+        let can_change_permissions = items.iter().all(|item| can_edit_permissions(item, &context));
+        let can_rename_all = items
+            .iter()
+            .zip(&standard_folders)
+            .all(|(item, standard)| can_rename(item, &context, *standard));
+        attributes.fill(&items, can_change_permissions, can_rename_all);
         let grid = PropertyGrid::new();
         let same = |value: fn(&ItemProperties) -> Option<&str>| {
             let first = value(first);
@@ -247,7 +328,7 @@ fn read_permissions(panel: &gtk::Box, entries: Vec<Entry>, context: PropertiesCo
             &same(|item| item.group.as_deref()),
         );
         panel.append(grid.widget());
-        if !items.iter().all(|item| can_edit_permissions(item, &context)) {
+        if !can_change_permissions {
             panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));
             return;
         }
@@ -264,9 +345,55 @@ fn read_permissions(panel: &gtk::Box, entries: Vec<Entry>, context: PropertiesCo
             owner: shared(ItemProperties::owner_account),
             group: shared(ItemProperties::group_account),
         };
-        panel.append(&permissions_editor(
-            edited,
-            std::sync::Arc::clone(&context.versions),
-        ));
+        let (editor, change) = permissions_editor(edited, Arc::clone(&context.versions));
+        panel.append(&editor);
+        // Read-only on General shows what the editor's change made.
+        let follows = Rc::downgrade(&attributes);
+        change.connect_applied(move || {
+            let attributes = follows.upgrade();
+            async move {
+                if let Some(attributes) = attributes {
+                    attributes.follow_permissions().await;
+                }
+            }
+        });
+        // Hidden renames the items after the editor's change is made; a
+        // later change follows them.
+        let follows = Rc::downgrade(&change);
+        attributes.connect_renamed(move |from, to| {
+            if let Some(change) = follows.upgrade() {
+                change.follow_rename(from, to);
+            }
+        });
+        // The window's OK and Apply make the editor's change too.
+        if let Some(window) = window.upgrade() {
+            window.add_pending(change);
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Closing Properties cancels the reading of each item's space on
+    /// disk too, so a slow backend is not left answering a closed dialog.
+    ///
+    /// parity: PROP-033
+    #[gtk::test]
+    fn a_cancelled_dialog_stops_reading_the_space_on_disk() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("notes.txt");
+        std::fs::write(&file, vec![1_u8; 10_000]).expect("the file is written");
+        let uri = gio::File::for_path(&file).uri().to_string();
+        let open = Cancellation::new();
+        let read = glib::MainContext::default().block_on(size_on_disk(&uri, &open));
+        assert!(read.is_some_and(|bytes| bytes > 0), "the space is read");
+
+        let closed = Cancellation::new();
+        closed.cancel();
+        let read = glib::MainContext::default().block_on(size_on_disk(&uri, &closed));
+
+        assert_eq!(read, None, "nothing is read once the dialog closed");
+    }
 }

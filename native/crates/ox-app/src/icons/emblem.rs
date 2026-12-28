@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Emblems over a listed item's icon: the link glyph on a symbolic link,
-//! as Dolphin and Windows (its shortcut arrow) mark one, and the lock on
+//! Emblems over a listed item's icon: the link glyph on a symbolic link
+//! or a `.desktop` launcher, as Dolphin and Windows (its shortcut arrow)
+//! mark one (VIEW-074), and the lock on
 //! an item GIO reports as not writable, the parity behaviour. Dolphin's
 //! `KFileItem::overlays` locks items that are not readable instead; an item
 //! the user cannot change is the more useful warning in a file manager
@@ -8,15 +9,38 @@
 //! instead ([`super::Art::Network`]). Search results carry no emblems:
 //! the search index does not record links or write access.
 //!
+//! Settings › Files and folders can leave the lock out
+//! (`lockEmblems`), as Windows 11 marks no read-only item.
+//!
 //! An emblem is a real bundled glyph on a small plate in the window's
 //! background colour, so it reads on any artwork. The link sits in the
 //! bottom-left corner, where Windows draws the shortcut arrow; the lock
 //! in the top-right corner, clear of the zip badge in the bottom-right.
 
+use std::cell::Cell;
+
 use gtk::prelude::*;
 use ox_core::entry::Entry;
 
 use super::Icon;
+
+thread_local! {
+    /// Whether Settings shows the lock on items the user cannot change.
+    static LOCKS_SHOWN: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Follows Settings' "Mark items you can't change with a lock": when it
+/// changed, the views draw their items again, as for new file icons.
+pub(crate) fn follow_lock_emblems(shown: bool) {
+    if LOCKS_SHOWN.replace(shown) != shown {
+        super::file_icons::count_new_generation();
+    }
+}
+
+/// Whether locks are drawn.
+pub(super) fn locks_shown() -> bool {
+    LOCKS_SHOWN.get()
+}
 
 /// The CSS class of every emblem, for the skin's plate.
 const EMBLEM_CLASS: &str = "emblem";
@@ -24,7 +48,7 @@ const EMBLEM_CLASS: &str = "emblem";
 /// The emblems an item's icon carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Emblems {
-    /// The item is a symbolic link.
+    /// The item is a symbolic link or a launcher: a shortcut.
     pub(crate) link: bool,
     /// The user cannot change the item.
     pub(crate) read_only: bool,
@@ -37,7 +61,7 @@ impl Emblems {
     pub(crate) fn for_entry(entry: &Entry) -> Self {
         let is_plain_item = !entry.is_virtual && entry.trash_orig_path.is_none();
         Self {
-            link: is_plain_item && entry.is_symlink,
+            link: is_plain_item && (entry.is_symlink || is_launcher(entry)),
             read_only: is_plain_item && entry.can_write == Some(false),
         }
     }
@@ -46,6 +70,16 @@ impl Emblems {
     pub(crate) fn is_empty(self) -> bool {
         !self.link && !self.read_only
     }
+}
+
+/// Whether `entry` is a `.desktop` launcher, a shortcut as Windows has
+/// them: a file of the desktop-entry type, or named `.desktop` where GIO
+/// gave no type.
+fn is_launcher(entry: &Entry) -> bool {
+    let is_file = !entry.is_dir;
+    let by_type = entry.content_type.as_deref() == Some("application/x-desktop");
+    let by_name = entry.content_type.is_none() && entry.name.to_ascii_lowercase().ends_with(".desktop");
+    is_file && (by_type || by_name)
 }
 
 /// An emblem's edge for an icon `size` pixels high: half the icon, and
@@ -78,8 +112,13 @@ impl EmblemPieces {
 
     /// Shows the emblems of `emblems` over an icon `size` pixels high.
     pub(super) fn show(&self, emblems: Emblems, size: i32) {
-        for (image, is_shown) in [(&self.link, emblems.link), (&self.lock, emblems.read_only)] {
+        let pieces = [
+            (&self.link, Icon::Link, emblems.link),
+            (&self.lock, Icon::ShieldLock, emblems.read_only),
+        ];
+        for (image, icon, is_shown) in pieces {
             image.set_pixel_size(emblem_size(size));
+            super::keep_loaded(image, icon.name(), emblem_size(size));
             image.set_visible(is_shown);
         }
     }
@@ -142,6 +181,17 @@ mod tests {
         assert!(Emblems::for_entry(&share).is_empty());
         assert!(Emblems::for_entry(&deleted).is_empty());
         assert!(Emblems::for_entry(&file_entry("notes.txt")).is_empty());
+        // A launcher is a shortcut too, and carries the arrow as a link does
+        // (VIEW-074).
+        let mut launcher = file_entry("Calculator.desktop");
+        launcher.content_type = Some("application/x-desktop".into());
+        assert_eq!(
+            Emblems::for_entry(&launcher),
+            Emblems {
+                link: true,
+                ..Emblems::default()
+            }
+        );
 
         let image = ArtImage::new(Art::Folder, 16);
         image.set_emblems(both, 16);
@@ -163,5 +213,12 @@ mod tests {
         image.set_emblems(Emblems::default(), 48);
         assert!(!pieces.link.is_visible() && !pieces.lock.is_visible());
         assert_eq!(emblem_size(48), 24);
+
+        // Settings can leave the lock out, as Windows 11 draws none; the
+        // link stays, as Windows' shortcut arrow does.
+        follow_lock_emblems(false);
+        image.set_emblems(both, 16);
+        assert!(pieces.link.is_visible() && !pieces.lock.is_visible());
+        follow_lock_emblems(true);
     }
 }

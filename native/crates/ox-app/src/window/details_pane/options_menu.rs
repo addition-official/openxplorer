@@ -10,22 +10,22 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::settings::DetailsPaneOptions;
 
+use super::content::keys;
 use super::DetailsPane;
+use crate::i18n::message_id;
 use crate::icons::Icon;
 use crate::window::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
 use crate::window::window_action::WindowAction;
 
-/// The fields the menu can turn off, in the order the pane shows them,
-/// with their glyphs.
-pub(super) const FIELDS: [(&str, Icon); 8] = [
-    ("Type", Icon::Document),
-    ("Size", Icon::HardDrive),
-    ("Modified", Icon::Clock),
-    ("Location", Icon::Folder),
-    ("Dimensions", Icon::Image),
-    ("Length", Icon::Video),
-    ("Items", Icon::TextBulletList),
-    ("Storage", Icon::HardDrive),
+/// The fields the menu can turn off, in the order the pane shows them:
+/// each one's key (as the settings keep it), its name and its glyph.
+pub(super) const FIELDS: [(&str, &str, Icon); 6] = [
+    (keys::TYPE, message_id("Type"), Icon::Document),
+    (keys::SIZE, message_id("Size"), Icon::HardDrive),
+    (keys::LOCATION, message_id("File location"), Icon::Folder),
+    (keys::MODIFIED, message_id("Date modified"), Icon::Clock),
+    (keys::DIMENSIONS, message_id("Dimensions"), Icon::Image),
+    (keys::LENGTH, message_id("Length"), Icon::Video),
 ];
 
 /// The option names of the choices that are not fields.
@@ -70,8 +70,13 @@ fn entries(options: &DetailsPaneOptions) -> Vec<MenuEntry> {
         ),
         MenuEntry::Divider,
     ];
-    for (field, glyph) in FIELDS {
-        entries.push(choice(field, glyph, field, options.shows(field)));
+    for (key, name, glyph) in FIELDS {
+        entries.push(choice(
+            ox_core::i18n::gettext_static(name),
+            glyph,
+            key,
+            options.shows(key),
+        ));
     }
     entries.push(MenuEntry::Divider);
     entries.push(choice(
@@ -98,7 +103,9 @@ impl DetailsPane {
             #[weak(rename_to = pane)]
             self,
             move |_, _, x, y| {
-                pane.show_options_menu(x, y);
+                if pane.offers_options_menu() {
+                    pane.show_options_menu(x, y);
+                }
             }
         ));
         self.add_controller(click);
@@ -106,21 +113,32 @@ impl DetailsPane {
 
     /// The menu as a popover at (`x`, `y`).
     pub(in crate::window) fn show_options_menu(&self, x: f64, y: f64) -> MenuPopover {
-        let popover = MenuPopover::new(entries(&self.options()));
-        popover.set_parent(self);
+        // The pane keeps one menu and shows it again each time
+        // ([`MenuPopover::kept_by`]).
+        let popover = MenuPopover::kept_by(self, "details-options-menu");
+        popover.set_entries(entries(&self.options()));
         #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        popover.connect_closed(|popover| {
-            let popover = popover.clone();
-            glib::idle_add_local_once(move || popover.unparent());
-        });
         popover.popup();
         popover
     }
 
+    /// Closes the menu, if it is open, as Settings takes it away.
+    pub(super) fn close_options_menu(&self) {
+        let open = crate::window::widget_tree::children(self)
+            .filter_map(|child| child.downcast::<MenuPopover>().ok())
+            .find(|menu| menu.widget_name() == "details-options-menu");
+        if let Some(menu) = open {
+            menu.popdown();
+        }
+    }
+
     /// Switches the menu's choice `name`, as `win.details-pane-option`
-    /// asks.
+    /// asks; nothing while Settings takes the menu away, as the pane then
+    /// uses the default options.
     pub(in crate::window) fn toggle_option(&self, name: &str) {
-        self.change_options(toggled(self.options(), name));
+        if self.offers_options_menu() {
+            self.change_options(toggled(self.options(), name));
+        }
     }
 }

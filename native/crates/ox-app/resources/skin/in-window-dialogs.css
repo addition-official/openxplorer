@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* In-window dialogs, Properties, the archive dialogs, the snapshot banner
-   and tab marker, and the folder-size bar (ui-spec.md §4.11 and §4.15;
-   style.css .modal-layer, .modal, .properties-*, .version-*, .archive-*,
+/* In-window dialogs, the Location tab's parts, the archive dialogs, the
+   snapshot banner and tab marker, and the folder-size bar (ui-spec.md §4.11
+   and §4.15; style.css .modal-layer, .modal, .location-*, .archive-*,
    .extract-*, .snapshot-* and .size-scan). Font sizes follow the text size
    (theme/fonts.rs). The dialogs that are windows of their own are in
-   dialogs.css and network-dialogs.css; the rules for a dialog's parts here
-   start at the layer, so they reach only the dialogs shown on it. */
+   dialogs.css, network-dialogs.css and properties.css; the rules for a
+   dialog's parts here start at the layer, so they reach only the dialogs
+   shown on it. */
 
 /* The scrim over the window's content (C36). */
 ox-dialog-layer { background-color: @ox_smoke; }
@@ -46,36 +47,6 @@ ox-dialog-layer .ox-dialog .modal-note {
 }
 ox-dialog-layer .ox-dialog checkbutton.checkbox-row { margin-top: 14px; }
 
-/* Properties: the tabs, the file header and the name-value grid. */
-.properties-tabs { border-bottom: 1px solid @ox_border; margin-bottom: 18px; }
-window.ox .properties-tabs button {
-  border-radius: 3px 3px 0 0;
-  border: 1px solid transparent;
-  border-bottom-width: 0;
-  padding: 0 15px;
-  min-height: 34px;
-  color: @ox_muted;
-  background: none;
-  box-shadow: none;
-}
-window.ox .properties-tabs button:checked {
-  color: @ox_text;
-  background-color: @ox_chrome;
-  border-color: @ox_border;
-  box-shadow: inset 0 -2px @ox_accent;
-}
-.properties-panel { padding: 0 3px 5px 0; }
-.property-file {
-  border-bottom: 1px solid @ox_border;
-  padding: 6px 0 20px 0;
-  margin-bottom: 14px;
-  border-spacing: 18px;
-}
-.property-name-heading { font-weight: 500; }
-.property-grid { border-spacing: 15px 18px; margin: 18px 0 22px 0; }
-.property-grid .property-name { color: @ox_muted; min-width: 110px; }
-.property-buttons { border-spacing: 7px; margin-bottom: 12px; }
-
 /* The Location tab of a standard folder (.location-*, .mount-*,
    .network-mount-assistant and .setup-command in style.css). */
 .location-controls { border-spacing: 7px; margin-top: 12px; }
@@ -102,31 +73,6 @@ window.ox .properties-tabs button:checked {
 }
 .mount-plan > button { margin-top: 8px; }
 
-/* Previous versions. */
-.versions-toolbar { border-spacing: 8px; margin-bottom: 12px; }
-.versions-list {
-  background-color: @ox_chrome;
-  border: 1px solid @ox_border;
-  border-radius: 4px;
-  min-height: 150px;
-  padding: 9px;
-}
-.versions-list > .quiet { margin: 8px; }
-.versions-empty-heading { font-weight: 500; margin: 14px 8px 9px 8px; }
-.versions-list > image { margin: 15px 8px 0 8px; color: @ox_muted; }
-.version-columns { color: @ox_muted; padding: 0 4px 6px 4px; border-bottom: 1px solid @ox_border; }
-.version-row { padding: 10px 4px; border-bottom: 1px solid @ox_border; border-spacing: 10px; }
-.version-row:last-child { border-bottom-width: 0; }
-.version-identity { border-spacing: 10px; }
-.version-text .version-label { font-weight: 500; }
-.version-text .version-source, .version-date .version-time { color: @ox_muted; }
-.version-date { min-width: 130px; }
-.version-actions { border-spacing: 6px; }
-window.ox .version-actions button { min-height: 29px; padding: 0 7px; }
-.version-date-note { margin-bottom: 8px; }
-.snapshot-warnings { margin-top: 13px; color: @ox_muted; }
-.snapshot-source-actions { border-spacing: 8px; margin-top: 20px; }
-
 /* The archive browser and the Extract dialog. */
 .archive-toolbar { border-spacing: 12px; margin-bottom: 12px; }
 .archive-path { color: @ox_muted; }
@@ -141,17 +87,23 @@ window.ox .version-actions button { min-height: 29px; padding: 0 7px; }
 .archive-row { border-spacing: 12px; }
 .archive-size { color: @ox_muted; }
 .archive-status { color: @ox_muted; padding-top: 10px; }
-.extract-source { border-spacing: 14px; margin-bottom: 15px; }
-.extract-source-name { font-weight: 600; }
-.extract-target {
-  margin-top: 13px;
-  padding: 10px 12px;
-  background-color: @ox_chrome;
+/* Browse… beside the folder field, as tall as the field. */
+window.ox ox-dialog-layer .ox-dialog button.extract-browse {
+  min-height: 32px;
+  min-width: 90px;
+  padding: 0 12px;
   border-radius: 4px;
-  color: @ox_muted;
 }
-.extract-summary { margin: 14px 0; }
-.extract-summary.error { color: @ox_error; }
+/* The round (i) button at the left of the Extract dialog's footer, and
+   the bubble it opens with what the dialog does not need to show. */
+window.ox ox-dialog-layer .ox-dialog .dialog-actions menubutton.extract-info > button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 16px;
+}
+.extract-info-text { border-spacing: 8px; padding: 6px; }
+.extract-info-text label { margin: 0; }
 
 /* The banner of a tab inside a snapshot (C35). */
 .snapshot-banner {
@@ -165,7 +117,7 @@ window.ox .version-actions button { min-height: 29px; padding: 0 7px; }
 .snapshot-banner .snapshot-safety { opacity: .9; }
 
 /* The tab marker: the amber top edge and the badge. */
-.ox-titlebar .tab.snapshot-tab { box-shadow: inset 0 2px @ox_caution_edge; }
+.ox-titlebar .tab.snapshot-tab, dnd .tab.snapshot-tab { box-shadow: inset 0 2px @ox_caution_edge; }
 .snapshot-tab-badge {
   background-color: @ox_caution_badge_bg;
   color: @ox_caution_badge_text;
@@ -182,3 +134,119 @@ window.ox .version-actions button { min-height: 29px; padding: 0 7px; }
   border-spacing: 15px;
 }
 window.ox .size-scan button { min-height: 25px; min-width: 82px; }
+
+/* The Create archive dialog (Compress to › Additional options): its
+   heading is drawn as every dialog heading above, and the level slider's
+   "Faster" and "Smaller" in the muted colour. */
+ox-dialog-layer .ox-dialog.create-archive .quiet-level { color: @ox_muted; }
+/* With the password fields, compact, so the whole dialog still fits a small
+   window without scrolling: tighter label spacing, and the link check boxes
+   share one row. */
+ox-dialog-layer .ox-dialog.create-archive.with-password .field-label { margin: 10px 0 5px 0; }
+ox-dialog-layer .ox-dialog.create-archive.with-password .link-checks { margin-top: 10px; }
+/* Its drop-downs as Windows' combo boxes: a push button's frame around
+   the choice and its chevron, as Properties draws them. */
+ox-dialog-layer .ox-dialog.create-archive dropdown > button {
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  border: 1px solid @ox_control_stroke;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  box-shadow: none;
+}
+ox-dialog-layer .ox-dialog.create-archive dropdown > button:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.create-archive dropdown > button:checked,
+ox-dialog-layer .ox-dialog.create-archive dropdown > button:active { background-color: @ox_control_fill_pressed; }
+ox-dialog-layer .ox-dialog.create-archive dropdown > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
+
+/* Gallery Locations (HOME-025): the blue heading, the text, the list of
+   folders with Add… and Remove under it, as Windows 11 lays it out. */
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-heading {
+  color: @ox_command_blue;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-text { margin-bottom: 14px; }
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-label { margin-bottom: 6px; }
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list {
+  border: 1px solid @ox_control_stroke;
+  background-color: @ox_field_bg;
+}
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-location { padding: 6px 8px; }
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-location-path,
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selected .gallery-location-path,
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons { margin-top: 10px; }
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons > button { min-height: 30px; min-width: 90px; padding: 0 16px; }
+
+/* ---- The command palette (src/window/command_palette.rs) ---- */
+/* Over the top of the content, on the menus' flyout surface: radius 8,
+   1 px stroke, shadow as a menu's (ui-spec.md R03). Rows are 36 px. */
+.command-palette {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+  padding: 4px;
+}
+.command-palette entry.palette-entry { min-height: 32px; margin: 4px 4px 6px 4px; }
+.command-palette list.palette-list { background: none; color: @ox_text; }
+.command-palette list.palette-list > row.palette-row {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  outline: none;
+}
+.command-palette list.palette-list > row.palette-row:hover { background-color: @ox_hover; }
+.command-palette list.palette-list > row.palette-row:selected { background-color: @ox_selected; color: @ox_text; }
+.command-palette .palette-detail { color: @ox_muted; }
+.command-palette .palette-shortcut {
+  color: @ox_muted;
+  background-color: @ox_hover;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+/* Bulk rename (OPS-053): the controls beside a preview of every new
+   name, unchanged ones muted, new ones in the accent colour and those
+   that cannot be given in the error colour. */
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-controls .field-label { margin-top: 6px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-tokens { margin-top: 4px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-token {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid @ox_control_stroke;
+  background-color: @ox_control_fill;
+  font-family: monospace;
+  font-size: smaller;
+}
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-token:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-preview-scroller {
+  border: 1px solid @ox_control_stroke;
+  border-radius: 4px;
+  background-color: @ox_field_bg;
+}
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-preview > listview > row > cell { padding: 3px 8px; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-unchanged { color: @ox_muted; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-changed { color: @ox_accent; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-conflict { color: @ox_error; }
+ox-dialog-layer .ox-dialog.bulk-rename .bulk-summary { font-weight: 600; }
+/* Its drop-downs as the Create archive dialog's: Windows' combo boxes. */
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button {
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  border: 1px solid @ox_control_stroke;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  box-shadow: none;
+}
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:hover { background-color: @ox_control_fill_hover; }
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:checked,
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button:active { background-color: @ox_control_fill_pressed; }
+ox-dialog-layer .ox-dialog.bulk-rename dropdown > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }

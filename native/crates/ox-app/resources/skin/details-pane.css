@@ -1,37 +1,82 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* The details pane (ui-spec.md §4.8; style.css .details, .detail-*). */
+/* The details pane, as Windows 11 Explorer lays out its Details pane
+   (PROP-009; src/window/details_pane.rs, resources/ui/details-pane.ui). */
 
 .details { background-color: @ox_bg; border-left: 1px solid @ox_border; }
-.details-inner { padding: 22px 22px 16px 22px; }
-.details .detail-header { margin-bottom: 20px; }
-.details button.detail-close { min-width: 24px; min-height: 24px; }
-/* 148px tall with its border. */
+.details-inner { padding: 0 0 16px 0; }
+/* Everything but the preview keeps 22px from the pane's sides. */
+.details-inner > :not(.detail-preview-room) { margin-left: 22px; margin-right: 22px; }
+/* The preview's room, as Windows 11 draws it (measured on its Details
+   pane, 1x): a box 220px tall at the top of the pane, across its whole
+   width, a shade lighter than the pane (34 on 25 in the dark theme), the
+   large icon or the picture centered in it; a picture runs edge to edge
+   with square corners and about 16px of the box above and below it.
+   Owner decision changed 2026-11-23: the room had no background (#233). */
 .details .detail-preview {
+  min-height: 220px;
+  background-color: alpha(@ox_text, 0.04);
+}
+/* Around a picture the box keeps Windows' bands: 17px above, 16px below. */
+.details .detail-preview.has-picture { min-height: 0; padding: 17px 0 16px 0; }
+.details .detail-picture { border-radius: 0; }
+/* A height the user chose with the divider under the preview
+   (details_pane/preview_divider.rs): the box is that tall whatever it
+   holds, and a picture keeps Windows' bands as its own margins. */
+.details .detail-preview.chosen-height,
+.details .detail-preview.chosen-height.has-picture { min-height: 0; padding: 0; }
+/* The divider under the preview: a 6px band over the preview's bottom
+   edge that shows nothing at rest, so the pane looks as Windows' does,
+   and a 2px line on that edge while the pointer is over it, and in the
+   accent while it is dragged or has keyboard focus. */
+.details resizer.detail-preview-handle { min-height: 6px; }
+.details resizer.detail-preview-handle:hover { box-shadow: inset 0 -2px @ox_border; }
+.details resizer.detail-preview-handle.dragging,
+.details resizer.detail-preview-handle.keyboard-focus { box-shadow: inset 0 -2px @ox_accent; }
+/* The pane's left edge (details_pane/width_edge.rs): a 6px band over the
+   pane's left side that shows nothing at rest, so the pane looks as
+   Windows' does, and a 2px line on that side while the pointer is over
+   it, and in the accent while it is dragged or has keyboard focus. */
+.details resizer.details-width-handle { min-width: 6px; }
+.details resizer.details-width-handle:hover { box-shadow: inset 2px 0 @ox_border; }
+.details resizer.details-width-handle.dragging,
+.details resizer.details-width-handle.keyboard-focus { box-shadow: inset 2px 0 @ox_accent; }
+/* The art's soft shadow (GTK's cairo renderer drops a shadow this faint,
+   its GL renderers draw it). */
+.details .detail-preview image { -gtk-icon-shadow: 0 4px 4px @ox_preview_shadow; }
+/* The small icon and the name under the preview. */
+.details .detail-title { margin-top: 26px; margin-bottom: 14px; }
+.details .detail-title image { -gtk-icon-shadow: none; }
+.details .detail-name { font-weight: 600; font-size: 15px; line-height: 1.36; }
+/* Share and Properties: bordered buttons 32px tall, as wide as their
+   text. */
+.details button.detail-button { min-height: 30px; padding: 0 12px; }
+.details .detail-title + button.detail-button { margin-bottom: 18px; }
+.details .detail-section { font-weight: 600; margin-bottom: 10px; }
+.details grid + button.detail-button { margin-top: 20px; }
+/* Under Windows' hint (several items selected), Share and Properties
+   stand as clear of it as of a file's rows; GTK matches the sibling
+   combinator against the shown widgets only, so the hidden heading and
+   rows between them do not count. */
+.details .detail-hint + button.detail-button { margin-top: 20px; }
+.details .detail-hint + button.detail-button + button.detail-button { margin-top: 10px; }
+.details .detail-key { color: @ox_muted; }
+/* Windows' hint with nothing selected: an (i) and its text in a rounded
+   box on the chrome color. */
+.details .detail-hint {
   background-color: @ox_chrome;
   border: 1px solid @ox_border;
   border-radius: 7px;
-  min-height: 146px;
-  margin-bottom: 18px;
+  padding: 10px 12px;
 }
-/* The art's soft shadow (`.detail-preview svg{filter:drop-shadow()}`;
-   GTK's cairo renderer drops a shadow this faint, its GL renderers draw
-   it). The art is centred on a half pixel, which Chromium draws one pixel
-   down. */
-.details .detail-preview image { -gtk-icon-shadow: 0 4px 4px @ox_preview_shadow; }
-.details .detail-preview art { margin-top: 1px; }
-.details .detail-name { font-weight: 600; margin-bottom: 4px; }
-.details .detail-type { color: @ox_muted; margin-bottom: 17px; }
-/* Open, or Pin to Quick access: a bordered button 32px tall. */
-.details button.detail-button { min-height: 30px; margin-bottom: 24px; }
-.details .detail-section { font-weight: 600; margin-bottom: 17px; }
-.details .detail-key { color: @ox_muted; }
-.details .detail-note {
-  color: @ox_muted;
-  border-top: 1px solid @ox_border;
-  padding-top: 17px;
-  margin-top: 23px;
-}
-/* `line-height:1.65` is 18px at 11px. GTK multiplies the font's own line
-   height (16px for Noto Sans at 11px), not the font size: 18 / 16. */
-.details .detail-note label { line-height: 1.13; }
-.details .detail-note image { color: @ox_accent; }
+.details .detail-hint image { color: @ox_muted; margin-top: 1px; }
+/* The Preview pane's file contents (VIEW-070; details_pane/contents.rs):
+   "No preview available." in the middle of the pane, and a PDF's pages on
+   white with a thin edge, following the theme. A text file's beginning is
+   black on white in a fixed-width font in both themes, as Windows 11's
+   text preview stays black on white when Explorer is dark, with the
+   system's blue selection; it keeps the window's text size. */
+.details .preview-message { color: @ox_text; }
+.details textview.preview-text,
+.details textview.preview-text text { background-color: @ox_text_preview_bg; color: @ox_text_preview_fg; font-family: monospace; }
+.details textview.preview-text text selection { background-color: @ox_text_preview_selection_bg; color: @ox_text_preview_selection_fg; }
+.details .preview-page { background-color: @ox_document_page; border: 1px solid @ox_border; }

@@ -9,8 +9,10 @@
 //! with a four-digit year and two-digit month and day. The order and
 //! separators come from the C library; see `format/locale_pattern.rs`. In
 //! most locales that is exactly the web UI's Date modified text
-//! (`09/21/2026` in `en_US`, `21.09.2026` in `de_DE`). Where the C library
-//! separates the fields differently from the browser, its separators win
+//! (`21.09.2026` in `de_DE`). In `en_US` the month and day have no leading
+//! zero, as Windows' short date `M/d/yyyy` writes them (`9/21/2026`, where
+//! the web UI wrote `09/21/2026`). Where the C library separates the
+//! fields differently from the browser, its separators win
 //! (`2026年09月21日` in `ja_JP`, where the browser wrote `2026/09/21`).
 //!
 //! The locale's patterns are read on the first call and kept for the life
@@ -26,20 +28,65 @@
 //! day period their own way (`p.m.` in `en-CA`). `glib::DateTime` and the C
 //! library have no CLDR data, so [`date_time_text`] shows the Date modified
 //! text, a comma and the locale's clock time instead:
-//! `09/21/2026, 2:13:20 PM`. The Properties dialog and the file list then
+//! `9/21/2026, 2:13:20 PM`. The Properties dialog and the file list then
 //! show a date the same way. Matching the browser exactly would need CLDR
 //! data from ICU.
 
+mod calendar_names;
+mod explorer_text;
 mod locale_pattern;
 mod relative_date;
 
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use glib::DateTime;
 
+pub use calendar_names::format_time;
+pub use explorer_text::{contents_text, exact_bytes, exact_size_text, free_of_text, grouped, short_size};
 pub use locale_pattern::ClockFormat;
 use locale_pattern::LocalePatterns;
 pub use relative_date::DateStyle;
+
+/// How long [`local_zone`] keeps the local time zone before it looks it
+/// up again, so a time zone the user changes shows within a second.
+const LOCAL_ZONE_KEPT: Duration = Duration::from_secs(1);
+
+/// The local time zone. `GLib` looks it up again on every
+/// `g_time_zone_new_local` while `TZ` is unset, reading `/etc/localtime`
+/// each time, which a Details view did for every date cell it drew.
+pub fn local_zone() -> glib::TimeZone {
+    static KEPT: Mutex<Option<(Instant, glib::TimeZone)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Instant::now();
+    match kept.as_ref() {
+        Some((at, zone)) if now.duration_since(*at) < LOCAL_ZONE_KEPT => zone.clone(),
+        _ => {
+            let zone = glib::TimeZone::local();
+            *kept = Some((now, zone.clone()));
+            zone
+        }
+    }
+}
+
+/// `DateTime::now_local`, in the time zone [`local_zone`] keeps.
+///
+/// # Errors
+///
+/// The clock cannot be read.
+pub fn now_local() -> Result<DateTime, glib::BoolError> {
+    DateTime::now(&local_zone())
+}
+
+/// `DateTime::from_unix_local`, in the time zone [`local_zone`] keeps.
+///
+/// # Errors
+///
+/// A `DateTime` cannot hold the time.
+pub fn from_unix_local(seconds: i64) -> Result<DateTime, glib::BoolError> {
+    DateTime::from_unix_utc(seconds)?.to_timezone(&local_zone())
+}
 
 /// The [`ClockFormat`] times are shown on, as its position in
 /// [`CLOCK_FORMATS`]; set by [`set_clock_format`].
@@ -110,15 +157,143 @@ pub fn size_text(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| UNKNOWN_DATE.to_owned(), pretty_bytes)
 }
 
+/// A file's size as Windows Explorer's Size column writes it: whole
+/// kilobytes, rounded up, with thousands separated (`1 KB` for 20 bytes,
+/// `0 KB` for an empty file, `2,345 KB`); empty when unknown.
+pub fn column_size_text(bytes: Option<u64>) -> String {
+    let Some(bytes) = bytes else {
+        return String::new();
+    };
+    let kilobytes = bytes.div_ceil(1024);
+    let pattern = explorer_text::unbreakable(&crate::i18n::gettext("{value} {unit}"));
+    crate::i18n::format_message(
+        &pattern,
+        &[
+            ("value", &group_digits(kilobytes)),
+            ("unit", crate::i18n::gettext_static("KB")),
+        ],
+    )
+}
+
+/// How a locale groups the digits of a whole number: the separator, and
+/// whether groups after the first three digits have two digits, as Indian
+/// locales write lakhs and crores (`12,34,567`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DigitGrouping {
+    separator: &'static str,
+    lakhs: bool,
+}
+
+/// Languages that group digits with a full stop (CLDR `group` `.`).
+const FULL_STOP_LANGUAGES: [&str; 19] = [
+    "az", "ca", "da", "de", "el", "es", "eu", "gl", "hr", "id", "is", "it", "nl", "pt", "ro", "sl", "sr",
+    "tr", "vi",
+];
+
+/// Languages that group digits with a no-break space (CLDR `group`
+/// U+00A0).
+const SPACE_LANGUAGES: [&str; 17] = [
+    "be", "bg", "cs", "et", "fi", "hu", "kk", "lt", "lv", "nb", "nn", "no", "pl", "ru", "sk", "sv", "uk",
+];
+
+/// Regions where Spanish groups digits with a comma (CLDR), where Spain
+/// and most of South America use a full stop.
+const COMMA_SPANISH_REGIONS: [&str; 11] = ["419", "DO", "GT", "HN", "MX", "NI", "PA", "PE", "PR", "SV", "US"];
+
+/// Languages of India, which group digits in lakhs (CLDR `#,##,##0`).
+const LAKH_LANGUAGES: [&str; 12] = [
+    "as", "bn", "gu", "hi", "kn", "ml", "mr", "ne", "or", "pa", "ta", "te",
+];
+
+impl DigitGrouping {
+    /// Commas between groups of three: English, Chinese, Japanese, `C`.
+    pub const COMMAS: Self = Self {
+        separator: ",",
+        lakhs: false,
+    };
+
+    /// How the locale named `locale`, such as `de_AT.UTF-8`, groups digits,
+    /// after CLDR for the locales listed here; commas in threes for the
+    /// rest (including `C` and `POSIX`).
+    ///
+    /// `GLib` has no number formatting call and `localeconv` would need
+    /// `unsafe`, so the language and region decide, as for the first
+    /// weekday.
+    pub fn for_locale(locale: &str) -> Self {
+        let name = locale.split(['.', '@']).next().unwrap_or_default();
+        let (language, region) = name.split_once('_').unwrap_or((name, ""));
+        let separator = match (language, region) {
+            ("de" | "it" | "rm", "CH" | "LI") => "\u{2019}",
+            // French in Canada writes a no-break space, elsewhere a narrow
+            // one, as Windows does.
+            ("de", "AT") | ("pt", "PT" | "AO" | "MZ") | ("fr", "CA") | ("es", "CR") => "\u{a0}",
+            ("es", region) if COMMA_SPANISH_REGIONS.contains(&region) => ",",
+            ("fr", _) => "\u{202f}",
+            _ if FULL_STOP_LANGUAGES.contains(&language) => ".",
+            _ if SPACE_LANGUAGES.contains(&language) => "\u{a0}",
+            _ => ",",
+        };
+        Self {
+            separator,
+            // India groups in lakhs, and so do its languages named without
+            // a region, Bengali in Bangladesh and Nepali in Nepal.
+            lakhs: region == "IN"
+                || (region.is_empty() && LAKH_LANGUAGES.contains(&language))
+                || matches!(language, "bn" | "ne"),
+        }
+    }
+
+    /// `value` with its digits grouped.
+    pub fn group(self, value: u64) -> String {
+        let digits = value.to_string();
+        let mut grouped = String::with_capacity(digits.len() * 2);
+        for (index, digit) in digits.chars().enumerate() {
+            let remaining = digits.len() - index;
+            let starts_group = if self.lakhs && remaining > 3 {
+                (remaining - 3).is_multiple_of(2)
+            } else {
+                remaining.is_multiple_of(3)
+            };
+            if index > 0 && starts_group {
+                grouped.push_str(self.separator);
+            }
+            grouped.push(digit);
+        }
+        grouped
+    }
+
+    /// How the process's numeric locale groups digits: `LC_ALL`, else
+    /// `LC_NUMERIC`, else `LANG`, as the C library chooses it; read once.
+    pub fn current() -> Self {
+        static CURRENT: OnceLock<DigitGrouping> = OnceLock::new();
+        *CURRENT.get_or_init(|| {
+            let locale = ["LC_ALL", "LC_NUMERIC", "LANG"]
+                .into_iter()
+                .filter_map(|variable| std::env::var(variable).ok())
+                .find(|value| !value.is_empty())
+                .unwrap_or_default();
+            Self::for_locale(&locale)
+        })
+    }
+}
+
+/// `value` with its digits grouped as the process's numeric locale groups
+/// them: `35,000`, `35.000` in German, `1,23,456` in India.
+pub fn group_digits(value: u64) -> String {
+    DigitGrouping::current().group(value)
+}
+
 /// `912 bytes`, `71.0 KB`, `130 KB`, `1.1 MB`: one decimal below 100 and
 /// none from 100 up, in powers of 1024.
 ///
 /// Halves round up, like JavaScript's `toFixed` (`1280` bytes is `1.3 KB`),
 /// and the arithmetic is exact, so every size gets the same text as in the
-/// web interface.
+/// web interface, except one byte, which is "1 byte" (ngettext) where the
+/// web interface wrote "1 bytes".
 pub fn pretty_bytes(bytes: u64) -> String {
     let Some(unit) = largest_unit(bytes) else {
-        return crate::i18n::format_message("{bytes} bytes", &[("bytes", &bytes.to_string())]);
+        let pattern = crate::i18n::ngettext("{bytes} byte", "{bytes} bytes", bytes);
+        return crate::i18n::format_message(&pattern, &[("bytes", &bytes.to_string())]);
     };
     let symbol = crate::i18n::gettext_static(unit.symbol);
     // Integer arithmetic wide enough for ten times `u64::MAX`.
@@ -153,10 +328,10 @@ fn round_half_up(numerator: u128, denominator: u128) -> u128 {
     (2 * numerator + denominator) / (2 * denominator)
 }
 
-/// Local date for the Date modified column, for example `09/26/2026` in
+/// Local date for the Date modified column, for example `9/26/2026` in
 /// the US, `26.09.2026` in Germany or `2026年09月26日` in Japan; `—` when
 /// the time is unknown (`None`) or out of range.
-pub fn date_text(unix_seconds: Option<u64>) -> String {
+pub fn date_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
         .and_then(|time| format_date(&time))
@@ -165,11 +340,11 @@ pub fn date_text(unix_seconds: Option<u64>) -> String {
 
 /// Local date and time for the Properties dialog's Created, Modified and
 /// Accessed rows: the [`date_text`] date and the locale's clock time, for
-/// example `09/26/2026, 7:35:35 PM` in the US or `26.09.2026, 19:35:35` in
+/// example `9/26/2026, 7:35:35 PM` in the US or `26.09.2026, 19:35:35` in
 /// Germany; `Not provided` when the time is unknown (`None`) or out of
 /// range. See the module documentation for how this differs from the web
 /// UI.
-pub fn date_time_text(unix_seconds: Option<u64>) -> String {
+pub fn date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
         .and_then(|time| format_date_time(&time))
@@ -178,9 +353,9 @@ pub fn date_time_text(unix_seconds: Option<u64>) -> String {
 
 /// Local date and short clock time for the Date modified column, as
 /// Windows Explorer and Dolphin show it: the [`date_text`] date and the
-/// locale's clock time without seconds, for example `09/26/2026 7:35 PM`
+/// locale's clock time without seconds, for example `9/26/2026 7:35 PM`
 /// in the US or `26.09.2026 19:35` in Germany; `—` when unknown.
-pub fn date_short_time_text(unix_seconds: Option<u64>) -> String {
+pub fn date_short_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
         .and_then(|time| format_date_short_time_with(&time, locale_pattern::current(), clock_format()))
@@ -190,17 +365,56 @@ pub fn date_short_time_text(unix_seconds: Option<u64>) -> String {
 /// The Date modified column's text in `style`: "Today at 7:35 PM" or
 /// "Yesterday at 7:35 PM" for recent dates in [`DateStyle::Relative`],
 /// else [`date_short_time_text`] (VIEW-004).
-pub fn column_date_text(unix_seconds: Option<u64>, style: DateStyle) -> String {
+pub fn column_date_text(unix_seconds: Option<impl UnixSeconds>, style: DateStyle) -> String {
+    column_date_text_at(unix_seconds, style, now_local().ok().as_ref())
+}
+
+/// [`column_date_text`] as it reads at `now`: "Today at" and "Yesterday
+/// at" count from `now`'s day, so a view that follows the calendar past
+/// midnight writes them from the moment it draws. Without `now` dates are
+/// written in full.
+pub fn column_date_text_at(
+    unix_seconds: Option<impl UnixSeconds>,
+    style: DateStyle,
+    now: Option<&DateTime>,
+) -> String {
     let relative = || {
         let time = local_time(unix_seconds?)?;
-        let now = DateTime::now_local().ok()?;
-        relative_date::relative_text(&time, &now, locale_pattern::current(), clock_format())
+        relative_date::relative_text(&time, now?, locale_pattern::current(), clock_format())
     };
     let text = match style {
         DateStyle::Relative => relative(),
         DateStyle::Absolute => None,
     };
     text.unwrap_or_else(|| date_short_time_text(unix_seconds))
+}
+
+/// The Properties window's Accessed text: `Tuesday, October 20, 2026,
+/// 14:24:52`, with `Today` or `Yesterday` for the weekday of those days;
+/// `Not provided` when the time is unknown.
+pub fn long_date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
+    unix_seconds
+        .and_then(local_time)
+        .and_then(|time| {
+            // The same zone the file's time was read in, so "Today" and
+            // "Yesterday" never compare two zones.
+            let now = now_local().ok()?;
+            explorer_text::long_date_time_with(&time, &now, locale_pattern::current(), clock_format())
+        })
+        .unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TIMESTAMP))
+}
+
+/// The Properties window's Created and Modified text, as Windows 11 writes
+/// it: `Monday, November 9, 2026, 4:02:34 PM`, always with the weekday,
+/// even for today and yesterday, on the locale's or the chosen clock;
+/// `Not provided` when the time is unknown.
+pub fn weekday_date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
+    unix_seconds
+        .and_then(local_time)
+        .and_then(|time| {
+            explorer_text::weekday_date_time_with(&time, locale_pattern::current(), clock_format())
+        })
+        .unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TIMESTAMP))
 }
 
 /// [`date_text`] for a time GIO already returned as a [`DateTime`], in the
@@ -257,15 +471,89 @@ fn without_seconds(pattern: &str) -> String {
 
 /// The local time for a Unix timestamp; `None` for times a [`DateTime`]
 /// cannot hold.
-fn local_time(unix_seconds: u64) -> Option<DateTime> {
-    let seconds = i64::try_from(unix_seconds).ok()?;
-    DateTime::from_unix_local(seconds).ok()
+fn local_time(unix_seconds: impl UnixSeconds) -> Option<DateTime> {
+    from_unix_local(unix_seconds.signed()?).ok()
+}
+
+/// A time in seconds since the Unix epoch: signed, as `time::modified`
+/// is, so a file from 1960 or from 1 January 1970 shows its date as
+/// Windows shows it, or unsigned, as other times are kept.
+pub trait UnixSeconds: Copy {
+    /// The seconds, signed; `None` past what an `i64` holds.
+    fn signed(self) -> Option<i64>;
+}
+
+impl UnixSeconds for i64 {
+    fn signed(self) -> Option<i64> {
+        Some(self)
+    }
+}
+
+impl UnixSeconds for i32 {
+    fn signed(self) -> Option<i64> {
+        Some(i64::from(self))
+    }
+}
+
+impl UnixSeconds for u64 {
+    fn signed(self) -> Option<i64> {
+        i64::try_from(self).ok()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::locale_pattern::LocaleSamples;
     use super::*;
+
+    /// The Size column writes whole kilobytes, rounded up and grouped, as
+    /// Windows Explorer's does, and nothing for an unknown size.
+    ///
+    /// parity: VIEW-001
+    #[test]
+    fn the_size_column_writes_whole_kilobytes_rounded_up() {
+        assert_eq!(column_size_text(Some(0)), "0\u{a0}KB");
+        assert_eq!(column_size_text(Some(20)), "1\u{a0}KB");
+        assert_eq!(column_size_text(Some(1024)), "1\u{a0}KB");
+        assert_eq!(column_size_text(Some(1025)), "2\u{a0}KB");
+        assert_eq!(column_size_text(None), "");
+        let commas = DigitGrouping::COMMAS;
+        assert_eq!(commas.group(2_345), "2,345");
+        assert_eq!(commas.group(999), "999");
+        assert_eq!(commas.group(0), "0");
+    }
+
+    /// Digits are grouped as the numeric locale groups them, after CLDR:
+    /// the separator by language and region, and lakhs in India.
+    ///
+    /// parity: VIEW-001
+    #[test]
+    fn digit_groups_follow_the_locale() {
+        let grouped = |locale: &str, value: u64| DigitGrouping::for_locale(locale).group(value);
+        assert_eq!(grouped("en_US.UTF-8", 1_048_576), "1,048,576");
+        assert_eq!(grouped("zh_CN.UTF-8", 1_048_576), "1,048,576");
+        assert_eq!(grouped("C", 1_048_576), "1,048,576");
+        assert_eq!(grouped("de_DE.UTF-8", 1_048_576), "1.048.576");
+        assert_eq!(grouped("de_AT.UTF-8", 1_234), "1\u{a0}234");
+        assert_eq!(grouped("de_CH.UTF-8", 1_234), "1\u{2019}234");
+        assert_eq!(grouped("es_ES.UTF-8", 1_234), "1.234");
+        assert_eq!(grouped("es_PE.UTF-8", 1_234), "1,234");
+        assert_eq!(grouped("es_MX.UTF-8", 1_234), "1,234");
+        assert_eq!(grouped("pt_BR.UTF-8", 1_234), "1.234");
+        assert_eq!(grouped("pt_PT.UTF-8", 1_234), "1\u{a0}234");
+        assert_eq!(grouped("fr_FR.UTF-8", 1_234), "1\u{202f}234");
+        assert_eq!(grouped("fr_CA.UTF-8", 1_234), "1\u{a0}234");
+        assert_eq!(grouped("ru_RU.UTF-8", 1_234), "1\u{a0}234");
+        assert_eq!(grouped("en_IN.UTF-8", 123_456), "1,23,456");
+        assert_eq!(grouped("hi_IN.UTF-8", 12_345_678), "1,23,45,678");
+        assert_eq!(grouped("en_IN.UTF-8", 999), "999");
+        assert_eq!(grouped("en_IN.UTF-8", 1_000), "1,000");
+        assert_eq!(grouped("bn_BD.UTF-8", 123_456), "1,23,456");
+        assert_eq!(grouped("hi.UTF-8", 123_456), "1,23,456");
+        assert_eq!(grouped("ne_NP.UTF-8", 123_456), "1,23,456");
+        assert_eq!(grouped("ta_LK.UTF-8", 123_456), "123,456");
+        assert_eq!(grouped("es_CR.UTF-8", 1_234), "1\u{a0}234");
+    }
 
     /// One locale's samples of the reference time in [`locale_pattern`], as
     /// glibc 2.39 prints them, and the texts for 2026-09-21 14:13:20 UTC.
@@ -277,8 +565,9 @@ mod tests {
         time_sample: &'static str,
         /// `%p`.
         day_period: &'static str,
-        /// The web UI's `dateText` for this locale, from Node.js 24.21
-        /// (ICU 78.3, CLDR 48): the Date modified column.
+        /// The Date modified column: the web UI's `dateText` for this
+        /// locale, from Node.js 24.21 (ICU 78.3, CLDR 48), but for
+        /// `en_US`, where it is Windows' short date.
         column: &'static str,
         /// [`date_time_text`]. The comment above each case has the web
         /// UI's `timestamp`, from the same Node.js.
@@ -293,19 +582,21 @@ mod tests {
                 time: self.time_sample.to_string(),
                 day_period: self.day_period.to_string(),
                 zone: "UTC".to_string(),
+                locale: format!("{}.UTF-8", self.locale),
             })
         }
     }
 
     const LOCALE_CASES: [LocaleCase; 5] = [
-        // Web UI: 9/21/2026, 2:13:20 PM
+        // Web UI: 9/21/2026, 2:13:20 PM. Its Date modified column wrote
+        // 09/21/2026; this is Windows' M/d/yyyy.
         LocaleCase {
             locale: "en_US",
             date_sample: "11/22/2033",
             time_sample: "01:44:55 PM",
             day_period: "PM",
-            column: "09/21/2026",
-            properties: "09/21/2026, 2:13:20 PM",
+            column: "9/21/2026",
+            properties: "9/21/2026, 2:13:20 PM",
         },
         // Web UI: 2026-09-21, 2:13:20 p.m.
         LocaleCase {
@@ -352,6 +643,17 @@ mod tests {
         DateTime::from_utc(2026, 9, 21, 14, 13, 20.0).expect("valid date")
     }
 
+    /// One byte is "1 byte", not the web interface's "1 bytes": the count
+    /// picks its form through ngettext, as every size spelled in bytes does.
+    #[test]
+    fn one_byte_is_singular() {
+        assert_eq!(pretty_bytes(1), "1 byte");
+        assert_eq!(pretty_bytes(2), "2 bytes");
+        assert_eq!(size_text(Some(1)), "1 byte");
+        assert_eq!(exact_bytes(1), "1\u{a0}byte");
+        assert_eq!(exact_bytes(1_234_567), "1,234,567\u{a0}bytes");
+    }
+
     /// Ported from the size examples in `v2.0.0:desktop/ui/app.js::prettyBytes`.
     ///
     /// parity: VIEW-003
@@ -360,7 +662,6 @@ mod tests {
         assert_eq!(size_text(None), "—");
         assert_eq!(size_text(Some(0)), "0 bytes");
         assert_eq!(pretty_bytes(0), "0 bytes");
-        assert_eq!(pretty_bytes(1), "1 bytes");
         assert_eq!(pretty_bytes(912), "912 bytes");
         assert_eq!(pretty_bytes(1023), "1023 bytes");
         assert_eq!(pretty_bytes(1024), "1.0 KB");
@@ -406,8 +707,8 @@ mod tests {
     /// parity: VIEW-001
     #[test]
     fn unknown_times_use_the_web_placeholders() {
-        assert_eq!(date_text(None), "—");
-        assert_eq!(date_time_text(None), "Not provided");
+        assert_eq!(date_text(None::<i64>), "—");
+        assert_eq!(date_time_text(None::<i64>), "Not provided");
         assert_eq!(date_text(Some(u64::MAX)), "—");
         assert_eq!(date_time_text(Some(u64::MAX)), "Not provided");
     }
@@ -424,7 +725,8 @@ mod tests {
         assert_eq!(format_date_time(&time).as_deref(), Some("09/06/2026, 19:05:07"));
     }
 
-    /// The Date modified column shows what the web UI's `dateText` showed.
+    /// The Date modified column shows what the web UI's `dateText` showed,
+    /// but for `en_US`'s Windows short date.
     ///
     /// parity: VIEW-001, LOOK-026
     #[test]
@@ -436,28 +738,24 @@ mod tests {
     }
 
     /// The Date modified column shows the date and the clock time without
-    /// seconds, as Windows Explorer does.
+    /// seconds, as Windows Explorer does: `9/6/2026 7:05 PM` in the US.
     ///
     /// parity: VIEW-004
     #[test]
     fn column_dates_show_the_time_without_seconds() {
-        let us = LocalePatterns {
-            date: "%m/%d/%Y".to_owned(),
-            time: "%-I:%M:%S %p".to_owned(),
-            has_day_period: true,
-        };
+        let us = LOCALE_CASES[0].patterns();
         let time = DateTime::from_utc(2026, 9, 6, 19, 5, 7.0).expect("valid date");
         let text = format_date_short_time_with(&time, &us, ClockFormat::Locale);
-        assert_eq!(text.as_deref(), Some("09/06/2026 7:05 PM"));
+        assert_eq!(text.as_deref(), Some("9/6/2026 7:05 PM"));
         let on_24_hours = format_date_short_time_with(&time, &us, ClockFormat::TwentyFourHour);
         assert_eq!(
             on_24_hours.as_deref(),
-            Some("09/06/2026 19:05"),
+            Some("9/6/2026 19:05"),
             "the desktop's clock"
         );
         assert_eq!(without_seconds("%H:%M:%S"), "%H:%M");
         assert_eq!(without_seconds("%H시 %M분 %S초"), "%H시 %M분");
-        assert_eq!(date_short_time_text(None), "—");
+        assert_eq!(date_short_time_text(None::<i64>), "—");
     }
 
     /// The deliberate change from the web UI's `timestamp`, described in
@@ -487,11 +785,11 @@ mod tests {
         };
         assert_eq!(
             on_clock("en_US", ClockFormat::TwentyFourHour),
-            "09/21/2026, 14:13:20"
+            "9/21/2026, 14:13:20"
         );
         assert_eq!(
             on_clock("en_US", ClockFormat::TwelveHour),
-            "09/21/2026, 2:13:20 PM"
+            "9/21/2026, 2:13:20 PM"
         );
         assert_eq!(
             on_clock("en_GB", ClockFormat::TwentyFourHour),
@@ -501,18 +799,6 @@ mod tests {
         assert_eq!(ClockFormat::from_gnome(Some("12h")), ClockFormat::TwelveHour);
         assert_eq!(ClockFormat::from_gnome(Some("24h")), ClockFormat::TwentyFourHour);
         assert_eq!(ClockFormat::from_gnome(None), ClockFormat::Locale);
-    }
-
-    /// A Date modified text in the test process's own time zone has ten
-    /// characters: a four-digit year and a two-digit month and day, with
-    /// their separators.
-    ///
-    /// parity: VIEW-001
-    #[test]
-    fn column_dates_have_a_four_digit_year_and_two_digit_fields() {
-        let text = date_text(Some(SEPTEMBER_21_UNIX_SECONDS));
-        assert_eq!(text.len(), 10, "{text}");
-        assert!(text.contains("2026"), "{text}");
     }
 
     /// The Properties timestamp begins with the Date modified text of the

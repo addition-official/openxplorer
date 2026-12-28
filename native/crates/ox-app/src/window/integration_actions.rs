@@ -15,7 +15,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::integration::TerminalError;
 use ox_core::location::{is_smb_server, parent_location};
-use ox_core::update::Activity;
+use ox_core::settings::PreferencesUpdate;
+use ox_core::update::{Activity, ReleaseVersion};
 
 use super::actions::{plain_action, text_action};
 use super::window_action::WindowAction;
@@ -24,7 +25,7 @@ use super::ButtonStyle;
 use crate::dialog::Dialog;
 use crate::integration::{self, OpenWithDialog, OpenWithSubject, Tool};
 use crate::locations::Page;
-use crate::update::{UpdateDialog, UpdateState};
+use crate::update::{UpdateDialog, UpdateState, Updates};
 
 /// Starts an application with a launch context: [`integration::launch`],
 /// or a recorder in tests, which must never start a real application.
@@ -33,7 +34,7 @@ type StartApplication = fn(
     &integration::PreparedLaunch,
     integration::DefaultChoice,
     &gtk::gio::AppLaunchContext,
-) -> Result<&'static str, integration::OpenWithError>;
+) -> Result<Option<&'static str>, integration::OpenWithError>;
 
 /// The actions that act on one item, or on the folder when nothing is
 /// selected, and are off for several items (`entryMenu`).
@@ -58,6 +59,9 @@ struct CommandSubject {
     name: String,
     /// It opens as a folder.
     is_folder: bool,
+    /// It is the file a row of Recent files stands for, which may have
+    /// gone since the row was listed.
+    is_recent_file: bool,
 }
 
 impl BrowserWindow {
@@ -79,6 +83,10 @@ impl BrowserWindow {
             plain_action(WindowAction::OpenTerminalHere, BrowserWindow::open_terminals_here),
             plain_action(WindowAction::CompareFiles, BrowserWindow::compare_files),
             plain_action(WindowAction::SearchTool, BrowserWindow::open_search_tool),
+            plain_action(
+                WindowAction::SystemProperties,
+                BrowserWindow::open_system_information,
+            ),
             text_action(WindowAction::OpenWithOf, BrowserWindow::open_folder_with),
             text_action(WindowAction::OpenInEditor, BrowserWindow::open_in_editor),
             text_action(WindowAction::OpenWithApp, BrowserWindow::open_with_app),
@@ -92,6 +100,8 @@ impl BrowserWindow {
         ]);
         self.follow_selection_for_integration();
         self.follow_updates();
+        self.follow_star_prompt();
+        self.follow_default_prompt();
         self.load_editor_shortcuts();
     }
 
@@ -105,17 +115,30 @@ impl BrowserWindow {
     }
 
     /// The one selected item, or the folder shown when nothing is
-    /// selected; `None` for several items or a landing page.
+    /// selected; `None` for several items or a landing page. A row of
+    /// Recent files is the file it stands for.
     fn command_subject(&self) -> Option<CommandSubject> {
+        // A row selected on Home stands for its file (HOME-036), which may
+        // have gone since Home listed it.
+        if let Some(uri) = self.selected_home_file() {
+            let name = self.imp().locations.borrow().base_name(&uri);
+            return Some(CommandSubject {
+                uri,
+                name,
+                is_folder: false,
+                is_recent_file: true,
+            });
+        }
         let items = self.folder_pane().model().selected_items();
         match items.as_slice() {
             [] => self.folder_subject(),
             [item] => {
                 let entry = item.entry();
                 Some(CommandSubject {
-                    uri: entry.navigation_uri().to_owned(),
+                    uri: entry.opened_uri().to_owned(),
                     name: entry.name.clone(),
                     is_folder: entry.is_dir,
+                    is_recent_file: entry.meta.recent_target.is_some(),
                 })
             }
             _ => None,
@@ -133,20 +156,53 @@ impl BrowserWindow {
             uri,
             name,
             is_folder: true,
+            is_recent_file: false,
         })
     }
 
-    /// Open with…: the Open with dialog for the item.
+    /// Open with…: the Open with dialog for the item. The file a Recent
+    /// row stands for is looked up first: when it is gone, "Item Not
+    /// Found" says so, as opening the row does.
     fn open_with(&self) {
         let Some(subject) = self.command_subject() else {
             return;
         };
+        let is_recent_file = subject.is_recent_file;
         let subject = OpenWithSubject {
             uri: subject.uri,
             name: subject.name,
             is_folder: subject.is_folder,
         };
-        self.present_open_with(subject);
+        if !is_recent_file {
+            self.present_open_with(subject);
+            return;
+        }
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                if window.recent_file_is_there(&subject.uri).await {
+                    window.present_open_with(subject);
+                }
+            }
+        ));
+    }
+
+    /// Whether the file at `uri` that a Recent row stands for can be read
+    /// now, its share mounted first when it has to be, as opening the row
+    /// does; says "Item Not Found" when it is gone, and why otherwise.
+    async fn recent_file_is_there(&self, uri: &str) -> bool {
+        match self.read_again(uri).await {
+            Ok(_) => true,
+            Err(super::activation::ReadAgain::Gone(_)) => {
+                self.report_item_not_found(uri);
+                false
+            }
+            Err(failure) => {
+                self.show_message(&failure.to_string());
+                false
+            }
+        }
     }
 
     /// Open folder with…: the Open with dialog for the folder at `uri`,
@@ -161,27 +217,51 @@ impl BrowserWindow {
         self.present_open_with(subject);
     }
 
-    /// Change app… in Properties: closes Properties and opens the Open
-    /// with dialog for the file at `uri` (`propertiesDialog` in app.js).
+    /// Change app…: the chooser for the file at `uri` over this window,
+    /// which changes the default of its type ([`Self::change_app_over`]).
     fn change_app(&self, uri: &str) {
-        if let Some(properties) = self.dialog_layer().shown() {
-            properties.close();
-        }
+        self.change_app_over(self.upcast_ref(), uri, |_| {});
+    }
+
+    /// Change... in Properties: opens the chooser for the file at `uri` as
+    /// a dialog of `parent`, the Properties window, which stays open
+    /// behind it wherever this window is. As in Windows it changes which
+    /// application opens the file's type and opens nothing; `changed` is
+    /// told the new default's name.
+    pub(crate) fn change_app_over(&self, parent: &gtk::Window, uri: &str, changed: impl Fn(&str) + 'static) {
         let name = self.imp().locations.borrow().base_name(uri);
         let subject = OpenWithSubject {
             uri: uri.to_owned(),
             name,
             is_folder: false,
         };
-        self.present_open_with(subject);
+        let parent = parent.downgrade();
+        self.after_mounting(uri, move |window| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            OpenWithDialog::present_to_change_default(&parent, subject, window.reporter(), changed)
+                .follow_preferences(&window.context().settings_data().preferences);
+        });
     }
 
     /// Shows the Open with dialog for `subject`, once its share is
     /// mounted (NET-004).
-    fn present_open_with(&self, subject: OpenWithSubject) {
+    pub(super) fn present_open_with(&self, subject: OpenWithSubject) {
+        self.present_open_with_over(self.upcast_ref(), subject);
+    }
+
+    /// Shows the Open with dialog for `subject` over `parent`, once its
+    /// share is mounted (NET-004).
+    fn present_open_with_over(&self, parent: &gtk::Window, subject: OpenWithSubject) {
         let uri = subject.uri.clone();
+        let parent = parent.downgrade();
         self.after_mounting(&uri, move |window| {
-            OpenWithDialog::present_for(window, subject, window.application_launcher(), window.reporter());
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            OpenWithDialog::present_for(&parent, subject, window.application_launcher(), window.reporter())
+                .follow_preferences(&window.context().settings_data().preferences);
         });
     }
 
@@ -240,6 +320,18 @@ impl BrowserWindow {
         }
     }
 
+    /// This PC's "…" > Properties: the desktop's system information app,
+    /// as Windows opens the system's properties (CMD-007). The menu offers
+    /// it only where one is installed.
+    fn open_system_information(&self) {
+        let Some(app) = crate::integration::system_information() else {
+            return;
+        };
+        if let Err(error) = self.context().launch_application(&app, self.upcast_ref()) {
+            self.show_message(&ox_core::system_error::message_of(&error));
+        }
+    }
+
     /// Starts `tool` on `uris`, or says in the message line why not.
     fn run_tool(&self, tool: Tool, uris: &[String]) {
         let Some(app) = tool.installed() else {
@@ -247,7 +339,7 @@ impl BrowserWindow {
             return;
         };
         if let Err(error) = self.context().launch_tool(&app, uris, self.upcast_ref()) {
-            self.show_message(&error.to_string());
+            self.show_message(&ox_core::system_error::message_of(&error));
         }
     }
 
@@ -301,9 +393,9 @@ impl BrowserWindow {
         for item in items {
             let entry = item.entry();
             let folder = if entry.is_dir {
-                Some(entry.navigation_uri().to_owned())
+                Some(entry.opened_uri().to_owned())
             } else {
-                parent_location(&entry.uri)
+                parent_location(entry.item_uri())
             };
             if let Some(folder) = folder.filter(|folder| !folders.contains(folder)) {
                 folders.push(folder);
@@ -335,65 +427,59 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let opened = integration::open_terminal(uri, &settings_directory, sandbox).await;
-                let message = opened.unwrap_or_else(|error| error.to_string());
-                window.show_message(&message);
+                match integration::open_terminal(uri, &settings_directory, sandbox).await {
+                    Ok(message) => window.show_info(&message),
+                    Err(error) => window.show_message(&error.to_string()),
+                }
             }
         ));
     }
 
     /// Open in <editor>: the item in the code editor whose desktop ID is
-    /// `editor_id`, through Open with's checks ("Opened with <name>").
+    /// `editor_id`, through Open with's checks. As in Windows 11, only a
+    /// failure is reported: the editor that opened shows itself.
     fn open_in_editor(&self, editor_id: &str) {
         let Some(subject) = self.command_subject() else {
             return;
         };
         let launcher = self.application_launcher();
         let editor_id = editor_id.to_owned();
-        let integration = self.context().desktop_integration().clone();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
-                let editors = integration.editor_shortcuts().await;
-                let name = editors
-                    .iter()
-                    .find(|editor| editor.id == editor_id)
-                    .map_or_else(|| editor_id.clone(), |editor| editor.name.clone());
                 let prepared = integration::prepare_launch(subject.uri, editor_id.clone()).await;
                 let launched = prepared
                     .and_then(|prepared| launcher(&editor_id, &prepared, integration::DefaultChoice::Keep));
-                let message = match launched {
-                    Ok(_) => ox_core::i18n::format_message("Opened with {name}", &[("name", &name)]),
-                    Err(error) => error.to_string(),
-                };
-                window.show_message(&message);
+                if let Err(error) = launched {
+                    window.show_message(&error.to_string());
+                }
             }
         ));
     }
 
     /// Open with <app>: the item in the application whose desktop ID is
-    /// `app_id`, through Open with's checks (OPEN-013).
+    /// `app_id`, through Open with's checks (OPEN-013). As in Windows 11,
+    /// only a failure is reported.
     fn open_with_app(&self, app_id: &str) {
         let Some(subject) = self.command_subject() else {
             return;
         };
         let launcher = self.application_launcher();
         let app_id = app_id.to_owned();
-        let name = integration::installed_application(&app_id)
-            .map_or_else(|| app_id.clone(), |app| app.display_name().to_string());
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
             async move {
-                let prepared = integration::prepare_launch(subject.uri, app_id.clone()).await;
+                if subject.is_recent_file && !window.recent_file_is_there(&subject.uri).await {
+                    return;
+                }
+                let prepared = integration::prepare_launch(subject.uri.clone(), app_id.clone()).await;
                 let launched = prepared
                     .and_then(|prepared| launcher(&app_id, &prepared, integration::DefaultChoice::Keep));
-                let message = match launched {
-                    Ok(_) => ox_core::i18n::format_message("Opened with {name}", &[("name", &name)]),
-                    Err(error) => error.to_string(),
-                };
-                window.show_message(&message);
+                if let Err(error) = launched {
+                    window.show_message(&error.to_string());
+                }
             }
         ));
     }
@@ -424,31 +510,122 @@ impl BrowserWindow {
         });
     }
 
-    /// Shows the application's updates in this window: the status bar's
-    /// notice, and the lock while an update installs (UPD-005).
+    /// Shows the application's updates in this window: the command bar's
+    /// Update, the status bar's notice and the notice the daily check pops
+    /// up (unless Settings › About turns them off), and the lock while an
+    /// update installs (UPD-005).
     fn follow_updates(&self) {
         let updates = self.context().updates();
         let handler = updates.connect_state_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |updates| window.show_update_state(&updates.state())
+            move |updates| window.show_update_state(updates)
         ));
         self.imp().handlers.borrow_mut().updates = Some(handler);
-        self.show_update_state(&updates.state());
+        self.imp().update_notice.connect_choices(
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| {
+                    window.context().updates().hide_notice();
+                    window.check_for_updates();
+                }
+            ),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |update| window.dismiss_update_notice(update.latest)
+            ),
+        );
+        self.show_update_state(updates);
     }
 
-    fn show_update_state(&self, state: &UpdateState) {
-        self.status_bar()
-            .show_update_notice(state.status_bar_notice().as_deref());
+    fn show_update_state(&self, updates: &Updates) {
+        let state = updates.state();
+        self.show_update_notices();
         // Nothing in any window works while the package manager runs;
         // the Software updates dialog stays usable.
         self.set_sensitive(!state.is_installing());
+    }
+
+    /// What a check found that needs the user, while Settings › About ›
+    /// "Show update notices in the window" is on, as it is by default: the
+    /// command bar's Update, "Update" or "Restart", the status bar's Update
+    /// available and the notice the daily check pops up at the top right.
+    /// Off, as Windows 11 File Explorer has no update notices, none of
+    /// them shows; the checks still run, and Settings › About says what
+    /// they found.
+    pub(super) fn show_update_notices(&self) {
+        let updates = self.context().updates();
+        let state = updates.state();
+        let shown = self.context().settings_data().preferences.show_update_button;
+        let label = state.command_bar_label().filter(|_| shown);
+        let notice = state.status_bar_notice();
+        self.command_bar().show_update(label, notice.as_deref());
+        let bar_state = if shown { state } else { UpdateState::default() };
+        self.status_bar().show_update_notice(&bar_state);
+        self.imp()
+            .update_notice
+            .show_update(updates.notice().filter(|_| shown));
+        // The update notice takes the star prompt's place; the prompt
+        // asks again next session.
+        if self.imp().update_notice.is_visible() {
+            self.star_prompt().set_visible(false);
+        }
+    }
+
+    /// Shows the command bar's Settings gear while Settings › Appearance
+    /// leaves it on, as it is by default; off, "…" lists Settings instead.
+    pub(super) fn follow_settings_button_preference(&self) {
+        let shown = self.context().settings_data().preferences.show_settings_button;
+        self.command_bar().show_settings_button(shown);
+    }
+
+    /// Later on the update notice: closes it in every window and keeps
+    /// `version`'s notice from popping up again.
+    fn dismiss_update_notice(&self, version: ReleaseVersion) {
+        let context = self.context();
+        context.updates().dismiss_notice(version);
+        context.remember_preferences(PreferencesUpdate {
+            update_notice_dismissed: Some(version.to_string()),
+            ..PreferencesUpdate::default()
+        });
+    }
+
+    /// The command bar's Update while it shows, for tests.
+    #[cfg(test)]
+    pub(crate) fn shown_update_button(&self) -> Option<String> {
+        self.command_bar().shown_update()
+    }
+
+    /// The text of the status bar's "Check for updates", for tests.
+    #[cfg(test)]
+    pub(crate) fn status_bar_update_label(&self) -> String {
+        self.status_bar().check_updates_label()
+    }
+
+    /// The update notice, for tests.
+    #[cfg(test)]
+    pub(crate) fn update_notice(&self) -> &super::update_notice::UpdateNotice {
+        &self.imp().update_notice
+    }
+
+    /// The GitHub star prompt.
+    pub(crate) fn star_prompt(&self) -> &super::star_prompt::StarPrompt {
+        &self.imp().star_prompt
     }
 
     /// The tooltip of the status bar's "Check for updates", for tests.
     #[cfg(test)]
     pub(crate) fn status_bar_update_tooltip(&self) -> String {
         self.status_bar().check_updates_tooltip()
+    }
+
+    /// Whether the status bar shows "Check for updates", for tests of
+    /// other modules.
+    #[cfg(test)]
+    pub(crate) fn shows_status_bar_update(&self) -> bool {
+        self.status_bar().shows_check_updates()
     }
 
     /// The message line's text, for tests of other modules.
@@ -466,13 +643,16 @@ impl BrowserWindow {
 }
 
 /// Whether any window of `app` has work an update must not interrupt:
-/// folder listings and file writes (UPD-007, OPS-024).
-fn work_in_windows(app: Option<&gtk::Application>) -> Activity {
+/// folder listings, file writes and a drive being formatted (UPD-007,
+/// OPS-024, DEV-012).
+pub(in crate::window) fn work_in_windows(app: Option<&gtk::Application>) -> Activity {
     let windows = app.map(GtkApplicationExt::windows).unwrap_or_default();
     let busy = windows
         .into_iter()
         .filter_map(|window| window.downcast::<BrowserWindow>().ok())
-        .any(|window| window.is_listing_any_tab() || window.is_writing_files());
+        .any(|window| {
+            window.is_listing_any_tab() || window.is_writing_files() || window.context().formats_a_drive()
+        });
     if busy {
         Activity::Busy
     } else {

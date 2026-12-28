@@ -18,6 +18,7 @@
 //! | `folder_search` | One window's search and its runs | `app.js` |
 //! | `source` | The scope, and where a search looks | `app.js` |
 //! | `results` | The rows of a cached search | `app.js` |
+//! | `removed` | The rows a deletion took out of a search (#572) | new |
 //! | `report` | The strip's, status bar's and empty page's wording | `app.js` |
 //! | `info_strip` | The [`SearchInfoStrip`] widget | `app.js`, `style.css` |
 //! | `writes` | The folders a file operation changed (SRCH-033) | `winspace.py` |
@@ -29,6 +30,7 @@ mod folder_search;
 mod indexer;
 mod info_strip;
 mod pin_sync;
+mod removed;
 mod report;
 mod results;
 mod source;
@@ -39,11 +41,11 @@ pub(crate) mod test_roots;
 
 pub(crate) use cache::SearchCache;
 pub(crate) use error::CacheError;
-pub(crate) use folder_search::{FolderSearch, SearchRun};
+pub(crate) use folder_search::{FolderSearch, Rerun, SearchRun};
 pub(crate) use indexer::{CacheLocation, IndexerStart};
 pub(crate) use info_strip::{SearchInfoStrip, ShownOptions};
 pub(crate) use pin_sync::SettingsReading;
 pub(crate) use report::{SearchCount, RESULT_LIMIT};
-pub(crate) use results::{listed_name_matches, merge_results, Listing};
+pub(crate) use results::{listed_matches_passing, merge_results, Listing};
 pub(crate) use source::{related_roots, SearchScope};
 pub(crate) use writes::changed_folders;

@@ -53,15 +53,17 @@ impl DefaultsReport {
             )
             .to_owned();
         }
-        let handler = self.status.handler(MimeType::Zip);
-        let handler = if handler.is_empty() {
-            "the desktop choice".to_owned()
-        } else {
-            self.handler_label(MimeType::Zip)
-        };
+        // A whole sentence of its own, so no untranslated English phrase
+        // is put into a translated one.
+        if self.status.handler(MimeType::Zip).is_empty() {
+            return ox_core::i18n::gettext_static(
+                "ZIP opening uses the desktop choice. Opening a download is not Show in folder.",
+            )
+            .to_owned();
+        }
         ox_core::i18n::format_message(
             "ZIP opening uses {handler}. Opening a download is not Show in folder.",
-            &[("handler", &handler)],
+            &[("handler", &self.handler_label(MimeType::Zip))],
         )
     }
 }
@@ -116,6 +118,8 @@ pub(crate) struct IntegrationStatus {
     pub(crate) show_in_folder: ShowInFolderStatus,
     /// Where Open and Save dialogs go (INT-032).
     pub(crate) file_dialogs: super::FileDialogsStatus,
+    /// What Super+E opens (INT-033).
+    pub(crate) launch_shortcut: super::ShortcutStatus,
 }
 
 impl DesktopIntegration {
@@ -141,7 +145,38 @@ impl DesktopIntegration {
             defaults,
             show_in_folder,
             file_dialogs: self.file_dialogs_status().await,
+            launch_shortcut: self.launch_shortcut_status().await,
         }
+    }
+}
+
+/// What the prompt to make the app the default file explorer needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DefaultPromptStatus {
+    /// Folders open in the app already: the prompt does not ask.
+    pub(crate) is_default: bool,
+    /// Make default can send other apps' Open and Save dialogs here too:
+    /// not inside Flatpak.
+    pub(crate) dialogs_available: bool,
+}
+
+impl DesktopIntegration {
+    /// Reads off the main thread whether the app is the default for
+    /// folders and whether Open and Save dialogs can come to it; `None`
+    /// when the defaults cannot be read, as without xdg-utils, when Make
+    /// default could not work either. Only reads (INT-010).
+    pub(crate) async fn default_prompt_status(&self) -> Option<DefaultPromptStatus> {
+        let defaults = self
+            .services()
+            .defaults
+            .run_in_background(DefaultApps::status)
+            .await
+            .ok()?;
+        let dialogs = self.file_dialogs_status().await;
+        Some(DefaultPromptStatus {
+            is_default: defaults.is_default_for_folder_types(),
+            dialogs_available: dialogs.is_available,
+        })
     }
 }
 

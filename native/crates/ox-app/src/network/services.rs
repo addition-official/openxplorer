@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use gtk::{gio, glib};
 use ox_core::network::{
-    read_stable_smb_mounts, CredentialStore, RecentServers, SecretService, SignOutRegistry, VisitedNetwork,
+    read_stable_smb_mounts, CredentialStore, DiscoveredComputer, RecentServers, SecretService,
+    SignOutRegistry, VisitedNetwork,
 };
 use ox_core::places::StableMount;
 use ox_core::settings::Bookmark;
@@ -35,8 +36,13 @@ pub(crate) struct NetworkServices {
     visited: RefCell<VisitedNetwork>,
     /// The kernel's CIFS and SMB3 mounts, as last read.
     stable_mounts: RefCell<Vec<StableMount>>,
-    /// Where Discover servers looks.
+    /// Where the listing of Network discovers computers.
     discoverer: RefCell<Discoverer>,
+    /// The computers discovered this session, each with every service it
+    /// advertised, in the order first found. Opening a computer lists its
+    /// services from here, and the navigation pane lists them under
+    /// Network.
+    computers: RefCell<Vec<DiscoveredComputer>>,
 }
 
 impl Default for NetworkServices {
@@ -47,6 +53,7 @@ impl Default for NetworkServices {
             visited: RefCell::default(),
             stable_mounts: RefCell::default(),
             discoverer: RefCell::new(Discoverer::default()),
+            computers: RefCell::default(),
         }
     }
 }
@@ -90,12 +97,25 @@ impl NetworkServices {
         self.visited.borrow_mut().remember(uri)
     }
 
+    /// Records the share `uri` mapped for this session only under `label`,
+    /// which its Network row shows.
+    pub(crate) fn remember_mapped(&self, uri: &str, label: &str) {
+        self.visited.borrow_mut().remember_mapped(uri, label);
+    }
+
+    /// Forgets the shares mapped this session at or inside `root`, when it
+    /// is disconnected; true when one was mapped.
+    pub(crate) fn forget_mapped_inside(&self, root: &str) -> bool {
+        self.visited.borrow_mut().forget_mapped_inside(root)
+    }
+
     /// Forgets every browsed root on `host`, when signing out of it.
     pub(crate) fn forget_visited_host(&self, host: &str) {
         self.visited.borrow_mut().forget_host(host);
     }
 
-    /// The browsed roots, oldest first, as the Network list merges them.
+    /// The shares mapped this session, then the browsed roots, oldest
+    /// first, as the Network list merges them.
     pub(crate) fn visited_bookmarks(&self) -> Vec<Bookmark> {
         self.visited.borrow().to_bookmarks()
     }
@@ -112,12 +132,48 @@ impl NetworkServices {
         changed
     }
 
-    /// Where Discover servers looks.
+    /// Where the listing of Network discovers computers.
     pub(crate) fn discoverer(&self) -> Discoverer {
         self.discoverer.borrow().clone()
     }
 
-    /// Makes Discover servers find what `discoverer` returns, for tests.
+    /// Keeps what a discovery pass found: each computer replaces the one
+    /// of its host found before, and new ones join at the end. Returns
+    /// whether anything changed.
+    pub(crate) fn remember_computers(&self, found: &[DiscoveredComputer]) -> bool {
+        let mut known = self.computers.borrow_mut();
+        let mut changed = false;
+        for computer in found {
+            match known.iter_mut().find(|known| known.key == computer.key) {
+                Some(known) if known == computer => {}
+                Some(known) => {
+                    *known = computer.clone();
+                    changed = true;
+                }
+                None => {
+                    known.push(computer.clone());
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// The computers discovered this session.
+    pub(crate) fn known_computers(&self) -> Vec<DiscoveredComputer> {
+        self.computers.borrow().clone()
+    }
+
+    /// The discovered computer `uri` opens (`\\host`), if any.
+    pub(crate) fn computer_at(&self, uri: &str) -> Option<DiscoveredComputer> {
+        self.computers
+            .borrow()
+            .iter()
+            .find(|computer| computer.is_at(uri))
+            .cloned()
+    }
+
+    /// Makes Network find what `discoverer` returns, for tests.
     #[cfg(test)]
     pub(crate) fn set_discoverer(&self, discoverer: Discoverer) {
         self.discoverer.replace(discoverer);
@@ -127,6 +183,10 @@ impl NetworkServices {
 /// Reads the kernel SMB mounts off the main thread. An unreadable mount
 /// table lists none, as an empty one would; the reason goes to the log.
 pub(crate) async fn read_stable_mounts() -> Vec<StableMount> {
+    // 测试环境不读取宿主机真实 /proc/self/mountinfo 中的 SMB 挂载，避免环境差异污染窗口测试；需要时由测试通过 replace_stable_mounts 注入。
+    if cfg!(test) {
+        return Vec::new();
+    }
     let read = gio::spawn_blocking(read_stable_smb_mounts).await;
     match read {
         Ok(Ok(mounts)) => mounts,

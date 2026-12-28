@@ -7,13 +7,28 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use super::paths::{is_conventional_snapshot, is_within};
+use super::paths::{is_conventional_snapshot, is_within, may_be_conventional_snapshot};
+use super::shadow_copies::ShadowCopyLister;
 use super::source_file::{SourceFile, MAX_SOURCES};
 use super::{SnapshotLayout, SnapshotSource, VersionsError};
-use crate::location::normalise;
+use crate::location::{normalise, normalise_item};
 use crate::transfer::TransferError;
+
+/// How long the write guard of a running operation goes by the sources it
+/// read, so a change made in another window still applies at once.
+const SOURCES_FRESH: Duration = Duration::from_millis(100);
+
+/// The sources a write guard read.
+struct ReadSources {
+    at: Instant,
+    /// The [`PreviousVersions::changes`] they were read after.
+    changes: u64,
+    sources: Vec<SnapshotSource>,
+}
 
 /// Previous versions from snapshot and backup folders the server exposes,
 /// and the rule that keeps them read-only (PROP-024).
@@ -24,9 +39,14 @@ use crate::transfer::TransferError;
 pub struct PreviousVersions {
     /// The configured sources, saved in the settings directory.
     source_file: SourceFile,
+    /// How often this app changed the sources.
+    changes: AtomicU64,
     /// Snapshot collections a lookup could read. They are read-only for
     /// the rest of the session, like configured ones.
     discovered_collections: Mutex<BTreeSet<String>>,
+    /// Asks SMB servers for their shadow copies; `None` looks only in
+    /// snapshot folders.
+    shadow_copies: Option<Arc<dyn ShadowCopyLister>>,
 }
 
 impl PreviousVersions {
@@ -35,8 +55,23 @@ impl PreviousVersions {
     pub fn new(settings_directory: &Path) -> Self {
         Self {
             source_file: SourceFile::new(settings_directory),
+            changes: AtomicU64::new(0),
             discovered_collections: Mutex::new(BTreeSet::new()),
+            shadow_copies: None,
         }
+    }
+
+    /// This service, also asking SMB servers for their shadow copies
+    /// through `lister` when it looks up a share's item.
+    #[must_use]
+    pub fn with_shadow_copies(mut self, lister: Arc<dyn ShadowCopyLister>) -> Self {
+        self.shadow_copies = Some(lister);
+        self
+    }
+
+    /// What asks SMB servers for their shadow copies, if anything does.
+    pub(super) fn shadow_copy_lister(&self) -> Option<&dyn ShadowCopyLister> {
+        self.shadow_copies.as_deref()
     }
 
     /// The configured sources, read from the settings directory each time
@@ -62,7 +97,7 @@ impl PreviousVersions {
         layout: SnapshotLayout,
     ) -> Result<Vec<SnapshotSource>, VersionsError> {
         let source = SnapshotSource::new(live, collection, layout)?;
-        self.source_file.update(|sources| {
+        self.update_sources(|sources| {
             sources.retain(|saved| saved.live() != source.live());
             if sources.len() >= MAX_SOURCES {
                 return Err(VersionsError::TooManySources);
@@ -85,10 +120,21 @@ impl PreviousVersions {
     /// the sources cannot be saved.
     pub fn remove_source(&self, live: &str) -> Result<Vec<SnapshotSource>, VersionsError> {
         let live = normalise(live)?;
-        self.source_file.update(|sources| {
+        self.update_sources(|sources| {
             sources.retain(|saved| saved.live() != live);
             Ok(())
         })
+    }
+
+    /// Lets `change` edit the saved sources, and has write guards read them
+    /// again.
+    fn update_sources(
+        &self,
+        change: impl FnOnce(&mut Vec<SnapshotSource>) -> Result<(), VersionsError>,
+    ) -> Result<Vec<SnapshotSource>, VersionsError> {
+        let saved = self.source_file.update(change);
+        self.changes.fetch_add(1, Ordering::AcqRel);
+        saved
     }
 
     /// Every known snapshot root, sorted: the configured collections and
@@ -120,7 +166,9 @@ impl PreviousVersions {
     /// [`VersionsError::Location`] for an address the location rules
     /// refuse.
     pub fn check_writable(&self, uri: &str) -> Result<(), VersionsError> {
-        let uri = normalise(uri)?;
+        // An item's URI, also one whose name another program gave a line
+        // break or bytes that are not UTF-8 (OPS-035).
+        let uri = normalise_item(uri)?;
         // Safety rule PROP-024: snapshots and backups are never changed in
         // place; the user restores a copy elsewhere instead.
         if self.protected_locations().is_protected(&uri) {
@@ -140,7 +188,7 @@ impl PreviousVersions {
     /// snapshot or backup folder, and [`VersionsError::Location`] for an
     /// address the location rules refuse.
     pub fn restore_destination(&self, destination: &str) -> Result<String, VersionsError> {
-        let destination = normalise(destination)?;
+        let destination = normalise_item(destination)?;
         // Safety rule PROP-025 (`restoreVersion` in v2.0.0:desktop/ui/app.js): a
         // restored copy goes to a live folder, never into a snapshot.
         if self.protected_locations().is_protected(&destination) {
@@ -159,11 +207,46 @@ impl PreviousVersions {
         self: &Arc<Self>,
     ) -> impl Fn(&str) -> Result<(), TransferError> + Send + Sync + 'static {
         let versions = Arc::clone(self);
+        let read: Mutex<Option<ReadSources>> = Mutex::new(None);
         move |uri: &str| {
             versions
-                .check_writable(uri)
+                .check_writable_lately(uri, &read)
                 .map_err(|refusal| TransferError::failed(refusal.to_string()))
         }
+    }
+
+    /// [`check_writable`](Self::check_writable) with the sources kept in
+    /// `read`, read again once they are [`SOURCES_FRESH`] old or this app
+    /// changed them. An operation asks about every item of its tree, and
+    /// reading the file for each took longer than deleting the item.
+    fn check_writable_lately(
+        &self,
+        uri: &str,
+        read: &Mutex<Option<ReadSources>>,
+    ) -> Result<(), VersionsError> {
+        let uri = normalise_item(uri)?;
+        let is_protected = (may_be_conventional_snapshot(&uri) && is_conventional_snapshot(&uri))
+            || self.discovered().iter().any(|root| is_within(&uri, root))
+            || {
+                let mut read = read.lock().unwrap_or_else(PoisonError::into_inner);
+                let changes = self.changes.load(Ordering::Acquire);
+                let fresh = read
+                    .take()
+                    .filter(|read| read.changes == changes && read.at.elapsed() < SOURCES_FRESH);
+                let sources = read.insert(fresh.unwrap_or_else(|| ReadSources {
+                    at: Instant::now(),
+                    changes,
+                    sources: self.sources(),
+                }));
+                sources
+                    .sources
+                    .iter()
+                    .any(|source| is_within(&uri, source.collection()))
+            };
+        if is_protected {
+            return Err(VersionsError::ReadOnly);
+        }
+        Ok(())
     }
 
     /// Remembers a snapshot collection a lookup could read, which makes it

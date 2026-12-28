@@ -18,7 +18,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use gtk::glib;
-use ox_core::search::{GioFolderReader, IndexService, IndexSettings, SearchError, SearchIndex};
+use ox_core::search::{AutoIndex, GioFolderReader, IndexService, IndexSettings, SearchError, SearchIndex};
 use ox_core::settings::Bookmark;
 use ox_core::LOG_DOMAIN;
 
@@ -27,6 +27,11 @@ use super::error::CacheError;
 /// How long the thread waits between two ticks (`refresh_due` ran every
 /// second).
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How often the frequently opened folders are brought up to date while
+/// nothing is opened (SRCH-041), so a folder no longer opened is not kept
+/// until the next one is.
+const FREQUENT_INTERVAL: Duration = Duration::from_hours(1);
 
 /// Where the search cache lives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +54,9 @@ pub(crate) struct IndexerStart {
     /// The Quick access pins at start-up, for the one-time indexing of
     /// folders pinned before pinned folders were indexed (SRCH-040).
     pub pins: Vec<Bookmark>,
+    /// The standard folders Quick access shows pinned, indexed once per
+    /// cache as pins (SRCH-040).
+    pub standard_folders: Vec<Bookmark>,
 }
 
 /// The index service once its thread has started it, or why it could not
@@ -180,7 +188,8 @@ fn run(
         }
     };
     let _ = slot.set(Ok(Arc::clone(&service)));
-    index_existing_pins(&service, &start.pins);
+    index_existing_pins(&service, &start.pins, &start.standard_folders);
+    update_frequent_roots(&service, start.settings.auto_index);
     tick_until_stopped(&service, start.settings, updates, observer);
 }
 
@@ -199,11 +208,26 @@ fn start_service(
 
 /// Indexes the folders pinned before pinned folders were indexed, once per
 /// cache (SRCH-040), as the switch says.
-fn index_existing_pins(service: &IndexService, pins: &[Bookmark]) {
+fn index_existing_pins(service: &IndexService, pins: &[Bookmark], standard_folders: &[Bookmark]) {
     let indexing = service.index().pin_indexing();
-    let result = indexing.and_then(|indexing| service.index_existing_pins(pins, indexing));
+    let result = indexing.and_then(|indexing| {
+        service.index_existing_pins(pins, indexing)?;
+        service.index_standard_folders(standard_folders, indexing)
+    });
     if let Err(error) = result {
         glib::g_warning!(LOG_DOMAIN, "Could not index the pinned folders: {error}");
+    }
+}
+
+/// Removes the frequently opened folders that are no longer opened often
+/// (SRCH-041), as the switch and `auto_index` allow, at startup and
+/// hourly; otherwise only an opened folder would bring them up to date.
+fn update_frequent_roots(service: &IndexService, auto_index: AutoIndex) {
+    if let Err(error) = service.update_frequent_roots(auto_index) {
+        glib::g_warning!(
+            LOG_DOMAIN,
+            "Could not update the frequently opened folders: {error}"
+        );
     }
 }
 
@@ -217,7 +241,12 @@ fn tick_until_stopped(
     observer: Option<&Sender<Observed>>,
 ) {
     let mut last_error = String::new();
+    let mut frequent_updated = Instant::now();
     loop {
+        if frequent_updated.elapsed() >= FREQUENT_INTERVAL {
+            update_frequent_roots(service, settings.auto_index);
+            frequent_updated = Instant::now();
+        }
         match observed(observer, true, || service.tick(&settings)) {
             Ok(()) => last_error.clear(),
             Err(error) => {
@@ -252,12 +281,13 @@ mod tests {
             location: CacheLocation::Directory(directory.path().join("cache")),
             settings: IndexSettings::default(),
             pins: Vec::new(),
+            standard_folders: Vec::new(),
         };
         let (observer, events) = mpsc::channel();
         let indexer = Indexer::spawn(start, || {}, Some(observer)).expect("the thread starts");
         let wait = Duration::from_secs(10);
         let opened = events.recv_timeout(wait).expect("the thread opens the cache");
-        let ticks: Vec<Observed> = (0..3)
+        let ticks: Vec<Observed> = (0..2)
             .map(|_| events.recv_timeout(wait).expect("the thread ticks"))
             .collect();
         drop(indexer);

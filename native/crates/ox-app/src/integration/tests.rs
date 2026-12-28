@@ -21,6 +21,7 @@ use ox_core::integration::{
     OBJECT_PATH,
 };
 
+use super::open_with_dialog::Section;
 use super::{
     BraveDialog, DefaultChoice, DesktopIntegration, IntegrationFolders, LaunchTarget, MimeBackend,
     OpenWithDialog, OpenWithError, OpenWithSubject, PreparedLaunch,
@@ -204,24 +205,6 @@ fn show_items_selects_the_files_in_their_folders() {
     assert_eq!(test.selected_names(), ["Notes 2.txt"]);
 }
 
-/// `ShowFolders` opens each folder in a new tab and never a file as a
-/// folder.
-///
-/// parity: INT-014
-#[gtk::test]
-fn show_folders_opens_each_folder_in_a_tab() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let folders = [fixture.uri_of("Documents")];
-    let request =
-        FileManagerRequest::new(FileManagerMethod::ShowFolders, &folders).expect("a valid location");
-
-    test.window.show_file_manager_request(&request);
-
-    wait_until("the new tab", || test.window.tab_count() == 2);
-    assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
-}
-
 /// A launcher that records what it would start.
 type Launches = Rc<RefCell<Vec<String>>>;
 
@@ -229,13 +212,24 @@ fn recording_launcher(launches: &Launches) -> super::Launcher {
     let launches = Rc::clone(launches);
     Box::new(move |app_id, _prepared, _default| {
         launches.borrow_mut().push(app_id.to_owned());
-        Ok("Opened with the selected application.")
+        Ok(None)
+    })
+}
+
+/// What a launcher was asked to start, and whether to make it the default.
+type LaunchChoices = Rc<RefCell<Vec<(String, DefaultChoice)>>>;
+
+fn choice_recording_launcher(launches: &LaunchChoices) -> super::Launcher {
+    let launches = Rc::clone(launches);
+    Box::new(move |app_id, _prepared, default| {
+        launches.borrow_mut().push((app_id.to_owned(), default));
+        Ok(None)
     })
 }
 
 /// Open with lists the installed applications for a file, chooses the
-/// default or the first available one, filters by name, and launches the
-/// chosen one after checking it again. "Always use this app" is offered
+/// default (any other app waits to be picked), filters by name, and
+/// launches the chosen one after checking it again. "Always" is offered
 /// for files.
 ///
 /// parity: OPEN-011, OPEN-012
@@ -260,26 +254,156 @@ fn open_with_lists_filters_and_launches_the_chosen_application() {
         },
     );
 
-    wait_until("the list", || {
-        dialog.status() == "Choose an installed application."
-    });
-    let (offers_default, _) = dialog.controls_state();
-    assert!(offers_default, "Always use this app is offered for a file");
+    wait_until("the list", || dialog.is_listed());
+    let (offers_default, _, _) = dialog.controls_state();
+    assert!(offers_default, "Always is offered for a file");
     capture_dialog(&dialog, "native-open-with.png");
     let names = dialog.shown_names();
+    // Only the current default is chosen for the user, as in Windows; any
+    // other app waits to be picked.
+    if dialog.chosen().is_none() {
+        if let Some(first) = names.first() {
+            assert!(!dialog.controls_state().1, "Just once waits for a pick");
+            dialog.select_named(first);
+        }
+    }
     if let Some(chosen) = dialog.chosen() {
-        dialog.click_open();
+        dialog.click_just_once();
         wait_until("the launch", || !launches.borrow().is_empty());
         assert_eq!(*launches.borrow(), [chosen]);
-        assert_eq!(*reports.borrow(), ["Opened with the selected application."]);
-    } else {
         assert!(
-            names.is_empty(),
-            "an application is chosen when one can open the file"
+            reports.borrow().is_empty(),
+            "an app that opened needs no message, as in Windows"
         );
+    } else {
+        assert!(names.is_empty(), "every listed app can be picked");
         dialog.type_filter("no such application");
         assert!(dialog.shown_names().is_empty());
         dialog.close();
+    }
+}
+
+/// Open with is laid out as Windows 11's app chooser: the heading names
+/// the file's extension, the current default comes first, then the
+/// suggested apps registered for the type, and every other application
+/// only under More apps. A double-click opens just once; Always makes the
+/// choice the default.
+///
+/// parity: OPEN-011, OPEN-012
+#[gtk::test]
+fn open_with_sorts_apps_like_windows_and_opens_just_once_or_always() {
+    const ENTRIES: [(&str, &str, &str); 3] = [
+        (
+            "io.winspace.ChooserViewer.desktop",
+            "Chooser Viewer",
+            "MimeType=text/plain;\n",
+        ),
+        (
+            "io.winspace.ChooserEditor.desktop",
+            "Chooser Editor",
+            "MimeType=text/plain;\n",
+        ),
+        ("io.winspace.ChooserTool.desktop", "Chooser Tool", ""),
+    ];
+    let applications = glib::user_data_dir().join("applications");
+    assert!(
+        applications.starts_with(std::env::temp_dir())
+            && glib::user_config_dir().starts_with(std::env::temp_dir()),
+        "tests run with private XDG folders"
+    );
+    std::fs::create_dir_all(&applications).expect("the private data folder");
+    for (id, name, types) in ENTRIES {
+        let entry = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true %F\n{types}");
+        std::fs::write(applications.join(id), entry).expect("the fixture entry");
+    }
+    wait_until("GIO to read the entries", || {
+        ENTRIES
+            .iter()
+            .all(|(id, _, _)| super::installed_application(id).is_some())
+    });
+    // GIO lists a fresh entry for a type only once the user associates
+    // them, as in the_menu_offers_other_applications_up_to_its_limit.
+    for (id, _, _) in &ENTRIES[..2] {
+        super::installed_application(id)
+            .expect("installed")
+            .add_supports_type("text/plain")
+            .expect("the private config folder is writable");
+    }
+    super::installed_application(ENTRIES[0].0)
+        .expect("installed")
+        .set_as_default_for_type("text/plain")
+        .expect("the private config folder is writable");
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let subject = || OpenWithSubject {
+        uri: fixture.uri_of("Notes 2.txt"),
+        name: "Notes 2.txt".to_owned(),
+        is_folder: false,
+    };
+    let launches: LaunchChoices = Rc::default();
+
+    let dialog = OpenWithDialog::present_for(
+        &test.window,
+        subject(),
+        choice_recording_launcher(&launches),
+        |_| {},
+    );
+    wait_until("the list", || dialog.is_listed());
+    assert_eq!(dialog.heading_text(), "Select an app to open this .txt file");
+    assert_eq!(dialog.section_names(Section::Default), ["Chooser Viewer"]);
+    let suggested = dialog.section_names(Section::Suggested);
+    assert!(
+        suggested.iter().any(|name| name == "Chooser Editor"),
+        "{suggested:?}"
+    );
+    assert!(!dialog.shown_names().iter().any(|name| name == "Chooser Tool"));
+    assert_eq!(
+        dialog.chosen().as_deref(),
+        Some(ENTRIES[0].0),
+        "the default is chosen"
+    );
+    assert_eq!(dialog.controls_state(), (true, true, true));
+    assert_eq!(
+        dialog.focused_name().as_deref(),
+        Some("Chooser Viewer"),
+        "the keyboard starts on the chosen app"
+    );
+    dialog.expand_more_apps(true);
+    wait_until("More apps", || {
+        dialog.is_listed()
+            && dialog
+                .section_names(Section::More)
+                .iter()
+                .any(|name| name == "Chooser Tool")
+    });
+    assert_eq!(dialog.chosen().as_deref(), Some(ENTRIES[0].0), "the choice stays");
+    settle();
+    capture_dialog(&dialog, "native-open-with-more-apps.png");
+    dialog.activate_named("Chooser Editor");
+    wait_until("the launch", || !launches.borrow().is_empty());
+    assert_eq!(
+        *launches.borrow(),
+        [(ENTRIES[1].0.to_owned(), DefaultChoice::Keep)]
+    );
+
+    let dialog = OpenWithDialog::present_for(
+        &test.window,
+        subject(),
+        choice_recording_launcher(&launches),
+        |_| {},
+    );
+    wait_until("the list", || dialog.is_listed());
+    dialog.select_named("Chooser Editor");
+    dialog.click_always();
+    wait_until("the launch", || launches.borrow().len() == 2);
+    assert_eq!(
+        launches.borrow()[1],
+        (ENTRIES[1].0.to_owned(), DefaultChoice::MakeDefault)
+    );
+
+    gio::AppInfo::reset_type_associations("text/plain");
+    for (id, _, _) in ENTRIES {
+        std::fs::remove_file(applications.join(id)).expect("the fixture entry");
     }
 }
 
@@ -363,12 +487,13 @@ fn applications_start_with_the_windows_display() {
         target: LaunchTarget::Path(fixture.path("Notes 2.txt")),
         content_type: "text/plain".to_owned(),
         is_folder: false,
+        default_target: None,
     };
 
     let launcher = test.window.launcher_with(record_start);
-    let toast = launcher("demo-editor.desktop", &prepared, DefaultChoice::Keep);
+    let warning = launcher("demo-editor.desktop", &prepared, DefaultChoice::Keep);
 
-    assert_eq!(toast.ok(), Some("Opened with the selected application."));
+    assert_eq!(warning.ok(), Some(None), "an app that opened needs no message");
     let started = STARTED.with(RefCell::take);
     assert_eq!(started.len(), 1);
     assert_eq!(started[0].0, "demo-editor.desktop");
@@ -407,7 +532,9 @@ fn open_with_runs_a_typed_command_with_the_item() {
     let copy = fixture.path("copy of the résumé.txt");
 
     dialog.type_command(&format!("cp %f '{}'", copy.display()));
-    dialog.click_open();
+    let (_, just_once, always) = dialog.controls_state();
+    assert!(just_once && !always, "a command runs just once");
+    dialog.click_just_once();
 
     wait_until("the command to copy the file", || copy.is_file());
     assert_eq!(*reports.borrow(), ["Ran the command."]);
@@ -426,17 +553,19 @@ fn record_start(
     _prepared: &PreparedLaunch,
     _default: DefaultChoice,
     launch_context: &gio::AppLaunchContext,
-) -> Result<&'static str, OpenWithError> {
+) -> Result<Option<&'static str>, OpenWithError> {
     STARTED.with(|started| {
         started
             .borrow_mut()
             .push((app_id.to_owned(), launch_context.clone()));
     });
-    Ok("Opened with the selected application.")
+    Ok(None)
 }
 
 /// For a folder every installed application is listed, and the
-/// file-manager default is never offered for change.
+/// file-manager default is never offered for change. "Find an
+/// application" filters them, and is left out, as in Windows, while
+/// Settings' "Show a search field in Open with" is off.
 ///
 /// parity: OPEN-011
 #[gtk::test]
@@ -451,13 +580,18 @@ fn open_folder_with_never_offers_to_change_the_default() {
     };
     let dialog = OpenWithDialog::present_for(&test.window, subject, recording_launcher(&launches), |_| {});
 
-    wait_until("the list", || {
-        dialog.status() == "Choose an installed application."
-    });
-    let (offers_default, _) = dialog.controls_state();
+    wait_until("the list", || dialog.is_listed());
+    assert_eq!(dialog.heading_text(), "Select an app to open this folder");
+    assert_eq!(dialog.status(), "", "the status line is hidden once listed");
+    let (offers_default, _, _) = dialog.controls_state();
     assert!(!offers_default, "a folder's default is changed only in Settings");
     dialog.type_filter("no such application");
     assert!(dialog.shown_names().is_empty());
+    assert!(dialog.shows_filter());
+    let mut preferences = test.context.settings_data().preferences;
+    preferences.open_with_search_field = false;
+    dialog.follow_preferences(&preferences);
+    assert!(!dialog.shows_filter());
     dialog.close();
     assert!(launches.borrow().is_empty());
 }
@@ -541,6 +675,65 @@ fn the_brave_dialogs_restore_needs_consent_and_a_record() {
     let unchanged = std::fs::read_to_string(profile.join("Preferences")).expect("the profile is readable");
     assert_eq!(unchanged, preferences);
     dialog.close();
+}
+
+/// "Ask where to save each file before downloading" starts unticked, is
+/// described by its note, and when ticked makes the synced profile ask
+/// where to save each download.
+///
+/// parity: INT-034
+#[gtk::test]
+fn the_brave_dialog_can_make_brave_ask_where_to_save() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let folders = IntegrationFolders::inside(root.path());
+    let profile = folders.config_home.join("BraveSoftware/Brave-Browser/Default");
+    std::fs::create_dir_all(&profile).expect("the temporary folder is writable");
+    let preferences = r#"{"download": {"default_directory": "/tmp/old", "prompt_for_download": false}}"#;
+    std::fs::write(profile.join("Preferences"), preferences).expect("the profile is writable");
+    let downloads = root.path().join("Downloads");
+    std::fs::create_dir(&downloads).expect("the temporary folder is writable");
+    // An empty process table: Brave does not run, whatever the machine runs.
+    let processes = root.path().join("proc");
+    std::fs::create_dir(&processes).expect("the temporary folder is writable");
+    let paths = BravePaths {
+        settings: folders.settings.clone(),
+        home: folders.home.clone(),
+        config_home: folders.config_home.clone(),
+    };
+    let brave = BraveIntegration::with_activity(&paths, Sandbox::Host, ProcessTable::at(&processes));
+    let reports: Rc<RefCell<Vec<String>>> = Rc::default();
+    let recorder = Rc::clone(&reports);
+    let destination = downloads.to_str().expect("a UTF-8 temporary path");
+    let dialog = BraveDialog::present_for(&test.window, brave, destination, move |message| {
+        recorder.borrow_mut().push(message.to_owned());
+    });
+    wait_until("the profiles", || !dialog.profile_labels().is_empty());
+
+    let prompt_check = dialog.prompt_check();
+    assert!(!prompt_check.is_active(), "the option starts unticked");
+    assert_eq!(
+        prompt_check.label().as_deref(),
+        Some("Ask where to save each file before downloading")
+    );
+    assert!(gtk::test_accessible_has_relation(
+        &prompt_check,
+        gtk::AccessibleRelation::DescribedBy
+    ));
+    prompt_check.set_active(true);
+    dialog.set_consent(true);
+    dialog.click_apply();
+    wait_until("the report", || !reports.borrow().is_empty());
+
+    assert_eq!(*reports.borrow(), ["Brave Downloads updated for 1 profile."]);
+    // Brave's compact JSON, as the sync writes it.
+    let written = std::fs::read_to_string(profile.join("Preferences")).expect("the profile is readable");
+    assert!(written.contains(r#""prompt_for_download":true"#), "{written}");
+    assert!(
+        written.contains(&format!(r#""default_directory":"{destination}""#)),
+        "{written}"
+    );
 }
 
 /// Enabling Open and Save dialogs writes the user's portal configuration

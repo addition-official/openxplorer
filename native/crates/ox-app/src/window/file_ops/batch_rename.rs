@@ -5,16 +5,18 @@
 //! <n> selected items to:", a name that starts as "New name #", and the
 //! number `#` starts at. Each item keeps its extension, and a name
 //! without `#` is accepted only when the items' types differ
-//! ([`BatchRename::new_names`]); a refused name stays in the dialog. The
+//! ([`BatchRename::new_names`]); a refused name stays in the dialog. A
+//! name with a dot gives an extension to a file that had none (README
+//! becomes Plan.md), which asks first (OPS-049). The
 //! renames run as the window's one operation, the renamed items are
 //! selected afterwards, and Undo renames the whole batch back (OPS-029).
 
 use gtk::prelude::*;
 use ox_core::entry::Entry;
-use ox_core::ops::{
-    rename_batch, summarize_batch_rename, BatchItem, BatchRename, DEFAULT_BATCH_NAME, NUMBER_PLACEHOLDER,
-};
+use ox_core::ops::{rename_batch, BatchItem, BatchRename, DEFAULT_BATCH_NAME, NUMBER_PLACEHOLDER};
 
+use super::extension_confirm::changes_extension;
+use super::rename::has_no_extension;
 use super::running::FinishedOperation;
 use crate::dialog::Dialog;
 use crate::window::BrowserWindow;
@@ -41,7 +43,9 @@ impl BrowserWindow {
             .map(|entry| BatchItem {
                 uri: entry.uri.clone(),
                 name: entry.name.clone(),
-                is_dir: entry.is_dir,
+                // A shortcut's name, like a folder's, has no extension:
+                // Windows numbers it whole and keeps its hidden `.lnk`.
+                is_dir: has_no_extension(entry),
             })
             .collect();
         let message = ox_core::i18n::format_message(
@@ -67,10 +71,30 @@ impl BrowserWindow {
                 pattern: name.text().to_string(),
                 first_number: u32::try_from(first_number.value_as_int()).unwrap_or(0),
             };
-            match batch.new_names() {
-                Ok(_) => break batch,
-                Err(refusal) => dialog.show_error(&refusal.to_string()),
+            let names = match batch.new_names() {
+                Ok(names) => {
+                    // The reason an earlier name was refused no longer
+                    // holds, whatever is asked next.
+                    dialog.hide_error();
+                    names
+                }
+                Err(refusal) => {
+                    dialog.show_error(&refusal.to_string());
+                    continue;
+                }
+            };
+            // Cancel keeps the dialog open with the typed name.
+            let changed = batch
+                .items
+                .iter()
+                .zip(&names)
+                .find(|(item, name)| changes_extension(&item.name, name, item.is_dir));
+            if let Some((item, name)) = changed {
+                if !self.confirm_extension_change(&item.name, name, item.is_dir).await {
+                    continue;
+                }
             }
+            break batch;
         };
         dialog.finish();
         self.run_batch_rename(&batch).await;
@@ -81,10 +105,12 @@ impl BrowserWindow {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RENAMING)) else {
             return;
         };
+        // Their players stop before the files are renamed.
+        let uris: Vec<String> = batch.items.iter().map(|item| item.uri.clone()).collect();
+        let _players = crate::media_player::hold_players_within(&uris).await;
         let outcome = rename_batch(batch, &context).await;
         self.end_operation();
         let finished = outcome.map(|outcome| FinishedOperation {
-            summary: summarize_batch_rename(&outcome.result),
             undo: outcome.undo,
             select_after: outcome.created,
         });

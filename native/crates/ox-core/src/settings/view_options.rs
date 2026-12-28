@@ -7,9 +7,10 @@
 use serde::Serialize;
 use serde_json::Value;
 
-/// Files larger than this, 50 MB, get no preview while
+/// Pictures and documents larger than this, 50 MB, get no preview while
 /// [`ViewOptions::skip_large_previews`] is on: decoding them costs more
-/// than a preview is worth, as Files' `thumbnail-limit` decides. Settings
+/// than a preview is worth, as Files' `thumbnail-limit` decides. Videos
+/// have no limit, as their thumbnailer reads a single frame. Settings
 /// names the limit in its text.
 pub const PREVIEW_SIZE_LIMIT: u64 = 50 * 1024 * 1024;
 
@@ -33,10 +34,13 @@ pub struct ViewOptions {
     /// Items show a preview of their contents in place of their icon
     /// (Dolphin's Show Previews).
     pub show_previews: bool,
-    /// Items in network folders get previews too; off, as Dolphin's "Skip
-    /// previews for remote files" starts.
+    /// Items in network folders get previews too. On by default, as
+    /// Windows 10 and 11 File Explorer show thumbnails on SMB shares out of
+    /// the box; off, files on shares, servers and devices keep their type
+    /// icons, which is faster on a slow connection.
     pub remote_previews: bool,
-    /// Files over [`PREVIEW_SIZE_LIMIT`] get no preview.
+    /// Pictures and documents over [`PREVIEW_SIZE_LIMIT`] get no preview;
+    /// videos always do.
     pub skip_large_previews: bool,
     /// Pictures get previews; this and the next two choose the types, as
     /// Dolphin's list of preview plugins does.
@@ -45,8 +49,11 @@ pub struct ViewOptions {
     pub preview_videos: bool,
     /// Documents and every other type a thumbnailer supports get previews.
     pub preview_documents: bool,
+    /// Start listing one folder when the pointer rests over it.
+    pub preload_folders: bool,
     /// A folder's Size in the Details view says how many items it holds,
-    /// counted for folders on this computer only.
+    /// counted for folders on this computer only (Dolphin's). Off by
+    /// default: Windows Explorer leaves a folder's Size empty.
     pub count_folder_items: bool,
     /// The keys of the details columns shown after Name, in their order.
     pub details_columns: Vec<String>,
@@ -56,12 +63,13 @@ impl Default for ViewOptions {
     fn default() -> Self {
         Self {
             show_previews: true,
-            remote_previews: false,
+            remote_previews: true,
             skip_large_previews: true,
             preview_pictures: true,
             preview_videos: true,
             preview_documents: true,
-            count_folder_items: true,
+            preload_folders: true,
+            count_folder_items: false,
             details_columns: DEFAULT_DETAILS_COLUMNS.map(str::to_owned).to_vec(),
         }
     }
@@ -91,6 +99,7 @@ impl ViewOptions {
             preview_pictures: flag("previewPictures", defaults.preview_pictures),
             preview_videos: flag("previewVideos", defaults.preview_videos),
             preview_documents: flag("previewDocuments", defaults.preview_documents),
+            preload_folders: flag("preloadFolders", defaults.preload_folders),
             count_folder_items: flag("countFolderItems", defaults.count_folder_items),
             details_columns,
         })
@@ -127,11 +136,12 @@ mod tests {
     fn view_options_round_trip_and_ignore_odd_values() {
         let options = ViewOptions {
             show_previews: false,
-            remote_previews: true,
+            remote_previews: false,
             skip_large_previews: false,
             preview_pictures: true,
             preview_videos: false,
             preview_documents: true,
+            preload_folders: false,
             count_folder_items: false,
             details_columns: vec!["size".to_owned(), "created".to_owned()],
         };
@@ -142,5 +152,19 @@ mod tests {
             .expect("an object");
         assert_eq!(odd, ViewOptions::default());
         assert_eq!(ViewOptions::from_json(&json!([])), None);
+    }
+
+    /// Network folders show thumbnails, as Windows 10 and 11 File
+    /// Explorer show them on SMB shares out of the box; a file that stored
+    /// no choice reads the same, and a choice of icons stays.
+    ///
+    /// parity: VIEW-058
+    #[test]
+    fn network_previews_are_on_by_default_as_in_windows() {
+        assert!(ViewOptions::default().remote_previews);
+        let unchosen = ViewOptions::from_json(&json!({"showPreviews": true})).expect("an object");
+        assert!(unchosen.remote_previews);
+        let icons = ViewOptions::from_json(&json!({"remotePreviews": false})).expect("an object");
+        assert!(!icons.remote_previews, "a choice of icons stays");
     }
 }

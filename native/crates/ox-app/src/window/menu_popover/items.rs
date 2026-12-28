@@ -48,7 +48,7 @@ impl From<AppAction> for MenuAction {
 
 impl MenuAction {
     /// The name a row runs the action by, such as `win.sort`.
-    pub(super) fn detailed_name(self) -> String {
+    pub(in crate::window) fn detailed_name(self) -> String {
         match self {
             MenuAction::Window(action) => action.detailed_name(),
             MenuAction::Application(action) => action.detailed_name(),
@@ -86,10 +86,18 @@ pub(in crate::window) enum ItemAvailability {
     /// Disabled in this menu, such as Open with several items selected
     /// (`disabled: true` in app.js).
     Disabled,
+    /// It follows its action, and the compact menu's strip leaves it out
+    /// while the action is off, as Windows 11 shows Paste there only
+    /// while there is something to paste.
+    ShownWhileEnabled,
 }
 
 /// One menu item.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate, independent part of how the row is drawn"
+)]
 pub(in crate::window) struct MenuItem {
     /// The visible and accessible name.
     pub label: String,
@@ -108,16 +116,50 @@ pub(in crate::window) struct MenuItem {
     /// Shown in bold, as a crumb's subfolder menu shows the folder the
     /// address goes on to (NAV-020).
     pub emphasised: bool,
-    /// Why it is disabled in this menu, which its tooltip says.
+    /// Why it is disabled in this menu, which its accessible description
+    /// tells screen readers (a strip button also shows it in its tooltip).
     pub disabled_reason: Option<&'static str>,
     /// The icon of the application it opens
     /// ([`ox_core::integration::ApplicationInfo::icon`]), which replaces
     /// the glyph.
     pub application_icon: Option<String>,
-    /// The entries it opens in place of the menu's, such as a Templates
-    /// subfolder's in the New menu (OPS-003); empty for an item that runs
-    /// its action.
+    /// The entries of the submenu it opens beside the menu, such as a
+    /// Templates subfolder's in the New menu (OPS-003); empty for an item
+    /// that runs its action.
     pub submenu: Vec<MenuEntry>,
+    /// How its glyph is drawn: as it is, mirrored or in the accent colour.
+    pub glyph_look: GlyphLook,
+    /// Marks it with a dot rather than a check mark while it is on, as
+    /// Windows 11 marks a choice such as the view or the open pane.
+    pub dot_mark: bool,
+    /// Draws its glyph; false for a row with only its mark and label, as
+    /// Windows 11's Sort menu draws every row.
+    pub shows_glyph: bool,
+    /// The character, counted from the label's start, that a legacy menu
+    /// underlines as the row's access key, where it differs from the
+    /// classic menu's own (the window menu's Restore underlines R).
+    pub access_key_at: Option<usize>,
+    /// Draws its glyph, small, in a legacy menu too, as Windows' window
+    /// menu draws Restore, Minimize, Maximize and Close.
+    pub legacy_glyph: bool,
+    /// Draws Windows Explorer's picture for its window action
+    /// ([`crate::icons::explorer_icons::action_file`]) where the user
+    /// chose that folder; off where the action's picture is another row's,
+    /// as on a file's Open.
+    pub action_picture: bool,
+    /// A colour tag's dot, drawn by CSS in the glyph's place, as the item
+    /// menu's Tags draws each colour.
+    pub swatch: Option<ox_core::tags::TagColour>,
+}
+
+/// How a menu item's glyph is drawn: as the bundled file draws it, or
+/// mirrored, or in Windows' blue, or both, as Windows 11 draws Redo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(in crate::window) struct GlyphLook {
+    /// Mirrored left to right, as Windows 11 draws Redo with Undo's arrow.
+    pub mirrored: bool,
+    /// In Windows' blue, as Windows 11 draws Undo, Redo and Pin in its "…".
+    pub accent: bool,
 }
 
 impl MenuItem {
@@ -135,10 +177,17 @@ impl MenuItem {
             disabled_reason: None,
             application_icon: None,
             submenu: Vec::new(),
+            glyph_look: GlyphLook::default(),
+            dot_mark: false,
+            shows_glyph: true,
+            access_key_at: None,
+            legacy_glyph: false,
+            action_picture: true,
+            swatch: None,
         }
     }
 
-    /// An item that opens `entries` in place of the menu's. It is enabled
+    /// An item that opens `entries` in a submenu beside the menu. It is enabled
     /// while `action` is, which its entries share.
     pub(in crate::window) fn submenu(
         label: &str,
@@ -181,6 +230,7 @@ impl MenuItem {
     pub(in crate::window) fn choice(label: &str, glyph: Icon, action: WindowAction, value: &str) -> Self {
         Self {
             check: ItemCheck::FollowsAction,
+            dot_mark: true,
             ..Self::with_text_target(label, glyph, action, value)
         }
     }
@@ -193,10 +243,101 @@ impl MenuItem {
         }
     }
 
+    /// The same item with its glyph mirrored left to right.
+    pub(in crate::window) fn mirrored(self) -> Self {
+        Self {
+            glyph_look: GlyphLook {
+                mirrored: true,
+                ..self.glyph_look
+            },
+            ..self
+        }
+    }
+
+    /// The same item with its glyph in the accent colour.
+    pub(in crate::window) fn with_accent_glyph(self) -> Self {
+        Self {
+            glyph_look: GlyphLook {
+                accent: true,
+                ..self.glyph_look
+            },
+            ..self
+        }
+    }
+
+    /// The same item without its glyph: its mark and label alone.
+    pub(in crate::window) fn without_glyph(self) -> Self {
+        Self {
+            shows_glyph: false,
+            ..self
+        }
+    }
+
+    /// The same item, marked with a dot while it is on.
+    pub(in crate::window) fn with_dot_mark(self) -> Self {
+        Self {
+            dot_mark: true,
+            ..self
+        }
+    }
+
     /// The same item showing `shortcut`.
+    /// Underlines the label's character `at` (counted from its start) as
+    /// its access key in a legacy menu.
+    pub(in crate::window) fn with_access_key(self, at: usize) -> Self {
+        Self {
+            access_key_at: Some(at),
+            ..self
+        }
+    }
+
+    /// Draws the glyph, small, in a legacy menu too.
+    pub(in crate::window) fn with_legacy_glyph(self) -> Self {
+        Self {
+            legacy_glyph: true,
+            ..self
+        }
+    }
+
+    /// Draws its icon's picture, not its action's, from Windows Explorer's
+    /// icons folder ([`Self::action_picture`]).
+    pub(in crate::window) fn without_action_picture(self) -> Self {
+        Self {
+            action_picture: false,
+            ..self
+        }
+    }
+
+    /// Shows the label in bold, as a menu's default item.
+    pub(in crate::window) fn emphasised(self) -> Self {
+        Self {
+            emphasised: true,
+            ..self
+        }
+    }
+
     pub(in crate::window) fn with_shortcut(self, shortcut: &'static str) -> Self {
         Self {
             shortcut: Some(shortcut),
+            ..self
+        }
+    }
+
+    /// The same item with `shortcut`, one of the app's extra keys,
+    /// shown only while Settings keeps them ([`crate::window::extra_keys`]).
+    pub(in crate::window) fn with_extra_shortcut(self, shortcut: &'static str) -> Self {
+        if crate::window::extra_keys::on() {
+            self.with_shortcut(shortcut)
+        } else {
+            self
+        }
+    }
+
+    /// The same item, left out of the compact menu's strip while its
+    /// action is off ([`ItemAvailability::ShownWhileEnabled`]).
+    pub(in crate::window) fn shown_while_enabled(self) -> Self {
+        Self {
+            availability: ItemAvailability::ShownWhileEnabled,
             ..self
         }
     }
@@ -212,7 +353,7 @@ impl MenuItem {
     }
 
     /// The same item, disabled in this menu when `disabled` holds, with
-    /// `reason` in its tooltip.
+    /// `reason` in its accessible description.
     pub(in crate::window) fn disabled_because(self, disabled: bool, reason: &'static str) -> Self {
         if !disabled {
             return self;
@@ -264,7 +405,8 @@ pub(in crate::window) enum MenuStyle {
     /// Windows 10 classic: a square text menu, the default.
     #[default]
     Classic,
-    /// Windows 11 compact: rounded, with a strip of icon buttons on top.
+    /// Windows 11 compact: rounded, with a strip of labeled buttons on the
+    /// side nearest the pointer.
     Compact,
 }
 

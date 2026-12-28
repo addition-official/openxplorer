@@ -3,15 +3,19 @@
    search box (ui-spec.md §4.2; style.css .navigation, .address,
    .search-wrap). */
 
-/* 61px plus its line, with the 34px buttons and fields centred in it as
-   `align-items:center` centres them. The web row puts them 13.5px down,
-   which Chromium draws from the 14th pixel; GTK centres on whole pixels
-   and rounds down, so the band starts 12px down to land on the same row. */
+/* 47px plus its line, as Windows 11's address row (owner decision
+   2026-11-06; the web's row was 61px), with the 34px buttons and fields
+   7px down. The content box is 37px rather than the fields' 34, so the
+   row stays 48px where GTK measures it a few pixels taller than its
+   children (GTK 4.14 makes it 35); GTK centres the fields in it, 1px
+   down, rounding down. */
 .navigation {
   background-color: @ox_chrome;
   border-bottom: 1px solid @ox_border;
-  padding: 12px 16px 10px 13px;
-  min-height: 39px;
+  /* 11px at the right, as Windows 11's search box ends 11px from the
+     window's edge (ref-01: x 1410 to 1908 of 1920). */
+  padding: 6px 11px 4px 13px;
+  min-height: 37px;
   border-spacing: 14px;
 }
 .navigation .nav-buttons { border-spacing: 5px; }
@@ -29,9 +33,44 @@
 .address { padding: 0 8px 0 11px; min-width: 140px; }
 /* A 2px accent line under the focused field, drawn without changing its
    height (`border-bottom:2px solid var(--accent)` in style.css). */
-.address:focus-within, .search-wrap:focus-within {
+/* .hinted: the search box while the hint that the settings search moved
+   points at it, drawn as with the keyboard in it. */
+.address:focus-within, .search-wrap:focus-within, .search-wrap.hinted {
   border-bottom-color: @ox_accent;
   box-shadow: inset 0 -1px @ox_accent;
+}
+/* No frame round the whole address while a drag is over it (DND-011):
+   GTK's theme draws a green line round a drop target's widget, and
+   Windows outlines only the crumb a drop would go into. */
+.address:drop(active) { box-shadow: none; }
+.address:drop(active):focus-within { box-shadow: inset 0 -1px @ox_accent; }
+/* While the tab in front opens a location, the address shows its
+   progress as Windows Explorer's does: a fill crawling along behind the
+   address, quickly at first and then ever slower, until the location
+   answers (VIEW-068). With animations off (M08) GTK leaves the fill
+   still, at a third of the field. */
+.address.loading {
+  background-image: linear-gradient(@ox_selected, @ox_selected);
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 33% 100%;
+  animation: ox-address-progress 12s cubic-bezier(.1, .7, .3, 1) forwards;
+}
+/* Gallery's listing, whose end is not known until every folder is read
+   (HOME-034): the fill sweeps across the address again and again rather
+   than pretending to near an end. Still, with animations off. */
+.address.loading.indeterminate {
+  background-size: 25% 100%;
+  background-position: 0 0;
+  animation: ox-address-sweep 1.6s linear infinite;
+}
+@keyframes ox-address-sweep {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+@keyframes ox-address-progress {
+  from { background-size: 4% 100%; }
+  to { background-size: 92% 100%; }
 }
 /* The 16px location icon (§4.2) takes the web's 17px icon's room, so the
    crumbs still start at x=217. */
@@ -46,17 +85,61 @@
   transition: background-color 83ms linear, border-color 83ms linear;
 }
 .address button.crumb:hover { background-color: @ox_hover; border-color: @ox_border; }
-.address button.crumb:focus-visible { background-color: @ox_hover; border-color: @ox_focus_outer; outline: none; }
+.address button.crumb:focus-visible { background-color: @ox_hover; outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* C12: the web's dividers were the muted colour at 70% opacity. */
 /* The crumb whose folder a drop would go into (DND-011). */
 .address button.crumb.file-drop-active {
   background-color: @ox_selected;
   border-color: @ox_accent;
 }
-.address .crumb-divider { color: @ox_text_tertiary; padding: 0 1px; border-radius: 4px; }
+/* Windows 11 Explorer's chevron between crumbs, in place of app.js's
+   '/' or '\\' (NAV-017). */
+.address .crumb-divider {
+  min-width: 20px;
+  min-height: 24px;
+  border-radius: 4px;
+  color: @ox_muted;
+  background-image: -gtk-icontheme("ox-chevron-right-16-symbolic");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px 12px;
+}
+/* Right to left, the crumbs run leftwards and so do the chevrons. */
+.address .crumb-divider:dir(rtl) { background-image: -gtk-icontheme("ox-chevron-left-16-symbolic"); }
+/* The chevron after the last crumb ("Downloads >") is just its 16px glyph
+   wide, so a click 20px past the crumb is blank space that edits the
+   address. */
+.address .crumb-divider.crumb-divider-end { min-width: 16px; background-position: 4px center; }
+/* Its glyph stays where a 20px divider centres it, 4px in: the chevron
+   after a crumb does not move when another crumb follows it. */
+.address .crumb-divider.crumb-divider-end:dir(rtl) { background-position: calc(100% - 4px) center; }
 /* A divider opens the subfolder menu of the crumb before it (NAV-020). */
 .address .crumb-divider:hover { background-color: @ox_hover; }
+/* As in Windows 11 Explorer, a chevron follows the location icon and
+   lists the top-level places, and while the first crumbs do not fit a «
+   takes its place and lists them (NAV-017, NAV-023). Drawn as the
+   dividers are; the base button look adds the hover and pressed fills. */
+.address button.crumb-root, .address button.crumb-overflow {
+  min-width: 20px;
+  min-height: 24px;
+  color: @ox_muted;
+  background-image: -gtk-icontheme("ox-chevron-right-16-symbolic");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px 12px;
+}
+.address button.crumb-overflow { background-image: -gtk-icontheme("ox-chevron-double-left-16-symbolic"); }
+.address button.crumb-root:dir(rtl) { background-image: -gtk-icontheme("ox-chevron-left-16-symbolic"); }
+.address button.crumb-overflow:dir(rtl) {
+  background-image: -gtk-icontheme("ox-chevron-double-right-16-symbolic");
+}
 .address button.address-chevron { min-width: 22px; min-height: 24px; }
+/* The X while the address is edited: its center 19px from the box's right
+   edge (11px of the button plus the bar's 8px padding), as Windows 11. */
+.address button.address-clear { min-width: 22px; min-height: 24px; padding: 0; }
+/* A plain X in the secondary text color (ref-28); the hover fill is the
+   shared buttons'. */
+.address button.address-clear image { color: @ox_muted; }
 .address entry {
   border: none;
   background: none;
@@ -68,14 +151,19 @@
 }
 
 /* ---- Search box ---- */
-.search-wrap { min-width: 233px; }
+.search-wrap { min-width: 173px; }
+/* The divider between the address bar and the search box
+   (src/window/search_divider.rs): Windows 11's 8px gap, which drags. */
+paned.address-search > separator { min-width: 8px; background: none; border: none; box-shadow: none; }
 .search-wrap entry {
   border: none;
   background: none;
   box-shadow: none;
   outline: none;
   min-height: 32px;
-  padding: 0 9px 0 12px;
+  /* 20px at the right, so the clear X's center is 35.5px left of the
+     magnifier's, as Windows 11 draws a search (ref-29). */
+  padding: 0 20px 0 12px;
   /* No gap after the hidden leading magnifier: the text starts 12px in. */
   border-spacing: 0;
   color: @ox_text;

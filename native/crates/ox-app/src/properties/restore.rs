@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::location::normalise_location;
+use ox_core::location::{field_text, normalise_shown};
 use ox_core::versions::{PreviousVersion, PreviousVersions};
 
 use crate::dialog::{labelled_entry, note, DialogFrame, DialogWidth};
@@ -47,6 +47,7 @@ impl RestoreRequest {
     }
 
     /// The request as a window action's parameter, `(sss)`.
+    #[cfg(test)]
     pub(crate) fn to_variant(&self) -> glib::Variant {
         (self.version_uri.as_str(), self.label.as_str(), self.name.as_str()).to_variant()
     }
@@ -74,8 +75,7 @@ impl RestoreRequest {
         frame.set_message(&format!("{} · {}", self.label, self.name));
         let body = frame.body();
         body.append(&note(ox_core::i18n::gettext_static(RESTORE_NOTE)));
-        let shown_home = glib::filename_from_uri(home)
-            .map_or_else(|_| home.to_owned(), |(path, _)| path.display().to_string());
+        let shown_home = field_text(home);
         let destination = labelled_entry(&body, &ox_core::i18n::gettext("Destination folder"), &shown_home);
         frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
         // Copy version and Enter in the field both confirm.
@@ -111,7 +111,7 @@ fn checked_destination(
     typed: &str,
     home: &std::path::Path,
 ) -> Result<String, String> {
-    let folder = normalise_location(typed, None, home).map_err(|error| error.to_string())?;
+    let folder = normalise_shown(typed, None, home).map_err(|error| error.to_string())?;
     // Safety rule PROP-025: a restored copy never goes into a snapshot or
     // backup folder, which stays read-only.
     versions

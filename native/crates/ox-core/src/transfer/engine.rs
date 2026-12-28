@@ -6,7 +6,7 @@
 //! and the copy of one item (staging, publishing, device checks) is in
 //! `staged_copy.rs`.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,22 +14,30 @@ use std::time::Duration;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
 use super::commit::commit_replace;
-use super::conflicts::Placement;
+use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
+use super::deletion_progress::delete_counting;
 use super::error::TransferError;
-use super::guard::{check_write_tree, SourceChange};
-use super::item_failure::{FailedItem, FailureAnswer, ItemFailures};
+use super::gone_drive::DestinationDrive;
+use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
+use super::item_failure::{FailedItem, FailureAnswer, FailureCause, ItemFailures};
+use super::item_mark::ItemMark;
+use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
-use super::limits::{Incoming, StorageRules};
+use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
+use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
 use super::request::{destination_folder, distinct_items};
+use super::share_listing::{FreeNames, ListedFiles};
 use super::source_removal::{remove_copied_source, CopiedItem};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
-    ConflictPolicy, Landed, Operation, Progress, ProgressScope, TransferMode, TransferResult,
+    progress_fraction, ConflictPolicy, ItemCount, Landed, NameTaken, Operation, Progress, ProgressScope,
+    TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
 
@@ -39,14 +47,18 @@ type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
 /// Waits between device cleanup attempts; tests record the delay instead.
 type SleepCallback = Box<dyn Fn(Duration) + Send + Sync>;
 
+/// The URI under which the destination folder with the given URI is
+/// written as administrator, or why it may not be (OPS-047).
+pub type ElevatedDestination = dyn Fn(&str) -> Result<String, TransferError> + Send + Sync;
+
 /// Runs copy, move, Trash and delete operations over [`Node`]s.
 pub struct TransferEngine {
     factory: NodeFactory,
     /// Named after `self.emit` of the Python engine.
     emit: ProgressCallback,
     /// Accounting is shared with the report closure and reset per engine run.
-    byte_counts: Arc<Mutex<(u64, u64, Option<u64>)>>,
-    write_guard: Option<Box<WriteGuard>>,
+    byte_counts: Arc<Mutex<Accounting>>,
+    write_guard: Option<Arc<WriteGuard>>,
     sleep: SleepCallback,
     /// What the run's destination cannot store (XFER-028).
     unstorable: Unstorable,
@@ -54,6 +66,27 @@ pub struct TransferEngine {
     move_by_copying: MoveByCopying,
     /// What to do when an item fails (OPS-047).
     failures: ItemFailures,
+    /// Where Continue writes a destination folder as administrator; without
+    /// it Continue fails the item.
+    elevation: Option<Box<ElevatedDestination>>,
+    /// Asked about every existing folder a Replace written as
+    /// administrator merges into.
+    elevated_merge_check: Option<Box<WriteGuard>>,
+    /// The `admin://` URI an item of a Recycle Bin or delete run is
+    /// deleted under after Continue, or why it may not be.
+    elevated_item: Option<Box<ElevatedDestination>>,
+    /// The items counted inside the folders this delete run has handled
+    /// so far, which the items it counts add to (OPS-021).
+    deleted_below: u64,
+    /// How files are copied and checked, and the speed limit every run
+    /// of this engine shares.
+    copying: Copying,
+    /// Records what the copies and moves of this engine do, so one the
+    /// app never finished can be resumed.
+    journal: Option<TransferJournal>,
+    /// The item an interrupted run was copying, which this engine's runs
+    /// continue.
+    resume: Option<ResumePoint>,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -65,26 +98,130 @@ impl fmt::Debug for TransferEngine {
     }
 }
 
+/// The accounting of a run, shared between the engine, its copies and
+/// the progress closure.
+pub(crate) type SharedAccounting = Arc<Mutex<Accounting>>;
+
+/// What a run had written and started when an attempt began, so a
+/// discarded attempt can be taken back.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Checkpoint {
+    written: u64,
+    files: u64,
+}
+
+impl Checkpoint {
+    /// The bytes the run had written.
+    pub(crate) fn written(self) -> u64 {
+        self.written
+    }
+}
+
+/// What a run has written and counted, for its progress reports
+/// (OPS-021).
+#[derive(Debug, Default)]
+pub(crate) struct Accounting {
+    /// The bytes of the current file written so far.
+    file_written: u64,
+    /// The bytes written across the run.
+    batch_written: u64,
+    /// What the run writes, when the free-space check measured it.
+    batch_size: Option<u64>,
+    /// The files of the run, when the free-space check counted them.
+    files_total: Option<u64>,
+    /// The files started so far.
+    files_started: u64,
+}
+
+impl Accounting {
+    /// Where the run is now, before an attempt that may be discarded.
+    pub(crate) fn checkpoint(accounting: &SharedAccounting) -> Checkpoint {
+        let counts = accounting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Checkpoint {
+            written: counts.batch_written,
+            files: counts.files_started,
+        }
+    }
+
+    /// Takes back what an attempt wrote and started since `checkpoint`,
+    /// once its copy was discarded to be tried again: the retry writes
+    /// those bytes again, and they must count once (OPS-021, OPS-047).
+    pub(crate) fn roll_back(accounting: &SharedAccounting, checkpoint: Checkpoint) {
+        let mut counts = accounting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        counts.batch_written = counts.batch_written.min(checkpoint.written);
+        counts.files_started = counts.files_started.min(checkpoint.files);
+        counts.file_written = 0;
+    }
+
+    /// Fills in `progress` what the run has written and counted: the
+    /// bytes, and the items, counted in files once the free-space check
+    /// counted them. An item report says how many files are done; the
+    /// last report of the run, all of them.
+    fn account(&mut self, progress: &mut Progress) {
+        if let Some(bytes) = progress.bytes.as_mut() {
+            if bytes.file_written == 0 {
+                self.file_written = 0;
+            }
+            if bytes.file_started {
+                self.files_started += 1;
+            }
+            self.batch_written = self
+                .batch_written
+                .saturating_add(bytes.file_written.saturating_sub(self.file_written));
+            self.file_written = bytes.file_written;
+            bytes.batch_written = self.batch_written;
+            bytes.batch_size = self.batch_size;
+        }
+        let Some(total) = self.files_total else {
+            return;
+        };
+        let done = match (progress.items, progress.bytes) {
+            (Some(items), _) if items.done >= items.total => total,
+            (Some(_), _) => self.files_started,
+            (None, Some(_)) => self.files_started.saturating_sub(1),
+            (None, None) => return,
+        };
+        progress.items = Some(ItemCount {
+            done: done.min(total),
+            total,
+        });
+    }
+}
+
 /// What one run has done so far.
 #[derive(Default)]
 struct RunState {
     result: TransferResult,
     /// Folders that moves took items from, relisted at the end (MTP).
     moved_from: SourceFolders,
+    /// Continue for all current items was answered in a Recycle Bin or
+    /// delete run: every later item is deleted as administrator (OPS-047).
+    elevated_removal: bool,
+    /// The items of a permanent delete that a listing calls files.
+    listed_files: ListedFiles,
 }
 
 /// How an item that did not fail ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ItemOutcome {
     /// Copied, moved, trashed or deleted.
     Done,
-    /// Left alone: its name is taken and the policy is Skip, or it was
-    /// moved into the folder it is already in.
+    /// Left alone: the user left it out, or it was moved into the folder
+    /// it is already in.
     Skipped,
+    /// Left alone: its name is taken and the policy is Skip.
+    /// The name.
+    NameTaken(OsString),
 }
 
 /// A selected item, resolved and inspected without following links.
 struct SelectedItem {
+    /// The selected URI, spelled exactly as in `result.done`.
+    uri: String,
     node: Box<dyn Node>,
     kind: NodeKind,
     /// What it was when selected, before anything changed it.
@@ -104,7 +241,55 @@ impl TransferEngine {
             unstorable: Unstorable::default(),
             move_by_copying: MoveByCopying::default(),
             failures: ItemFailures::default(),
+            elevation: None,
+            elevated_merge_check: None,
+            elevated_item: None,
+            deleted_below: 0,
+            copying: Copying::default(),
+            journal: None,
+            resume: None,
         }
+    }
+
+    /// Records in `journal` which items of its copies and moves ended, the
+    /// staging of the item being copied and a big file's checkpoints, so a
+    /// run the app never finished can be resumed.
+    #[must_use]
+    pub fn with_journal(mut self, journal: Option<TransferJournal>) -> Self {
+        self.journal = journal;
+        self
+    }
+
+    /// Continues the item an interrupted run was copying from `resume`:
+    /// its staging is taken over, and a big file continued from its
+    /// checkpoint, where everything still matches.
+    #[must_use]
+    pub fn with_resume(mut self, resume: Option<ResumePoint>) -> Self {
+        self.resume = resume;
+        self
+    }
+
+    /// Checks each copied file before it is published, and holds copies
+    /// to a speed, as `options` says (Settings' "Verify copied files" and
+    /// "Copy speed limit"). Without them, the default, files are copied
+    /// by the backend as Windows copies them.
+    #[must_use]
+    pub fn with_copy_options(mut self, options: CopyOptions) -> Self {
+        let workers = self.copying.workers;
+        self.copying = Copying::new(options);
+        self.copying.workers = workers;
+        self
+    }
+
+    /// Copies up to `workers` small files of a folder at once, whatever
+    /// storage they are on. Without it, the engine copies several at once
+    /// between local solid-state drives or on eligible SMB transfers
+    /// (`parallel`). Use 1 for serial copies. For tests and benchmarks.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_copy_workers(mut self, workers: usize) -> Self {
+        self.copying.workers = Some(workers);
+        self
     }
 
     /// Receives progress for the transfer panel.
@@ -112,18 +297,10 @@ impl TransferEngine {
     pub fn with_progress(mut self, mut emit: impl FnMut(Progress) + Send + 'static) -> Self {
         let counts = Arc::clone(&self.byte_counts);
         self.emit = Box::new(move |mut progress: Progress| {
-            if let Some(bytes) = progress.bytes.as_mut() {
-                let mut counts = counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                if bytes.file_written == 0 {
-                    counts.0 = 0;
-                }
-                counts.1 = counts
-                    .1
-                    .saturating_add(bytes.file_written.saturating_sub(counts.0));
-                counts.0 = bytes.file_written;
-                bytes.batch_written = counts.1;
-                bytes.batch_size = counts.2;
-            }
+            counts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .account(&mut progress);
             emit(progress);
         });
         self
@@ -135,7 +312,7 @@ impl TransferEngine {
         mut self,
         guard: impl Fn(&str) -> Result<(), TransferError> + Send + Sync + 'static,
     ) -> Self {
-        self.write_guard = Some(Box::new(guard));
+        self.write_guard = Some(Arc::new(guard));
         self
     }
 
@@ -176,6 +353,54 @@ impl TransferEngine {
     ) -> Self {
         self.failures = ItemFailures::with_question(Box::new(question));
         self
+    }
+
+    /// OPS-047: where the user's Continue writes a destination folder as
+    /// administrator. `elevation` returns the folder's `admin://` URI once
+    /// it is safe to write there ([`crate::admin_copy::elevated_destination`]),
+    /// or the refusal, which fails the item and is asked about like any
+    /// other failure.
+    #[must_use]
+    pub fn with_elevation(
+        mut self,
+        elevation: impl Fn(&str) -> Result<String, TransferError> + Send + Sync + 'static,
+    ) -> Self {
+        self.elevation = Some(Box::new(elevation));
+        self
+    }
+
+    /// OPS-047: where the user's Continue deletes an item of a Recycle Bin
+    /// or delete run as administrator: `elevation` returns the item's
+    /// `admin://` URI once it is safe to delete it there
+    /// ([`crate::admin_copy::elevated_item`]), or the refusal, which fails
+    /// the item and is asked about like any other failure.
+    #[must_use]
+    pub fn with_elevated_item(
+        mut self,
+        elevation: impl Fn(&str) -> Result<String, TransferError> + Send + Sync + 'static,
+    ) -> Self {
+        self.elevated_item = Some(Box::new(elevation));
+        self
+    }
+
+    /// OPS-047: checks each existing folder a Replace written as
+    /// administrator merges into before anything is written into it
+    /// ([`crate::admin_copy::check_elevated_folder`]); a refusal fails the
+    /// item. Without it such a merge is refused outright.
+    #[must_use]
+    pub fn with_elevated_merge_check(
+        mut self,
+        check: impl Fn(&str) -> Result<(), TransferError> + Send + Sync + 'static,
+    ) -> Self {
+        self.elevated_merge_check = Some(Box::new(check));
+        self
+    }
+
+    /// The check for folders a Replace into `placement` merges into: none
+    /// for an ordinary run, and for a run written as administrator the
+    /// installed check, or a refusal of every merge without one.
+    fn merge_check(&self, placement: &Placement) -> Option<&WriteGuard> {
+        merge_check(self.elevated_merge_check.as_deref(), placement)
     }
 
     /// Replaces the delay used between device cleanup retries (tests).
@@ -243,6 +468,40 @@ impl TransferEngine {
         name: &OsStr,
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
+        let name = (name, true);
+        self.run_one(mode, destination_folder, ConflictPolicy::Skip, uri, name, cancel)
+    }
+
+    /// Copies or moves the item at `uri` into `destination_folder` under
+    /// `name`, the one made storable there before, with `policy` for an
+    /// item of that name, as [`run`](Self::run) does with the item's own.
+    ///
+    /// # Errors
+    ///
+    /// As [`run_renamed`](Self::run_renamed).
+    pub(crate) fn run_as(
+        &mut self,
+        mode: TransferMode,
+        destination_folder: &str,
+        policy: ConflictPolicy,
+        uri: &str,
+        name: &OsStr,
+        cancel: &Cancellation,
+    ) -> Result<TransferResult, TransferError> {
+        self.run_one(mode, destination_folder, policy, uri, (name, false), cancel)
+    }
+
+    /// Runs one item under the name of `name`, which says too whether that
+    /// must be free.
+    fn run_one(
+        &mut self,
+        mode: TransferMode,
+        destination_folder: &str,
+        policy: ConflictPolicy,
+        uri: &str,
+        name: (&OsStr, bool),
+        cancel: &Cancellation,
+    ) -> Result<TransferResult, TransferError> {
         if !matches!(mode, TransferMode::Copy | TransferMode::Move) {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "Only copies and moves can rename an item.",
@@ -250,39 +509,28 @@ impl TransferEngine {
         }
         let uris = [uri.to_owned()];
         let uris = distinct_items(&uris)?;
-        self.run_transfer(
-            mode,
-            destination_folder,
-            ConflictPolicy::Skip,
-            Some(name),
-            &uris,
-            cancel,
-        )
+        self.run_transfer(mode, destination_folder, policy, Some(name), &uris, cancel)
     }
 
-    /// Copies or moves `uris` into the folder at `folder_uri`.
+    /// Copies or moves `uris` into the folder at `folder_uri`; one item
+    /// alone may get a `name` other than its own, and whether that must be
+    /// free.
     fn run_transfer(
         &mut self,
         mode: TransferMode,
         folder_uri: &str,
         policy: ConflictPolicy,
-        name: Option<&OsStr>,
+        name: Option<(&OsStr, bool)>,
         uris: &[&str],
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
         let folder = destination_folder(&self.factory, folder_uri, cancel)?;
         // XFER-028: what the destination's file system can hold.
-        let filesystem = folder.filesystem(Some(cancel)).unwrap_or_default();
+        let mut filesystem = folder.filesystem(Some(cancel)).unwrap_or_default();
         self.unstorable.start_run(
             StorageRules::of(filesystem.kind.as_deref()),
             filesystem.id.clone(),
         );
-        let incoming = Incoming {
-            mode,
-            policy,
-            folder: folder.as_ref(),
-            filesystem: &filesystem,
-        };
         // Walking folders on a share can take a while: say so once, as
         // Dolphin shows its examining phase.
         let mut announced = false;
@@ -294,28 +542,76 @@ impl TransferEngine {
                     fraction: 0.0,
                     scope: ProgressScope::Batch,
                     bytes: None,
+                    items: None,
+                    name: None,
                 });
             }
         };
-        let batch_size = incoming.check_free_space(&self.factory, uris, cancel, &mut on_folder)?;
-        self.report_batch_size(batch_size);
+        // One listing of a share's folder answers for all its free names.
+        let free_names = FreeNames::of(folder.as_ref(), uris.len(), cancel);
+        let measured = loop {
+            let incoming = Incoming {
+                mode,
+                policy,
+                folder: folder.as_ref(),
+                filesystem: &filesystem,
+                free_names: &free_names,
+            };
+            let shortfall = match incoming.check_free_space(&self.factory, uris, cancel, &mut on_folder)? {
+                FreeSpace::Fits(measured) => break measured,
+                FreeSpace::Short(shortfall) => shortfall,
+            };
+            // As Windows asks before it copies: "There is not enough
+            // space", with Try Again, which checks again, and Cancel.
+            let error = shortfall.error(&folder.display_name());
+            if cancel.is_cancelled() || !self.failures.asks_about(&error) {
+                return Err(error);
+            }
+            let question = FailedItem {
+                more_items: false,
+                needed: Some(shortfall.needed),
+                ..FailedItem::new(mode, folder.display_name(), "", Some(folder_uri), &error)
+            };
+            match self.failures.answer(&question) {
+                // The user may have made room meanwhile: read the free
+                // space again.
+                Some(FailureAnswer::Retry) => {
+                    filesystem = folder.filesystem(Some(cancel)).unwrap_or_default();
+                }
+                Some(FailureAnswer::Cancel) => return Err(TransferError::Cancelled),
+                _ => return Err(error),
+            }
+        };
+        self.report_batch_size(measured);
+        if let Some(journal) = &self.journal {
+            journal.run_planned(measured.map(|totals| totals.bytes));
+        }
         let placement = Placement {
             mode,
             policy,
             destination_folder: folder.as_ref(),
-            name,
+            requested_folder: folder.as_ref(),
+            name: name.map(|(name, _)| name),
+            needs_free_name: name.is_some_and(|(_, needs_free_name)| needs_free_name),
+            free_names: Some(&free_names),
         };
         Ok(self.run_items(ItemAction::Transfer(placement), uris, cancel))
     }
 
     /// Makes every byte report of this run say that the batch writes
-    /// `batch_size` bytes, for the panel's time left (OPS-021).
-    fn report_batch_size(&mut self, batch_size: Option<u64>) {
+    /// the `measured` bytes, for the time left, and every item report
+    /// count its files, for the items remaining (OPS-021). A run that
+    /// writes no file counts its selected items instead.
+    fn report_batch_size(&mut self, measured: Option<TreeTotals>) {
         let mut counts = self
             .byte_counts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *counts = (0, 0, batch_size);
+        *counts = Accounting {
+            batch_size: measured.map(|totals| totals.bytes),
+            files_total: measured.map(|totals| totals.files).filter(|files| *files > 0),
+            ..Accounting::default()
+        };
     }
 
     /// Runs `action` over the distinct `uris` of an accepted request, then
@@ -327,9 +623,56 @@ impl TransferEngine {
             total: uris.len(),
         };
         let mut state = RunState::default();
+        self.deleted_below = 0;
+        if matches!(batch.action, ItemAction::Remove(_)) {
+            // A copy's totals are not this run's: they would replace the
+            // items it counts (`Accounting::account`).
+            self.report_batch_size(None);
+        }
+        // The drive written to, which may be pulled out while the run goes
+        // on (see `gone_drive`).
+        self.failures
+            .watch_destination(DestinationDrive::of(batch.destination_uri().as_deref()));
+        state.listed_files = self.files_to_delete(&batch, uris);
+        // The destination under `admin://` once the user answered Continue
+        // for all current items (OPS-047).
+        let mut elevated: Option<Box<dyn Node>> = None;
+        let destination = batch.destination_uri();
+        let journal = self
+            .journal
+            .clone()
+            .filter(|_| matches!(batch.action, ItemAction::Transfer(_)));
         for (index, uri) in uris.iter().enumerate() {
-            self.run_item(&batch, index, uri, &mut state);
+            if let Some(journal) = &journal {
+                journal.item_started(uri);
+            }
+            self.run_item(&batch, index, uri, &mut state, &mut elevated);
             if state.result.cancelled {
+                break;
+            }
+            if let Some(journal) = &journal {
+                let written = Accounting::checkpoint(&self.byte_counts).written();
+                // An item whose name was taken meanwhile has not ended: the
+                // user is asked about it next, also after a crash.
+                if state
+                    .result
+                    .name_taken
+                    .last()
+                    .is_some_and(|taken| taken.source == *uri)
+                {
+                    journal.item_postponed(uri, written);
+                } else {
+                    journal.item_settled(uri, written);
+                }
+            }
+            // Skipped because the drive written to went away: Windows'
+            // "Location is not available", and the run ends.
+            let more_items = index + 1 < batch.total;
+            if self
+                .failures
+                .stops_for_gone_drive(batch.mode(), destination.as_deref(), more_items)
+            {
+                state.result.cancelled = true;
                 break;
             }
         }
@@ -341,8 +684,25 @@ impl TransferEngine {
             fraction: 1.0,
             scope: ProgressScope::Batch,
             bytes: None,
+            items: Some(ItemCount {
+                done: batch.total as u64 + self.deleted_below,
+                total: batch.total as u64 + self.deleted_below,
+            }),
+            name: None,
         });
         state.result
+    }
+
+    /// Which of `uris` a permanent delete on a share need not ask about,
+    /// because a listing calls them files: deleting one inspects it again,
+    /// and an item that is a folder by then goes only while it is empty
+    /// ([`Node::delete_tree_of_kind`]).
+    fn files_to_delete(&self, batch: &Batch, uris: &[&str]) -> ListedFiles {
+        if !matches!(batch.action, ItemAction::Remove(Removal::PermanentDelete)) {
+            return ListedFiles::default();
+        }
+        let nodes: Vec<Box<dyn Node>> = uris.iter().filter_map(|uri| (self.factory)(uri).ok()).collect();
+        ListedFiles::of(nodes.iter().map(AsRef::as_ref), batch.cancel)
     }
 
     /// Runs one top-level item and records its outcome. Staging this item
@@ -350,46 +710,261 @@ impl TransferEngine {
     /// reported with its exact location.
     ///
     /// A failure the user may answer is asked about first (OPS-047):
-    /// Retry runs the item again once its staging is gone, Cancel stops
+    /// Retry runs the item again once its staging is gone, Continue runs it
+    /// again into the destination under `admin://` (and with Continue for
+    /// all, every later item of the run, through `elevated`), Cancel stops
     /// the run after recording it.
-    fn run_item(&mut self, batch: &Batch, index: usize, uri: &str, state: &mut RunState) {
+    fn run_item(
+        &mut self,
+        batch: &Batch,
+        index: usize,
+        uri: &str,
+        state: &mut RunState,
+        elevated: &mut Option<Box<dyn Node>>,
+    ) {
         let mut staging = ItemStaging::default();
-        let mut outcome = self.process_item(batch, index, uri, state, &mut staging);
+        let checkpoint = Accounting::checkpoint(&self.byte_counts);
+        // The question names the folder the user chose, never `admin://`.
+        let destination = batch.destination_uri();
+        // This item's own destination under `admin://`, after Continue.
+        let mut item_folder: Option<Box<dyn Node>> = None;
+        self.failures
+            .start_item(batch.mode(), self.display_name(uri), destination.clone());
+        // Whether this item is deleted as administrator, after Continue.
+        let (mut outcome, mut removal_elevated) =
+            self.first_attempt(batch, elevated.as_deref(), index, uri, state, &mut staging);
+        // Whether the user saw the error of `outcome` in the question.
+        let mut answered = false;
         while let Err(error) = &outcome {
-            if batch.cancel.is_cancelled() || !self.failures.asks_about(error) {
+            if batch.cancel.is_cancelled() {
+                break;
+            }
+            // Continue answered about an entry inside the item: the item
+            // runs again as administrator without asking twice.
+            let asked_inside = self.failures.take_elevation();
+            if asked_inside.is_none() && !self.failures.asks_about(error) {
                 break;
             }
             let failed = FailedItem {
-                mode: batch.mode(),
-                name: self.display_name(uri),
-                error: error.to_string(),
                 more_items: index + 1 < batch.total,
+                ..FailedItem::new(
+                    batch.mode(),
+                    self.display_name(uri),
+                    uri,
+                    destination.as_deref(),
+                    error,
+                )
             };
-            match self.failures.answer(&failed) {
+            let answer = match asked_inside {
+                Some(answer) => Some(answer),
+                None => self.failures.answer(&failed),
+            };
+            match answer {
                 Some(FailureAnswer::Retry) => {
-                    self.discard_leftover_stage(std::mem::take(&mut staging), &mut state.result);
-                    outcome = self.process_item(batch, index, uri, state, &mut staging);
+                    self.discard_leftover_stage(
+                        batch.mode(),
+                        std::mem::take(&mut staging),
+                        &mut state.result,
+                    );
+                    Accounting::roll_back(&self.byte_counts, checkpoint);
+                    self.failures
+                        .start_item(batch.mode(), self.display_name(uri), destination.clone());
+                    let folder = elevated.as_deref().or(item_folder.as_deref());
+                    outcome = if removal_elevated {
+                        self.remove_elevated(batch, index, uri, state)
+                    } else {
+                        self.attempt(batch, folder, index, uri, state, &mut staging)
+                    };
+                }
+                Some(answer @ (FailureAnswer::Elevate | FailureAnswer::ElevateAll)) if batch.is_removal() => {
+                    removal_elevated = true;
+                    state.elevated_removal |= answer == FailureAnswer::ElevateAll;
+                    outcome = self.remove_elevated(batch, index, uri, state);
+                }
+                Some(answer @ (FailureAnswer::Elevate | FailureAnswer::ElevateAll)) => {
+                    self.discard_leftover_stage(
+                        batch.mode(),
+                        std::mem::take(&mut staging),
+                        &mut state.result,
+                    );
+                    Accounting::roll_back(&self.byte_counts, checkpoint);
+                    self.failures
+                        .start_item(batch.mode(), self.display_name(uri), destination.clone());
+                    outcome = match self.elevated_folder(batch) {
+                        Ok(folder) => {
+                            let slot = if answer == FailureAnswer::ElevateAll {
+                                &mut *elevated
+                            } else {
+                                &mut item_folder
+                            };
+                            let folder: &dyn Node = &**slot.insert(folder);
+                            self.attempt(batch, Some(folder), index, uri, state, &mut staging)
+                        }
+                        // Refused before anything was written: asked about
+                        // like any failure, so the user sees why.
+                        Err(error) => Err(error),
+                    };
                 }
                 Some(FailureAnswer::Cancel) => {
                     state.result.cancelled = true;
+                    answered = true;
                     break;
                 }
-                Some(FailureAnswer::Skip | FailureAnswer::SkipAll) | None => break,
+                Some(FailureAnswer::Skip | FailureAnswer::SkipAll) => {
+                    answered = true;
+                    break;
+                }
+                None => break,
             }
+        }
+        self.record_item(batch, uri, outcome, answered, staging, &mut state.result);
+    }
+
+    /// Records how the item at `uri` ended in `result`: `outcome`, the
+    /// entries inside it that were left out (OPS-047), even when the item
+    /// failed or was cancelled after them, and any staging left behind.
+    /// `answered` when the user saw its error in the question.
+    fn record_item(
+        &mut self,
+        batch: &Batch,
+        uri: &str,
+        outcome: Result<ItemOutcome, TransferError>,
+        answered: bool,
+        mut staging: ItemStaging,
+        result: &mut TransferResult,
+    ) {
+        for (message, seen) in self.failures.take_left_out() {
+            if seen {
+                result.presented.push(message.clone());
+            }
+            result.errors.push(message);
         }
         match outcome {
-            Ok(ItemOutcome::Skipped) => state.result.skipped.push(uri.to_owned()),
+            Ok(ItemOutcome::Skipped) => result.skipped.push(uri.to_owned()),
+            Ok(ItemOutcome::NameTaken(name)) => {
+                result.skipped.push(uri.to_owned());
+                result.name_taken.push(NameTaken {
+                    source: uri.to_owned(),
+                    name,
+                });
+            }
             Ok(ItemOutcome::Done) => {
-                state.result.done.push(uri.to_owned());
-                // A published copy leaves its private folder empty. Failing
-                // to remove it is reported, but the copy stays done.
-                if let Err(error) = staging.remove_empty_folder() {
-                    self.record_failure(batch, uri, &error, &mut state.result);
+                result.done.push(uri.to_owned());
+                // A published copy leaves its private folder empty. When it
+                // cannot be removed, typically because a share's server
+                // stopped right after the copy, the item is still done:
+                // its copy is complete under its final name and, for a
+                // move, the original is gone. Nothing of the user's is
+                // missing or partial, so this is no failure and no
+                // "Incomplete staging folder" either: the empty, hidden
+                // folder is left alone rather than tried again.
+                if staging.remove_empty_folder().is_err() {
+                    staging.stage = None;
                 }
             }
-            Err(error) => self.record_failure(batch, uri, &error, &mut state.result),
+            Err(error) => {
+                // An earlier "Skip all", or No to "Move by copying?",
+                // answered it already.
+                let answered = answered
+                    || self.failures.skips_for_all(&error)
+                    || (matches!(error, TransferError::NotSupported(_)) && self.move_by_copying.declined());
+                self.record_failure(batch, uri, &error, answered, result);
+            }
         }
-        self.discard_leftover_stage(staging, &mut state.result);
+        self.discard_leftover_stage(batch.mode(), staging, result);
+    }
+
+    /// The first attempt at the item at `uri`, and whether it ended as
+    /// administrator. Every item is first copied, moved, trashed or deleted
+    /// as the user. Continue for all current items in a Recycle Bin or
+    /// delete run then answers only an item the user may not delete;
+    /// anything else stays the user's own delete, as asked (OPS-047).
+    fn first_attempt(
+        &mut self,
+        batch: &Batch,
+        elevated: Option<&dyn Node>,
+        index: usize,
+        uri: &str,
+        state: &mut RunState,
+        staging: &mut ItemStaging,
+    ) -> (Result<ItemOutcome, TransferError>, bool) {
+        let outcome = self.attempt(batch, elevated, index, uri, state, staging);
+        let denied = matches!(outcome, Err(TransferError::PermissionDenied(_)));
+        if state.elevated_removal && batch.is_removal() && denied && !batch.cancel.is_cancelled() {
+            return (self.remove_elevated(batch, index, uri, state), true);
+        }
+        (outcome, false)
+    }
+
+    /// Runs one attempt at the top-level item at `uri`, writing into
+    /// `elevated`, the destination folder under `admin://`, when the user
+    /// answered Continue.
+    fn attempt(
+        &mut self,
+        batch: &Batch,
+        elevated: Option<&dyn Node>,
+        index: usize,
+        uri: &str,
+        state: &mut RunState,
+        staging: &mut ItemStaging,
+    ) -> Result<ItemOutcome, TransferError> {
+        let Some(elevated_batch) = elevated.and_then(|folder| batch.writing_into(folder)) else {
+            let outcome = self.process_item(batch, index, uri, state, staging);
+            return outcome.map_err(|error| self.failures.explain(error));
+        };
+        self.move_by_copying.set_elevated(true);
+        let outcome = self.process_item(&elevated_batch, index, uri, state, staging);
+        self.move_by_copying.set_elevated(false);
+        outcome.map_err(|error| self.failures.explain(error))
+    }
+
+    /// Deletes the item at `uri` of the Recycle Bin or delete run `batch`
+    /// permanently as administrator, under `admin://`: Continue (OPS-047).
+    /// The Recycle Bin has no administrator path, so the app confirmed the
+    /// permanent delete first. A folder goes to the privileged helper of
+    /// [`crate::admin_delete`], anything else to `gvfsd-admin`.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::NotSupported`] without an item elevation, its
+    /// refusal, and every error of a permanent delete.
+    fn remove_elevated(
+        &mut self,
+        batch: &Batch,
+        index: usize,
+        uri: &str,
+        state: &mut RunState,
+    ) -> Result<ItemOutcome, TransferError> {
+        let Some(elevation) = self.elevated_item.as_ref() else {
+            return Err(TransferError::NotSupported(crate::i18n::gettext(
+                "This item can't be deleted as administrator.",
+            )));
+        };
+        let admin = elevation(uri)?;
+        let delete = Batch {
+            action: ItemAction::Remove(Removal::PermanentDelete),
+            cancel: batch.cancel,
+            total: batch.total,
+        };
+        let mut staging = ItemStaging::default();
+        self.process_item(&delete, index, &admin, state, &mut staging)
+    }
+
+    /// The destination folder of `batch` under `admin://`, for Continue.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::NotSupported`] without an elevation or a
+    /// destination, the elevation's refusal, and the error of reaching the
+    /// folder there.
+    fn elevated_folder(&self, batch: &Batch) -> Result<Box<dyn Node>, TransferError> {
+        let (Some(elevation), Some(folder)) = (self.elevation.as_ref(), batch.destination_uri()) else {
+            return Err(TransferError::NotSupported(crate::i18n::gettext(
+                "This item can't be copied as administrator.",
+            )));
+        };
+        let admin = elevation(&folder)?;
+        destination_folder(&self.factory, &admin, batch.cancel)
     }
 
     /// Copies, moves, trashes or deletes one top-level item.
@@ -401,10 +976,10 @@ impl TransferEngine {
         state: &mut RunState,
         staging: &mut ItemStaging,
     ) -> Result<ItemOutcome, TransferError> {
-        let selected = self.start_item(batch, index, uri)?;
+        let selected = self.start_item(batch, index, uri, &state.listed_files)?;
         match &batch.action {
             ItemAction::Remove(removal) => {
-                self.remove(*removal, selected.node.as_ref(), batch.cancel)?;
+                self.remove(*removal, batch, index, &selected)?;
                 Ok(ItemOutcome::Done)
             }
             ItemAction::Transfer(placement) => self.transfer(batch, placement, &selected, state, staging),
@@ -413,7 +988,13 @@ impl TransferEngine {
 
     /// Resolves the selected item at `uri` and announces it on the progress
     /// panel.
-    fn start_item(&mut self, batch: &Batch, index: usize, uri: &str) -> Result<SelectedItem, TransferError> {
+    fn start_item(
+        &mut self,
+        batch: &Batch,
+        index: usize,
+        uri: &str,
+        listed_files: &ListedFiles,
+    ) -> Result<SelectedItem, TransferError> {
         // OPS-021: a paused run waits before its next item.
         batch.cancel.wait_while_paused();
         batch.cancel.check()?;
@@ -424,38 +1005,117 @@ impl TransferEngine {
                 "Filesystem roots cannot be copied, moved or trashed as items.",
             )));
         }
-        let info = node.info(Some(batch.cancel))?;
+        let info = match listed_files.size(node.as_ref()) {
+            Some(size) => NodeInfo::listed_file(size),
+            None => node.info(Some(batch.cancel))?,
+        };
+        let name = node.display_name();
         (self.emit)(Progress {
-            label: item_label(batch.mode(), &node.display_name(), index + 1, batch.total),
+            label: item_label(batch.mode(), &name, index + 1, batch.total),
             fraction: batch.start_fraction(index),
             scope: ProgressScope::Batch,
             bytes: None,
+            items: Some(ItemCount {
+                done: index as u64 + self.deleted_below,
+                total: batch.total as u64 + self.deleted_below,
+            }),
+            name: Some(name),
         });
         Ok(SelectedItem {
+            uri: uri.to_owned(),
             node,
             kind: info.kind,
             info,
         })
     }
 
-    /// Trashes or permanently deletes one user-selected item.
+    /// Trashes or permanently deletes one user-selected item, the
+    /// `index`th of `batch`.
     fn remove(
-        &self,
+        &mut self,
         removal: Removal,
-        source: &dyn Node,
-        cancel: &Cancellation,
+        batch: &Batch,
+        index: usize,
+        selected: &SelectedItem,
     ) -> Result<(), TransferError> {
+        let cancel = batch.cancel;
+        let source = selected.node.as_ref();
+        // A permanent delete of anything but a folder never looks inside
+        // the item (`delete_tree_of_kind`), so the kind found when it was
+        // selected is enough here: on a share every question is a queued
+        // round trip, which adds up over many files. The Trash takes the
+        // item whole, so it is asked again.
+        let known_kind = match removal {
+            Removal::PermanentDelete if selected.kind != NodeKind::Directory => Some(selected.kind),
+            _ => None,
+        };
         // XFER-020: a protected descendant anywhere in the tree stops the
         // whole item before anything is removed.
-        check_write_tree(self.guard(), source, None, cancel, SourceChange::Changed)?;
+        check_write_tree(
+            self.guard(),
+            source,
+            known_kind,
+            None,
+            cancel,
+            SourceChange::Changed,
+        )?;
         match removal {
             // XFER-014: the backend reports an error rather than falling
             // back to a permanent delete.
             Removal::Trash => source.trash(cancel),
             // XFER-015: reached only after the user confirmed a permanent
             // delete. The backend re-checks every item with the write guard.
-            Removal::PermanentDelete => source.delete_tree(cancel, self.guard()),
+            // The item is bound to what was selected, where the backend
+            // can tell (`delete_selected_tree`).
+            Removal::PermanentDelete => self.delete_reporting(batch, index, selected),
         }
+    }
+
+    /// Permanently deletes the `index`th item of `batch`, reporting every
+    /// item inside a folder as the deletion reaches it, out of the items
+    /// counted there first, as Windows counts them down (OPS-021).
+    fn delete_reporting(
+        &mut self,
+        batch: &Batch,
+        index: usize,
+        selected: &SelectedItem,
+    ) -> Result<(), TransferError> {
+        let source = selected.node.as_ref();
+        let name = source.display_name();
+        let label = item_label(batch.mode(), &name, index + 1, batch.total);
+        let done_before = index as u64 + self.deleted_below;
+        let total_before = batch.total as u64 + self.deleted_below;
+        // The deletion reports from inside the write guard, which must own
+        // what it calls: the run's progress callback is lent to it and
+        // taken back once the deletion, and the guard with it, is over.
+        let emit = Arc::new(Mutex::new(std::mem::replace(&mut self.emit, Box::new(|_| {}))));
+        let lent = Arc::clone(&emit);
+        let report = Box::new(move |removed: u64, below: u64| {
+            let total = total_before + below;
+            let done = (done_before + removed).min(total);
+            let mut emit = lent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            (*emit)(Progress {
+                label: label.clone(),
+                fraction: progress_fraction(done, total),
+                scope: ProgressScope::Batch,
+                bytes: None,
+                items: Some(ItemCount { done, total }),
+                name: Some(name.clone()),
+            });
+        });
+        let guard = self.write_guard.clone();
+        let (below, result) = delete_counting(source, &selected.info, batch.cancel, guard, report);
+        if let Ok(emit) = Arc::try_unwrap(emit) {
+            self.emit = emit
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        // A folder that failed counts as the one item it was selected as,
+        // and a Retry counts what is left of it afresh.
+        if result.is_ok() {
+            self.deleted_below += below;
+        }
+        result
     }
 
     /// Copies or moves one selected item into the destination folder of
@@ -472,30 +1132,98 @@ impl TransferEngine {
         let source = selected.node.as_ref();
         if selected.kind == NodeKind::Directory {
             guard_destination(source, placement.destination_folder)?;
+            // Written as administrator, the folder is also checked against
+            // the `file:` folder the user chose, whose links resolve.
+            guard_destination(source, placement.requested_folder)?;
         }
         self.unstorable.start_item(source, batch.cancel);
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(source, Some(selected.kind), batch.cancel)? else {
+        let name = placement.name.map_or_else(|| source.name(), OsStr::to_owned);
+        let fixed = self
+            .unstorable
+            .fix(source, name, Some(selected.kind), batch.cancel)?;
+        let Fix::Name(name) = fixed else {
             return Ok(ItemOutcome::Skipped);
         };
-        let Some(destination) = placement.destination_for(source, &name, selected.kind, batch.cancel)? else {
-            return Ok(ItemOutcome::Skipped);
+        let free = placement.takes_as_free(&name);
+        let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
+        let destination = match placed {
+            Place::At(destination) => destination,
+            Place::Itself => return Ok(ItemOutcome::Skipped),
+            Place::NameTaken => return Ok(ItemOutcome::NameTaken(name)),
         };
         let destination = destination.as_ref();
+        let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
+        match outcome {
+            // Taken since the folder was listed: left alone, as when it is
+            // found taken right before. Nothing was overwritten.
+            Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
+                Ok(ItemOutcome::NameTaken(name))
+            }
+            outcome => outcome,
+        }
+    }
+
+    /// [`Self::transfer`] once the item's place, `destination`, is known.
+    fn transfer_to(
+        &mut self,
+        batch: &Batch,
+        placement: &Placement,
+        selected: &SelectedItem,
+        destination: &dyn Node,
+        state: &mut RunState,
+        staging: &mut ItemStaging,
+    ) -> Result<ItemOutcome, TransferError> {
+        let source = selected.node.as_ref();
+        // What is no folder has nothing below it to check, and on a share
+        // asking again takes round trips: it was inspected just before.
+        let known_kind =
+            (selected.kind != NodeKind::Directory && source.is_on_share()).then_some(selected.kind);
         // XFER-020: check every affected path before changing this
         // top-level item, because a writable parent can contain protected
-        // backup descendants.
+        // backup descendants. A copy writes nothing from a folder it
+        // cannot list, and asks about that folder by itself while the
+        // rest is copied (OPS-047); a move is never made unchecked.
         let source_change = batch.source_change();
-        check_write_tree(
+        let unreadable = match placement.mode {
+            TransferMode::Copy => Unreadable::NotWalked,
+            _ => Unreadable::Fails,
+        };
+        check_write_tree_reading(
             self.guard(),
             source,
+            known_kind,
             Some(destination),
             batch.cancel,
             source_change,
+            unreadable,
         )?;
+        // Written as administrator, the same tree is checked again where
+        // the user sees it: snapshot roots are known by their `file:` URIs.
+        if placement.requested_folder.uri() != placement.destination_folder.uri() {
+            let requested = child_node(placement.requested_folder, destination.name())?;
+            check_write_tree_reading(
+                self.guard(),
+                source,
+                None,
+                Some(requested.as_ref()),
+                batch.cancel,
+                SourceChange::Kept,
+                unreadable,
+            )?;
+        }
+        // Whether Replace overwrote or merged into an item that was there.
+        let replaced;
         if placement.mode == TransferMode::Move {
             state.moved_from.remember(source);
-            match self.move_item(source, destination, placement.policy, batch.cancel) {
+            let moved = self.move_item(
+                source,
+                destination,
+                placement.policy,
+                batch.cancel,
+                self.merge_check(placement),
+            );
+            match moved {
                 // XFER-013: the backend cannot move here (another filesystem,
                 // share or device). Once the user agreed, the item is copied
                 // through staging and the source is removed only once its
@@ -506,24 +1234,29 @@ impl TransferEngine {
                         destination: placement.destination_folder.display_name(),
                     }) =>
                 {
-                    let kept =
-                        self.move_by_copying(placement, selected, destination, batch.cancel, staging)?;
+                    let (kept, over) = self.move_by_copying(
+                        placement,
+                        selected,
+                        destination,
+                        batch.cancel,
+                        staging,
+                        &mut state.result,
+                    )?;
+                    replaced = over;
+                    // The entries the user skipped stay where they were:
+                    // the user's own answer, said nothing more about.
                     if let Some(notice) = kept {
-                        state
-                            .result
-                            .errors
-                            .push(format!("{}: {notice}", source.display_name()));
+                        let message = format!("{}: {notice}", source.display_name());
+                        state.result.presented.push(message.clone());
+                        state.result.errors.push(message);
                     }
                 }
-                moved => moved?,
+                moved => replaced = moved?,
             }
         } else {
-            self.copy_item(placement, selected, destination, batch.cancel, staging, None)?;
+            replaced = self.copy_item(placement, selected, destination, batch.cancel, staging, None)?;
         }
-        state.result.landed.push(Landed {
-            source: source.uri(),
-            destination: destination.uri(),
-        });
+        record_landed(&mut state.result, selected, destination, replaced);
         Ok(ItemOutcome::Done)
     }
 
@@ -537,11 +1270,12 @@ impl TransferEngine {
         destination: &dyn Node,
         policy: ConflictPolicy,
         cancel: &Cancellation,
-    ) -> Result<(), TransferError> {
+        merge_check: Option<&WriteGuard>,
+    ) -> Result<bool, TransferError> {
         if policy == ConflictPolicy::Replace {
-            commit_replace(source, destination, cancel, self.guard(), None)
+            commit_replace(source, destination, cancel, self.guard(), None, merge_check)
         } else {
-            source.move_native(destination, Some(cancel))
+            source.move_native(destination, Some(cancel)).map(|()| false)
         }
     }
 
@@ -552,7 +1286,9 @@ impl TransferEngine {
     /// the end, so the item is either moved or kept, never half removed by
     /// a late cancellation. Items that appeared in the source during the
     /// copy, or changed after the copy read them, are kept; the answer then
-    /// says where.
+    /// says where. When an original cannot be removed the copy is complete
+    /// all the same: `result` records where it landed, so Undo is about
+    /// this move.
     fn move_by_copying(
         &mut self,
         placement: &Placement,
@@ -560,9 +1296,10 @@ impl TransferEngine {
         destination: &dyn Node,
         cancel: &Cancellation,
         staging: &mut ItemStaging,
-    ) -> Result<Option<String>, TransferError> {
+        result: &mut TransferResult,
+    ) -> Result<(Option<String>, bool), TransferError> {
         let mut copied = Vec::new();
-        self.copy_item(
+        let replaced = self.copy_item(
             placement,
             selected,
             destination,
@@ -576,11 +1313,28 @@ impl TransferEngine {
                 &[("uri", &destination.uri())],
             )));
         }
+        // XFER-013: the copy reaches its drive before an original goes, so
+        // a USB stick pulled, or the power lost, right after the move does
+        // not lose both. A drive that cannot write it out keeps them all, and
+        // so does an item at the copy's place that is not the copy published
+        // there, recorded before publication (the drive went, and its mount
+        // point leads onto the disk below).
+        destination.flush(&staging.published).map_err(|error| {
+            TransferError::RecoveryRequired(crate::i18n::format_message(
+                "The copy at {uri} could not be written to its drive, so the original was kept. {error}",
+                &[("uri", &destination.uri()), ("error", &error.to_string())],
+            ))
+        })?;
         let source = selected.node.as_ref();
-        let kept = remove_copied_source(source, &selected.info, &copied, self.guard()).map_err(|error| {
+        let left_out = self.failures.left_out_sources();
+        let kept = remove_copied_source(source, &selected.info, &copied, left_out, self.guard()).map_err(|error| {
+            // Its original may be gone in part, so nothing may take the copy
+            // for a spare one: it is an item that moved, which Undo puts
+            // back or leaves, and never deletes.
+            record_landed(result, selected, destination, replaced);
             TransferError::RecoveryRequired(crate::i18n::format_message("The item was copied to {uri}, but the original could not be removed. Check the copy, then delete the original. {error}", &[("uri", &destination.uri()), ("error", &(error).to_string())]))
         })?;
-        Ok(kept.notice(&source.uri()))
+        Ok((kept.notice(&source.uri()), replaced))
     }
 
     /// Copies one item into the destination folder of `placement` through
@@ -595,25 +1349,42 @@ impl TransferEngine {
         cancel: &Cancellation,
         staging: &mut ItemStaging,
         copied: Option<&mut Vec<CopiedItem>>,
-    ) -> Result<(), TransferError> {
+    ) -> Result<bool, TransferError> {
         let copy = StagedCopy {
             source: selected.node.as_ref(),
             source_kind: selected.kind,
+            source_info: &selected.info,
             destination_folder: placement.destination_folder,
             destination,
             policy: placement.policy,
             cancel,
             guard: self.write_guard.as_deref(),
+            merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
             unstorable: &mut self.unstorable,
+            failures: &mut self.failures,
             emit: &mut *self.emit,
+            accounting: &self.byte_counts,
+            copying: &self.copying,
             copied,
+            journal: self.journal.as_ref(),
+            resume: self.resume.as_ref(),
         };
         copy.run(staging)
     }
 
     /// Adds a failed item to `result`, unless the user's cancellation
-    /// explains it.
-    fn record_failure(&self, batch: &Batch, uri: &str, error: &TransferError, result: &mut TransferResult) {
+    /// explains it; `answered` when the user saw the error in the question.
+    /// A failure the user has not seen, such as a problem that needs
+    /// recovery by hand, is told in the progress window now, also after a
+    /// cancellation, as nothing is said once the run ends.
+    fn record_failure(
+        &mut self,
+        batch: &Batch,
+        uri: &str,
+        error: &TransferError,
+        answered: bool,
+        result: &mut TransferResult,
+    ) {
         // Only the user's own cancellation counts: a backend reporting
         // "cancelled" by itself is an ordinary error.
         let cancelled = error.is_cancelled() || batch.cancel.is_cancelled();
@@ -621,20 +1392,63 @@ impl TransferEngine {
         // XFER-003 and XFER-010: cancellation must not hide the location of
         // a retained backup or another problem that requires manual
         // recovery.
-        if !cancelled || matches!(error, TransferError::RecoveryRequired(_)) {
-            result.errors.push(format!("{}: {error}", self.display_name(uri)));
+        let needs_recovery = matches!(error, TransferError::RecoveryRequired(_));
+        if !cancelled || needs_recovery {
+            let message = format!("{}: {error}", self.display_name(uri));
+            if needs_recovery {
+                result.recovery.push(message.clone());
+            }
+            let shown = answered || self.tell(batch.mode(), uri, error);
+            if shown {
+                result.presented.push(message.clone());
+            }
+            result.errors.push(message);
         }
     }
 
-    /// Removes the staging an item left behind. XFER-003: a leftover is
-    /// reported with its exact location.
-    fn discard_leftover_stage(&self, staging: ItemStaging, result: &mut TransferResult) {
+    /// Tells the user about `error`, the failure of the item at `uri` that
+    /// no question asked about, in the question about failed items; true
+    /// when it showed.
+    fn tell(&mut self, mode: TransferMode, uri: &str, error: &TransferError) -> bool {
+        let item = FailedItem {
+            more_items: false,
+            cause: FailureCause::NeedsAttention,
+            ..FailedItem::new(mode, self.display_name(uri), uri, None, error)
+        };
+        self.failures.tell(&item)
+    }
+
+    /// Removes the staging an item of a `mode` run left behind. XFER-003: a
+    /// leftover is told with its exact location, worded for that run.
+    fn discard_leftover_stage(
+        &mut self,
+        mode: TransferMode,
+        staging: ItemStaging,
+        result: &mut TransferResult,
+    ) {
         let Some(stage) = staging.stage else {
             return;
         };
         let root = stage.root();
         if let Err(problem) = discard_stage(root, staging.created, staging.place, &*self.sleep) {
-            result.errors.push(leftover_report(root, staging.place, &problem));
+            let problem = self.failures.explain(problem);
+            let message = leftover_report(root, staging.place, &problem);
+            let item = FailedItem {
+                more_items: false,
+                cause: FailureCause::NeedsAttention,
+                ..FailedItem::new(
+                    mode,
+                    root.display_name(),
+                    &root.uri(),
+                    None,
+                    &TransferError::RecoveryRequired(message.clone()),
+                )
+            };
+            if self.failures.tell_leftover(&item) {
+                result.presented.push(message.clone());
+            }
+            result.recovery.push(message.clone());
+            result.errors.push(message);
         }
     }
 
@@ -651,4 +1465,40 @@ impl TransferEngine {
             Err(_) => uri.to_string(),
         }
     }
+}
+
+/// The check for folders a Replace into `placement` merges into, from the
+/// engine's `installed` check (see `TransferEngine::merge_check`).
+fn merge_check<'a>(installed: Option<&'a WriteGuard>, placement: &Placement) -> Option<&'a WriteGuard> {
+    if placement.requested_folder.uri() == placement.destination_folder.uri() {
+        return None;
+    }
+    Some(installed.unwrap_or(&refuse_elevated_merge))
+}
+
+/// Records in `result` that `selected` is now at `destination`, and whether
+/// it `replaced` an item there.
+fn record_landed(
+    result: &mut TransferResult,
+    selected: &SelectedItem,
+    destination: &dyn Node,
+    replaced: bool,
+) {
+    result.landed.push(Landed {
+        source: selected.uri.clone(),
+        destination: destination.uri(),
+        mark: ItemMark::of_local(destination),
+    });
+    if replaced {
+        result.overwritten.push(destination.uri());
+    }
+}
+
+/// Refuses a merge into an existing folder written as administrator when
+/// no check is installed.
+fn refuse_elevated_merge(uri: &str) -> Result<(), TransferError> {
+    Err(TransferError::failed(crate::i18n::format_message(
+        "{uri} already exists, so the items can't be merged into it as administrator.",
+        &[("uri", uri)],
+    )))
 }

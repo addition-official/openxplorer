@@ -1,0 +1,110 @@
+name: Repository checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'tools/**'
+      - 'tests/**'
+      - 'docs/**'
+      - 'licenses/**'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.gitignore'
+      - 'vercel.json'
+      - 'wrangler.jsonc'
+      - 'native/**/Cargo.toml'
+      - 'native/Cargo.lock'
+      - '.github/workflows/checks.yml'
+      - '.github/workflows/repository-checks.yml'
+  # Newly published advisories also matter when the lockfiles do not change.
+  schedule:
+    - cron: '23 7 * * 1'
+  # Pull requests do not start it; run it on a branch with "Run workflow".
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  website:
+    name: Website and release policies
+    # Untrusted PR code stays on disposable hosted runners, away from deploy credentials.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Activate the pinned package manager
+        run: |
+          test -s pnpm-lock.yaml
+          npm install --prefix "$RUNNER_TEMP/package-manager" pnpm@10.34.5
+          echo "$RUNNER_TEMP/package-manager/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level=moderate
+      - run: pnpm check
+      - name: Check standalone design tooling
+        run: |
+          node --test tests/test_web_tooling.cjs
+          node tools/check-syntax.cjs
+          pnpm designs
+      - run: pnpm build
+      - name: Prepare production browser checks
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-tests"
+          "$RUNNER_TEMP/browser-tests/bin/python" -m pip install playwright==1.62.0
+          "$RUNNER_TEMP/browser-tests/bin/python" -m playwright install --with-deps chromium
+      - name: Check the production export, hydration and mobile iframe removal
+        run: '"$RUNNER_TEMP/browser-tests/bin/python" tests/test_launch_production.py'
+      - name: Verify generated guides and license, including new and obsolete pages
+        run: |
+          python3 -m unittest discover -s tests -p 'test_sync_docs.py'
+          python3 tools/sync-docs.py --check
+      - name: Check source and public-data policies
+        run: |
+          pnpm security:source
+          python3 -m unittest discover -s tests -p 'test_release_source.py'
+          python3 -m unittest discover -s tests -p 'test_public_data.py'
+          python3 tools/audit-public-data.py
+
+  rust-dependencies:
+    name: Rust dependency advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the locked advisory scanner
+        # Audit Cargo.lock without compiling the app or requiring GTK development files.
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 install cargo-audit --version 0.22.2 --locked --no-default-features --root "$RUNNER_TEMP/cargo-audit"
+      - name: Audit the native dependency graph
+        # RUSTSEC-2023-0071 (Marvin, a timing side channel in RSA private-key
+        # operations) is in rsa 0.10.0-rc.18, which smb's sspi and picky pin
+        # exactly. They use RSA only for Kerberos and certificate sign-in;
+        # the app signs in to list shadow copies with NTLM, which never runs
+        # an RSA private-key operation.
+        # RUSTSEC-2026-0620 (wrong scalar multiplication) is in the AVX-512
+        # backend of curve25519-dalek 5.0.0-rc.1, which sspi pins exactly.
+        # That backend is built only when a nightly build opts in with
+        # curve25519_dalek_backend="unstable_avx512"; ours are stable and use
+        # the default backend, and only picky's Kerberos and certificate
+        # sign-in reach the crate on Linux.
+        run: '"$RUNNER_TEMP/cargo-audit/bin/cargo-audit" audit --file native/Cargo.lock --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0620'

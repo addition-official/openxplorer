@@ -5,7 +5,7 @@
 //! Ports the enabled rows of `renderSettingsCache` in `v2.0.0:desktop/ui/app.js`
 //! (SET-006, SRCH-022, SRCH-023) in the look of the settings mockup: the
 //! folder's picture, its name with a "Pinned" tag for a folder pinning
-//! added (SRCH-040), its path, how many names it holds and how it keeps
+//! added (SRCH-040) or a "Frequent" tag for one opened often, its path, how many names it holds and how it keeps
 //! current, a status chip, and buttons to refresh it (or stop a running
 //! scan), clear its cached names, and stop indexing it.
 
@@ -22,7 +22,7 @@ use crate::settings_page::{parts, SettingsPage};
 const FOLDER_ART: i32 = 28;
 /// The glyphs of the row's buttons and tag.
 const BUTTON_GLYPH: i32 = 16;
-/// The pin in the "Pinned" tag.
+/// The glyph in the "Pinned" and "Frequent" tags.
 const TAG_GLYPH: i32 = 12;
 
 /// How a status chip is drawn (`.chip.ok`, `.run`, `.warn`, `.off` in the
@@ -64,10 +64,10 @@ impl ChipTone {
 /// What the row says next to the chip: "8,420 names · Live local events"
 /// (`${count} names · ${update_mode}` in `renderSettingsCache`).
 pub(crate) fn names_and_updates(root: &IndexRoot) -> String {
-    let names = grouped_number(root.entry_count);
+    let names = ox_core::format::group_digits(root.entry_count);
     ox_core::i18n::format_message(
-        "{names} names · {as_str}",
-        &[("names", &names), ("as_str", root.update_mode.as_str())],
+        "{names} names · {updates}",
+        &[("names", &names), ("updates", root.update_mode.label())],
     )
 }
 
@@ -86,21 +86,6 @@ pub(crate) fn status_tooltip(root: &IndexRoot) -> String {
     }
 }
 
-/// `count` with commas between thousands, as `toLocaleString` writes it
-/// in English.
-pub(crate) fn grouped_number(count: u64) -> String {
-    let digits = count.to_string();
-    let mut grouped = String::new();
-    for (position, digit) in digits.chars().enumerate() {
-        let remaining = digits.len() - position;
-        if position > 0 && remaining.is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
-}
-
 /// The row of the indexed folder `root`, shown at `path`, whose buttons
 /// hand their command to `page`.
 pub(super) fn root_row(root: &IndexRoot, path: &str, is_network: bool, page: &SettingsPage) -> gtk::Box {
@@ -114,7 +99,7 @@ pub(super) fn root_row(root: &IndexRoot, path: &str, is_network: bool, page: &Se
     let meta = parts::value_label(&names_and_updates(root));
     meta.set_tooltip_text(Some(&status_tooltip(root)));
     row.append(&meta);
-    row.append(&status_chip(root.status));
+    row.append(&status_chip(root));
     for button in root_buttons(root, page) {
         row.append(&button);
     }
@@ -134,8 +119,12 @@ fn folder_texts(root: &IndexRoot, path: &str) -> gtk::Box {
         .css_classes(["setting-title"])
         .build();
     title.append(&label);
-    if root.origin == RootOrigin::Pin {
-        title.append(&pinned_tag());
+    match root.origin {
+        RootOrigin::Pin => title.append(&origin_tag(Icon::Pin, &ox_core::i18n::gettext("Pinned"))),
+        RootOrigin::Frequent => {
+            title.append(&origin_tag(Icon::History, &ox_core::i18n::gettext("Frequent")));
+        }
+        RootOrigin::User => {}
     }
     let texts = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -147,23 +136,37 @@ fn folder_texts(root: &IndexRoot, path: &str) -> gtk::Box {
     texts
 }
 
-/// The "Pinned" tag of a folder pinning added (SRCH-040).
-fn pinned_tag() -> gtk::Box {
+/// The "Pinned" tag of a folder pinning added (SRCH-040), or the
+/// "Frequent" tag of one indexed because it is opened often.
+fn origin_tag(glyph: Icon, name: &str) -> gtk::Box {
     let tag = gtk::Box::builder()
         .spacing(4)
         .valign(gtk::Align::Center)
         .css_classes(["pinned-tag"])
         .build();
-    tag.append(&icons::image(Icon::Pin, TAG_GLYPH));
-    tag.append(&gtk::Label::new(Some(&ox_core::i18n::gettext("Pinned"))));
+    tag.append(&icons::image(glyph, TAG_GLYPH));
+    tag.append(&gtk::Label::new(Some(name)));
     tag
 }
 
-/// The chip that shows `status` in its words.
-fn status_chip(status: RootStatus) -> gtk::Label {
+/// The chip that shows the folder's status in its words. A folder on this
+/// computer whose scan only skipped folders it could not read is indexed,
+/// not offline: it says so, and the tooltip names the folder.
+fn status_chip(root: &IndexRoot) -> gtk::Label {
+    let status = root.status;
     let tone = ChipTone::of(status);
+    // 兼容已翻译与未翻译的错误前缀
+    let only_unreadable = root.error.as_deref().is_some_and(|error| {
+        error.starts_with(ox_core::i18n::gettext_static(ox_core::search::UNREADABLE_PREFIX))
+            || error.starts_with(ox_core::search::UNREADABLE_PREFIX)
+    });
+    let text = if status == RootStatus::Incomplete && root.uri.starts_with("file:") && only_unreadable {
+        ox_core::i18n::gettext("Indexed, some folders could not be read")
+    } else {
+        status.label().to_owned()
+    };
     gtk::Label::builder()
-        .label(status.as_str())
+        .label(&text)
         .valign(gtk::Align::Center)
         .css_classes(["status-chip", tone.css_class()])
         .build()
@@ -242,21 +245,19 @@ mod tests {
         let mut root = enabled_root("file:///home/demo/Work");
         root.entry_count = 8420;
 
-        assert_eq!(names_and_updates(&root), "8,420 names · Live local events");
+        assert_eq!(
+            names_and_updates(&root),
+            format!(
+                "{} names · Live local events",
+                ox_core::format::group_digits(8_420)
+            )
+        );
         assert!(status_tooltip(&root).starts_with("Last full refresh: "));
         root.error = Some("Some folders could not be read.".to_owned());
         assert_eq!(status_tooltip(&root), "Some folders could not be read.");
         root.error = None;
         root.updated = None;
         assert_eq!(status_tooltip(&root), "Not yet scanned");
-    }
-
-    #[test]
-    fn numbers_are_grouped_by_thousands() {
-        assert_eq!(grouped_number(0), "0");
-        assert_eq!(grouped_number(999), "999");
-        assert_eq!(grouped_number(1000), "1,000");
-        assert_eq!(grouped_number(1_234_567), "1,234,567");
     }
 
     #[test]

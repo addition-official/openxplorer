@@ -13,7 +13,7 @@ use gtk::subclass::prelude::*;
 use ox_core::location::{same_location, TRASH_URI};
 
 use super::DropZone;
-use crate::window::file_drag::is_draggable_location;
+use crate::window::file_drag::{drags_files, is_being_dragged, is_draggable_location};
 use crate::window::file_drop::DropDestination;
 use crate::window::session::TabId;
 use crate::window::sidebar::SidebarDropSpot;
@@ -32,6 +32,8 @@ pub(super) enum DropSpot {
     Sidebar(SidebarDropSpot),
     /// A crumb's folder.
     Crumb(String),
+    /// A folder of the folder tree, at `row`.
+    TreeFolder { row: u32, folder: String },
     /// A tab's folder.
     Tab { id: TabId, folder: String },
     /// The tab strip beside the tabs: dropped folders open as new tabs.
@@ -50,7 +52,7 @@ impl DropSpot {
             DropSpot::Sidebar(SidebarDropSpot::Pin { before, .. }) => DropDestination::QuickAccess {
                 before: before.clone(),
             },
-            DropSpot::Crumb(folder) | DropSpot::Tab { folder, .. } => {
+            DropSpot::Crumb(folder) | DropSpot::Tab { folder, .. } | DropSpot::TreeFolder { folder, .. } => {
                 DropDestination::for_folder(folder.clone())
             }
             DropSpot::NewTabs => DropDestination::NewTabs,
@@ -79,6 +81,11 @@ impl BrowserWindow {
             DropZone::CrumbMenu => {
                 let folder = self.drag_crumb_menu_folder_at(y)?;
                 self.takes_drops(&folder).then_some(DropSpot::Crumb(folder))
+            }
+            DropZone::FolderTree => {
+                let (row, folder) = self.folder_tree().folder_at(y)?;
+                self.takes_drops(&folder)
+                    .then_some(DropSpot::TreeFolder { row, folder })
             }
             DropZone::Tabs => {
                 let Some(tab) = self.tab_strip().tab_at(x, y) else {
@@ -112,10 +119,16 @@ impl BrowserWindow {
 
     /// Where a drop on the item at `position` goes: into it when it is a
     /// folder that takes drops, to it when it is a program; `None` for any
-    /// other item, whose drop goes into the folder shown.
+    /// other item and for an item being dragged, whose drop goes into the
+    /// folder shown.
     pub(super) fn item_destination(&self, position: u32) -> Option<DropDestination> {
         let item = self.folder_pane().model().item(position)?;
         let entry = item.entry();
+        // A dragged item is no target: a drop on it goes to the folder
+        // shown, as in Windows Explorer (DND-027).
+        if is_being_dragged(&entry.uri) {
+            return None;
+        }
         if entry.is_dir && !entry.is_virtual {
             let folder = entry.navigation_uri().to_owned();
             return self
@@ -128,7 +141,7 @@ impl BrowserWindow {
     /// Where a drop on the folder view at `position` goes, for tests that
     /// drop without a pointer.
     #[cfg(test)]
-    pub(in crate::window::file_drop) fn folder_view_destination(
+    pub(in crate::window) fn folder_view_destination(
         &self,
         position: Option<u32>,
     ) -> Option<DropDestination> {
@@ -152,7 +165,9 @@ impl BrowserWindow {
     /// Where a drop on the sidebar at `y` goes: a writable place's folder,
     /// or Quick access.
     pub(super) fn sidebar_spot(&self, y: f64) -> Option<DropSpot> {
-        let spot = self.sidebar().drop_spot_at(y)?;
+        // A file cannot be pinned: over a pinned folder, a drag of this
+        // app's that carries one goes into the folder (DND-014).
+        let spot = self.sidebar().drop_spot_where(y, !drags_files())?;
         if let SidebarDropSpot::Folder { uri, .. } = &spot {
             if !self.takes_drops(uri) {
                 return None;
@@ -167,6 +182,9 @@ impl BrowserWindow {
     pub(super) fn takes_drops(&self, folder: &str) -> bool {
         let is_writable_folder =
             is_draggable_location(folder) && self.imp().locations.borrow().is_writable_location(folder);
-        is_writable_folder || same_location(folder, TRASH_URI)
+        // A folder inside an archive the app changes takes copies (ARC-030).
+        is_writable_folder
+            || same_location(folder, TRASH_URI)
+            || crate::window::archive_edit::is_editable_archive_folder(folder)
     }
 }

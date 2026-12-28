@@ -3,19 +3,28 @@
 //! (DND-009, DND-014).
 //!
 //! Ports the sidebar half of `publishFileDragLayout` and the pin half of
-//! `showFileDropHint` in `v2.0.0:desktop/ui/app.js`. Quick access always pins,
-//! also over a pinned folder: before the pin whose vertical middle is
-//! below the pointer, with an accent line above it, or after the last pin,
-//! with the line under it. Any other row that opens a location is that
-//! folder; the window decides whether the folder takes drops. A drive
-//! that still has to be mounted takes none.
+//! `showFileDropHint` in `v2.0.0:desktop/ui/app.js`, changed to Windows
+//! Explorer's navigation pane: a drop on a pinned folder goes into it, and
+//! only a drop between pins pins: on the top or bottom quarter of a
+//! pinned row, with an accent line above it or under the last pin, or on
+//! the "Pin to Quick access" row of an empty Quick access. The Python app
+//! pinned anywhere in Quick access, even over a pinned folder, so a drop
+//! could not go into one; pinning between pins keeps that behaviour. Any
+//! other row that opens a location is that folder; the window decides
+//! whether the folder takes drops. A drive that still has to be mounted
+//! is mounted first (DEV-010).
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::location::RECENT_URI;
+use ox_core::location::{GALLERY_URI, RECENT_URI};
 
 use super::entries::{RowTarget, Section};
 use super::Sidebar;
+
+/// The share of a Quick access row's height, at its top and at its
+/// bottom, where a drop pins between pins instead of going into the
+/// folder.
+const PIN_EDGE: f64 = 0.25;
 
 /// The CSS class of the row whose folder a drop would go into.
 const FOLDER_DROP_CLASS: &str = "file-drop-active";
@@ -72,7 +81,16 @@ impl SidebarDropSpot {
 impl Sidebar {
     /// Where a drop at `y` of the list goes; `None` between sections and
     /// on a drive that is not mounted.
+    #[cfg(test)]
     pub(in crate::window) fn drop_spot_at(&self, y: f64) -> Option<SidebarDropSpot> {
+        self.drop_spot_where(y, true)
+    }
+
+    /// Where a drop at `y` of the list goes, as [`Self::drop_spot_at`];
+    /// a drag that cannot `pin`, because it carries a file, goes into a
+    /// pinned folder from anywhere on its row, and the "Pin to Quick
+    /// access" row of an empty Quick access takes none (DND-014).
+    pub(in crate::window) fn drop_spot_where(&self, y: f64, pin: bool) -> Option<SidebarDropSpot> {
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
         let row = self.list().row_at_y(y as i32)?;
         let index = row.index();
@@ -80,7 +98,7 @@ impl Sidebar {
         let entry = entries.get(usize::try_from(index).ok()?)?;
         let uri = match &entry.target {
             RowTarget::Location(uri) => uri,
-            RowTarget::PinDropTail => return Some(SidebarDropSpot::Pin { index, before: None }),
+            RowTarget::PinDropTail if pin => return Some(SidebarDropSpot::Pin { index, before: None }),
             // A drive still to be mounted takes the drop and is mounted
             // first, as Dolphin's places panel does (DEV-010).
             RowTarget::MountVolume(id) if entry.section != Section::QuickAccess => {
@@ -89,24 +107,48 @@ impl Sidebar {
                     id: id.clone(),
                 });
             }
-            RowTarget::MountVolume(_) | RowTarget::SavedSearch(_) => return None,
+            RowTarget::PinDropTail
+            | RowTarget::MountVolume(_)
+            | RowTarget::SavedSearch(_)
+            | RowTarget::TagSearch(_)
+            | RowTarget::ToggleSection(_) => return None,
         };
         // Recent files lists what the desktop recorded; nothing goes in.
         if uri == RECENT_URI {
             return None;
         }
-        if entry.section != Section::QuickAccess {
+        // Windows 11's pane keeps no row to drop on while Quick access has
+        // no pins (SIDE-034): the bottom quarter of the row above, Gallery,
+        // pins, with the accent line under it.
+        if pin && uri == GALLERY_URI && self.imp().pins_after_gallery.get() {
+            let bounds = row.compute_bounds(self.list())?;
+            let bottom = f64::from(bounds.y() + bounds.height());
+            if y >= bottom - f64::from(bounds.height()) * PIN_EDGE {
+                return Some(SidebarDropSpot::Pin { index, before: None });
+            }
+        }
+        if entry.section != Section::QuickAccess || !pin {
             return Some(SidebarDropSpot::Folder {
                 index,
                 uri: uri.clone(),
             });
         }
+        // As in Windows Explorer's navigation pane, the middle of a pinned
+        // folder's row is the folder; only its top and bottom edges, between
+        // pins, pin.
         let bounds = row.compute_bounds(self.list())?;
-        let middle = f64::from(bounds.y() + bounds.height() / 2.0);
-        if y < middle {
+        let edge = f64::from(bounds.height()) * PIN_EDGE;
+        let (top, bottom) = (f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
+        if y < top + edge {
             return Some(SidebarDropSpot::Pin {
                 index,
                 before: Some(uri.clone()),
+            });
+        }
+        if y < bottom - edge {
+            return Some(SidebarDropSpot::Folder {
+                index,
+                uri: uri.clone(),
             });
         }
         let next = self.quick_access_pin(index + 1);
@@ -127,6 +169,14 @@ impl Sidebar {
             (RowTarget::Location(uri), Section::QuickAccess) => Some(uri.clone()),
             _ => None,
         }
+    }
+
+    /// The label of the row at `index`, which the drag's label names
+    /// (DND-028).
+    pub(in crate::window) fn row_label(&self, index: i32) -> Option<String> {
+        let entries = self.imp().entries.borrow();
+        let entry = entries.get(usize::try_from(index).ok()?)?;
+        Some(entry.label.clone())
     }
 
     /// Highlights `spot`, or nothing.
@@ -157,14 +207,15 @@ impl Sidebar {
             .find(|class| row.has_css_class(class))
     }
 
-    /// The vertical middle of the row labelled `label`, in the list's
-    /// coordinates, for tests.
+    /// The vertical middle of the last row labelled `label`, in the list's
+    /// coordinates, for tests: a folder just pinned is the last of the
+    /// pins, below a standard folder of the same name.
     #[cfg(test)]
     pub(in crate::window) fn middle_of(&self, label: &str) -> f64 {
         let index = self
             .labels()
             .iter()
-            .position(|shown| shown == label)
+            .rposition(|shown| shown == label)
             .unwrap_or_else(|| panic!("the sidebar shows {label}"));
         let row = i32::try_from(index)
             .ok()
@@ -172,5 +223,22 @@ impl Sidebar {
             .expect("every entry has a row");
         let bounds = row.compute_bounds(self.list()).expect("a shown row has bounds");
         f64::from(bounds.y() + bounds.height() / 2.0)
+    }
+
+    /// A point just inside the top edge of the last row labelled `label`,
+    /// in the list's coordinates, where a drop pins before it, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn top_edge_of(&self, label: &str) -> f64 {
+        let index = self
+            .labels()
+            .iter()
+            .rposition(|shown| shown == label)
+            .unwrap_or_else(|| panic!("the sidebar shows {label}"));
+        let row = i32::try_from(index)
+            .ok()
+            .and_then(|index| self.list().row_at_index(index))
+            .expect("every entry has a row");
+        let bounds = row.compute_bounds(self.list()).expect("a shown row has bounds");
+        f64::from(bounds.y()) + 1.0
     }
 }

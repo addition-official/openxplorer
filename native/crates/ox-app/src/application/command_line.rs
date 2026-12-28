@@ -13,7 +13,8 @@
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::location::{normalise, LocationError};
+use ox_core::location::LocationError;
+use ox_core::network::{normalise_opened, outside_location};
 
 /// A command-line option the application registers, as `CLI_OPTIONS`
 /// lists them.
@@ -143,11 +144,23 @@ impl CommandRequest {
     ) -> Result<Self, CommandLineError> {
         let options = command_line.options_dict();
         let arguments = command_line.arguments();
+        // GApplication removes parsed options, but preserves the first
+        // `--` when later operands begin with a dash. Only that separator
+        // is syntax; later `--` and option-like names remain file names.
+        let mut passed_separator = false;
         let locations = arguments
             .iter()
             .skip(1)
+            .filter(|argument| {
+                if !passed_separator && argument.as_os_str() == std::ffi::OsStr::new("--") {
+                    passed_separator = true;
+                    false
+                } else {
+                    true
+                }
+            })
             .map(|argument| command_line.create_file_for_arg(argument))
-            .map(|file| normalise(&file.uri()))
+            .map(|file| normalise_opened(&file.uri()))
             .collect::<Result<Vec<_>, _>>()?;
         Self::from_options(|option| options.contains(option.name()), locations)
     }
@@ -162,6 +175,8 @@ impl CommandRequest {
         has_option: impl Fn(CommandOption) -> bool,
         locations: Vec<String>,
     ) -> Result<Self, CommandLineError> {
+        // A path inside the user's GVfs FUSE export opens at its share.
+        let locations: Vec<String> = locations.into_iter().map(outside_location).collect();
         let request = if has_option(CommandOption::Quit) {
             Self::Quit
         } else if has_option(CommandOption::FileManagerService) {
@@ -288,11 +303,78 @@ mod tests {
         }
     }
 
+    /// `--select` and plain locations inside the current user's `GVfs`
+    /// FUSE export (in check.py's private runtime folder) open at the
+    /// share's own location.
+    ///
+    /// parity: INT-004, INT-007, NET-026
+    #[test]
+    fn locations_in_the_users_fuse_export_open_at_their_share() {
+        let root = gtk::glib::user_runtime_dir().join("gvfs");
+        std::fs::create_dir_all(&root).expect("the private runtime folder takes the FUSE root");
+        let saved = root.join("smb-share:server=fictional-nas,share=projects/Film/cut.mp4");
+        let saved = ox_core::location::file_uri(&saved);
+        let share = "smb://fictional-nas/projects/Film/cut.mp4".to_owned();
+
+        let select = request(&[CommandOption::Select], &[saved.as_str()]).expect("a file");
+        assert_eq!(select, CommandRequest::Select(vec![share.clone()]));
+        let open = request(&[], &[saved.as_str()]).expect("a location");
+        assert_eq!(open, CommandRequest::Open(vec![share]));
+    }
+
     /// parity: INT-007
     #[test]
     fn select_needs_a_file() {
         let error = request(&[CommandOption::Select], &[]).expect_err("nothing to select");
         assert_eq!(error.to_string(), "--select needs a file path.");
+    }
+
+    /// `GApplication` conditionally retains the separator in its remaining
+    /// arguments, so exercise its parser before resolving file locations.
+    #[gtk::test]
+    fn gapplication_keeps_option_like_operands_without_a_phantom_separator() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let cases: &[(&[&str], &[&str])] = &[
+            (&["--", "--quit"], &["--quit"]),
+            (&["--", "example.txt", "--quit"], &["example.txt", "--quit"]),
+            (&["example.txt", "--", "--quit"], &["example.txt", "--quit"]),
+            (&["--", "--"], &["--"]),
+            (&["--", "example.txt", "--"], &["example.txt", "--"]),
+            (&["--", "example.txt"], &["example.txt"]),
+            (
+                &["example.txt", "--", "second.txt"],
+                &["example.txt", "second.txt"],
+            ),
+        ];
+        for &(operands, expected) in cases {
+            let application = gio::Application::new(
+                None,
+                gio::ApplicationFlags::HANDLES_COMMAND_LINE | gio::ApplicationFlags::NON_UNIQUE,
+            );
+            add_options(&application);
+            let received = Rc::new(RefCell::new(None));
+            let answer = Rc::clone(&received);
+            application.connect_command_line(move |_, command_line| {
+                answer.replace(Some(CommandRequest::from_command_line(command_line)));
+                glib::ExitCode::SUCCESS
+            });
+            let arguments: Vec<&str> = ["openxplorer", "--select"]
+                .into_iter()
+                .chain(operands.iter().copied())
+                .collect();
+            assert_eq!(application.run_with_args(&arguments), glib::ExitCode::SUCCESS);
+            let expected = expected
+                .iter()
+                .map(|name| gio::File::for_commandline_arg(name).uri().to_string())
+                .collect();
+            assert_eq!(
+                received.take().expect("the command line arrived").unwrap(),
+                CommandRequest::Select(expected),
+                "{arguments:?}"
+            );
+        }
     }
 
     #[test]

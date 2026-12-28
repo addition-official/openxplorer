@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The status bar (footer.statusbar in v2.0.0:desktop/ui/index.html): the item
-     count, the selection and the type-to-select hint, then at the right
-     the build, "Check for updates" and the two view buttons
+<!-- The status bar (footer.statusbar in v2.0.0:desktop/ui/index.html), as
+     Windows 11 File Explorer's: the item count, a divider, the
+     selection and a divider after it, the type-to-select hint, then at the right the build,
+     "Check for updates" and the two view buttons
      (src/window/status_bar.rs). -->
 <interface>
   <requires lib="gtk" version="4.14"/>
@@ -12,20 +13,54 @@
       <class name="statusbar"/>
     </style>
     <child>
-      <!-- #status-count -->
-      <object class="GtkLabel" id="count">
-        <!-- Screen readers hear the item count and the type-to-select
-             hint change (the live regions of index.html). -->
-        <property name="accessible-role">status</property>
-        <property name="label" translatable="yes">Ready</property>
-        <property name="xalign">0</property>
-      </object>
-    </child>
-    <child>
-      <!-- #status-selected -->
-      <object class="GtkLabel" id="selection">
-        <property name="xalign">0</property>
-        <property name="ellipsize">end</property>
+      <!-- The count, Explorer's thin divider and the selection, 10 px
+           apart. -->
+      <object class="GtkBox">
+        <property name="spacing">10</property>
+        <style>
+          <class name="status-counts"/>
+        </style>
+        <child>
+          <!-- #status-count -->
+          <object class="GtkLabel" id="count">
+            <!-- Screen readers hear the item count and the type-to-select
+                 hint change (the live regions of index.html). -->
+            <property name="accessible-role">status</property>
+            <property name="label" translatable="yes">Ready</property>
+            <property name="xalign">0</property>
+          </object>
+        </child>
+        <child>
+          <!-- Explorer's thin line between the count and the selection, shown
+               while something is selected. -->
+          <object class="GtkSeparator" id="selection_divider">
+            <property name="orientation">vertical</property>
+            <property name="visible">false</property>
+            <property name="valign">center</property>
+            <style>
+              <class name="selection-divider"/>
+            </style>
+          </object>
+        </child>
+        <child>
+          <!-- #status-selected -->
+          <object class="GtkLabel" id="selection">
+            <property name="xalign">0</property>
+            <property name="ellipsize">end</property>
+          </object>
+        </child>
+        <child>
+          <!-- The same line after the selection, as Windows ends it:
+               "15 items | 1 item selected 4 bytes |". -->
+          <object class="GtkSeparator" id="selection_end_divider">
+            <property name="orientation">vertical</property>
+            <property name="visible">false</property>
+            <property name="valign">center</property>
+            <style>
+              <class name="selection-divider"/>
+            </style>
+          </object>
+        </child>
       </object>
     </child>
     <child>
@@ -51,25 +86,6 @@
       </object>
     </child>
     <child>
-      <!-- The current volume's free space and how full it is (Dolphin's
-           space info); a click offers the disk-usage tools. -->
-      <object class="GtkBox" id="free_space_box">
-        <property name="visible">false</property>
-        <property name="spacing">8</property>
-        <child>
-          <object class="GtkLabel" id="free_space"/>
-        </child>
-        <child>
-          <object class="GtkProgressBar" id="capacity">
-            <property name="valign">center</property>
-            <style>
-              <class name="capacity"/>
-            </style>
-          </object>
-        </child>
-      </object>
-    </child>
-    <child>
       <!-- #status-mode: the build, which a compact window hides. -->
       <object class="GtkLabel" id="build">
         <property name="ellipsize">end</property>
@@ -79,31 +95,60 @@
       </object>
     </child>
     <child>
-      <!-- #check-updates: the Software updates dialog. -->
+      <!-- #check-updates: the Software updates dialog. It shows, with
+           "Update available" or "Restart to finish updating", only while
+           a check found something that needs the user. -->
       <object class="GtkButton" id="check_updates_button">
         <property name="valign">center</property>
         <accessibility>
           <property name="label" translatable="yes">Check for updates</property>
         </accessibility>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="spacing">6</property>
+            <child>
+              <object class="GtkImage" id="update_glyph">
+                <property name="accessible-role">presentation</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="update_label"/>
+            </child>
+          </object>
+        </property>
       </object>
     </child>
     <child>
-      <!-- Dolphin's zoom slider: the icon size, shown in the icon view. -->
-      <object class="GtkScale" id="zoom_slider">
+      <!-- The Git branch of a folder in a repository, shown only while
+           Settings shows Git status; a click copies the branch's name. -->
+      <object class="GtkButton" id="git_branch_button">
         <property name="visible">false</property>
         <property name="valign">center</property>
-        <property name="draw-value">false</property>
-        <property name="tooltip-text" translatable="yes">Icon size</property>
         <style>
-          <class name="zoom-slider"/>
+          <class name="git-branch"/>
         </style>
-        <accessibility>
-          <property name="label" translatable="yes">Icon size</property>
-        </accessibility>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="spacing">4</property>
+            <child>
+              <object class="GtkImage" id="git_branch_glyph">
+                <property name="accessible-role">presentation</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="git_branch_label">
+                <property name="ellipsize">middle</property>
+                <property name="max-width-chars">32</property>
+              </object>
+            </child>
+          </object>
+        </property>
       </object>
     </child>
     <child>
       <object class="GtkButton" id="details_view_button">
+        <!-- Heard as a toggle button, pressed for the view shown. -->
+        <property name="accessible-role">toggle-button</property>
         <property name="tooltip-text" translatable="yes">Details view</property>
         <property name="valign">center</property>
         <accessibility>
@@ -113,6 +158,8 @@
     </child>
     <child>
       <object class="GtkButton" id="icons_view_button">
+        <!-- Heard as a toggle button, pressed for the view shown. -->
+        <property name="accessible-role">toggle-button</property>
         <property name="tooltip-text" translatable="yes">Large icons</property>
         <property name="valign">center</property>
         <accessibility>

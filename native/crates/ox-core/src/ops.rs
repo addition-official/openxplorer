@@ -29,10 +29,10 @@
 //! (the `cancel` request) have no counterpart here.
 //!
 //! Wording: the place `trash:///` is the Recycle Bin in every message, as
-//! [`crate::location`] names it. The Delete command, its confirmation and
-//! its completion toast keep the Python app's "Move to Trash" texts word
-//! for word (OPS-015, CMD-003, OPS-023), and Undo names that command as it
-//! is labelled ("Undo: Move to Trash").
+//! [`crate::location`] names it. The Delete command, its confirmations
+//! and Undo use Windows Explorer's words ("Delete", "Delete File", "Are you
+//! sure you want to move this file to the Recycle Bin?", "Undo Delete";
+//! OPS-015, CMD-003).
 //!
 //! | Module | Responsibility |
 //! |---|---|
@@ -40,27 +40,33 @@
 //! | `error` | [`OpsError`] and the bridge's error codes |
 //! | `create` | New folder and New file, and New folder under the next free name |
 //! | `templates` | The built-in and user templates New offers |
-//! | `new_from_template` | New from template, staged privately and published without overwriting |
+//! | `new_from_template` | New from template, staged privately and published without overwriting, and New ▸ Text document under the next free name |
+//! | `pasted_file` | A picture on the clipboard pasted as a new file, with the free-space check (CLIP-015) |
 //! | `rename` | Rename, and renaming back for Undo |
-//! | `batch_rename` | Renaming several items to one numbered name |
+//! | `batch_rename` | The "Rename items" dialog's `#` template for several items |
+//! | `bulk_rename` | The "Bulk rename" dialog's template, find and replace, case and prefix and suffix for several items |
+//! | `numbered_rename` | F2 on several items: one name with (1), (2) as in Windows Explorer |
 //! | `conflicts` | The name-conflict check before a paste or drop |
 //! | `delete_plan` | Trash support, and the Delete and Shift+Delete confirmations |
 //! | `run_transfer` | Copy, move, Trash and permanent delete through the engine |
 //! | `changed_copies` | Copies changed since their copy, before Undo trashes them |
-//! | `chosen_transfer` | A copy or move with an answer per name conflict |
+//! | `resolved_transfer` | A copy or move with an answer per name conflict, inside merged folders too |
 //! | `duplicate` | Duplicate in place |
 //! | `links` | Symbolic links to dropped items, and New ▸ Link |
+//! | `shortcuts` | Shortcuts named as Windows names them, for Send to ▸ Desktop and dropped links |
+//! | `shortcut_destination` | Where a shortcut leads, or why it is broken, before it opens |
 //! | `folder_groups` | Items grouped by folder, for per-folder runs of the engine |
 //! | `results` | Adding up per-item results into one result |
 //! | `progress` | Progress labels and throttling |
-//! | `report` | The toast or result dialog at the end |
+//! | `report` | "Operation stopped" for a request refused before it ran |
 //! | `recycle_bin` | Listing, restoring, deleting and emptying `trash:///` |
 //! | `recycle_bin_drag` | Recycle Bin items dragged into a folder |
 //! | `undo` | What reverses each operation, and what reverses a reversal |
 //! | `journal` | The Undo and Redo stacks |
 //! | `undo_apply` | Carrying out an Undo or a Redo |
-//! | `unfinished` | Marks of running copies, and what a crashed run left |
+//! | `unfinished` | Marks of running copies, what a crashed run left, and the question about resuming it |
 //! | `tab_transfer` | Moving a tab to another window |
+//! | `organizer` | The file organizer's rules, preview and run, with one Undo |
 //!
 //! The tests of this service in `v2.0.0:desktop/tests` are ported to
 //! `tests/ops_*.rs`, each naming the test it comes from;
@@ -71,8 +77,8 @@
 //! Properties and Open with services.
 
 mod batch_rename;
+mod bulk_rename;
 mod changed_copies;
-mod chosen_transfer;
 mod conflicts;
 mod context;
 mod create;
@@ -83,13 +89,25 @@ mod folder_groups;
 mod journal;
 mod links;
 mod new_from_template;
+mod numbered_rename;
+mod opendocument;
+pub mod organizer;
+#[cfg(test)]
+pub(crate) use opendocument::stored_zip;
+mod pasted_file;
+mod place;
 mod progress;
 mod recycle_bin;
 mod recycle_bin_drag;
+mod recycle_bin_storage;
 mod rename;
 mod report;
+mod resolved_transfer;
+mod restore_conflicts;
 mod results;
 mod run_transfer;
+mod shortcut_destination;
+mod shortcuts;
 mod tab_transfer;
 mod templates;
 mod undo;
@@ -97,40 +115,74 @@ mod undo_apply;
 mod unfinished;
 
 pub use batch_rename::{rename_batch, BatchItem, BatchRename, DEFAULT_BATCH_NAME, NUMBER_PLACEHOLDER};
-pub use changed_copies::changed_copies;
-pub use chosen_transfer::{run_chosen_transfer, ChosenTransfer, ItemChoice};
-pub use conflicts::find_conflicts;
-pub use context::{FailureAsker, MoveByCopyingAsker, OperationContext, UnstorableAsker, WriteProtection};
-pub use create::{create_folder_path, create_item, create_numbered_folder, CreatedFolderPath, CreatedItem};
+pub use bulk_rename::{
+    folder_names, folder_of, rename_bulk, BulkConflict, BulkItem, BulkPreview, BulkPreviewRow, BulkRename,
+    BulkRenamePlan, CaseChange, CompiledPlan, FolderNames, NamePart, DEFAULT_BULK_TEMPLATE,
+};
+pub use changed_copies::{changed_copies, changed_copies_except};
+pub use conflicts::{
+    scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind, PreparedCopy,
+};
+pub use context::{
+    FailureAsker, MoveByCopyingAsker, OperationContext, ReplacedFiles, UnstorableAsker, WriteProtection,
+};
+pub use create::{
+    create_folder_path, create_folder_with_items, create_item, create_numbered_folder, CreatedFolderPath,
+    CreatedFolderWithItems, CreatedItem,
+};
 pub use delete_plan::{
-    delete_command_label, permanent_delete_confirmation, plan_delete, trash_support, DeleteConfirmation,
-    DeleteItem, DeletePlan,
+    permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;
 pub use journal::{JournalDirection, JournalEntry, UndoJournal, UNDO_LIMIT};
-pub use links::{create_link, create_links, CreatedLink, LinkRequest, NewLink};
-pub use new_from_template::{create_from_template, NewFromTemplate};
+pub use links::{
+    create_link, create_links, shortcut_location, suggested_name, CreatedLink, LinkRequest, NewLink,
+    ShortcutLocation,
+};
+pub use new_from_template::{
+    create_from_template, create_numbered_document, create_numbered_from_template, NewFromTemplate,
+};
+pub use numbered_rename::{rename_numbered_items, NumberedRename};
+pub use pasted_file::create_pasted_file;
 pub use progress::{starting_label, PROGRESS_INTERVAL};
 pub use recycle_bin::{
-    delete_from_recycle_bin, empty_recycle_bin, list_recycle_bin, recycle_bin_item_count,
-    restore_from_recycle_bin, RecycledItem,
+    delete_from_recycle_bin, delete_from_recycle_bin_reporting, empty_recycle_bin,
+    empty_recycle_bin_reporting, everything_to_delete, list_recycle_bin, list_recycle_bin_names,
+    recycle_bin_item_count, restore_from_recycle_bin, selected_to_delete, trashed_items_for_taken_names,
+    DeletableItem, RecycledItem, RecycledName, TrashedItem, TrashedItems,
 };
 pub use recycle_bin_drag::{is_recycle_bin_item, move_out_of_recycle_bin};
+pub use recycle_bin_storage::StoredMark;
 pub use rename::{rename_item, RenamedItem};
-pub use report::{
-    summarize, summarize_batch_rename, summarize_duplicate, summarize_journal_step, summarize_links,
-    summarize_restore, summarize_undo, OperationSummary, RESULT_TITLE, STOPPED_TITLE,
+pub use report::STOPPED_TITLE;
+pub use resolved_transfer::{
+    run_answered_items, run_free_items, run_resolved_transfer, FreeItemsDone, Resolution,
 };
+pub use restore_conflicts::{
+    found_in_recycle_bin, restore_answered_items, restore_free_items, restore_questions,
+    restores_into_one_folder, scan_drag_out_conflicts, scan_restore_conflicts, tell_taken_items,
+    RestoreSoFar,
+};
+pub use results::merge_results;
 pub use run_transfer::{run_transfer, TransferOutcome, TransferRequest};
+pub use shortcut_destination::{destination_of, resolve_shortcut, ShortcutDestination};
+pub use shortcuts::{
+    create_named_shortcuts, create_shortcut, create_shortcut_named, create_shortcuts, shortcut_name,
+    NamedShortcuts, ShortcutNames, ShortcutTarget, NO_LINKS_HERE,
+};
 pub use tab_transfer::{
     Acceptance, Delivery, KeptReason, TabMessage, TabMoveOutcome, TabTransferError, TabTransferToken,
     TabTransfers, WindowId, MAX_PENDING_TAB_TRANSFERS, TAB_TRANSFER_LIFETIME,
 };
 pub use templates::{
-    list_templates, BuiltinTemplate, Template, TemplateId, TemplateList, MAX_TEMPLATE_BYTES,
+    list_templates, BuiltinTemplate, NewDocument, Template, TemplateId, TemplateList, MAX_TEMPLATE_BYTES,
     MAX_USER_TEMPLATES,
 };
-pub use undo::{MovedItem, RenamedPair, UndoRecord};
-pub use undo_apply::{reverse, undo, Reversal};
-pub use unfinished::{leftovers_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_TITLE};
+pub use undo::{ExpectedItem, MovedItem, Operation, RenamedPair, UndoRecord};
+pub use undo_apply::{removed_by_undo, reverse, reverse_deleting, undo, Reversal};
+pub use unfinished::{
+    clean_up_resumed, collect_unfinished_transfers, discard_unfinished, forget_unfinished, items_to_resume,
+    leftovers_message, unfinished_transfer_message, UnfinishedMark, UnfinishedMarks, UNFINISHED_MOVE_NOTE,
+    UNFINISHED_TITLE, UNFINISHED_TRANSFER_TITLE,
+};

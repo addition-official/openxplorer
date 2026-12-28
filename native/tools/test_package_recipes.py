@@ -17,7 +17,7 @@ import unittest
 
 import build_deb
 import package_data
-from package_data import Channel, InstallRequest, Layout
+from package_data import HOST_CHANNELS, Channel, InstallRequest, Layout
 import source_archive
 
 PACKAGING = package_data.NATIVE / 'packaging'
@@ -25,6 +25,7 @@ SPEC = PACKAGING / 'rpm' / 'openxplorer.spec'
 PKGBUILD = PACKAGING / 'arch' / 'PKGBUILD'
 PREVIEW_METAINFO = package_data.PACKAGING_DATA / 'io.winspace.Development.Native.metainfo.xml'
 STABLE_CONDITION = '%if "%{app_id}" == "io.winspace.Development"'
+CONFIG = package_data.NATIVE / 'crates' / 'ox-app' / 'src' / 'config.rs'
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class RpmMacros:
     def expand(self, line: str) -> str:
         """Return line with the macros replaced by their values."""
         values = {'%{_bindir}': '/usr/bin', '%{_datadir}': '/usr/share',
+                  '%{_libexecdir}': '/usr/libexec',
                   '%{name}': self.channel.package, '%{app_id}': self.channel.app_id}
         for macro, value in values.items():
             line = line.replace(macro, value)
@@ -90,6 +92,22 @@ class RecipeVersionTests(unittest.TestCase):
         self.assertEqual(newest.group(1), build_deb.cargo_version())
 
 
+class CatalogueDomainTests(unittest.TestCase):
+    """The program searches for the catalogue its package installs.
+
+    Each channel is its own gettext domain so the preview and the stable app
+    never install one file both packages own; the Rust side chooses the
+    domain and package_data.py names the file, so the two must agree.
+    """
+
+    def test_each_channel_names_the_catalogue_after_its_package(self) -> None:
+        domains = dict(re.findall(r'const (PREVIEW|STABLE)_DOMAIN: &str = "([^"]+)";',
+                                  CONFIG.read_text(encoding='utf-8')))
+
+        expected = {channel.name: channel.package for channel in HOST_CHANNELS}
+        self.assertEqual(domains, expected)
+
+
 class RpmFileListTests(unittest.TestCase):
     """The spec's %files lists exactly what package_data.py installs."""
 
@@ -101,17 +119,20 @@ class RpmFileListTests(unittest.TestCase):
         self.program.write_bytes(b'\x7fELF fake program')
         self.mount_helper = self.folder / 'openxplorer-mount-share'
         self.mount_helper.write_bytes(b'\x7fELF fake helper')
+        self.admin_delete = self.folder / 'openxplorer-admin-delete'
+        self.admin_delete.write_bytes(b'\x7fELF fake helper')
 
     def installed_files(self, channel: Channel) -> list[str]:
         """Install the channel's FHS layout and return its files as installed paths."""
         staging = self.folder / channel.name
-        request = InstallRequest(channel, Layout.FHS, self.program, staging, self.mount_helper)
+        request = InstallRequest(channel, Layout.FHS, self.program, staging, self.mount_helper,
+                                 self.admin_delete)
         package_data.install(request, [])
         return sorted('/' + path.relative_to(staging).as_posix()
                       for path in staging.rglob('*') if path.is_file() or path.is_symlink())
 
     def test_every_installed_file_is_in_the_file_list(self) -> None:
-        for channel in Channel:
+        for channel in HOST_CHANNELS:
             with self.subTest(channel=channel.name):
                 entries = rpm_file_entries(channel)
 
@@ -121,7 +142,7 @@ class RpmFileListTests(unittest.TestCase):
                 self.assertEqual(unlisted, [])
 
     def test_every_file_list_entry_is_installed(self) -> None:
-        for channel in Channel:
+        for channel in HOST_CHANNELS:
             with self.subTest(channel=channel.name):
                 installed = self.installed_files(channel)
 
@@ -132,7 +153,7 @@ class RpmFileListTests(unittest.TestCase):
 
 
 class RecipeBuildTests(unittest.TestCase):
-    """Every recipe builds and installs the mount helper, and none needs Python to run."""
+    """Every recipe builds and installs both helpers, and none needs Python to run."""
 
     def test_the_recipes_build_the_mount_helper(self) -> None:
         for recipe in (SPEC, PKGBUILD):
@@ -142,12 +163,42 @@ class RecipeBuildTests(unittest.TestCase):
                 self.assertIn('--package ox-core --bin openxplorer-mount-share', text)
                 self.assertIn('--mount-helper', text)
 
+    def test_the_recipes_build_the_permanent_delete_helper(self) -> None:
+        for recipe in (SPEC, PKGBUILD):
+            with self.subTest(recipe=recipe.name):
+                text = recipe.read_text(encoding='utf-8')
+
+                self.assertIn('--package ox-core --bin openxplorer-admin-delete', text)
+                self.assertIn('--admin-delete', text)
+
+    def test_the_recipes_name_the_exif_readers_licence(self) -> None:
+        # kamadak-exif and mutate_once, which the Details tab of Properties
+        # links, are BSD-2-Clause only, so the package's licence names it.
+        spec = re.search(r'^License:\s+(.+)$', SPEC.read_text(encoding='utf-8'), re.MULTILINE)
+        pkgbuild = re.search(r"^license=\('([^']+)'\)$", PKGBUILD.read_text(encoding='utf-8'),
+                             re.MULTILINE)
+        for recipe, found in ((SPEC, spec), (PKGBUILD, pkgbuild)):
+            with self.subTest(recipe=recipe.name):
+                self.assertIsNotNone(found)
+                assert found is not None
+                self.assertIn('BSD-2-Clause', found.group(1).split(' AND '))
+
     def test_python_is_only_a_build_tool(self) -> None:
         spec = SPEC.read_text(encoding='utf-8')
         pkgbuild = PKGBUILD.read_text(encoding='utf-8')
 
         self.assertNotRegex(spec, r'(?m)^(Requires|Recommends):\s+python')
         self.assertNotRegex(pkgbuild, r"optdepends\+?=\([^)]*'python")
+
+    # parity: CMD-037
+    def test_the_email_portal_backend_for_share_is_only_recommended(self) -> None:
+        spec = SPEC.read_text(encoding='utf-8')
+        pkgbuild = PKGBUILD.read_text(encoding='utf-8')
+
+        self.assertRegex(spec, r'(?m)^Recommends:\s+xdg-desktop-portal-gtk$')
+        self.assertNotRegex(spec, r'(?m)^Requires:\s+xdg-desktop-portal')
+        self.assertRegex(pkgbuild, r"optdepends=\([^)]*'xdg-desktop-portal-gtk: ")
+        self.assertNotRegex(pkgbuild, r"(?m)^depends=\([^)]*xdg-desktop-portal")
 
 
 class SourceArchiveTests(unittest.TestCase):

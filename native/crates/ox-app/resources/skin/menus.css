@@ -4,19 +4,53 @@
    heights follow the text size (src/theme/fonts.rs). */
 
 /* ---- Menu surface (E03 classic, C07, C42) ---- */
+/* Windows 11 rounds even its classic menu ("Show more options") by 8px,
+   its OverlayCornerRadius (ui-spec.md R03). */
 popover.ox-menu > contents {
   background-color: @ox_flyout;
   color: @ox_text;
   border: 1px solid @ox_flyout_stroke;
-  border-radius: 2px;
+  border-radius: 8px;
   padding: 3px;
   box-shadow: 0 5px 16px @ox_menu_shadow;
 }
 
+/* ---- Opening motion (ui-spec.md M02, M07; src/window/menu_popover/motion.rs) ---- */
+/* A menu fades in while it slides 8px in from the edge nearest what it
+   opens from, in 167ms on Fluent's fast-in curve, as Windows 11's menus
+   open. 8px stays inside the room GTK keeps around the contents for the
+   shadow, so nothing is cut off. Each opening takes the other of two
+   names, so GTK starts the animation afresh. GTK runs no CSS animation
+   while the desktop turns animations off: the menu then shows at once
+   (M08). It closes at once (M03). */
+@keyframes ox-menu-down-a { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ox-menu-down-b { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ox-menu-up-a { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ox-menu-up-b { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ox-menu-right-a { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ox-menu-right-b { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ox-menu-left-a { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ox-menu-left-b { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+popover.ox-menu > contents {
+  animation-duration: 167ms;
+  animation-timing-function: cubic-bezier(0, 0, 0, 1);
+  animation-iteration-count: 1;
+}
+popover.ox-menu.slides-down.opening-a > contents { animation-name: ox-menu-down-a; }
+popover.ox-menu.slides-down.opening-b > contents { animation-name: ox-menu-down-b; }
+popover.ox-menu.slides-up.opening-a > contents { animation-name: ox-menu-up-a; }
+popover.ox-menu.slides-up.opening-b > contents { animation-name: ox-menu-up-b; }
+popover.ox-menu.slides-right.opening-a > contents { animation-name: ox-menu-right-a; }
+popover.ox-menu.slides-right.opening-b > contents { animation-name: ox-menu-right-b; }
+popover.ox-menu.slides-left.opening-a > contents { animation-name: ox-menu-left-a; }
+popover.ox-menu.slides-left.opening-b > contents { animation-name: ox-menu-left-b; }
+
 /* ---- The app's own menus (src/window/menu_popover.rs) ---- */
 popover.ox-menu list { background: none; color: @ox_text; }
+/* Windows 11's row spacing: 12px at the sides; the row height follows
+   the text size (src/theme/fonts.rs). */
 popover.ox-menu list > row {
-  padding: 0 9px;
+  padding: 0 12px;
   border-radius: 0;
   background: none;
   outline: none;
@@ -29,7 +63,181 @@ popover.ox-menu list > row:disabled { color: @ox_text_disabled; }
 popover.ox-menu list > row .shortcut { color: @ox_muted; padding-left: 12px; }
 /* A disabled row greys its shortcut too, as the web's opacity did. */
 popover.ox-menu list > row:disabled .shortcut { color: @ox_text_disabled; }
+/* A glyph shown the other way round, as Windows 11 draws Redo with
+   Undo's arrow (src/window/menu_popover.rs). The bundled file is not
+   changed; GTK turns the icon when it paints it. */
+popover.ox-menu list > row image.mirrored { -gtk-icon-transform: scaleX(-1); }
+/* Windows 11's blue in the "…" menu: Undo, Redo and Pin are drawn in it
+   (accent-glyph), and the custom icons (Select all, Invert selection,
+   Options and the network commands) keep it for their blue parts, which
+   their files mark "success" for GTK's icon palette; their grey follows
+   the text colour. A disabled
+   row greys both out. */
+popover.ox-menu list > row image { -gtk-icon-palette: success @ox_command_blue; }
+popover.ox-menu list > row image.accent-glyph { color: @ox_command_blue; }
+popover.ox-menu list > row:disabled image.accent-glyph { color: @ox_text_disabled; }
+popover.ox-menu list > row:disabled image { -gtk-icon-palette: success @ox_text_disabled; }
+/* The mark column: a check mark for a toggle, a dot for a choice. */
+popover.ox-menu list > row image.menu-mark { color: @ox_text; }
+/* Windows 11 draws a chosen choice's dot 19px in from the menu's edge
+   and its icon 21px after the dot (measured on its View menu): the dot
+   sits 2px left of the mark column's middle, and the column keeps 1px
+   more before the icons. */
+popover.ox-menu list > row image.menu-dot { -gtk-icon-transform: translateX(-2px); }
+popover.ox-menu list > row image.menu-mark,
+popover.ox-menu list > row .menu-mark-slot { margin-right: 1px; }
 popover.ox-menu list > separator { min-height: 1px; margin: 4px 5px; background-color: @ox_border; }
+/* A row whose submenu is open stays highlighted while the pointer is in the
+   submenu, as Windows 11 keeps Show highlighted under View > Show. */
+popover.ox-menu list > row.submenu-open { background-color: @ox_hover; }
+/* A submenu's chevron, at the far right. */
+popover.ox-menu list > row .submenu-arrow { color: @ox_muted; margin-left: 12px; }
+popover.ox-menu list > row:disabled .submenu-arrow { color: @ox_text_disabled; }
+
+/* ---- The classic right-click menu (src/window/menu_popover.rs, legacy) ----
+   "Show more options", Shift+right-click and the classic menus of the
+   navigation pane and the landing pages, as Windows 11 draws its Win32
+   menu (measured on reference/ref-05-menu-file-classic.png, 100 %, dark):
+   square corners, a 1px border, no shadow and no motion; 3px inside the
+   border at the top, 5px at the bottom and 4px at the sides; 24px rows
+   (src/theme/fonts.rs) whose hover fills the row edge to edge; a 1px
+   separator 4px below the row above and 2px above the next; the icon 10px
+   in from the menu's edge, the text 36px in, and a submenu's ">" 14px in
+   from the right edge, the longest label ending 76px before it. */
+popover.ox-menu.legacy > contents {
+  background-color: @ox_legacy_menu;
+  color: @ox_legacy_menu_text;
+  border: 1px solid @ox_legacy_menu_border;
+  border-radius: 0;
+  padding: 3px 4px 5px 4px;
+  box-shadow: none;
+}
+/* Shown at once, without Windows 11's slide (after the slide rules, which
+   it outranks by coming later). */
+popover.ox-menu.legacy.opening-a > contents,
+popover.ox-menu.legacy.opening-b > contents { animation-name: none; }
+popover.ox-menu.legacy list { color: @ox_legacy_menu_text; }
+popover.ox-menu.legacy list > row {
+  padding: 0 0 0 5px;
+  transition: none;
+}
+popover.ox-menu.legacy list > row:hover,
+popover.ox-menu.legacy list > row:focus-visible,
+popover.ox-menu.legacy list > row.submenu-open { background-color: @ox_legacy_menu_hover; box-shadow: none; }
+popover.ox-menu.legacy list > row:active { background-color: @ox_legacy_menu_hover; }
+popover.ox-menu.legacy list > row:disabled { color: @ox_legacy_menu_text_disabled; }
+popover.ox-menu.legacy list > row:disabled:hover { background-color: @ox_legacy_menu_hover; }
+popover.ox-menu.legacy list > separator {
+  min-height: 1px;
+  margin: 4px 0 2px 0;
+  background-color: @ox_legacy_menu_separator;
+}
+popover.ox-menu.legacy list > row .legacy-glyph { margin-right: 10px; }
+/* The text 1px lower than GTK centres it, where Segoe UI sits in
+   Windows' row: its capitals 8px below the row's top. */
+popover.ox-menu.legacy list > row label { margin-top: 2px; }
+popover.ox-menu.legacy list > row .submenu-arrow { color: @ox_legacy_menu_text; margin-left: 0; }
+popover.ox-menu.legacy list > row:disabled .submenu-arrow { color: @ox_legacy_menu_text_disabled; }
+popover.ox-menu.legacy list > row .legacy-arrow-slot { min-width: 16px; margin-left: 49px; margin-right: 4px; }
+/* A checked item's small check, a font glyph in Windows' Win32 menu: its
+   ink 8 by 6 pixels (src/window/menu_popover.rs), 14 to 21 px in from the
+   menu's edge, in the text's color, and resting on the text's baseline
+   (measured on Windows 11's desktop menu, View, 1x dark, 2026-11-25). */
+popover.ox-menu.legacy list > row image.legacy-check { margin-top: 4px; }
+
+/* ---- Windows 10's context menu (Settings › Menus & shortcuts ›
+   Right-click menu › Windows 10; src/window/menu_popover.rs, win10) ----
+   The classic right-click menus, their submenus included, as Windows 10
+   (21H2/22H2) File Explorer draws its context menu at 100 % (ui-spec.md
+   §4.9, measured on Windows 10 captures): square corners, a 1px border and
+   Windows' small drop shadow to the right and below only (CS_DROPSHADOW);
+   4px inside the border above the first row and below the last and 2px at
+   the sides; 22px rows (src/theme/fonts.rs) whose highlight stops 2px
+   short of the border; the icon 11px in from the menu's edge and the text
+   36px in; a 1px separator in a 7px band, 3px below the row above, from
+   10px in at the left to 6px in at the right; a submenu's chevron about
+   8px in from the right edge and the longest label ending about 76px
+   before the menu's edge; Undo's and Redo's shortcut text in the text's
+   colour. Windows 11's classic menu ("Show more options", Shift+right-click
+   under Windows 11) keeps the rules above. Without animations, and
+   always, it opens at once, as .legacy does. */
+popover.ox-menu.legacy.win10 > contents {
+  background-color: @ox_win10_menu;
+  color: @ox_win10_menu_text;
+  border: 1px solid @ox_win10_menu_border;
+  border-radius: 0;
+  padding: 4px 2px;
+  box-shadow: 3px 3px 3px -1px @ox_win10_menu_shadow;
+}
+popover.ox-menu.legacy.win10 list { color: @ox_win10_menu_text; }
+popover.ox-menu.legacy.win10 list > row { padding: 0 0 0 8px; }
+popover.ox-menu.legacy.win10 list > row:hover,
+popover.ox-menu.legacy.win10 list > row:focus-visible,
+popover.ox-menu.legacy.win10 list > row.submenu-open,
+popover.ox-menu.legacy.win10 list > row:active,
+popover.ox-menu.legacy.win10 list > row:disabled:hover { background-color: @ox_win10_menu_hover; }
+popover.ox-menu.legacy.win10 list > row:disabled { color: @ox_win10_menu_text_disabled; }
+popover.ox-menu.legacy.win10 list > separator {
+  min-height: 1px;
+  margin: 3px 3px 3px 7px;
+  background-color: @ox_win10_menu_separator;
+}
+/* The icon column 16px wide on every row, an empty one too, whose size
+   request GTK would otherwise share with its margin. */
+popover.ox-menu.legacy.win10 list > row .legacy-glyph { min-width: 16px; margin-right: 9px; }
+/* Segoe UI's capitals 6px below the row's top, as in Windows 10's row. */
+popover.ox-menu.legacy.win10 list > row label { margin-top: 0; margin-bottom: 1px; }
+popover.ox-menu.legacy.win10 list > row .shortcut { color: @ox_win10_menu_text; padding-left: 24px; }
+popover.ox-menu.legacy.win10 list > row:disabled .shortcut { color: @ox_win10_menu_text_disabled; }
+popover.ox-menu.legacy.win10 list > row .submenu-arrow { color: @ox_win10_menu_text; }
+popover.ox-menu.legacy.win10 list > row:disabled .submenu-arrow { color: @ox_win10_menu_text_disabled; }
+popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot { margin-left: 57px; margin-right: 0; }
+popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot.after-shortcut { margin-left: 0; }
+/* The title bar's window menu (src/window/title_bar_menu.rs), as Windows 11
+   draws its system menu (measured in the VM on 2026-11-24, 100 %): 22px
+   rows (src/theme/fonts.rs), the small glyph's ink 16px in from the
+   menu's edge and the text 38px in, and its first item highlighted when
+   Alt+Space opens it, even while grayed, until the keyboard or the
+   pointer moves to a row. */
+popover.ox-menu.legacy.system-menu list > row { padding-left: 7px; }
+popover.ox-menu.legacy.system-menu list:focus > row.first-row-highlight { background-color: @ox_legacy_menu_hover; }
+
+/* ---- The address bar's suggestions (src/window/address_bar/suggestions.rs) ----
+   Windows 11's address bar drop-down lists its rows as its list views
+   do: 40px rows (src/theme/fonts.rs) with rounded 4px corners, 4px in
+   from the flyout's sides and 2px apart, the text 16px in. The row the
+   arrow keys select has the subtle fill and a 3 x 16 accent bar with 2px
+   corners at its left edge, the bar of the sidebar's selected row and of
+   Settings' chosen category (sidebar.css, settings.css). The pointer's
+   hover draws the fill alone. Without animations GTK runs no transition,
+   so the fill then comes at once. */
+popover.ox-menu list.address-suggestions > row {
+  margin: 1px;
+  padding: 0 12px 0 0;
+  border-radius: 4px;
+}
+popover.ox-menu list.address-suggestions > row:hover,
+popover.ox-menu list.address-suggestions > row:selected { background-color: @ox_hover; color: @ox_text; }
+popover.ox-menu list.address-suggestions > row:active { background-color: @ox_pressed; }
+.address-suggestions .pill { min-width: 3px; min-height: 16px; border-radius: 2px; margin-right: 13px; }
+.address-suggestions > row:selected .pill { background-color: @ox_accent; }
+
+/* ---- The root chevron's list (src/window/root_places.rs) ----
+   Windows 11's list under the chevron after the address bar's first icon:
+   plain text, no icons, 214px wide (the scroller's width request) with
+   32px rows, ten of them before it scrolls with GTK's thin overlay bar.
+   The text's inset is not measured yet (NEED VM REF); 12px as the
+   suggestions' text. */
+popover.ox-menu.root-places > contents { padding: 0; }
+popover.ox-menu.root-places list > row {
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 4px;
+}
+popover.ox-menu.root-places list > row:hover,
+popover.ox-menu.root-places list > row:selected { background-color: @ox_hover; color: @ox_text; }
+popover.ox-menu.root-places list > row:active { background-color: @ox_pressed; }
 
 /* ---- Toast (§4.15, E08) ---- */
 .toast {
@@ -40,18 +248,63 @@ popover.ox-menu list > separator { min-height: 1px; margin: 4px 5px; background-
   margin-bottom: 48px;
   box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
 }
-/* The toast's action, such as Undo (OPS-032): a quiet button in the
-   toast's inverted colours. */
-.toast button.toast-action {
-  color: @ox_bg;
-  background-color: alpha(@ox_bg, .12);
-  border: 1px solid alpha(@ox_bg, .32);
-  border-radius: 4px;
-  padding: 2px 12px;
-  min-height: 0;
-  font-weight: 600;
-  box-shadow: none;
+
+/* ---- Notices: updates (UPD-001) and the GitHub star (UPD-023) ---- */
+/* The card a notice pops up at the top right, under the command bar: a
+   flyout surface with the toast's shadow. */
+.notice-card {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  padding: 16px 10px 16px 16px;
+  margin: 12px 16px 0 0;
+  min-width: 330px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
 }
-.toast button.toast-action:hover { background-color: alpha(@ox_bg, .22); }
-.toast button.toast-action:active { background-color: alpha(@ox_bg, .3); }
-.toast button.toast-action:focus-visible { outline: 2px solid @ox_bg; outline-offset: 1px; }
+.notice-card .notice-card-glyph { color: @ox_accent; margin-top: 1px; }
+.notice-card .notice-card-title { font-weight: 600; }
+.notice-card .notice-card-text { color: @ox_muted; }
+.notice-card .notice-card-buttons { margin-top: 10px; }
+.notice-card .notice-card-buttons button { min-height: 30px; padding: 0 14px; }
+window.ox .notice-card button.notice-card-close {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  margin-top: -8px;
+  color: @ox_muted;
+}
+
+/* The one-time teaching tip that the settings search moved to the search
+   box: a small flyout right under the box, flush with its right end, and
+   on its top edge a pointer at the box's magnifier (a square turned 45
+   degrees, its lower half over the bubble's edge, so a triangle 14px wide
+   and 7px tall with the bubble's fill and border shows above the bubble).
+   The tip starts in the navigation row's bottom padding: the pointer's
+   tip ends 2px under the box's accent line. */
+.search-tip { margin: -6px 11px 0 0; }
+.search-hint {
+  background-color: @ox_flyout;
+  color: @ox_text;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 6px;
+  padding: 8px 8px 8px 14px;
+  margin: 6px 0 8px 8px;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 4px 10px @ox_shadow_key;
+}
+.search-tip-beak {
+  min-width: 10px;
+  min-height: 10px;
+  margin: 1px 14px 0 0;
+  background-color: @ox_flyout;
+  border-top: 1px solid @ox_flyout_stroke;
+  border-left: 1px solid @ox_flyout_stroke;
+  transform: rotate(45deg);
+}
+window.ox .search-hint button.search-hint-close { min-width: 24px; min-height: 24px; padding: 0; color: @ox_muted; }
+
+/* The accent part of a command glyph drawn from the Windows symbol font:
+   the part Windows 11 File Explorer draws in its accent blue (New's plus,
+   Cut's rings, Copy's front sheet, Rename's text, Share's arrow, Sort's
+   down arrow), over the glyph in the text color. */
+image.glyph-accent { color: @ox_glyph_accent; }

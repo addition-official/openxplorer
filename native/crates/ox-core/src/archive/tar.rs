@@ -7,23 +7,34 @@
 //!
 //! A TAR has no directory, so opening one reads every header once, which
 //! decompresses the whole archive. Reading a member then decompresses up
-//! to it; going back starts again from the beginning. Extraction reads the
-//! members in order, so it decompresses the archive once more.
+//! to it; going back starts again from the beginning. Extraction reads
+//! every member, so an archive that fits in memory unpacked is kept there
+//! as its headers are read; a larger one is decompressed once more. A
+//! plain TAR's data is passed over by seeking.
 
 mod header;
+mod zstd;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::source::ArchiveStream;
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
-use header::{is_end, parse, pax_path_and_size, HeaderKind, BLOCK};
+pub(crate) use header::TarOwner;
+use header::{is_end, parse, pax_records, HeaderKind, PaxRecords, BLOCK};
 
 /// The most bytes of a GNU long name or pax record set.
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
+/// ARC-005: the most bytes of member names kept, as many as the largest
+/// ZIP directory the viewer reads holds. A compressed TAR of long names
+/// is tiny, but every name is kept while it is browsed.
+const MAX_NAME_BYTES: usize = 32 * 1024 * 1024;
 /// The Unix file type bits of a regular file and a folder, as a ZIP
 /// records them.
 const REGULAR_FILE: u32 = 0o100_000;
@@ -71,6 +82,15 @@ impl Read for SharedStream {
 }
 
 impl SharedStream {
+    /// How many bytes the archive has.
+    fn length(&self) -> io::Result<u64> {
+        let mut stream = self.0.borrow_mut();
+        let position = stream.stream_position()?;
+        let end = stream.seek(SeekFrom::End(0))?;
+        stream.seek(SeekFrom::Start(position))?;
+        Ok(end)
+    }
+
     /// Whether every byte has been read.
     fn is_at_end(&self) -> io::Result<bool> {
         let mut stream = self.0.borrow_mut();
@@ -85,8 +105,12 @@ impl SharedStream {
 /// `.zst` files joined together make it; skippable frames are passed over.
 struct ZstdFrames {
     source: SharedStream,
-    frame: Option<ruzstd::decoding::StreamingDecoder<SharedStream, ruzstd::decoding::FrameDecoder>>,
+    frame: Option<ruzstd::decoding::StreamingDecoder<ZstdSource, ruzstd::decoding::FrameDecoder>>,
 }
+
+/// Replays the checked header so a mutable source cannot substitute an
+/// unchecked window descriptor when the decoder initializes.
+type ZstdSource = io::Chain<io::Cursor<Vec<u8>>, SharedStream>;
 
 impl Read for ZstdFrames {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
@@ -103,7 +127,11 @@ impl Read for ZstdFrames {
             if self.source.is_at_end()? {
                 return Ok(0);
             }
-            match ruzstd::decoding::StreamingDecoder::new(self.source.clone()) {
+            // Check before constructing a fresh decoder for every frame:
+            // the dependency's first-frame path does not bound its window.
+            let header = zstd::checked_header(self.source.0.borrow_mut().as_mut())?;
+            let source = io::Cursor::new(header).chain(self.source.clone());
+            match ruzstd::decoding::StreamingDecoder::new(source) {
                 Ok(frame) => self.frame = Some(frame),
                 Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame {
                     length,
@@ -125,12 +153,66 @@ pub(crate) struct TarArchive {
     source: SharedStream,
     compression: TarCompression,
     members: Vec<ZipMember>,
+    /// The targets of the members that are symbolic links, by index;
+    /// hard links, devices and FIFOs have none and are never extracted.
+    link_targets: HashMap<usize, String>,
     /// Where each member's data starts in the decompressed stream.
     data_offsets: Vec<u64>,
+    /// Each member's modification time as its header records it, in
+    /// seconds since the Unix epoch, which an edited archive keeps.
+    modified_seconds: Vec<u64>,
+    /// Some member is a pax sparse file, whose stored data is not the
+    /// file itself, so an edited archive could not keep it.
+    has_sparse_members: bool,
+    /// Who owns each member, which an edited archive keeps.
+    owners: Vec<TarOwner>,
+    /// The whole decompressed stream up to its end blocks, when it was
+    /// kept ([`Self::open_keeping`]).
+    kept: Option<Arc<Vec<u8>>>,
+    /// The length of the file of a plain TAR, whose data is passed over by
+    /// seeking.
+    file_length: Option<u64>,
     /// The decompressed stream and how far it has been read.
     reader: Box<dyn Read>,
     position: u64,
     cancel: Cancellation,
+}
+
+/// A decoder that keeps what it decodes, up to a limit, so that reading
+/// the members after the headers need not decode everything again.
+struct Keeping {
+    decoder: Box<dyn Read>,
+    kept: Rc<RefCell<Option<Vec<u8>>>>,
+    limit: usize,
+}
+
+impl Read for Keeping {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.decoder.read(buffer)?;
+        let mut kept = self.kept.borrow_mut();
+        if let Some(bytes) = kept.as_mut() {
+            if bytes.len() + count > self.limit {
+                *kept = None;
+            } else {
+                bytes.extend_from_slice(&buffer[..count]);
+            }
+        }
+        Ok(count)
+    }
+}
+
+/// The stream [`Keeping`] kept, read from its start.
+struct KeptStream {
+    bytes: Arc<Vec<u8>>,
+    position: usize,
+}
+
+impl Read for KeptStream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = (&self.bytes[self.position..]).read(buffer)?;
+        self.position += count;
+        Ok(count)
+    }
 }
 
 impl std::fmt::Debug for TarArchive {
@@ -149,32 +231,113 @@ impl TarArchive {
     /// # Errors
     ///
     /// [`ArchiveError::DamagedArchive`] for a stream that is not a TAR,
-    /// [`ArchiveError::TooManyMembers`], the source's read error or
-    /// [`ArchiveError::Cancelled`].
+    /// [`ArchiveError::TooManyMembers`], [`ArchiveError::TarNamesTooLarge`],
+    /// [`ArchiveError::DecoderMemoryLimit`],
+    /// the source's read error or [`ArchiveError::Cancelled`].
     pub(crate) fn open(
         source: Box<dyn ArchiveStream>,
         compression: TarCompression,
         max_members: usize,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
+        Self::open_with(source, compression, max_members, (0, false), cancel)
+    }
+
+    /// [`Self::open`] for an archive in a file, whose data is passed over
+    /// by seeking where it is not compressed. The decompressed stream is
+    /// kept in memory when it takes at most `limit` bytes, for a caller
+    /// that goes on to read every member: reading the headers decompresses
+    /// the whole archive, and the members would decompress it once more.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`].
+    pub(crate) fn open_keeping(
+        source: Box<dyn ArchiveStream>,
+        compression: TarCompression,
+        max_members: usize,
+        limit: usize,
+        cancel: &Cancellation,
+    ) -> Result<Self, ArchiveError> {
+        let seeks = compression == TarCompression::None;
+        Self::open_with(source, compression, max_members, (limit, seeks), cancel)
+    }
+
+    /// [`Self::open`], keeping up to `limit` decompressed bytes, and
+    /// passing over data by seeking when `seeks`.
+    fn open_with(
+        source: Box<dyn ArchiveStream>,
+        compression: TarCompression,
+        max_members: usize,
+        (limit, seeks): (usize, bool),
+        cancel: &Cancellation,
+    ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)));
-        let reader = decoder(&source, compression);
+        let mut reader = decoder(&source, compression);
+        // A plain TAR is read again from its file.
+        let keeps = limit > 0 && compression != TarCompression::None;
+        let kept = Rc::new(RefCell::new(keeps.then(Vec::new)));
+        if keeps {
+            reader = Box::new(Keeping {
+                decoder: reader,
+                kept: Rc::clone(&kept),
+                limit,
+            });
+        }
         let mut archive = Self {
-            source,
             compression,
             members: Vec::new(),
+            link_targets: HashMap::new(),
             data_offsets: Vec::new(),
+            modified_seconds: Vec::new(),
+            has_sparse_members: false,
+            owners: Vec::new(),
+            kept: None,
+            file_length: if seeks { Some(source.length()?) } else { None },
+            source,
             reader,
             position: 0,
             cancel: cancel.clone(),
         };
         archive.read_headers(max_members)?;
+        archive.share_compressed_size()?;
+        if let Some(bytes) = kept.borrow_mut().take() {
+            archive.kept = Some(Arc::new(bytes));
+            archive.restart()?;
+        }
         Ok(archive)
     }
 
     /// Every member, in archive order.
     pub(crate) fn members(&self) -> &[ZipMember] {
         &self.members
+    }
+
+    /// The targets of the symbolic links among the members, by index.
+    pub(crate) fn link_targets(&self) -> &HashMap<usize, String> {
+        &self.link_targets
+    }
+
+    /// Who owns the member at `index`.
+    pub(crate) fn owner(&self, index: usize) -> Option<&TarOwner> {
+        self.owners.get(index)
+    }
+
+    /// Whether some member is a pax sparse file.
+    pub(crate) fn has_sparse_members(&self) -> bool {
+        self.has_sparse_members
+    }
+
+    /// How the archive is compressed.
+    pub(crate) fn compression(&self) -> TarCompression {
+        self.compression
+    }
+
+    /// The modification time the header of the member at `index` records,
+    /// in seconds since the Unix epoch, without the MS-DOS rounding of
+    /// [`ZipMember::modified`].
+    pub(crate) fn modified_seconds(&self, index: usize) -> u64 {
+        self.modified_seconds.get(index).copied().unwrap_or(0)
     }
 
     /// Starts reading the data of the member at `index`.
@@ -197,18 +360,88 @@ impl TarArchive {
         })
     }
 
+    /// The kept stream and where in it the data of the member at `index`
+    /// is, when the stream was kept ([`Self::open_keeping`]).
+    pub(crate) fn kept_data(&self, index: usize) -> Option<(Arc<Vec<u8>>, Range<usize>)> {
+        let bytes = self.kept.as_ref()?;
+        let start = usize::try_from(*self.data_offsets.get(index)?).ok()?;
+        let end = start.checked_add(usize::try_from(self.members.get(index)?.size).ok()?)?;
+        (end <= bytes.len()).then(|| (Arc::clone(bytes), start..end))
+    }
+
     /// Reads the stream again from its first byte.
     fn restart(&mut self) -> Result<(), ArchiveError> {
+        if let Some(bytes) = &self.kept {
+            self.reader = Box::new(KeptStream {
+                bytes: Arc::clone(bytes),
+                position: 0,
+            });
+            self.position = 0;
+            return Ok(());
+        }
         self.source.0.borrow_mut().seek(SeekFrom::Start(0))?;
         self.reader = decoder(&self.source, self.compression);
         self.position = 0;
         Ok(())
     }
 
+    /// ARC-017: gives each file of a compressed TAR its share of the
+    /// archive's compressed size, as its compressed size. A TAR is
+    /// compressed as one stream, so this is what a member costs to store,
+    /// and the ratio limits then refuse a TAR that unpacks to far more
+    /// than it takes, as they refuse such a ZIP member.
+    fn share_compressed_size(&mut self) -> Result<(), ArchiveError> {
+        if self.compression == TarCompression::None {
+            return Ok(());
+        }
+        let packed = self.source.length()?;
+        self.share_packed_size(packed);
+        Ok(())
+    }
+
+    /// Gives each file its share of `packed` bytes, the size of the
+    /// archive the TAR stream was unpacked from, as its compressed size
+    /// (ARC-017): a compressed TAR's, or a RAR's that a program converted
+    /// into this TAR.
+    pub(crate) fn share_packed_size(&mut self, packed: u64) {
+        let unpacked = self.position.max(1);
+        for member in &mut self.members {
+            let share = (u128::from(member.size) * u128::from(packed)).div_ceil(u128::from(unpacked));
+            member.compressed_size = u64::try_from(share).unwrap_or(u64::MAX);
+        }
+    }
+
+    /// Reads the stream after the end blocks to its end, so that a source
+    /// that says only at its end whether it was whole (a program
+    /// converting another archive into this TAR) has said so.
+    ///
+    /// # Errors
+    ///
+    /// The source's error at its end, or [`ArchiveError::Cancelled`].
+    pub(crate) fn read_to_end(&mut self) -> Result<(), ArchiveError> {
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            self.cancel.check()?;
+            let read = self.reader.read(&mut buffer).map_err(damaged)?;
+            if read == 0 {
+                return Ok(());
+            }
+            self.position += read as u64;
+        }
+    }
+
+    /// The cancellation the archive was opened with.
+    pub(crate) fn cancellation(&self) -> &Cancellation {
+        &self.cancel
+    }
+
     /// Reads every header, recording the members and where their data is.
     fn read_headers(&mut self, max_members: usize) -> Result<(), ArchiveError> {
         let mut long_name: Option<String> = None;
+        let mut long_link: Option<String> = None;
         let mut pax_size: Option<u64> = None;
+        let mut pax_owner: Option<PaxRecords> = None;
+        let mut name_bytes = 0usize;
         loop {
             self.cancel.check()?;
             let mut block = [0u8; BLOCK];
@@ -221,7 +454,7 @@ impl TarArchive {
                 break;
             }
             let header = parse(&block).map_err(|_| ArchiveError::DamagedArchive)?;
-            let metadata_blocks = padded(header.size);
+            let metadata_blocks = padded(header.size)?;
             match header.kind {
                 HeaderKind::LongName | HeaderKind::Pax => {
                     if header.size > MAX_METADATA_BYTES {
@@ -231,28 +464,60 @@ impl TarArchive {
                     if header.kind == HeaderKind::LongName {
                         long_name = Some(header::text(&data));
                     } else {
-                        let (path, size) = pax_path_and_size(&data);
-                        long_name = path.or(long_name);
-                        pax_size = size;
+                        let records = pax_records(&data);
+                        long_name = records.path.clone().or(long_name);
+                        long_link = records.link.clone().or(long_link);
+                        pax_size = records.size;
+                        self.has_sparse_members |= records.is_sparse;
+                        pax_owner = Some(records);
                     }
                     continue;
                 }
-                HeaderKind::LongLink | HeaderKind::GlobalPax => {
+                HeaderKind::LongLink => {
+                    if header.size > MAX_METADATA_BYTES {
+                        return Err(ArchiveError::DamagedArchive);
+                    }
+                    let data = self.read_data(metadata_blocks, header.size)?;
+                    long_link = Some(header::text(&data));
+                    continue;
+                }
+                HeaderKind::GlobalPax => {
                     self.skip(metadata_blocks)?;
                     continue;
                 }
-                HeaderKind::File | HeaderKind::Folder | HeaderKind::Special => {}
+                HeaderKind::File | HeaderKind::Folder | HeaderKind::SymbolicLink | HeaderKind::Special => {}
             }
             let size = pax_size.take().unwrap_or(header.size);
+            let owner = match pax_owner.take() {
+                Some(records) => records.owning(header.owner.clone()),
+                None => header.owner.clone(),
+            };
             let name = long_name.take().unwrap_or(header.name);
+            let link = long_link.take().unwrap_or(header.link);
             if let Some(member) = member(&name, header.kind, header.mode, size, header.modified) {
                 if self.members.len() >= max_members {
                     return Err(ArchiveError::TooManyMembers);
                 }
+                // ARC-005: link targets are kept too, so they count with
+                // the names.
+                let kept_link = (header.kind == HeaderKind::SymbolicLink).then_some(link);
+                let link_bytes = kept_link.as_ref().map_or(0, String::len);
+                name_bytes = name_bytes
+                    .saturating_add(member.name.len())
+                    .saturating_add(link_bytes)
+                    .saturating_add(owner.uname.len() + owner.gname.len());
+                if name_bytes > MAX_NAME_BYTES {
+                    return Err(ArchiveError::TarNamesTooLarge);
+                }
+                if let Some(target) = kept_link {
+                    self.link_targets.insert(self.members.len(), target);
+                }
                 self.members.push(member);
                 self.data_offsets.push(self.position);
+                self.modified_seconds.push(header.modified);
+                self.owners.push(owner);
             }
-            self.skip(padded(size))?;
+            self.skip(padded(size)?)?;
         }
         Ok(())
     }
@@ -286,8 +551,21 @@ impl TarArchive {
 
     /// Skips `count` bytes of the decompressed stream.
     fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
+        if let Some(length) = self.file_length.filter(|_| count > 0) {
+            self.cancel.check()?;
+            let end = self.position.checked_add(count);
+            // An archive that ends inside the data was cut short.
+            let end = end
+                .filter(|end| *end <= length)
+                .ok_or(ArchiveError::DamagedArchive)?;
+            self.source.0.borrow_mut().seek(SeekFrom::Start(end))?;
+            self.position = end;
+            return Ok(());
+        }
         let mut left = count;
-        let mut buffer = vec![0u8; 64 * 1024];
+        // Little is passed over between two members.
+        let wanted = usize::try_from(count).map_or(64 * 1024, |count| count.min(64 * 1024));
+        let mut buffer = vec![0u8; wanted];
         while left > 0 {
             self.cancel.check()?;
             let wanted = usize::try_from(left.min(buffer.len() as u64)).unwrap_or(buffer.len());
@@ -337,7 +615,11 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> 
         TarCompression::None => Box::new(source),
         TarCompression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(source)),
         TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
-        TarCompression::Xz => Box::new(lzma_rust2::XzReader::new(source, true)),
+        TarCompression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
+            source,
+            true,
+            super::MAX_DECODER_MEMORY_KIB,
+        )),
         TarCompression::Zstd => Box::new(ZstdFrames { source, frame: None }),
     }
 }
@@ -375,21 +657,32 @@ fn member(name: &str, kind: HeaderKind, mode: u32, size: u64, modified: u64) -> 
         header_offset: 0,
         data_limit: 0,
         external_attributes: (type_bits | mode) << 16,
-        modified: DosDateTime::from_unix_seconds(modified),
+        version_made_by: 0,
+        // A time of 0 is a time stripped from the archive, not a date it
+        // recorded: no Date modified, rather than the 1980 the MS-DOS
+        // form would clamp it to.
+        modified: if modified == 0 {
+            DosDateTime::UNKNOWN
+        } else {
+            DosDateTime::from_unix_seconds(modified)
+        },
     })
 }
 
-/// `size` rounded up to whole blocks.
-fn padded(size: u64) -> u64 {
-    size.div_ceil(BLOCK as u64) * BLOCK as u64
+/// `size` rounded up to whole blocks; a size no stream can hold is
+/// damaged.
+fn padded(size: u64) -> Result<u64, ArchiveError> {
+    size.div_ceil(BLOCK as u64)
+        .checked_mul(BLOCK as u64)
+        .ok_or(ArchiveError::DamagedArchive)
 }
 
-/// A decompression failure is damaged data.
+/// Distinguishes damaged data from a decoder's memory limit.
 fn damaged(error: io::Error) -> ArchiveError {
-    if error.kind() == io::ErrorKind::UnexpectedEof || error.kind() == io::ErrorKind::InvalidData {
-        ArchiveError::DamagedArchive
-    } else {
-        error.into()
+    match error.kind() {
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => ArchiveError::DamagedArchive,
+        io::ErrorKind::OutOfMemory => ArchiveError::DecoderMemoryLimit,
+        _ => error.into(),
     }
 }
 
@@ -407,7 +700,10 @@ pub(super) mod tests {
             let size = data.len() as u64;
             bytes.extend_from_slice(&ustar(name, *kind, 0o644, size));
             bytes.extend_from_slice(data);
-            bytes.resize(bytes.len() + usize::try_from(padded(size) - size).unwrap(), 0);
+            bytes.resize(
+                bytes.len() + usize::try_from(padded(size).unwrap() - size).unwrap(),
+                0,
+            );
         }
         bytes.extend_from_slice(&[0u8; 2 * BLOCK]);
         bytes
@@ -502,5 +798,92 @@ pub(super) mod tests {
             &Cancellation::new(),
         );
         assert!(matches!(opened, Err(ArchiveError::DamagedArchive)), "{opened:?}");
+    }
+
+    fn try_open(bytes: Vec<u8>) -> Result<TarArchive, ArchiveError> {
+        let compression = TarCompression::detect(&bytes).expect("a TAR");
+        TarArchive::open(
+            Box::new(Cursor::new(bytes)),
+            compression,
+            100,
+            &Cancellation::new(),
+        )
+    }
+
+    /// A size near the largest number a header holds, in GNU's base-256
+    /// form or in a pax record, is damaged rather than a crash.
+    #[test]
+    fn a_crafted_size_is_damaged_rather_than_a_crash() {
+        let mut block = ustar("huge", b'0', 0o644, 0);
+        block[124..136].copy_from_slice(&[0x80, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        block[148..156].copy_from_slice(b"        ");
+        let sum: u32 = block.iter().map(|&byte| u32::from(byte)).sum();
+        block[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        let mut base256 = block.to_vec();
+        base256.extend_from_slice(&[0u8; 2 * BLOCK]);
+        let pax = tar_of(&[
+            ("pax", b'x', b"29 size=18446744073709551615\n"),
+            ("huge", b'0', b""),
+        ]);
+
+        for bytes in [base256, pax] {
+            let opened = try_open(bytes);
+
+            assert!(matches!(opened, Err(ArchiveError::DamagedArchive)), "{opened:?}");
+        }
+    }
+
+    /// Long names are kept only up to the size of the largest ZIP
+    /// directory the viewer reads, so a small archive of long names does
+    /// not take gigabytes to list.
+    ///
+    /// parity: ARC-005
+    #[test]
+    fn long_names_stop_at_the_directory_limit() {
+        let long_name = vec![b'n'; usize::try_from(MAX_METADATA_BYTES).unwrap() - 8];
+        let mut entries = Vec::new();
+        let names: Vec<String> = (0..=MAX_NAME_BYTES / long_name.len())
+            .map(|index| format!("{index:06}"))
+            .collect();
+        let named: Vec<Vec<u8>> = names
+            .iter()
+            .map(|index| [index.as_bytes(), &long_name].concat())
+            .collect();
+        for name in &named {
+            entries.push(("././@LongLink", b'L', name.as_slice()));
+            entries.push(("short", b'0', b"".as_slice()));
+        }
+        let fits = tar_of(&entries[..entries.len() - 2]);
+        let over = tar_of(&entries);
+
+        assert_eq!(
+            try_open(fits).expect("within the limit").members().len(),
+            named.len() - 1
+        );
+        assert!(matches!(try_open(over), Err(ArchiveError::TarNamesTooLarge)));
+    }
+
+    /// A compressed TAR has one compressed size; each member counts its
+    /// share of it, so the ratio limits apply to a TAR as to a ZIP.
+    ///
+    /// parity: ARC-017
+    #[test]
+    fn a_member_counts_its_share_of_the_compressed_archive() {
+        let zeros = vec![0u8; 1024 * 1024];
+        let tar = tar_of(&[("zeros", b'0', &zeros), ("note", b'0', b"hi")]);
+
+        let plain = open(tar.clone());
+        let gzip = gzipped(&tar);
+        let packed = gzip.len() as u64;
+        let compressed = open(gzip);
+
+        assert_eq!(plain.members()[0].compressed_size, 1024 * 1024);
+        let share = compressed.members()[0].compressed_size;
+        assert!(share > packed * 9 / 10 && share <= packed, "{share} of {packed}");
+        assert_eq!(
+            compressed.members()[1].compressed_size,
+            1,
+            "a tiny member rounds up"
+        );
     }
 }

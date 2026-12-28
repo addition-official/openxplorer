@@ -7,12 +7,15 @@
 //! - The Info-ZIP Unicode path (0x7075) replaces the member's name when its
 //!   checksum matches the recorded name. A member renamed this way no
 //!   longer has its recorded name, which the archive services refuse.
+//! - `WinZip`'s AES field (0x9901) of a member with method 99 gives the
+//!   method its encrypted data is compressed with and the key strength.
 //!
 //! Other fields are skipped.
 
+use super::aes::{AesMethod, AES_EXTRA_ID, AES_METHOD};
 use super::error::{Zip64Field, ZipFormatError};
-use super::member::ZipMember;
-use super::names::cut_at_nul;
+use super::member::{CompressionMethod, ZipMember};
+use super::names::{cut_at_nul, with_forward_slashes};
 use super::records::Fields;
 
 /// The header id of the ZIP64 extended information field.
@@ -47,6 +50,13 @@ pub(super) fn apply_extra_fields(
         match field_id {
             ZIP64_FIELD => apply_zip64_field(member, data)?,
             UNICODE_PATH_FIELD => apply_unicode_path(member, data, name_checksum)?,
+            AES_EXTRA_ID if member.method == CompressionMethod::Other(AES_METHOD) => {
+                // An AES field this reader does not know leaves the member
+                // with method 99, which it refuses as unsupported.
+                if let Some(aes) = AesMethod::parse(data) {
+                    member.method = CompressionMethod::Aes(aes);
+                }
+            }
             _ => {}
         }
         fields = Fields::new(&rest[data.len()..]);
@@ -83,7 +93,7 @@ fn apply_unicode_path(member: &mut ZipMember, data: &[u8], name_checksum: u32) -
     }
     let unicode_name = std::str::from_utf8(fields.rest()).map_err(|_| ZipFormatError::InvalidUnicodePath)?;
     if !unicode_name.is_empty() {
-        member.name = cut_at_nul(unicode_name);
+        member.name = cut_at_nul(&with_forward_slashes(unicode_name));
     }
     Ok(())
 }
@@ -106,6 +116,7 @@ mod tests {
             header_offset,
             data_limit: 0,
             external_attributes: 0,
+            version_made_by: 0,
             modified: DosDateTime { date: 0, time: 0 },
         }
     }

@@ -6,18 +6,28 @@
 //! [`pgettext`], with its English text as the message id, as GNOME and
 //! KDE apps do. `native/tools/i18n.py` extracts those calls into the
 //! template `native/po/openxplorer.pot`; a translator's `<lang>.po` is
-//! compiled to `<prefix>/share/locale/<lang>/LC_MESSAGES/openxplorer.mo`
-//! by the package build.
+//! compiled by the package build to
+//! `<prefix>/share/locale/<lang>/LC_MESSAGES/<domain>.mo`, where the
+//! domain is the package's own name ([`install`] takes it from the
+//! caller, so the preview and the stable app never install a file both
+//! packages own).
 //!
 //! At start-up [`install`] picks the catalogue of the first language the
 //! desktop asks for that has one (`LANGUAGE`, then `LC_ALL`, `LC_MESSAGES`
-//! and `LANG`, as `g_get_language_names` orders them), searching the
+//! and `LANG`, as `g_get_language_names` orders them), stopping at English,
+//! the messages' own language, searching the
 //! `locale` folder of every XDG data directory, so `/usr/share`,
 //! `/usr/local/share` and a Flatpak's `/app/share` all work. Without one
 //! the interface stays in English. The catalogue is read by this module
 //! ([`mo`], [`plural`]) rather than by the C library, so no FFI is needed.
 
 mod mo;
+
+/// Reads `bytes` as a compiled catalog, for the fuzz targets.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz_mo(bytes: &[u8]) {
+    let _ = mo::read(bytes);
+}
 mod plural;
 
 use std::collections::HashMap;
@@ -26,7 +36,11 @@ use std::sync::OnceLock;
 
 use plural::Plural;
 
-/// The gettext domain: the catalogues' file name without `.mo`.
+/// The stable app's gettext domain: the catalogues' file name without
+/// `.mo`, and the template's name. The preview has its own
+/// (`openxplorer-native`, ox-app's `I18N_DOMAIN`), because both packages
+/// install into the same `share/locale` folder and no package format lets
+/// two packages own one file (native/packaging/README.md).
 pub const DOMAIN: &str = "openxplorer";
 
 /// What separates a message's context from its id in a catalogue.
@@ -43,6 +57,8 @@ pub struct Catalog {
     messages: HashMap<String, Vec<String>>,
     /// Which plural form a count takes.
     plural: Plural,
+    /// The language folder the catalogue was found in, by [`Catalog::find`].
+    language: Option<String>,
 }
 
 impl Catalog {
@@ -54,25 +70,41 @@ impl Catalog {
             .and_then(|header| header.first())
             .and_then(|header| Plural::from_header(header))
             .unwrap_or_default();
-        Some(Self { messages, plural })
+        Some(Self {
+            messages,
+            plural,
+            language: None,
+        })
     }
 
     /// The catalogue of `domain` for the first of `languages` that has one
     /// in a `<dir>/<language>/LC_MESSAGES` folder of `locale_dirs`.
-    /// Languages are tried in order (`pt_BR` before `pt`); `C` and
-    /// `POSIX` stand for untranslated English and end the search.
+    /// Languages are tried in order (`pt_BR` before `pt`); `C`, `POSIX`
+    /// and plain `en` stand for untranslated English and end the search,
+    /// so a desktop that asks for English first (`LANGUAGE=en_US:zh_CN`)
+    /// stays in English while an `en_GB` catalogue is still found.
     pub fn find(domain: &str, locale_dirs: &[PathBuf], languages: &[String]) -> Option<Self> {
         let file = format!("{domain}.mo");
         let file = file.as_str();
         languages
             .iter()
-            .take_while(|language| !matches!(language.as_str(), "C" | "POSIX"))
+            .take_while(|language| !matches!(language.as_str(), "C" | "POSIX" | "en"))
             .flat_map(|language| {
                 locale_dirs
                     .iter()
-                    .map(move |dir| dir.join(language).join("LC_MESSAGES").join(file))
+                    .map(move |dir| (language, dir.join(language).join("LC_MESSAGES").join(file)))
             })
-            .find_map(|path| read_catalog(&path))
+            .find_map(|(language, path)| {
+                let mut catalog = read_catalog(&path)?;
+                catalog.language = Some(language.clone());
+                Some(catalog)
+            })
+    }
+
+    /// The language whose folder the catalogue was found in (`zh_CN`),
+    /// or `None` for one read otherwise.
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 
     /// The translation of `msgid`, or `msgid` itself.
@@ -133,13 +165,49 @@ pub fn locale_dirs() -> Vec<PathBuf> {
 
 /// Uses the catalogue of the desktop's language for the rest of the run,
 /// if one is installed; called once at start-up, before any text is
-/// shown. Returns whether a catalogue was found.
-pub fn install() -> bool {
+/// shown. `domain` is the running packaging channel's (ox-app passes its
+/// `I18N_DOMAIN`). Returns whether a catalogue was found.
+pub fn install(domain: &str) -> bool {
     let languages: Vec<String> = glib::language_names().iter().map(ToString::to_string).collect();
-    let Some(catalog) = Catalog::find(DOMAIN, &locale_dirs(), &languages) else {
+    let Some(catalog) = Catalog::find(domain, &locale_dirs(), &languages) else {
         return false;
     };
     INSTALLED.set(catalog).is_ok()
+}
+
+/// [`install`] for a program that runs with more rights than the user
+/// whose environment chose `languages` (the administrator's deletion
+/// helper): the catalogue is read only from the system's own
+/// `/usr/share/locale`, never from a data folder the environment names,
+/// and a language name that could step out of that folder is skipped.
+/// Returns whether a catalogue was found.
+pub fn install_system(domain: &str, languages: &[String]) -> bool {
+    let languages: Vec<String> = languages
+        .iter()
+        .filter(|language| is_plain_name(language))
+        .cloned()
+        .collect();
+    if !is_plain_name(domain) {
+        return false;
+    }
+    let Some(catalog) = Catalog::find(domain, &[PathBuf::from(SYSTEM_LOCALE_DIR)], &languages) else {
+        return false;
+    };
+    INSTALLED.set(catalog).is_ok()
+}
+
+/// The locale folder every package installs its catalogues in.
+const SYSTEM_LOCALE_DIR: &str = "/usr/share/locale";
+
+/// Whether `name` is a language or domain name that names one folder or
+/// file and nothing else: letters, digits, `_`, `-`, `.` and `@`, not
+/// starting with a dot.
+pub(crate) fn is_plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'@'))
 }
 
 /// The translation of `msgid` in the interface's language.
@@ -162,6 +230,36 @@ pub fn gettext_static(msgid: &'static str) -> &'static str {
         .get()
         .and_then(|catalog| catalog.lookup(msgid, 0))
         .unwrap_or(msgid)
+}
+
+/// The language of the catalogue the interface uses (`zh_CN`), or `None`
+/// while it is in English.
+pub fn interface_language() -> Option<&'static str> {
+    INSTALLED.get().and_then(Catalog::language)
+}
+
+/// The translation of `msgid` in the interface's language; `None` while
+/// the interface is in English or when its catalogue lacks the message.
+pub fn translation(msgid: &'static str) -> Option<&'static str> {
+    INSTALLED.get().and_then(|catalog| catalog.lookup(msgid, 0))
+}
+
+/// Whether the desktop's first language is English, or the C locale's
+/// untranslated text; GIO's type descriptions are then English too.
+pub fn desktop_language_is_english() -> bool {
+    static IS_ENGLISH: OnceLock<bool> = OnceLock::new();
+    *IS_ENGLISH.get_or_init(|| {
+        glib::language_names()
+            .first()
+            .is_none_or(|name| is_english_name(name))
+    })
+}
+
+/// Whether the language name `name` (`en_GB.UTF-8`, `C`) is English or the
+/// C locale.
+fn is_english_name(name: &str) -> bool {
+    let language = name.split(['_', '.', '@']).next().unwrap_or_default();
+    matches!(language, "en" | "C" | "POSIX")
 }
 
 /// Translates a message, then substitutes named `{placeholders}` once.
@@ -196,6 +294,29 @@ pub fn pgettext(context: &str, msgid: &str) -> String {
     INSTALLED
         .get()
         .map_or_else(|| msgid.to_owned(), |catalog| catalog.pgettext(context, msgid))
+}
+
+/// [`pgettext`] for a static message, without allocating the result, as
+/// [`gettext_static`] does.
+pub fn pgettext_static(context: &str, msgid: &'static str) -> &'static str {
+    INSTALLED
+        .get()
+        .and_then(|catalog| catalog.lookup(&format!("{context}{CONTEXT_SEPARATOR}{msgid}"), 0))
+        .unwrap_or(msgid)
+}
+
+/// The translation of `msgid` in `context`: `msgid` itself while the
+/// interface is in English, and `None` when the interface's catalogue
+/// has no translation for it, so the caller can fall back to the
+/// system's own words rather than show English in a translated
+/// interface.
+pub fn pgettext_if_translated(context: &str, msgid: &str) -> Option<String> {
+    match INSTALLED.get() {
+        None => Some(msgid.to_owned()),
+        Some(catalog) => catalog
+            .lookup(&format!("{context}{CONTEXT_SEPARATOR}{msgid}"), 0)
+            .map(str::to_owned),
+    }
 }
 
 /// The singular `msgid` or the `plural` form for `count`, in the
@@ -287,5 +408,47 @@ mod tests {
         );
         let english = ["C".to_owned(), "pl".to_owned()];
         assert_eq!(Catalog::find(DOMAIN, &[dir.path().to_owned()], &english), None);
+        let english_first = ["en_US", "en", "pl_PL", "pl", "C"].map(String::from);
+        assert_eq!(
+            Catalog::find(DOMAIN, &[dir.path().to_owned()], &english_first),
+            None
+        );
+    }
+
+    /// The catalogue says which language it was found for: the first of
+    /// the desktop's languages that has one, not the first one asked for,
+    /// so a desktop asking for French, then Polish, with only Polish
+    /// installed, is in Polish and says so.
+    ///
+    /// parity: INT-031
+    #[test]
+    fn a_catalogue_names_the_language_it_was_found_for() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let messages = dir.path().join("pl").join("LC_MESSAGES");
+        std::fs::create_dir_all(&messages).expect("catalogue folder");
+        let catalog = mo_file("nplurals=1; plural=0;", &[("Folder tree", &["Drzewo folderów"])]);
+        std::fs::write(messages.join("openxplorer.mo"), catalog).expect("catalogue");
+        let languages = ["fr_FR.UTF-8", "fr_FR", "fr", "pl_PL", "pl", "C"].map(String::from);
+
+        let catalog = Catalog::find(DOMAIN, &[dir.path().to_owned()], &languages).expect("found");
+
+        assert_eq!(catalog.language(), Some("pl"));
+    }
+
+    /// No message says a drive is read-only or guesses why: like Windows
+    /// Explorer, the app tries and shows the system's error.
+    ///
+    /// parity: DEV-015
+    #[test]
+    fn no_message_explains_a_read_only_drive() {
+        let template = include_str!("../../../po/openxplorer.pot");
+        for text in [
+            "hibernat",
+            "Fast startup",
+            "Read-only drive",
+            "This drive is read-only.",
+        ] {
+            assert!(!template.contains(text), "{text}");
+        }
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "About this build" and "License & source" in the More options menu and
-//! the About settings.
+//! "About this build" and "License & source" in Settings > About, which
+//! the More options menu held until they moved there (CMD-007).
 //!
 //! Ports the `About this build` item of the More menu and `showLicense`
 //! in `v2.0.0:desktop/ui/app.js`: message boxes with one OK button. About names
@@ -24,7 +24,7 @@ use crate::dialog::{Dialog, DialogButton};
 /// What About this build says above the channel: the description and the
 /// platform line, as the Python box had them.
 const ABOUT_INTRODUCTION: &str = crate::i18n::message_id(
-    "An independent Windows 11–inspired file manager for Zorin.\n\n\
+    "An independent Windows 11–inspired file manager for Linux.\n\n\
 Desktop: Rust + GTK 4 + GIO/GVfs.",
 );
 
@@ -161,6 +161,11 @@ mod tests {
         assert!(text.contains(channel), "{text}");
         assert!(text.contains("Desktop: Rust + GTK 4 + GIO/GVfs."), "{text}");
         assert!(
+            text.contains("An independent Windows 11–inspired file manager for Linux."),
+            "it runs on any Linux desktop: {text}"
+        );
+        assert!(!text.contains("Zorin"), "{text}");
+        assert!(
             text.contains("Images and supported media show previews."),
             "{text}"
         );
@@ -171,7 +176,7 @@ mod tests {
     }
 
     /// License & source shows the copyright, the source, the whole AGPL and
-    /// the original MIT notice, and More options and Settings can open it.
+    /// the original MIT notice, and Settings > About opens it.
     ///
     /// parity: UPD-016
     #[gtk::test]

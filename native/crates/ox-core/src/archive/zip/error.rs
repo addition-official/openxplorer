@@ -14,7 +14,8 @@ use std::fmt;
 use super::python_repr::{PythonBytesRepr, PythonRepr};
 
 /// A ZIP archive that is damaged, or uses a feature the built-in reader
-/// does not support. `Display` is the user-facing message.
+/// does not support. `Display` is `zipfile`'s message, for the log; the
+/// user reads [`ZipFormatError::user_message`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ZipFormatError {
     /// No end of central directory record was found.
@@ -111,11 +112,6 @@ pub enum ZipFormatError {
     /// Strong encryption (general purpose flag bit 6).
     #[error("{}", crate::i18n::gettext("strong encryption (flag bit 6)"))]
     StrongEncryption,
-    /// The member is encrypted and no password is ever supplied. The
-    /// archive services refuse encrypted members before they open one, so
-    /// this only guards the reader itself.
-    #[error("{}", crate::i18n::format_message("File {name} is encrypted, password required for extraction", &[("name", &PythonRepr(.0).to_string())]))]
-    PasswordRequired(String),
     /// The compression method is not stored, deflate, bzip2 or LZMA.
     #[error("{}", crate::i18n::gettext("That compression method is not supported"))]
     UnsupportedMethod,
@@ -131,6 +127,32 @@ pub enum ZipFormatError {
         /// The decompressor's description of the problem.
         detail: String,
     },
+}
+
+impl ZipFormatError {
+    /// What the user reads about the archive, in Windows' words: a damaged
+    /// ZIP is "The Compressed (zipped) Folder is invalid.", as Windows
+    /// says it; one that uses a feature the reader lacks says so and what
+    /// to do, as a 7z archive does. `zipfile`'s words, its `Display`, go to
+    /// the debug log.
+    pub fn user_message(&self) -> String {
+        glib::g_debug!(crate::LOG_DOMAIN, "ZIP archive: {self}");
+        let unsupported = matches!(
+            self,
+            ZipFormatError::MultipleDisks
+                | ZipFormatError::UnsupportedVersion(_)
+                | ZipFormatError::CompressedPatchedData
+                | ZipFormatError::StrongEncryption
+                | ZipFormatError::UnsupportedMethod
+        );
+        if unsupported {
+            crate::i18n::gettext(
+                "This ZIP archive uses a feature that isn't supported. To open it, use a different archive app.",
+            )
+        } else {
+            crate::i18n::gettext("The Compressed (zipped) Folder is invalid.")
+        }
+    }
 }
 
 /// A value a ZIP64 extra field can carry, named as `zipfile` names it.

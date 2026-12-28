@@ -14,8 +14,11 @@
 //! folder clicked, not on the folder shown.
 
 mod actions;
+mod drops;
 mod follow;
 mod menu;
+
+pub(super) use menu::expand_to_current_item;
 mod model;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -33,6 +36,26 @@ use super::window_action::WindowAction;
 
 /// The size of a folder's icon in the tree.
 const FOLDER_ICON_SIZE: i32 = 16;
+
+/// The keypad's keys in the tree, under the names the keyboard shortcuts
+/// window knows them by (CMD-032, CMD-039); the places of the navigation
+/// pane take them too ([`super::sidebar`]).
+const TREE_KEYS: [(&str, &str); 3] = [
+    ("tree-open", "KP_Add"),
+    ("tree-close", "KP_Subtract"),
+    ("tree-open-all", "KP_Multiply"),
+];
+
+/// [`TREE_KEYS`] for the keyboard shortcuts window.
+pub(super) fn tree_key_bindings() -> impl Iterator<Item = (String, &'static str)> {
+    TREE_KEYS.into_iter().map(|(name, keys)| (name.to_owned(), keys))
+}
+
+/// The most folders the keypad's asterisk opens at once.
+const OPEN_ALL_LIMIT: usize = 1000;
+
+/// The most levels below the selected folder the asterisk opens.
+const OPEN_ALL_DEPTH: u32 = 32;
 
 /// A shown row and the tree row it draws.
 #[derive(Debug)]
@@ -69,6 +92,9 @@ mod imp {
         /// The tree row each shown row draws, with the handler that reads
         /// its subfolders when it is expanded.
         pub(super) bound: RefCell<Vec<super::BoundRow>>,
+        /// The collapsed folder a drag rests on, and the wait before it
+        /// opens.
+        pub(super) drag_expand: RefCell<Option<(gtk::TreeListRow, glib::SourceId)>>,
     }
 
     #[glib::object_subclass]
@@ -164,7 +190,24 @@ impl FolderTree {
                         .build(),
                 );
                 tree.handle_clicks(&content, item);
-                let expander = gtk::TreeExpander::builder().child(&content).build();
+                let expander = gtk::TreeExpander::builder()
+                    .child(&content)
+                    .has_tooltip(true)
+                    .build();
+                expander.connect_query_tooltip(|expander, _, _, _, tooltip| {
+                    let cut_short = expander
+                        .child()
+                        .and_then(|content| content.last_child())
+                        .and_downcast::<gtk::Label>()
+                        .filter(|name| name.layout().is_ellipsized());
+                    match cut_short {
+                        Some(name) => {
+                            tooltip.set_text(Some(&name.text()));
+                            true
+                        }
+                        None => false,
+                    }
+                });
                 item.set_child(Some(&expander));
             }
         ));
@@ -208,7 +251,9 @@ impl FolderTree {
             .as_ref()
             .and_then(model::row_file)
             .map(|file| file.parse_name());
-        expander.set_tooltip_text(path.as_deref());
+        // The path is for screen readers; as in Windows' navigation pane,
+        // the row shows a tooltip only while its name is cut short.
+        item.set_accessible_description(path.as_deref().unwrap_or_default());
         item.set_accessible_label(&name);
         expander.set_list_row(row.as_ref());
         let Some(row) = row else {
@@ -252,16 +297,46 @@ impl FolderTree {
             self,
             #[weak]
             item,
-            move |gesture, _, x, y| {
+            move |gesture, presses, x, y| {
                 let position = item.position();
+                let modifiers = gestures::held_modifiers(gesture);
                 match gesture.current_button() {
-                    gdk::BUTTON_PRIMARY => tree.open_row(position, gestures::held_modifiers(gesture)),
+                    // The second click of a double-click opened or closed
+                    // the folder's subfolders as it was pressed.
+                    gdk::BUTTON_PRIMARY if presses == 2 && modifiers.is_empty() => {}
+                    gdk::BUTTON_PRIMARY => tree.open_row(position, modifiers),
                     gdk::BUTTON_SECONDARY => {
                         if let Some(widget) = gesture.widget() {
                             tree.show_menu(position, &widget, x, y);
                         }
                     }
                     _ => {}
+                }
+            }
+        ));
+        // The second press of a double-click opens or closes the folder's
+        // subfolders, as in Windows Explorer's navigation pane; the first
+        // click opened the folder. It acts on the press, since the list
+        // takes the second click over to activate the row.
+        click.connect_pressed(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            #[weak]
+            item,
+            move |gesture, presses, _, _| {
+                let is_double = presses == 2
+                    && gesture.current_button() == gdk::BUTTON_PRIMARY
+                    && gestures::held_modifiers(gesture).is_empty();
+                // Once GTK has handled the press: changing the rows while
+                // the list still handles it is not safe (see the
+                // navigation pane's double-click).
+                if is_double {
+                    let position = item.position();
+                    glib::idle_add_local_once(glib::clone!(
+                        #[weak]
+                        tree,
+                        move || tree.toggle_row(position)
+                    ));
                 }
             }
         ));
@@ -281,7 +356,9 @@ impl FolderTree {
 
     /// Right opens the focused folder's subfolders, or moves to the first
     /// one; Left closes them, or moves to the folder above, as in
-    /// Explorer's and Dolphin's trees.
+    /// Explorer's and Dolphin's trees. The keypad's plus opens the
+    /// selected folder, its minus closes it and its asterisk opens every
+    /// folder below it, as Num Lock with them does in Windows.
     fn open_and_close_with_arrow_keys(&self, view: &gtk::ListView) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -291,12 +368,35 @@ impl FolderTree {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _, modifiers| {
-                if !modifiers.is_empty() {
+                // Caps Lock and Num Lock do not make it another key, as in
+                // the picker and the Properties tabs (CMD-039).
+                let held = gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::SHIFT_MASK
+                    | gdk::ModifierType::ALT_MASK
+                    | gdk::ModifierType::SUPER_MASK
+                    | gdk::ModifierType::HYPER_MASK
+                    | gdk::ModifierType::META_MASK;
+                if modifiers.intersects(held) {
                     return glib::Propagation::Proceed;
                 }
                 let moved = match key {
                     gdk::Key::Right | gdk::Key::KP_Right => tree.step_in(),
                     gdk::Key::Left | gdk::Key::KP_Left => tree.step_out(),
+                    // The keypad's keys, as with Num Lock in Windows'
+                    // navigation pane; they stay in the tree either way
+                    // (CMD-039).
+                    gdk::Key::KP_Add => {
+                        tree.open_selected(true);
+                        true
+                    }
+                    gdk::Key::KP_Subtract => {
+                        tree.open_selected(false);
+                        true
+                    }
+                    gdk::Key::KP_Multiply => {
+                        tree.open_all_below_selected();
+                        true
+                    }
                     _ => return glib::Propagation::Proceed,
                 };
                 if moved {
@@ -315,12 +415,70 @@ impl FolderTree {
             return false;
         };
         if row.is_expanded() {
-            self.focus_row(position + 1);
+            // Only to a subfolder: the next row of a folder without any
+            // is the folder after it.
+            let first_child = self
+                .row(position + 1)
+                .filter(|next| next.depth() == row.depth() + 1);
+            if first_child.is_some() {
+                self.focus_row(position + 1);
+            }
         } else {
             row.set_expanded(true);
             model::load_children(&row);
         }
         true
+    }
+
+    /// Opens the selected folder's subfolders, or closes them.
+    fn open_selected(&self, open: bool) {
+        let Some((_, row)) = self.selected_row() else {
+            return;
+        };
+        row.set_expanded(open);
+        if open {
+            model::load_children(&row);
+        }
+    }
+
+    /// Opens every folder below the selected one, as far as
+    /// [`OPEN_ALL_LIMIT`] folders and [`OPEN_ALL_DEPTH`] levels, so a
+    /// huge tree or a link that leads back up cannot run away.
+    fn open_all_below_selected(&self) {
+        let Some((_, top)) = self.selected_row() else {
+            return;
+        };
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = tree)]
+            self,
+            async move { tree.open_all_below(top).await }
+        ));
+    }
+
+    /// Opens `top` and every folder below it, reading each as it goes.
+    async fn open_all_below(&self, top: gtk::TreeListRow) {
+        let base = top.depth();
+        let mut waiting = vec![top];
+        let mut opened = 0;
+        while let Some(row) = waiting.pop() {
+            if opened >= OPEN_ALL_LIMIT {
+                break;
+            }
+            row.set_expanded(true);
+            if let Some(listing) = model::load_children(&row) {
+                model::loaded(&listing).await;
+            }
+            opened += 1;
+            if row.depth().saturating_sub(base) >= OPEN_ALL_DEPTH {
+                continue;
+            }
+            let count = row.children().map_or(0, |children| children.n_items());
+            for index in (0..count).rev() {
+                if let Some(child) = row.child_row(index) {
+                    waiting.push(child);
+                }
+            }
+        }
     }
 
     /// Left on the selected row; false where there is none.
@@ -372,6 +530,14 @@ impl FolderTree {
     pub(super) fn uri_at(&self, position: u32) -> Option<String> {
         let row = self.row(position)?;
         Some(model::row_file(&row)?.uri().to_string())
+    }
+
+    /// Opens the subfolders of the folder at `position`, or closes them
+    /// while they are open.
+    fn toggle_row(&self, position: u32) {
+        if let Some(row) = self.row(position) {
+            row.set_expanded(!row.is_expanded());
+        }
     }
 
     /// Opens the folder at `position`: in this tab, unless `modifiers`

@@ -16,9 +16,10 @@
 //!
 //! [`ArtImage`]: crate::icons::ArtImage
 
-use ox_core::entry::Entry;
+use ox_core::entry::{Entry, EntryKind};
 use ox_core::places::{KnownFolder, NetworkKind, NetworkLocation};
 
+use super::file_icons;
 use super::file_type::{is_zip, FileType};
 use super::tint::Tint;
 use super::Icon;
@@ -34,8 +35,23 @@ pub(crate) enum Art {
     TintedGlyph(Icon, Tint),
     /// The yellow folder.
     Folder,
+    /// A standard folder listed as an item (in a folder's list or as a
+    /// Quick access tile on Home): the yellow folder, which a Windows icon
+    /// file can draw as the folder's own tile (LOOK-030).
+    StandardFolder(KnownFolder),
+    /// A drive whose medium can be taken out: the drive glyph, which a
+    /// Windows icon file can draw as a removable or optical drive
+    /// (LOOK-030).
+    RemovableDrive(Medium),
+    /// The drive the system runs from, Local Disk: the drive glyph, which a
+    /// Windows icon file draws as the plain fixed drive (LOOK-030), never
+    /// with Windows' logo.
+    SystemDrive,
     /// A ZIP archive: the folder with the zip badge in its corner.
     ZipFolder,
+    /// The document with the zip badge in its corner, which File icons
+    /// offers so an archive need not look like a folder (LOOK-029).
+    ZipDocument,
     /// A file, in the colour icon of its type.
     File(FileType),
     /// A network location on the green network bar.
@@ -59,11 +75,23 @@ pub(crate) enum NetworkPlace {
     Share,
     /// A share mapped as a drive: the drive glyph.
     MappedDrive,
-    /// An SMB server listing its shares: the server glyph.
+    /// An SMB server listing its shares, or a service inside a computer:
+    /// the server glyph.
     Server,
+    /// A computer Network lists: the monitor, as Windows draws one.
+    Computer,
     /// A standard folder relocated onto a network mount: its own glyph, in
     /// its colour (`networkIcon(19, glyph)` in app.js).
     KnownFolder(KnownFolder),
+}
+
+/// What a removable drive holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Medium {
+    /// A USB stick, an SD card or an external disk.
+    Disk,
+    /// A CD, DVD or Blu-ray disc.
+    Optical,
 }
 
 /// Whether a network location is connected now.
@@ -103,16 +131,46 @@ impl Art {
         connection: Connection::Connected,
     });
 
-    /// The art of a listed item: a share in a server listing on the bar, a
+    /// A server, or a computer Network lists: the server on the bar.
+    pub(crate) const SERVER: Art = Art::Network(NetworkArt {
+        place: NetworkPlace::Server,
+        connection: Connection::Connected,
+    });
+
+    /// A computer Network lists: the monitor on the bar.
+    pub(crate) const COMPUTER: Art = Art::Network(NetworkArt {
+        place: NetworkPlace::Computer,
+        connection: Connection::Connected,
+    });
+
+    /// The art of a listed item: a computer (a shortcut to a server, as
+    /// Network lists one) or a share in a server listing on the bar, a
     /// folder, a ZIP archive as a folder with the zip badge, else the
     /// colour icon of the file's type. A folder whose name ends in `.zip`
-    /// stays a plain folder.
+    /// stays a plain folder. An icon chosen in File icons takes the place
+    /// of the folder, the ZIP or the type's icon (LOOK-029).
     pub(crate) fn for_entry(entry: &Entry) -> Self {
+        file_icons::art_for(&entry.name, Self::usual_for_entry(entry))
+    }
+
+    /// The art of a listed item as [`Art::for_entry`] draws it when no
+    /// icon is chosen in File icons.
+    pub(crate) fn usual_for_entry(entry: &Entry) -> Self {
+        if entry.is_network_computer() {
+            return Art::COMPUTER;
+        }
         if entry.is_dir && entry.is_virtual {
-            return Art::SHARE;
+            return if entry.kind == EntryKind::Shortcut {
+                Art::SERVER
+            } else {
+                Art::SHARE
+            };
         }
         if entry.is_dir {
-            return Art::Folder;
+            // A standard folder keeps the yellow folder; a Windows icon
+            // file can draw it as the folder's own tile (LOOK-030).
+            return super::user_icons::standard_folder_at(&entry.uri)
+                .map_or(Art::Folder, Art::StandardFolder);
         }
         let content_type = entry.content_type.as_deref();
         if is_zip(&entry.name, content_type) {
@@ -123,12 +181,14 @@ impl Art {
 
     /// The art of a file known only by its name, such as a member of a ZIP
     /// archive: a ZIP as the folder with the zip badge, else the colour
-    /// icon of the file's type.
+    /// icon of the file's type, or the icon chosen for it in File icons.
     pub(crate) fn for_file_name(name: &str) -> Self {
-        if is_zip(name, None) {
-            return Art::ZipFolder;
-        }
-        Art::File(FileType::of(name, None))
+        let usual = if is_zip(name, None) {
+            Art::ZipFolder
+        } else {
+            Art::File(FileType::of(name, None))
+        };
+        file_icons::art_for(name, usual)
     }
 
     /// The art of a network location called `label`: a server, or a share
@@ -250,7 +310,10 @@ mod tests {
     fn names_without_a_known_type_share_the_document() {
         assert_eq!(Art::for_entry(&file("ls")), Art::for_entry(&file("cargo")));
         assert_eq!(Art::for_entry(&file("ls")), Art::File(FileType::Document));
-        assert_eq!(Art::for_entry(&file("Report.PDF")), Art::File(FileType::Document));
+        // A PDF is a kind of its own for Windows icon files, drawn as the
+        // document (LOOK-030).
+        assert_eq!(Art::for_entry(&file("Report.PDF")), Art::File(FileType::Pdf));
+        assert_eq!(FileType::Pdf.icon(20), FileType::Document.icon(20));
         assert_eq!(Art::for_entry(&file("Notes.txt")), Art::File(FileType::Text));
     }
 
@@ -260,6 +323,18 @@ mod tests {
         let mut share = folder("media");
         share.is_virtual = true;
         assert_eq!(Art::for_entry(&share), Art::SHARE);
+        let computer = Entry::network_computer("smb://studio-nas/".into(), "studio-nas".into());
+        assert_eq!(
+            Art::for_entry(&computer),
+            Art::COMPUTER,
+            "a computer Network lists"
+        );
+        let service = Entry::network_service("sftp://studio-nas:2222/".into(), "Studio (SFTP)".into());
+        assert_eq!(
+            Art::for_entry(&service),
+            Art::SERVER,
+            "a service inside a computer"
+        );
     }
 
     /// A network location and the picture it shows on the bar.

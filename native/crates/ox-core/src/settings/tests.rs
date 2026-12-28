@@ -191,10 +191,11 @@ fn two_windows_preserve_each_others_preferences() {
     let mut first = Settings::open(root.path());
     let mut second = Settings::open(root.path());
     save_preferences(&mut first, &json!({"theme": "dark"}));
-    save_preferences(&mut second, &json!({"details": false}));
+    // The Python test saves `false`, the default here, so this saves `true`.
+    save_preferences(&mut second, &json!({"details": true}));
     let merged = first.snapshot().preferences;
     assert_eq!(merged.theme, Theme::Dark);
-    assert!(!merged.show_details_pane);
+    assert!(merged.show_details_pane);
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::SettingsWindowsTests::test_two_windows_pins_not_lost`
@@ -283,4 +284,43 @@ fn a_change_holds_the_settings_lock_until_it_is_written() {
         .unwrap();
     let other = fs::File::open(&lock_path).unwrap();
     other.try_lock().expect("the lock is released after the change");
+}
+
+/// parity: SAFE-022
+#[test]
+fn forgetting_recent_files_reloads_before_deciding_there_is_nothing_to_clear() {
+    for cutoff in [None, Some(100)] {
+        let root = temporary_folder();
+        let mut stale = Settings::open(root.path());
+        let mut other = Settings::open(root.path());
+        for opened in [50, 150] {
+            other
+                .remember_open(RecentEntry {
+                    uri: format!("file:///srv/document-{opened}.txt"),
+                    name: format!("document-{opened}.txt"),
+                    type_label: "Text".into(),
+                    is_dir: false,
+                    size: 1,
+                    modified: 1,
+                    opened: Some(opened),
+                })
+                .unwrap();
+        }
+        save_preferences(&mut other, &json!({"theme": "dark"}));
+
+        stale.forget_recent(cutoff).unwrap();
+
+        let reread = Settings::open(root.path());
+        assert_eq!(reread.data().recent.len(), usize::from(cutoff.is_some()));
+        assert!(reread.data().recent.iter().all(|entry| entry.is_kept_by(cutoff)));
+        assert_eq!(stale.data(), reread.data());
+        assert_eq!(reread.data().preferences.theme, Theme::Dark);
+        let inode = fs::metadata(stale.path()).unwrap().ino();
+        stale.forget_recent(cutoff).unwrap();
+        assert_eq!(
+            fs::metadata(stale.path()).unwrap().ino(),
+            inode,
+            "a no-op does not replace the file"
+        );
+    }
 }

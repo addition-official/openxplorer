@@ -19,27 +19,37 @@
 //! | `browser` | The "Compressed folder" dialog: [`ArchiveBrowserView`] |
 //! | `extract_dialog` | The "Extract compressed folder" dialog |
 //! | `extraction` | Running an extraction and the texts that report it |
+//! | `picture` | The pictures inside an archive, for thumbnails and previews |
 //! | `compress` | The name of a new ZIP and the texts that report compressing |
 
 mod browser;
 mod compress;
 mod extract_dialog;
 mod extraction;
+mod picture;
 
-use ox_core::archive::{ArchiveEntry, ArchiveEntryKind};
+use std::sync::Arc;
+
+use ox_core::archive::{
+    default_preview_root, ArchiveBrowser, ArchiveEntry, ArchiveEntryKind, GioArchiveOpener,
+};
 
 use crate::icons::Art;
 
 #[cfg(test)]
+pub(crate) use browser::compressed_folder_title;
+#[cfg(test)]
 pub(crate) use browser::ArchiveBrowserView;
-pub(crate) use browser::{archive_dialog, ArchiveDialogActions};
+pub(crate) use browser::{archive_dialog, listing_notice, ArchiveDialogActions};
 pub(crate) use compress::{
-    compressed_file_name, compression_failure_text, compression_success_text, COMPRESSION_STOPPED,
+    compressed_file_name, compression_failure_text, left_out_text, COMPRESSION_STOPPED, ITEMS_LEFT_OUT,
+    SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
 };
 pub(crate) use extract_dialog::{extract_dialog, ExtractDialogSetup, ExtractionChoice};
 pub(crate) use extraction::{
     extraction_failure_text, extraction_success_text, unique_folder_names, EXTRACTION_STOPPED,
 };
+pub(crate) use picture::decode_archive_picture;
 
 /// A ZIP archive the user acted on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +58,12 @@ pub(crate) struct ArchiveTarget {
     pub uri: String,
     /// The archive's file name.
     pub name: String,
+}
+
+/// The archive browser the app reads archives with: through GIO, with
+/// opened members copied into the private preview root.
+pub(crate) fn archive_browser() -> ArchiveBrowser {
+    ArchiveBrowser::new(Arc::new(GioArchiveOpener), default_preview_root())
 }
 
 /// The picture of an archive row: a folder, or the file's type

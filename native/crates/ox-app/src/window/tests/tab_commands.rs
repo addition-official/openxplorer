@@ -7,7 +7,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use super::file_ops_support::{press_shortcut, press_shortcut_where_focused};
+use super::file_ops_support::press_shortcut;
 use super::support::{click_gesture, middle_of};
 use crate::application::AppAction;
 use crate::test_support::harness::{application, wait_until, Fixture, TestWindow};
@@ -61,9 +61,9 @@ fn tab_numbers_and_ctrl_page_keys_show_tabs() {
 }
 
 /// A double-click on a tab behind opens a copy of it in front. The first
-/// click shows the tab, which builds the tabs anew, so the strip counts the
-/// clicks; it claims the second press, which keeps the title bar from
-/// maximizing the window.
+/// press shows the tab and keeps its widget, so the press could go on into
+/// a drag; the strip counts the clicks and claims the second press, which
+/// keeps the title bar from maximizing the window.
 ///
 /// parity: TAB-014
 #[gtk::test]
@@ -78,24 +78,35 @@ fn double_clicking_a_tab_opens_a_copy_in_front() {
     let first = first_tab();
     let point = middle_of(&first, strip);
 
+    // A press reaches the tab, then the strip around it.
+    click_gesture(&first, gtk::gdk::BUTTON_PRIMARY)
+        .emit_by_name::<()>("pressed", &[&1_i32, &point.0, &point.1]);
     let strip_click = click_gesture(strip, gtk::gdk::BUTTON_PRIMARY);
     strip_click.emit_by_name::<()>("pressed", &[&1_i32, &point.0, &point.1]);
-    click_gesture(&first, gtk::gdk::BUTTON_PRIMARY)
-        .emit_by_name::<()>("released", &[&1_i32, &point.0, &point.1]);
-    wait_until("the tabs built anew to be laid out", || {
-        let tab = first_tab();
-        tab != first && tab.width() > 0
-    });
-    // GTK counts the press on the tabs built anew as a first press.
+    let shown_on_press = test.active_tab() == tab_ids(&test).first().copied();
+    let kept = first_tab() == first;
     strip_click.emit_by_name::<()>("pressed", &[&1_i32, &point.0, &point.1]);
 
+    assert!(shown_on_press, "the first press shows the tab");
+    assert!(kept, "showing it keeps the tab's widget");
     assert_eq!(test.window.tab_count(), 3);
     assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
     assert_eq!(
         test.active_tab(),
         tab_ids(&test).get(1).copied(),
-        "the copy is in front, next to its tab (TAB-017)"
+        "the copy is in front, right after its tab (TAB-013)"
     );
+
+    // Settings can leave a double-click on a tab doing nothing, as in
+    // Windows 11.
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        double_click_duplicates_tab: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    let point = middle_of(&first_tab(), strip);
+    click_gesture(strip, gtk::gdk::BUTTON_PRIMARY)
+        .emit_by_name::<()>("pressed", &[&2_i32, &point.0, &point.1]);
+    assert_eq!(test.window.tab_count(), 3, "no copy");
 }
 
 /// parity: TAB-015
@@ -109,6 +120,31 @@ fn close_other_tabs_keeps_only_the_chosen_tab() {
 
     assert_eq!(tab_ids(&test), [middle]);
     assert_eq!(test.window.current_uri(), Some(fixture.uri_of("Documents")));
+}
+
+/// Close tabs to the right closes every tab after the chosen one and
+/// keeps the ones before it, as Windows 11 File Explorer's tab menu does;
+/// on the last tab there is nothing to its right and nothing closes.
+///
+/// parity: TAB-059
+#[gtk::test]
+fn close_tabs_to_the_right_keeps_the_chosen_tab_and_those_before_it() {
+    let fixture = Fixture::standard();
+    let test = three_tabs(&fixture);
+    let [first, middle, last] = tab_ids(&test)[..] else {
+        panic!("three tabs are open");
+    };
+
+    activate_with(&test, "close-tabs-to-the-right", &last.to_variant());
+    assert_eq!(
+        tab_ids(&test),
+        [first, middle, last],
+        "nothing is right of the last tab"
+    );
+    activate_with(&test, "close-tabs-to-the-right", &first.to_variant());
+
+    assert_eq!(tab_ids(&test), [first]);
+    assert_eq!(test.window.current_uri(), Some(fixture.uri()));
 }
 
 /// Ctrl+Shift+T puts the last closed tab back where it was, with its
@@ -166,7 +202,7 @@ fn a_closed_tab_reopens_where_it_was_with_its_history() {
 
 /// The "Reopen" items of the windows menu, with their shortcuts.
 fn reopen_items(test: &TestWindow) -> Vec<(String, Option<String>)> {
-    let entries = open_windows_menu(&test.window.imp().open_windows_button);
+    let entries = open_windows_menu(&test.window);
     entries
         .into_iter()
         .filter_map(|entry| match entry {
@@ -178,11 +214,11 @@ fn reopen_items(test: &TestWindow) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The tab keys go through the window's capture-phase shortcuts: Ctrl+T
-/// from the list opens a tab but is left to the search box when it has
-/// focus; Alt+1, Ctrl+W and Ctrl+Shift+T work from the list.
+/// The tab keys go through the window's capture-phase shortcuts: Ctrl+T,
+/// Alt+1, Ctrl+W and Ctrl+Shift+T work from the list. What Ctrl+T and
+/// Ctrl+N do from the search box is checked in `text_field_tab_keys`.
 ///
-/// parity: TAB-001, TAB-005, TAB-006, TAB-016
+/// parity: TAB-001, TAB-005, TAB-006, TAB-016, CMD-017
 #[gtk::test]
 fn the_tab_keys_reach_the_window_through_its_shortcuts() {
     let fixture = Fixture::standard();
@@ -192,9 +228,6 @@ fn the_tab_keys_reach_the_window_through_its_shortcuts() {
 
     press_shortcut(&test, gtk::gdk::Key::t, control);
     let after_ctrl_t = test.window.tab_count();
-    test.window.search_box().entry().grab_focus();
-    let search_took_key = !press_shortcut_where_focused(&test, gtk::gdk::Key::t, control);
-    let from_search = test.window.tab_count();
     press_shortcut(&test, gtk::gdk::Key::_1, gtk::gdk::ModifierType::ALT_MASK);
     let first = test.active_tab();
     press_shortcut(&test, gtk::gdk::Key::w, control);
@@ -206,8 +239,7 @@ fn the_tab_keys_reach_the_window_through_its_shortcuts() {
     );
     test.wait_for_listing("the reopened tab");
 
-    assert_eq!((after_ctrl_t, from_search), (2, 2));
-    assert!(search_took_key, "the window leaves Ctrl+T to the text field");
+    assert_eq!(after_ctrl_t, 2);
     assert_eq!(first, Some(first_tab), "Alt+1 shows the first tab");
     assert_eq!(after_ctrl_w, 1);
     assert_eq!(test.window.tab_count(), 2, "Ctrl+Shift+T reopened it");

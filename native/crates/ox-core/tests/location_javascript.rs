@@ -96,6 +96,8 @@ impl Environment {
             devices,
             snapshot_roots: self.snapshot_roots.clone(),
             network_mounts,
+            computer_names: Vec::new(),
+            settings_pages: Vec::new(),
         }
     }
 }
@@ -209,11 +211,25 @@ fn is_root_uri(uri: &str) -> bool {
     authority.is_some_and(|authority| !authority.contains('/'))
 }
 
+/// Whether the last name of `uri`, an item's own URI, is not UTF-8. One
+/// deliberate difference: the native app opens such a folder and shows its
+/// name as the file list does, with the replacement character for what
+/// cannot be read, where app.js showed the whole URI.
+fn has_unreadable_name(uri: &str) -> bool {
+    location::normalise(uri).is_err() && location::normalise_item(uri).is_ok()
+}
+
 #[test]
 fn base_names_match_app_js() {
     assert_every_uri(
         "baseName",
-        |case| case.base_name.clone(),
+        |case| {
+            if has_unreadable_name(&case.uri) {
+                "\u{fffd}".to_owned()
+            } else {
+                case.base_name.clone()
+            }
+        },
         LocationContext::base_name,
     );
 }
@@ -238,9 +254,20 @@ fn display_paths_match_app_js() {
 /// parity: TAB-010
 #[test]
 fn tab_titles_match_app_js() {
+    // One deliberate difference: a computer's list of shares (an SMB
+    // server) is titled `\\\\PC`, as Windows 11 titles it, where app.js
+    // wrote the bare server name.
     assert_every_uri(
         "titleFor",
-        |case| case.title_for.clone(),
+        |case| {
+            if location::is_smb_server(&case.uri) {
+                format!("\\\\{}", case.title_for)
+            } else if has_unreadable_name(&case.uri) {
+                "\u{fffd}".to_owned()
+            } else {
+                case.title_for.clone()
+            }
+        },
         LocationContext::title_for,
     );
 }
@@ -276,9 +303,28 @@ fn snapshot_locations_match_app_js() {
 /// parity: NAV-017
 #[test]
 fn breadcrumbs_match_app_js() {
+    // One deliberate difference: an SMB location starts with a Network
+    // crumb, as Windows 11's "Network > PC > share" does; an address that
+    // cannot be read stays one crumb of itself.
     assert_every_uri(
         "breadcrumbSegments",
-        UriCase::breadcrumbs,
+        |case| {
+            if has_unreadable_name(&case.uri) {
+                return vec![
+                    Crumb::new("/", "file:///"),
+                    Crumb::new("tmp", "file:///tmp"),
+                    Crumb::new("\u{fffd}", &case.uri),
+                ];
+            }
+            let mut crumbs = case.breadcrumbs();
+            if location::location_kind(&case.uri) == location::LocationKind::Smb
+                && location::ArchiveLocation::from_uri(&case.uri).is_none()
+                && crumbs.first().is_some_and(|crumb| crumb.label != case.uri)
+            {
+                crumbs.insert(0, Crumb::new("Network", location::NETWORK_URI));
+            }
+            crumbs
+        },
         LocationContext::breadcrumbs,
     );
 }
@@ -317,7 +363,14 @@ fn same_location_ignores_one_trailing_slash_like_app_js() {
 fn sizes_match_app_js() {
     let mut mismatches = Mismatches::new("prettyBytes");
     for case in &fixture().sizes {
-        mismatches.expect_equal(case.bytes, &case.text, &pretty_bytes(case.bytes));
+        // The web interface wrote "1 bytes"; the native app picks the
+        // singular through ngettext, as Windows writes "1 byte".
+        let expected = if case.bytes == 1 {
+            "1 byte".to_owned()
+        } else {
+            case.text.clone()
+        };
+        mismatches.expect_equal(case.bytes, &expected, &pretty_bytes(case.bytes));
     }
     mismatches.assert_none();
 }

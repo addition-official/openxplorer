@@ -7,8 +7,9 @@
 //! "in new tab" and "in new window" forms (SRCH-016). "Cache this
 //! folder for search" is a check item: checked while the folder is an
 //! indexed folder, and unchecking it stops caching it, as "Stop caching
-//! this folder" did. The More menu, the folder's menu and the search
-//! strip's "Cache this folder" act on the folder shown; the menus of a
+//! this folder" did. Settings > Search, the folder's menu and the search
+//! strip's "Cache this folder" act on the folder shown (Settings on the
+//! one shown before it opened; "…" held it until CMD-007 moved it); the menus of a
 //! Quick access pin and of a folder item on theirs ([`cache_item`]). None
 //! is offered for pages, phones, cameras or a server's share list, which
 //! cannot be indexed.
@@ -28,7 +29,7 @@ use super::result_location::LocationTarget;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
-/// The actions that open a search result's folder.
+/// The actions that open the folder of a search result or a Recent row.
 const LOCATION_ACTIONS: [WindowAction; 3] = [
     WindowAction::OpenFileLocation,
     WindowAction::OpenFileLocationInTab,
@@ -103,11 +104,19 @@ impl BrowserWindow {
     }
 
     /// Offers "Open file location" and its new tab and new window forms
-    /// for one selected search result.
+    /// for one selected search result or Recent row; a file dialog offers
+    /// only the first, which opens the folder in its one tab (INT-032).
     pub(super) fn update_open_location_action(&self, selected: u32) {
-        let offers = self.is_searching() && selected == 1;
+        let offers = selected == 1
+            && self
+                .folder_pane()
+                .model()
+                .selected_items()
+                .first()
+                .is_some_and(|item| self.located_file(item.entry()).is_some());
         for action in LOCATION_ACTIONS {
-            self.set_action_enabled(action, offers);
+            let elsewhere = action != WindowAction::OpenFileLocation;
+            self.set_action_enabled(action, offers && !(elsewhere && self.is_picking()));
         }
     }
 
@@ -128,12 +137,15 @@ impl BrowserWindow {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            let message = match (outcome, caching) {
-                (Ok(()), Caching::Enabled) => ox_core::i18n::gettext_static(CACHING_STARTED).to_owned(),
-                (Ok(()), Caching::Disabled) => ox_core::i18n::gettext_static(CACHING_STOPPED).to_owned(),
-                (Err(error), _) => error.to_string(),
-            };
-            window.show_message(&message);
+            match (outcome, caching) {
+                (Ok(()), Caching::Enabled) => {
+                    window.show_info(ox_core::i18n::gettext_static(CACHING_STARTED));
+                }
+                (Ok(()), Caching::Disabled) => {
+                    window.show_info(ox_core::i18n::gettext_static(CACHING_STOPPED));
+                }
+                (Err(error), _) => window.show_message(&error.to_string()),
+            }
         });
     }
 }

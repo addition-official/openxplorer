@@ -12,8 +12,11 @@
 
 use gtk::gio;
 use gtk::prelude::*;
-use ox_core::search::{walks_subfolders, IndexRoot, SearchFacets, SearchIn};
+use ox_core::search::{
+    is_local_search_folder, walks_subfolders, IndexRoot, SearchFacets, SearchIn, TypedQuery,
+};
 
+use super::removed::RemovedItems;
 use super::report::{SearchProgress, SearchReport};
 use super::source::{SearchScope, SearchSource};
 
@@ -24,8 +27,11 @@ pub(crate) struct SearchRun {
     generation: u64,
     /// The folder searched.
     pub folder: String,
-    /// The words searched for, without surrounding blanks.
+    /// The words searched for, without surrounding blanks or the options
+    /// typed with them.
     pub text: String,
+    /// The options typed into the box (SRCH-044).
+    pub typed: SearchFacets,
     /// The folder's scope, or every cached folder.
     pub scope: SearchScope,
     /// Where it looks.
@@ -35,8 +41,27 @@ pub(crate) struct SearchRun {
     pub coverage: SearchSource,
     /// Whether the text of files is searched too (SRCH-036).
     pub search_in: SearchIn,
+    /// Whether a walk of the folder enters its subfolders; not for
+    /// Search options > Current folder (SRCH-046).
+    pub subfolders: bool,
+    /// Whether the run only brings the shown rows up to date after the
+    /// cache or the listing changed, so it keeps them, their selection and
+    /// the strip as they are rather than starting over.
+    pub refreshes: bool,
     /// Cancelled when a newer edit replaces the run.
     pub cancellable: gio::Cancellable,
+}
+
+/// What a change in the cache or the listing asks of the shown search.
+#[derive(Debug)]
+pub(crate) enum Rerun {
+    /// Nothing: the search does not read the cache, as a walk of the
+    /// folder does not.
+    Keep,
+    /// Ask the cache again quietly and update the shown rows in place.
+    Refresh(SearchRun),
+    /// The search would now look elsewhere; run it again from the start.
+    Restart,
 }
 
 /// A window's search.
@@ -44,8 +69,13 @@ pub(crate) struct SearchRun {
 pub(crate) struct FolderSearch {
     /// The search box's text.
     query: String,
+    /// `query` read as words and typed options (SRCH-044).
+    typed: TypedQuery,
     /// The scope the strip shows.
     scope: SearchScope,
+    /// Only the folder itself is searched, not its subfolders (Search
+    /// options > Current folder, SRCH-046).
+    current_folder_only: bool,
     /// Whether names or names and contents are searched (SRCH-036); kept
     /// when the search ends, as Dolphin remembers it.
     search_in: SearchIn,
@@ -59,6 +89,9 @@ pub(crate) struct FolderSearch {
     report: Option<SearchReport>,
     /// The rows of the last cached search, shown in place of the listing.
     results: Option<gio::ListStore>,
+    /// The items the window deleted while searching here, which the
+    /// cache may still hold for a moment.
+    removed: RemovedItems,
 }
 
 impl FolderSearch {
@@ -70,11 +103,27 @@ impl FolderSearch {
         self.cancel();
         self.results = None;
         text.clone_into(&mut self.query);
+        self.typed = TypedQuery::parse(text);
         if !self.is_active() {
             // Clearing the box ends the search: its kind and date go.
             self.facets = SearchFacets::default();
         }
         self.report = self.is_active().then(|| self.searching_report(roots, folder));
+    }
+
+    /// Reads the search box's text again, after what it means changed:
+    /// Settings' "Colour tags" makes `tag:red` a colour tag or a word, and
+    /// takes the Tag option off while colour tags are off.
+    pub(crate) fn read_query_again(&mut self) {
+        let typed = TypedQuery::parse(&self.query);
+        if typed != self.typed {
+            // Another search now: the rows found for the old one go.
+            self.results = None;
+            self.typed = typed;
+        }
+        if !ox_core::tags::enabled() {
+            self.facets.tag = None;
+        }
     }
 
     /// The report of a search of `folder` that has not answered yet.
@@ -92,25 +141,55 @@ impl FolderSearch {
         self.cancel();
         self.results = None;
         self.query.clear();
+        self.typed = TypedQuery::default();
         self.scope = SearchScope::default();
+        self.current_folder_only = false;
         self.facets = SearchFacets::default();
         self.report = None;
+        self.removed.clear();
     }
 
-    /// Where a search of `folder` looks: a search of contents walks the
-    /// folder, because the cache holds names only, and a folder on the
-    /// network is only filtered.
+    /// The File contents choice stays set when visiting a share, but only
+    /// local searches read the files, including after a listing refresh.
+    pub(crate) fn search_in_folder(&self, folder: &str) -> SearchIn {
+        if self.search_in == SearchIn::NamesAndContents && is_local_search_folder(folder) {
+            SearchIn::NamesAndContents
+        } else {
+            SearchIn::Names
+        }
+    }
+
+    /// A search of contents walks the folder because the cache holds
+    /// names only. Local and SMB trees with only some subfolders cached
+    /// are walked whole.
     fn source(&self, roots: &[IndexRoot], folder: &str) -> SearchSource {
-        let reads_contents = self.search_in == SearchIn::NamesAndContents;
-        let source = if reads_contents && self.scope == SearchScope::ThisFolder {
+        let reads_contents = self.search_in_folder(folder) == SearchIn::NamesAndContents;
+        // The cache finds names by their words: options typed alone, as
+        // `kind:folder`, are looked for by walking the folder.
+        let options_only = self.typed.words.is_empty();
+        let walks = reads_contents || options_only;
+        let source = if walks && self.scope == SearchScope::ThisFolder {
             SearchSource::CurrentFolder
         } else {
             SearchSource::choose(roots, folder, self.scope)
         };
-        if source == SearchSource::CurrentFolder && !walks_subfolders(folder) {
-            SearchSource::CurrentFolderOnly
-        } else {
-            source
+        if self.current_folder_only && self.scope == SearchScope::ThisFolder {
+            // Names are found in the listing; the files' text only by
+            // reading them, which a walk of the folder alone does.
+            return if reads_contents {
+                SearchSource::CurrentFolder
+            } else {
+                SearchSource::CurrentFolderOnly
+            };
+        }
+        match source {
+            SearchSource::CurrentFolder if !walks_subfolders(folder) => SearchSource::CurrentFolderOnly,
+            // A cached child does not cover its siblings. Walk the tree
+            // so those siblings are searched too (SRCH-007, HOME-035).
+            SearchSource::CurrentFolderAndCachedSubfolders if walks_subfolders(folder) => {
+                SearchSource::CurrentFolder
+            }
+            source => source,
         }
     }
 
@@ -125,9 +204,35 @@ impl FolderSearch {
         progress == Some(&SearchProgress::Searching)
     }
 
+    /// Whether the shown search asked the cache, so asking it again is
+    /// quick.
+    pub(crate) fn uses_cache(&self) -> bool {
+        self.report
+            .as_ref()
+            .is_some_and(|report| report.source.uses_cache())
+    }
+
+    /// Whether the shown rows are those of a finished walk of the folder.
+    pub(crate) fn is_walk_shown(&self) -> bool {
+        self.report.as_ref().is_some_and(|report| {
+            report.source == SearchSource::CurrentFolder
+                && matches!(report.progress, SearchProgress::Shown { .. })
+        })
+    }
+
     /// The search box's text.
     pub(crate) fn query(&self) -> &str {
         &self.query
+    }
+
+    /// The words searched for, without the options typed with them.
+    pub(crate) fn words(&self) -> &str {
+        &self.typed.words
+    }
+
+    /// The options typed into the box (SRCH-044).
+    pub(crate) fn typed_facets(&self) -> SearchFacets {
+        self.typed.facets
     }
 
     /// The scope the strip shows.
@@ -138,6 +243,17 @@ impl FolderSearch {
     /// Chooses the scope; the caller runs the search again.
     pub(crate) fn set_scope(&mut self, scope: SearchScope) {
         self.scope = scope;
+    }
+
+    /// Whether only the folder itself is searched, not its subfolders.
+    pub(crate) fn is_current_folder_only(&self) -> bool {
+        self.current_folder_only
+    }
+
+    /// Searches the folder alone, or with its subfolders; the caller runs
+    /// the search again.
+    pub(crate) fn set_current_folder_only(&mut self, only: bool) {
+        self.current_folder_only = only;
     }
 
     /// Whether names or names and contents are searched.
@@ -185,18 +301,54 @@ impl FolderSearch {
             return None;
         }
         self.report = Some(report);
+        Some(self.start_run(folder, source, coverage, false))
+    }
+
+    /// Follows a change in the cache, or in the listing a cached search
+    /// merges in, with the indexed folders now `roots`. A search that still
+    /// looks where it did is not started over: a walk of the folder does
+    /// not read the cache, so it goes on, and a cached search asks the
+    /// cache again without saying "Searching…" or replacing its rows.
+    /// Starting over every few seconds while a folder is indexed reset the
+    /// rows under the pointer and dropped the selection.
+    pub(crate) fn rerun(&mut self, folder: &str, roots: &[IndexRoot]) -> Rerun {
+        let Some(shown) = self.report.as_ref() else {
+            return Rerun::Restart;
+        };
+        let next = self.searching_report(roots, folder);
+        if (shown.source, shown.coverage) != (next.source, next.coverage) {
+            return Rerun::Restart;
+        }
+        if !next.source.uses_cache() {
+            return Rerun::Keep;
+        }
+        self.cancel();
+        Rerun::Refresh(self.start_run(folder, next.source, next.coverage, true))
+    }
+
+    /// Makes the run that may show its results next.
+    fn start_run(
+        &mut self,
+        folder: &str,
+        source: SearchSource,
+        coverage: SearchSource,
+        refreshes: bool,
+    ) -> SearchRun {
         let cancellable = gio::Cancellable::new();
         self.running = Some(cancellable.clone());
-        Some(SearchRun {
+        SearchRun {
             generation: self.generation,
             folder: folder.to_owned(),
-            text: self.query.trim().to_owned(),
+            text: self.typed.words.clone(),
+            typed: self.typed.facets,
             scope: self.scope,
             source,
             coverage,
-            search_in: self.search_in,
+            search_in: self.search_in_folder(folder),
+            subfolders: !self.current_folder_only,
+            refreshes,
             cancellable,
-        })
+        }
     }
 
     /// Whether `run` is still the latest run, whose results may be shown.
@@ -223,6 +375,18 @@ impl FolderSearch {
         });
     }
 
+    /// Ends `run`, which found nothing past the folder's own matches: the
+    /// listing, filtered by the words, stays shown in place of results.
+    pub(crate) fn finish_on_listing(&mut self, run: &SearchRun) {
+        self.running = None;
+        self.results = None;
+        self.report = Some(SearchReport {
+            source: run.source,
+            coverage: run.coverage,
+            progress: SearchProgress::Shown { is_truncated: false },
+        });
+    }
+
     /// Reports that `run` failed with `message`, showing no rows.
     pub(crate) fn fail(&mut self, run: &SearchRun, message: String) {
         self.running = None;
@@ -243,6 +407,26 @@ impl FolderSearch {
     /// shown, filtered.
     pub(crate) fn results(&self) -> Option<&gio::ListStore> {
         self.results.as_ref()
+    }
+
+    /// The items at `uris` were deleted or moved to the Recycle Bin while
+    /// something is searched: they are remembered, so the cache's later
+    /// answers leave them out while they are gone. Returns the rows to
+    /// take them out of now, as Windows 11 does (#572), with these items
+    /// alone: one removed before may be back, as after Undo.
+    pub(crate) fn remove_items(&mut self, uris: &[String]) -> Option<(gio::ListStore, RemovedItems)> {
+        if !self.is_active() || uris.is_empty() {
+            return None;
+        }
+        self.removed.add(uris);
+        let mut now = RemovedItems::default();
+        now.add(uris);
+        Some((self.results.clone()?, now))
+    }
+
+    /// The items the window removed while searching here.
+    pub(crate) fn removed(&self) -> &RemovedItems {
+        &self.removed
     }
 
     /// Cancels the running search and starts a new generation, so its
@@ -312,21 +496,140 @@ mod tests {
         assert_eq!(report.caption(), "Current folder + subfolders");
     }
 
-    /// A share nobody indexed is filtered only, not walked over the
-    /// network.
+    /// All subfolders searches names from a share root or a folder
+    /// inside it, even if only one branch has been indexed.
     ///
-    /// parity: SRCH-003, SRCH-035
+    /// parity: SRCH-003, SRCH-007, SRCH-035, SRCH-046
     #[test]
-    fn a_share_nobody_indexed_is_only_filtered() {
-        let share = "smb://server/share/Work";
+    fn a_step_search_walks_an_uncached_share_and_its_subfolders() {
+        for folder in ["smb://server/Projects", "smb://server/Projects/Work"] {
+            let branch = enabled_root(&format!("{folder}/Plans"));
+            for roots in [&[][..], std::slice::from_ref(&branch)] {
+                let mut search = FolderSearch::default();
+                search.edit(".step", folder, roots);
+                let run = search.begin(folder, roots).expect("the share's tree is walked");
+                assert_eq!(run.source, SearchSource::CurrentFolder);
+                assert!(run.subfolders);
+                assert_eq!(run.text, ".step");
+                assert!(search.report().unwrap().offers_to_cache_folder());
+
+                search.set_current_folder_only(true);
+                assert!(search.begin(folder, roots).is_none());
+                assert!(run.cancellable.is_cancelled());
+                let report = search.report().expect("a search is reported");
+                assert_eq!(report.caption(), "Current folder only");
+                assert_eq!(report.empty_message(), "No items found in this folder.");
+            }
+        }
+    }
+
+    /// A server's list of shares is never walked.
+    #[test]
+    fn a_server_listing_is_only_filtered() {
+        let server = "smb://server/";
         let mut search = FolderSearch::default();
-        search.edit("report", share, &[]);
-
-        assert!(search.begin(share, &[]).is_none(), "nothing is walked");
-
+        search.edit("report", server, &[]);
+        assert!(search.begin(server, &[]).is_none());
         let report = search.report().expect("a search is reported");
         assert_eq!(report.caption(), "Current folder only");
-        assert!(report.offers_to_cache_folder());
+    }
+
+    /// A File contents choice remembered from a local folder never makes
+    /// a share read files or bypass an index that covers the whole folder.
+    ///
+    /// parity: SRCH-007, SRCH-035, SRCH-036
+    #[test]
+    fn a_share_searches_names_and_uses_a_covering_cache() {
+        let folder = "smb://server/Projects/Work";
+        let mut search = FolderSearch::default();
+        search.set_search_in(SearchIn::NamesAndContents);
+        search.edit(".step", folder, &[]);
+        let walk = search.begin(folder, &[]).expect("a live search");
+        assert_eq!(walk.source, SearchSource::CurrentFolder);
+        assert_eq!(walk.search_in, SearchIn::Names);
+
+        let cached = search
+            .begin(folder, &[enabled_root("smb://server/Projects")])
+            .expect("a cached search");
+        assert_eq!(cached.source, SearchSource::Cache);
+        assert_eq!(
+            search.search_in(),
+            SearchIn::NamesAndContents,
+            "kept for local folders"
+        );
+
+        search.set_scope(SearchScope::AllCachedFolders);
+        let all = search.begin(folder, &[]).expect("a cached search");
+        assert_eq!(all.source, SearchSource::Cache);
+    }
+
+    /// A change in the cache while a folder nobody indexed is walked, as
+    /// indexing another folder makes every few seconds, leaves the walk and
+    /// its rows alone.
+    ///
+    /// parity: SRCH-018, SRCH-035
+    #[test]
+    fn a_cache_change_leaves_a_walk_of_the_folder_alone() {
+        let mut search = searching("report");
+        let walk = search.begin(FOLDER, &[]).expect("the folder's tree is walked");
+        search.show_found(&walk, empty_results());
+
+        let elsewhere = enabled_root("file:///home/demo/Elsewhere");
+        let rerun = search.rerun(FOLDER, std::slice::from_ref(&elsewhere));
+
+        assert!(matches!(rerun, Rerun::Keep), "{rerun:?}");
+        assert!(!walk.cancellable.is_cancelled(), "the walk goes on");
+        assert!(search.is_current(&walk), "its rows may still be shown");
+        search.finish(&walk, empty_results(), false);
+        assert!(matches!(search.rerun(FOLDER, &[elsewhere]), Rerun::Keep));
+    }
+
+    /// A shown cached search asks the cache again without saying
+    /// "Searching…" or dropping the rows on screen.
+    ///
+    /// parity: SRCH-018
+    #[test]
+    fn a_cache_change_refreshes_a_cached_search_in_place() {
+        let roots = [enabled_root(FOLDER)];
+        let mut search = searching("report");
+        let first = search.begin(FOLDER, &roots).expect("a cached search");
+        let rows = empty_results();
+        search.finish(&first, rows.clone(), false);
+        let shown = search.report().cloned();
+
+        let Rerun::Refresh(refresh) = search.rerun(FOLDER, &roots) else {
+            panic!("a cached search asks the cache again");
+        };
+
+        assert!(refresh.refreshes);
+        assert!(search.is_current(&refresh));
+        assert_eq!(search.report(), shown.as_ref(), "the strip and status stay");
+        assert_eq!(search.results(), Some(&rows), "the shown rows stay");
+
+        let Rerun::Refresh(newer) = search.rerun(FOLDER, &roots) else {
+            panic!("a second change asks again");
+        };
+        assert!(refresh.cancellable.is_cancelled());
+        assert!(!search.is_current(&refresh), "only the newest answer is shown");
+        assert!(search.is_current(&newer));
+    }
+
+    /// A folder that became indexed is searched in the cache from the
+    /// start.
+    ///
+    /// parity: SRCH-018, SRCH-020
+    #[test]
+    fn a_folder_that_became_indexed_is_searched_again() {
+        let mut search = searching("report");
+        let walk = search.begin(FOLDER, &[]).expect("the folder's tree is walked");
+
+        let rerun = search.rerun(FOLDER, &[enabled_root(FOLDER)]);
+
+        assert!(matches!(rerun, Rerun::Restart), "{rerun:?}");
+        let run = search.begin(FOLDER, &[enabled_root(FOLDER)]).expect("a search");
+        assert!(walk.cancellable.is_cancelled());
+        assert!(run.source.uses_cache());
+        assert!(!run.refreshes);
     }
 
     /// parity: SRCH-007

@@ -14,6 +14,8 @@
 //! taken from the caller. Options of an unexpected type are ignored, as the
 //! portal's own backends do, so a newer caller still gets a dialog.
 
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
@@ -79,10 +81,14 @@ pub enum ChooserMode {
     },
     /// A folder for files with these names.
     SaveFiles {
-        /// The names, in the caller's order.
-        names: Vec<String>,
+        /// The filesystem-encoded names, in the caller's order.
+        names: Vec<OsString>,
     },
 }
+
+/// The pattern that names every file in Windows, which Chromium sends
+/// for "All Files" ([`FileFilter::matches`]).
+const EVERY_FILE: &str = "*.*";
 
 /// One pattern of a filter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,13 +113,28 @@ pub struct FileFilter {
 impl FileFilter {
     /// Whether a file called `name` with `content_type` passes. Folders are
     /// the caller's business: the window always lists them.
+    ///
+    /// The pattern `*.*` lets every file through, also one without a dot
+    /// in its name: it is how Chromium writes its "All Files" type, taken
+    /// from Windows, where `*.*` names every file. Read as a shell glob it
+    /// would hide scripts and other files named without an extension. It
+    /// does so beside other patterns of the same type as well; any other
+    /// pattern with a dot, such as `*.tar.*`, stays the glob it is.
     pub fn matches(&self, name: &str, content_type: Option<&str>) -> bool {
         self.patterns.iter().any(|pattern| match pattern {
-            FilterPattern::Glob(glob) => glob_matches(glob, name),
+            FilterPattern::Glob(glob) => glob == EVERY_FILE || glob_matches(glob, name),
             FilterPattern::MimeType(mime_type) => {
                 content_type.is_some_and(|content_type| gio::content_type_is_a(content_type, mime_type))
             }
         })
+    }
+
+    /// Whether the filter lets every file through: its patterns are all
+    /// `*` or `*.*`, as GTK's "All files" and Chromium's "All Files" are.
+    pub fn is_all_files(&self) -> bool {
+        self.patterns
+            .iter()
+            .all(|pattern| matches!(pattern, FilterPattern::Glob(glob) if glob == "*" || glob == EVERY_FILE))
     }
 
     /// The filter as the portal writes it, `(sa(us))`.
@@ -127,6 +148,53 @@ impl FileFilter {
             })
             .collect();
         (self.name.clone(), patterns).to_variant()
+    }
+}
+
+/// Which items a file dialog lists (INT-032). Folders always pass, so the
+/// user can still move between them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChooserListing {
+    /// Only folders are listed: a folder dialog, or saving several files.
+    pub folders_only: bool,
+    /// The type chosen in the dialog's list, if any.
+    pub filter: Option<FileFilter>,
+}
+
+impl ChooserListing {
+    /// Whether an item belongs in the listing or its search results.
+    pub fn passes(&self, entry: &crate::entry::Entry) -> bool {
+        entry.is_dir || self.passes_file(&entry.name, entry.content_type.as_deref())
+    }
+
+    /// A cached file has no content type. For MIME filters only, infer
+    /// it from the name without opening the file.
+    pub(crate) fn passes_file(&self, name: &str, content_type: Option<&str>) -> bool {
+        if self.folders_only {
+            return false;
+        }
+        let Some(filter) = &self.filter else { return true };
+        if filter.matches(name, content_type) {
+            return true;
+        }
+        let unknown = content_type.is_none_or(gio::content_type_is_unknown);
+        // Older MIME databases can report STEP data as plain text in a
+        // listing and unknown in the metadata-only walk. Keep both views
+        // consistent without overriding a more specific reported type.
+        if (unknown || content_type == Some("text/plain"))
+            && name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("step") || ext.eq_ignore_ascii_case("stp"))
+            && filter.matches(name, Some("model/step"))
+        {
+            return true;
+        }
+        unknown
+            && filter
+                .patterns
+                .iter()
+                .any(|p| matches!(p, FilterPattern::MimeType(_)))
+            && filter.matches(name, Some(&gio::content_type_guess(Some(name), None).0))
     }
 }
 
@@ -151,6 +219,12 @@ impl Choice {
     }
 }
 
+/// Whether `title` is Chromium's English "All Files" label, which it
+/// sends as the title of a Save dialog it has no title for.
+fn is_all_files_label(title: &str) -> bool {
+    title.eq_ignore_ascii_case("All Files")
+}
+
 /// One checked call: everything the window needs to show the dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChooserRequest {
@@ -169,6 +243,14 @@ pub struct ChooserRequest {
     pub current_filter: Option<usize>,
     /// The folder to start in, when the caller named an absolute one.
     pub current_folder: Option<PathBuf>,
+    /// Whether [`Self::current_folder`] is the folder of a file the caller
+    /// named with its full path (`current_file`), rather than the folder
+    /// it suggested (`current_folder`).
+    pub folder_of_file: bool,
+    /// The folder the caller suggested (`current_folder`), kept when the
+    /// folder of its `current_file` takes its place: the dialog's memory
+    /// is keyed by it.
+    pub suggested_folder: Option<PathBuf>,
     /// The caller's extra choices.
     pub choices: Vec<Choice>,
 }
@@ -208,11 +290,7 @@ impl ChooserRequest {
         };
         let current_filter = match method {
             ChooserMethod::SaveFiles => None,
-            ChooserMethod::OpenFile | ChooserMethod::SaveFile => {
-                lookup::<(String, Vec<(u32, String)>)>(options, "current_filter")
-                    .and_then(filter_from_parts)
-                    .map(|filter| select_filter(&mut filters, filter))
-            }
+            ChooserMethod::OpenFile | ChooserMethod::SaveFile => read_current_filter(options, &mut filters)?,
         };
         let mode = match method {
             ChooserMethod::OpenFile => ChooserMode::Open {
@@ -226,12 +304,15 @@ impl ChooserRequest {
                 names: file_names(options)?,
             },
         };
-        let current_folder = match method {
-            ChooserMethod::SaveFile => lookup_path(options, "current_file")
-                .and_then(|file| file.parent().map(Path::to_path_buf))
-                .or_else(|| lookup_path(options, "current_folder")),
-            ChooserMethod::OpenFile | ChooserMethod::SaveFiles => lookup_path(options, "current_folder"),
+        let file_folder = match method {
+            ChooserMethod::SaveFile => {
+                lookup_path(options, "current_file").and_then(|file| file.parent().map(Path::to_path_buf))
+            }
+            ChooserMethod::OpenFile | ChooserMethod::SaveFiles => None,
         };
+        let folder_of_file = file_folder.is_some();
+        let suggested_folder = lookup_path(options, "current_folder");
+        let current_folder = file_folder.or_else(|| suggested_folder.clone());
         Ok(Self {
             method,
             title: bounded(title),
@@ -242,22 +323,41 @@ impl ChooserRequest {
             filters,
             current_filter,
             current_folder,
+            folder_of_file,
+            suggested_folder,
             choices: read_choices(options)?,
         })
     }
 
-    /// The window title: the caller's, or the method's own words.
+    /// The window title: the caller's, or Windows' own for the dialog:
+    /// "Save As", "Open", or "Select Folder" for a folder.
+    ///
+    /// A title that is the name of one of the request's filters is never
+    /// shown: Chromium gives a Save dialog it has no title for (Save page
+    /// as, a download) the name of its "All Files" filter
+    /// (`IDS_SAVEAS_ALL_FILES`, in the user's language), and sends that
+    /// name even when the dialog lists only other filters, so every such
+    /// dialog was titled "All Files". English "All Files" is therefore
+    /// never a title either; in another language it gives way when it is
+    /// a filter's name.
     pub fn window_title(&self) -> String {
-        if !self.title.trim().is_empty() {
+        let title = self.title.trim();
+        if !title.is_empty() && !self.title_names_a_filter() && !is_all_files_label(title) {
             return self.title.clone();
         }
         match &self.mode {
-            ChooserMode::Open { directory: true, .. } => "Select folder".to_owned(),
-            ChooserMode::Open { multiple: true, .. } => "Open files".to_owned(),
-            ChooserMode::Open { .. } => "Open".to_owned(),
-            ChooserMode::Save { .. } => "Save as".to_owned(),
-            ChooserMode::SaveFiles { .. } => "Save files to".to_owned(),
+            ChooserMode::Open { directory: true, .. } | ChooserMode::SaveFiles { .. } => {
+                crate::i18n::gettext("Select Folder")
+            }
+            ChooserMode::Open { .. } => crate::i18n::gettext("Open"),
+            ChooserMode::Save { .. } => crate::i18n::gettext("Save As"),
         }
+    }
+
+    /// Whether the title is the name of one of the request's filters.
+    fn title_names_a_filter(&self) -> bool {
+        let title = self.title.trim();
+        self.filters.iter().any(|filter| filter.name.trim() == title)
     }
 
     /// The accept button's label: the caller's, or "Open", "Select folder"
@@ -268,9 +368,9 @@ impl ChooserRequest {
             return label.replace('_', "");
         }
         match &self.mode {
-            ChooserMode::Open { directory: true, .. } => "Select folder".to_owned(),
-            ChooserMode::Open { .. } => "Open".to_owned(),
-            ChooserMode::Save { .. } | ChooserMode::SaveFiles { .. } => "Save".to_owned(),
+            ChooserMode::Open { directory: true, .. } => crate::i18n::gettext("Select folder"),
+            ChooserMode::Open { .. } => crate::i18n::gettext("Open"),
+            ChooserMode::Save { .. } | ChooserMode::SaveFiles { .. } => crate::i18n::gettext("Save"),
         }
     }
 
@@ -289,6 +389,7 @@ impl ChooserRequest {
             locations,
             filter,
             choices,
+            writable,
         } = answer
         else {
             let response = match answer {
@@ -327,25 +428,10 @@ impl ChooserRequest {
         if let ChooserMode::Open { .. } = self.mode {
             // Whether the caller may write what was chosen; a sandboxed
             // caller gets read-only access when this is false.
-            results.insert_value("writable", &all_writable(locations).to_variant());
+            results.insert_value("writable", &writable.to_variant());
         }
         (RESPONSE_SUCCESS, results.end())
     }
-}
-
-/// Whether the user may write every one of `locations`, as GIO reports
-/// it (`access::can-write`); false when that cannot be read.
-fn all_writable(locations: &[PathBuf]) -> bool {
-    !locations.is_empty()
-        && locations.iter().all(|location| {
-            gio::File::for_path(location)
-                .query_info(
-                    gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE,
-                    gio::FileQueryInfoFlags::NONE,
-                    gio::Cancellable::NONE,
-                )
-                .is_ok_and(|info| info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE))
-        })
 }
 
 /// How the dialog ended.
@@ -361,6 +447,11 @@ pub enum ChooserAnswer {
         filter: Option<usize>,
         /// The values of the caller's choices.
         choices: Vec<(String, String)>,
+        /// Whether the user may write every location, for an Open
+        /// dialog's reply. The dialog finds this out before it answers,
+        /// off the main thread: a share that stopped answering must not
+        /// freeze the app while the reply is built.
+        writable: bool,
     },
     /// The user pressed Cancel or closed the window.
     Cancelled,
@@ -369,9 +460,20 @@ pub enum ChooserAnswer {
     Ended,
 }
 
-/// The `file://` URI of an absolute path.
+/// The `file://` URI of an absolute path, written from the path alone.
+///
+/// Never `gio::File::for_path(path).uri()`: under `GVfs` a path inside its
+/// FUSE export (`$XDG_RUNTIME_DIR/gvfs/smb-share:…`) is the remote file,
+/// whose URI is `smb://…`. The portal passes an unsandboxed caller's URIs
+/// on unchanged, and Chromium takes only `file://` ones: it ignored the
+/// `smb://` answer and treated the dialog as cancelled, so a page saved to
+/// a network folder was never written and nothing said so.
 fn file_uri_of(path: &Path) -> String {
-    gio::File::for_path(path).uri().to_string()
+    glib::filename_to_uri(path, None).map_or_else(
+        // Only a relative path fails, and every location here is absolute.
+        |_| gio::File::for_path(path).uri().to_string(),
+        |uri| uri.to_string(),
+    )
 }
 
 /// `text` cut to [`MAX_TEXT_CHARS`].
@@ -438,6 +540,26 @@ fn filter_from_parts((name, patterns): (String, Vec<(u32, String)>)) -> Option<F
     })
 }
 
+/// Checks a standalone current filter with the same limits as listed filters.
+fn read_current_filter(
+    options: &glib::VariantDict,
+    filters: &mut Vec<FileFilter>,
+) -> Result<Option<usize>, ChooserRequestError> {
+    let Some(parts) = lookup::<(String, Vec<(u32, String)>)>(options, "current_filter") else {
+        return Ok(None);
+    };
+    if parts.1.len() > MAX_LIST_ITEMS {
+        return Err(ChooserRequestError::TooMany("filter patterns"));
+    }
+    let Some(filter) = filter_from_parts(parts) else {
+        return Ok(None);
+    };
+    if filters.len() >= MAX_LIST_ITEMS && !filters.contains(&filter) {
+        return Err(ChooserRequestError::TooMany("filters"));
+    }
+    Ok(Some(select_filter(filters, filter)))
+}
+
 /// The index of `current` in `filters`, adding it at the end when the
 /// caller did not list it (as GTK's dialog shows it).
 fn select_filter(filters: &mut Vec<FileFilter>, current: FileFilter) -> usize {
@@ -463,7 +585,7 @@ fn suggested_name(options: &glib::VariantDict) -> Result<String, ChooserRequestE
 }
 
 /// The names of `SaveFiles`' `files`, `aay`.
-fn file_names(options: &glib::VariantDict) -> Result<Vec<String>, ChooserRequestError> {
+fn file_names(options: &glib::VariantDict) -> Result<Vec<OsString>, ChooserRequestError> {
     let files = options
         .lookup_value("files", Some(glib::VariantTy::BYTE_STRING_ARRAY))
         .map(|files| files.iter().collect::<Vec<_>>())
@@ -481,7 +603,21 @@ fn file_names(options: &glib::VariantDict) -> Result<Vec<String>, ChooserRequest
         .map(|file| {
             let bytes = file.fixed_array::<u8>().unwrap_or_default();
             let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
-            checked_name(&String::from_utf8_lossy(bytes))
+            // These are Unix filesystem bytes, not UTF-8 strings. Lossy
+            // conversion or truncation can make two outputs the same path.
+            if bytes.is_empty()
+                || bytes == b"."
+                || bytes == b".."
+                || bytes.contains(&b'/')
+                || bytes.contains(&0)
+                || bytes.len() > MAX_TEXT_CHARS
+            {
+                return Err(ChooserRequestError::BadName(format!(
+                    "Not a file name: {}",
+                    bounded(&String::from_utf8_lossy(bytes))
+                )));
+            }
+            Ok(OsString::from_vec(bytes.to_vec()))
         })
         .collect()
 }
