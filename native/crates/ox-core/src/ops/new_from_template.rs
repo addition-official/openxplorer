@@ -376,6 +376,7 @@ fn naming(error: OpsError, staged: &StagedName) -> OpsError {
         OpsError::NotMounted(message) => OpsError::NotMounted(staged.reword(&message)),
         OpsError::NotFound(message) => OpsError::NotFound(staged.reword(&message)),
         OpsError::PermissionDenied(message) => OpsError::PermissionDenied(staged.reword(&message)),
+        OpsError::UnreadableFolder(message) => OpsError::UnreadableFolder(staged.reword(&message)),
         OpsError::Exists(message) => OpsError::Exists(staged.reword(&message)),
         OpsError::NotSupported(message) => OpsError::NotSupported(staged.reword(&message)),
         OpsError::NotDirectory(message) => OpsError::NotDirectory(staged.reword(&message)),

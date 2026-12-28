@@ -177,6 +177,7 @@ fn is_drive_error(error: &TransferError) -> bool {
         TransferError::NotFound(_)
             | TransferError::NotMounted(_)
             | TransferError::PermissionDenied(_)
+            | TransferError::UnreadableFolder(_)
             | TransferError::NoSpace(_)
             | TransferError::Busy(_)
             | TransferError::Failed(_)

@@ -24,10 +24,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
-    reverse, run_resolved_transfer, scan_name_conflicts, FailureAsker, OperationContext, OpsError,
-    ReplacedFiles, Resolution, TransferOutcome, UndoRecord,
+    rename_item, reverse, run_resolved_transfer, run_transfer, scan_name_conflicts, FailureAsker,
+    OperationContext, OpsError, ReplacedFiles, Resolution, TransferOutcome, TransferRequest, UndoRecord,
 };
-use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, FailureCause, TransferMode};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode,
+};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -95,6 +97,11 @@ impl Questions {
             .map(|item| (item.name.clone(), item.cause))
             .collect()
     }
+}
+
+/// What is said about the unreadable folder at `path`.
+fn not_accessible(path: &Path) -> String {
+    format!("{} is not accessible.\n\nAccess is denied.", path.display())
 }
 
 /// Pastes `names` of `from` into `into` as `mode`, as the app does: the
@@ -217,13 +224,61 @@ fn a_moved_folder_with_an_unreadable_subfolder_does_not_stop_the_others() {
     assert!(src.join("CopyTest/ok.txt").is_file(), "kept");
     assert_eq!(
         questions.asked(),
-        [("CopyTest".to_owned(), FailureCause::AccessDenied)]
+        [("CopyTest".to_owned(), FailureCause::UnreadableFolder)]
+    );
+    assert_eq!(
+        questions.0.lock().unwrap()[0].error,
+        not_accessible(&src.join("CopyTest/Locked")),
+        "the folder in the way is named"
     );
     let record = outcome.undo.expect("an undoable move");
     block_on(reverse(&record, &context, |_| {})).expect("an undo");
     assert!(src.join("notes.txt").is_file(), "moved back");
     assert!(src.join("CopyTest/ok.txt").is_file());
     assert!(!dst.join("CopyTest").exists());
+}
+
+/// Deleting or renaming a folder with an unreadable folder two levels down
+/// changes nothing, and says which folder is in the way. Once it can be
+/// read, the same works.
+///
+/// parity: OPS-047, XFER-020
+#[test]
+fn a_delete_or_rename_names_the_unreadable_folder_inside() {
+    require_private_trash();
+    let folders = Folders::new();
+    let src = folders.source();
+    write(&src.join("Project/ok.txt"), b"readable");
+    let locked = Locked::new(&src.join("Project/box/data"));
+    if !locked.holds() {
+        return;
+    }
+    let item = file_uri(&src.join("Project"));
+    let said = not_accessible(&src.join("Project/box/data"));
+    for mode in [TransferMode::Trash, TransferMode::Delete] {
+        let questions = Questions::default();
+        let context = questions.context(FailureAnswer::Skip);
+        let request = TransferRequest {
+            mode,
+            uris: vec![item.clone()],
+            destination_folder: None,
+            policy: ConflictPolicy::Skip,
+        };
+        block_on(run_transfer(&request, &context, |_| {})).expect("a request");
+        let asked = questions.0.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{mode:?}: {asked:?}");
+        assert_eq!(asked[0].cause, FailureCause::UnreadableFolder, "{mode:?}");
+        assert_eq!(asked[0].error, said, "{mode:?}");
+        assert!(src.join("Project/ok.txt").is_file(), "{mode:?}: kept");
+    }
+    let context = Questions::default().context(FailureAnswer::Skip);
+    let refused = block_on(rename_item(&item, "Renamed", &context)).expect_err("not checked");
+    assert_eq!(refused, OpsError::UnreadableFolder(said));
+    assert!(src.join("Project/ok.txt").is_file(), "not renamed");
+
+    drop(locked);
+    block_on(rename_item(&item, "Renamed", &context)).expect("a rename");
+    assert!(src.join("Renamed/box/data/secret.txt").is_file());
 }
 
 /// A cut item deleted before the paste: the others move, the missing one

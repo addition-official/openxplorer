@@ -6,6 +6,8 @@
 //! Ports `TransferEngine._check_write_tree` and the depth limit of
 //! `v2.0.0:desktop/operations.py`.
 
+use gio::prelude::FileExt;
+
 use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::names::child_node;
@@ -116,7 +118,9 @@ pub(crate) enum Unreadable {
     /// missing item to the engine, which asks about it alone and checks
     /// it again before changing it (OPS-047).
     NotWalked,
-    /// Fails with the backend's error: what is moved, renamed or deleted
+    /// Fails with the backend's error, or with
+    /// [`TransferError::UnreadableFolder`] naming the folder inside the
+    /// item that may not be read: what is moved, renamed or deleted
     /// as a whole is never changed unchecked.
     Fails,
 }
@@ -154,7 +158,7 @@ impl WritePreflight<'_> {
         // checked as the link itself, and its target is never walked.
         let kind = match source_kind {
             Some(kind) => kind,
-            None => match self.readable(source.info(Some(self.cancel)))? {
+            None => match self.readable(source.info(Some(self.cancel)), depth, || source.uri())? {
                 Some(info) => info.kind,
                 None => return Ok(()),
             },
@@ -162,7 +166,8 @@ impl WritePreflight<'_> {
         if kind != NodeKind::Directory {
             return Ok(());
         }
-        let Some(children) = self.readable(source.planning_children(self.cancel))? else {
+        let Some(children) = self.readable(source.planning_children(self.cancel), depth, || source.uri())?
+        else {
             return Ok(());
         };
         for child in children {
@@ -186,16 +191,34 @@ impl WritePreflight<'_> {
         Ok(())
     }
 
-    /// What a query of the source read, or `None` for a failure this walk
-    /// leaves unwalked; a cancellation always stops it.
-    pub(crate) fn readable<T>(&self, read: Result<T, TransferError>) -> Result<Option<T>, TransferError> {
+    /// What a query of the item at `uri`, `depth` folders below the checked
+    /// item, read, or `None` for a failure this walk leaves unwalked; a
+    /// cancellation always stops it. A folder inside the item that may not
+    /// be read is named, as the user sees only the item.
+    pub(crate) fn readable<T>(
+        &self,
+        read: Result<T, TransferError>,
+        depth: usize,
+        uri: impl FnOnce() -> String,
+    ) -> Result<Option<T>, TransferError> {
         match read {
             Ok(value) => Ok(Some(value)),
             Err(_) if self.cancel.is_cancelled() => Err(TransferError::Cancelled),
             Err(error) if self.unreadable == Unreadable::NotWalked && !error.is_cancelled() => Ok(None),
+            Err(TransferError::PermissionDenied(_)) if depth > 0 => Err(unreadable_folder(&uri())),
             Err(error) => Err(error),
         }
     }
+}
+
+/// The error about the folder at `uri` that keeps the item it is in from
+/// being checked, in the words an unreadable folder has when it is opened.
+fn unreadable_folder(uri: &str) -> TransferError {
+    let path = gio::File::for_uri(uri).parse_name();
+    TransferError::UnreadableFolder(crate::i18n::format_message(
+        "{path} is not accessible.\n\nAccess is denied.",
+        &[("path", path.as_str())],
+    ))
 }
 
 #[cfg(test)]

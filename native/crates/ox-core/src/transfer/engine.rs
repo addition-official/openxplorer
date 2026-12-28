@@ -889,7 +889,10 @@ impl TransferEngine {
         staging: &mut ItemStaging,
     ) -> (Result<ItemOutcome, TransferError>, bool) {
         let outcome = self.attempt(batch, elevated, index, uri, state, staging);
-        let denied = matches!(outcome, Err(TransferError::PermissionDenied(_)));
+        let denied = matches!(
+            outcome,
+            Err(TransferError::PermissionDenied(_) | TransferError::UnreadableFolder(_))
+        );
         if state.elevated_removal && batch.is_removal() && denied && !batch.cancel.is_cancelled() {
             return (self.remove_elevated(batch, index, uri, state), true);
         }
