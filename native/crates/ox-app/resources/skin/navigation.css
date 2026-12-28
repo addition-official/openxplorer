@@ -4,13 +4,13 @@
    .search-wrap). */
 
 /* 47px plus its line, as Windows 11's address row (owner decision
-   2026-11-06; the web's row was 61px), with the 34px buttons and fields
-   7px down. The content box is 37px rather than the fields' 34, so the
+   2026-11-06; the web's row was 61px), with the 34px buttons
+   7px down and the 32px fields 8. The content box is 37px rather than the buttons' 34, so the
    row stays 48px where GTK measures it a few pixels taller than its
    children (GTK 4.14 makes it 35); GTK centres the fields in it, 1px
    down, rounding down. */
 .navigation {
-  background-color: @ox_chrome;
+  background-color: @ox_address_row;
   border-bottom: 1px solid @ox_border;
   /* 11px at the right, as Windows 11's search box ends 11px from the
      window's edge (ref-01: x 1410 to 1908 of 1920). */
@@ -20,14 +20,17 @@
 }
 .navigation .nav-buttons { border-spacing: 5px; }
 .navigation .nav-buttons button { min-width: 34px; min-height: 34px; }
+.navigation .nav-buttons button:hover { background-color: @ox_address_hover; }
 
 /* ---- Address and search fields (R07: 4px corners) ---- */
+/* 32px high with their edge, which Windows 11 does not draw in dark
+   (measured on build 26200). */
 .address, .search-wrap {
-  background-color: @ox_field_bg;
-  border: 1px solid @ox_border;
-  border-bottom-color: @ox_field_bottom;
+  background-color: @ox_address_box;
+  border: 1px solid @ox_address_box_edge;
+  border-bottom-color: @ox_address_box_bottom;
   border-radius: 4px;
-  min-height: 32px;
+  min-height: 30px;
   color: @ox_text;
 }
 .address { padding: 0 8px 0 11px; min-width: 140px; }
@@ -84,8 +87,8 @@
   border-radius: 4px;
   transition: background-color 83ms linear, border-color 83ms linear;
 }
-.address button.crumb:hover { background-color: @ox_hover; border-color: @ox_border; }
-.address button.crumb:focus-visible { background-color: @ox_hover; outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
+.address button.crumb:hover { background-color: @ox_address_hover; border-color: @ox_address_box_edge; }
+.address button.crumb:focus-visible { background-color: @ox_address_hover; outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* C12: the web's dividers were the muted colour at 70% opacity. */
 /* The crumb whose folder a drop would go into (DND-011). */
 .address button.crumb.file-drop-active {
@@ -114,7 +117,8 @@
    after a crumb does not move when another crumb follows it. */
 .address .crumb-divider.crumb-divider-end:dir(rtl) { background-position: calc(100% - 4px) center; }
 /* A divider opens the subfolder menu of the crumb before it (NAV-020). */
-.address .crumb-divider:hover { background-color: @ox_hover; }
+.address .crumb-divider:hover, .address button.crumb-root:hover, .address button.crumb-overflow:hover,
+.address button.address-chevron:hover, .address button.address-clear:hover { background-color: @ox_address_hover; }
 /* As in Windows 11 Explorer, a chevron follows the location icon and
    lists the top-level places, and while the first crumbs do not fit a «
    takes its place and lists them (NAV-017, NAV-023). Drawn as the
@@ -145,10 +149,12 @@
   background: none;
   box-shadow: none;
   outline: none;
-  min-height: 30px;
+  min-height: 28px;
   padding: 0;
   color: @ox_text;
 }
+window.ox .address entry > text > placeholder,
+window.ox .search-wrap entry > text > placeholder { color: @ox_address_hint; }
 
 /* ---- Search box ---- */
 .search-wrap { min-width: 173px; }
@@ -160,7 +166,7 @@ paned.address-search > separator { min-width: 8px; background: none; border: non
   background: none;
   box-shadow: none;
   outline: none;
-  min-height: 32px;
+  min-height: 30px;
   /* 20px at the right, so the clear X's center is 35.5px left of the
      magnifier's, as Windows 11 draws a search (ref-29). */
   padding: 0 20px 0 12px;

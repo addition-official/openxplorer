@@ -14,7 +14,16 @@
 @define-color ox_flyout #f9f9f9;                   /* C07 menus */
 @define-color ox_tooltip #f9f9f9;                  /* C08 */
 @define-color ox_card #ffffff;                     /* C09 drive cards */
-@define-color ox_field_bg #ffffff;                 /* C26 address, search */
+@define-color ox_field_bg #ffffff;                 /* C26 fields */
+/* The bars at the top of a window: not measured on Windows in light, so
+   they keep the shades they had. */
+@define-color ox_address_row @ox_chrome;
+@define-color ox_command_row @ox_chrome;
+@define-color ox_address_box @ox_field_bg;
+@define-color ox_address_box_edge @ox_border;
+@define-color ox_address_box_bottom @ox_field_bottom;
+@define-color ox_address_hover @ox_hover;
+@define-color ox_address_hint #757575;
 
 /* Text */
 @define-color ox_text #1b1b1b;                     /* C10 */

@@ -257,8 +257,9 @@ glib::wrapper! {
 }
 
 impl TabStrip {
-    /// Makes tabs `width` pixels wide when there is room: 215, or less in
-    /// a narrow window.
+    /// Makes tabs `width` pixels wide when there is room, for the tests
+    /// that drag between strips whose tabs differ in width.
+    #[cfg(test)]
     pub(super) fn set_tab_width(&self, width: i32) {
         self.imp().layout.set_tab_width(width);
     }

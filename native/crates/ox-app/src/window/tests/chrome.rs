@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The frame's geometry and controls, measured against the current app.
 //!
-//! The current app has a 42-pixel title bar whose active tab starts 9
+//! The app has a 39-pixel title bar, as Windows 11, whose active tab starts 9
 //! pixels in and runs into the navigation row, the "+" right after the
-//! last tab, 46-pixel caption buttons, and 34-pixel address and search
+//! last tab, 46-pixel caption buttons, and 32-pixel address and search
 //! boxes (see [`super::geometry`] for where the numbers come from).
 //!
 //! The frame's templates (`resources/ui/`) leave two things to Rust: the
@@ -25,7 +25,7 @@ use crate::window::widget_tree::children;
 
 /// parity: TAB-010, LOOK-009
 #[gtk::test]
-fn the_active_tab_starts_9_pixels_in_and_reaches_the_bottom_of_the_42_pixel_title_bar() {
+fn the_active_tab_starts_9_pixels_in_and_reaches_the_bottom_of_the_39_pixel_title_bar() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let title_bar = test
@@ -35,15 +35,15 @@ fn the_active_tab_starts_9_pixels_in_and_reaches_the_bottom_of_the_42_pixel_titl
     let title = bounds(&test, &title_bar);
     assert_eq!(
         (title.y, title.height),
-        (0, 42),
-        "the title bar is 42 pixels tall"
+        (0, 39),
+        "the title bar is 39 pixels tall"
     );
     let tabs = test.window.tab_strip().tab_list();
     let first_tab = tabs.first_child().expect("one tab");
     assert_eq!(
         bounds(&test, &first_tab),
-        Bounds::new(9, 7, 215, 35),
-        "215 x 35 at (9, 7)"
+        Bounds::new(9, 7, 240, 32),
+        "240 x 32 at (9, 7)"
     );
     assert!(first_tab.has_css_class("active"));
 }
@@ -61,10 +61,10 @@ fn the_new_tab_button_follows_the_last_tab() {
     let tabs = test.window.tab_strip().tab_list();
     let last_tab = tabs.last_child().expect("two tabs");
     let tab = bounds(&test, &last_tab);
-    assert_eq!(tab.x, 9 + 215 + 2, "tabs are 2 pixels apart");
+    assert_eq!(tab.x, 9 + 240 + 2, "tabs are 2 pixels apart");
     let plus = bounds(&test, &button_for(&test, "win.new-tab"));
     assert_eq!(plus.x, tab.right() + 5, "5 pixels after the last tab");
-    assert_eq!((plus.y, plus.width, plus.height), (8, 38, 34));
+    assert_eq!((plus.y, plus.width, plus.height), (11, 38, 28));
 }
 
 /// parity: LOOK-009
@@ -82,7 +82,7 @@ fn the_caption_buttons_are_46_pixels_wide_and_as_tall_as_the_title_bar() {
         let place = bounds(&test, caption);
         assert_eq!(
             (place.y, place.width, place.height),
-            (0, 46, 42),
+            (0, 46, 39),
             "{:?}",
             caption.tooltip_text()
         );
@@ -188,7 +188,7 @@ fn tabs_are_separated_flared_and_show_close_as_in_windows_11() {
             "no separator beside {what}: {gap:?}"
         );
     }
-    let chrome = css_colour("#282828");
+    let chrome = css_colour("#2c2c2c");
     assert_same_colour(start_flare, chrome, "the curve at the start of the tab in front");
     assert_same_colour(end_flare, chrome, "the curve at its end");
     assert_same_colour(past_start_flare, strip, "the strip above the curve");
@@ -199,16 +199,16 @@ fn tabs_are_separated_flared_and_show_close_as_in_windows_11() {
 
 /// parity: LOOK-012
 #[gtk::test]
-fn the_address_and_search_boxes_are_34_pixels_tall_7_pixels_below_the_title_bar() {
+fn the_address_and_search_boxes_are_32_pixels_tall_8_pixels_below_the_title_bar() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let address = bounds(&test, test.window.address_bar());
-    assert_eq!((address.x, address.y, address.height), (178, 49, 34));
+    assert_eq!((address.x, address.y, address.height), (178, 47, 32));
     let search = bounds(&test, test.window.search_box());
     // Windows 11's search box: about a quarter of the window wide (490
     // pixels at 1920), ending 11 pixels from the window's edge.
     let wide = crate::window::search_divider::default_search_width(test.window.width());
-    assert_eq!((search.y, search.width, search.height), (49, wide, 34));
+    assert_eq!((search.y, search.width, search.height), (47, wide, 32));
     assert_eq!(
         search.right(),
         test.window.width() - 11,

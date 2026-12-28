@@ -24,9 +24,12 @@ use ox_core::places::KnownFolder;
 /// picks by size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Icon {
-    /// `add_20_regular`: New, the new-tab "+", Map network drive and
-    /// Larger text.
+    /// `add_20_regular`: the menus' New, the new-tab "+", Map network
+    /// drive and Larger text.
     Add,
+    /// `add_circle_20_regular`: the command bar's New, a plus in a circle
+    /// as Windows 11 draws it.
+    AddCircle,
     /// Add a network location in This PC's "…": an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -448,6 +451,7 @@ impl Icon {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Icon::Add => "ox-add-20-symbolic",
+            Icon::AddCircle => "ox-add-circle-20-symbolic",
             Icon::AddNetworkLocation24 => "ox-add-network-location-24-symbolic",
             Icon::Apps | Icon::OpenWith => "ox-apps-20-symbolic",
             Icon::AppsListDetail => "ox-apps-list-detail-20-symbolic",
@@ -652,8 +656,9 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 145] = [
     Icon::Add,
+    Icon::AddCircle,
     Icon::AddNetworkLocation24,
     Icon::Apps,
     Icon::AppsListDetail,

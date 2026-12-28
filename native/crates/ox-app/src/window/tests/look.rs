@@ -100,7 +100,7 @@ fn assert_surfaces(window: &BrowserWindow, expected: &Surfaces) {
     );
 }
 
-/// From top to bottom: the 42-pixel tab strip, the 48-pixel navigation
+/// From top to bottom: the 39-pixel tab strip, the 48-pixel navigation
 /// row and command bar, as Windows 11's (owner decision 2026-11-06), the
 /// sidebar, file list and details pane side by side, and the 30-pixel
 /// status bar, all in the app's font stack at 13 pixels.
@@ -118,11 +118,11 @@ fn the_bars_and_panes_stack_as_in_explorer_in_the_apps_font() {
     let files = bounds(&test, window.folder_pane());
     let details = bounds(&test, window.details_pane());
     let status = bounds(&test, window.status_bar());
-    assert_eq!((title.y, title.height), (0, 42), "the title bar");
-    assert_eq!((navigation.y, navigation.height), (42, 48), "the navigation row");
-    assert_eq!((commands.y, commands.height), (90, 48), "the command bar");
+    assert_eq!((title.y, title.height), (0, 39), "the title bar");
+    assert_eq!((navigation.y, navigation.height), (39, 48), "the navigation row");
+    assert_eq!((commands.y, commands.height), (87, 48), "the command bar");
     for pane in [sidebar, files, details] {
-        assert_eq!((pane.y, pane.y + pane.height), (138, status.y), "{pane:?}");
+        assert_eq!((pane.y, pane.y + pane.height), (135, status.y), "{pane:?}");
     }
     assert_eq!((sidebar.x, sidebar.width), (0, 210), "the sidebar");
     assert!(sidebar.right() < files.x, "the resizer sits between");

@@ -23,7 +23,6 @@ use crate::settings_page::PageWidth;
 
 use super::details_pane::{PaneMode, PANE_WIDTH};
 use super::folder_pane::FolderPane;
-use super::tab_layout::TAB_WIDTH;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -37,10 +36,6 @@ const NARROWEST_PANE_WIDTH: i32 = 180;
 const PANE_NARROWS_FROM: i32 = 1190;
 /// The narrowest window that still shows the pane.
 const PANE_NARROWS_TO: i32 = 961;
-/// A tab's width from 960 pixels down (`.tab{width:180px}`).
-const NARROW_TAB_WIDTH: i32 = 180;
-/// A tab's width from 680 pixels down (`.tab{width:150px}`).
-const COMPACT_TAB_WIDTH: i32 = 150;
 
 /// The band of widths the window is in, narrowest last.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -137,16 +132,6 @@ impl WindowWidth {
             PageWidth::Roomy
         }
     }
-
-    /// A tab's width when there is room: [`TAB_WIDTH`], narrower from 960
-    /// and again from 680 pixels.
-    pub(super) fn tab_width(self) -> i32 {
-        match self {
-            WindowWidth::Wide | WindowWidth::Medium | WindowWidth::Reduced => TAB_WIDTH,
-            WindowWidth::Narrow => NARROW_TAB_WIDTH,
-            WindowWidth::Compact => COMPACT_TAB_WIDTH,
-        }
-    }
 }
 
 /// The details pane's width in a window `width` pixels wide with text
@@ -213,7 +198,6 @@ impl BrowserWindow {
             self.add_css_class(class);
         }
         self.fit_details_pane();
-        self.tab_strip().set_tab_width(band.tab_width());
         self.fit_search_box();
         self.command_bar().fit_to_width(band);
         for pane in self.folder_panes() {
@@ -449,8 +433,6 @@ mod tests {
         assert_eq!(chosen_details_pane_width(1200, 500), 500);
         assert_eq!(chosen_details_pane_width(700, 500), 400);
         assert_eq!(chosen_details_pane_width(400, 500), NARROWEST_PANE_WIDTH);
-        assert_eq!(WindowWidth::Narrow.tab_width(), 180);
-        assert_eq!(WindowWidth::Compact.tab_width(), 150);
         assert!(!WindowWidth::Reduced.shows_appearance_label());
     }
 }
