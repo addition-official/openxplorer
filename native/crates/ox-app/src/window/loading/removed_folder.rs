@@ -38,7 +38,8 @@ async fn nearest_existing_folder(uri: &str) -> Option<String> {
 impl BrowserWindow {
     /// A reload of `run`'s folder found it gone (`error`): moves the tab
     /// to the nearest existing folder above it, or shows `error` when
-    /// there is none.
+    /// there is none. While the app itself is moving that folder, the tab
+    /// waits, to go along once it is done.
     pub(super) fn leave_removed_folder(&self, run: &LoadRun, error: EntryError) {
         let id = run.tab;
         if self.imp().session.borrow_mut().end_listing(id) == ListingEnd::TabClosed {
@@ -49,6 +50,7 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
+                window.wait_for_moves_of(&removed).await;
                 match nearest_existing_folder(&removed).await {
                     Some(folder) => window.move_tab_out_of_removed_folder(id, &removed, &folder),
                     None => window.show_load_error(id, error),

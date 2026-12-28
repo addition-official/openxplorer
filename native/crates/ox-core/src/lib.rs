@@ -60,6 +60,7 @@ pub mod integration;
 pub mod location;
 pub mod network;
 pub mod ops;
+pub mod path_watch;
 pub mod permissions;
 pub mod places;
 pub(crate) mod safe_walk;

@@ -17,10 +17,26 @@
 
 use std::collections::BTreeMap;
 
-use ox_core::location::same_location;
+use ox_core::location::{same_location, ArchiveLocation, MovedItems};
 use ox_core::search::{SearchFacets, SearchIn};
 
 use crate::search::SearchScope;
+
+/// Where the location at `uri` is now, when it is one of the `moved` items
+/// or inside one, also when that is in an archive; `None` when it stayed.
+pub(crate) fn follow_location(uri: &str, moved: &MovedItems) -> Option<String> {
+    let Some(inside) = ArchiveLocation::from_uri(uri) else {
+        return moved.follow(uri);
+    };
+    let archive_uri = moved.follow(&inside.archive_uri)?;
+    Some(
+        ArchiveLocation {
+            archive_uri,
+            ..inside
+        }
+        .uri(),
+    )
+}
 
 /// Where the view was in a location a tab left.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +63,17 @@ impl HistoryViews {
     /// replaced.
     pub(crate) fn forget_from(&mut self, position: usize) {
         self.0.split_off(&position);
+    }
+
+    /// Has the current items and expanded folders follow the `moved` items.
+    pub(crate) fn follow(&mut self, moved: &MovedItems) {
+        for view in self.0.values_mut() {
+            for uri in view.current.iter_mut().chain(&mut view.expanded) {
+                if let Some(to) = follow_location(uri, moved) {
+                    *uri = to;
+                }
+            }
+        }
     }
 
     /// Takes the view remembered for `position`.
@@ -272,6 +299,23 @@ impl History {
     /// when a location resolves to a different canonical URI.
     pub(crate) fn replace_current(&mut self, uri: &str) {
         uri.clone_into(&mut self.steps[self.position].uri);
+    }
+
+    /// Has every location follow the `moved` items: the same folders under
+    /// their new addresses, so Back and Forward still find them. Returns
+    /// whether the current one moved.
+    pub(crate) fn follow(&mut self, moved: &MovedItems) -> bool {
+        let mut current_moved = false;
+        for (index, step) in self.steps.iter_mut().enumerate() {
+            if let Some(to) = follow_location(&step.uri, moved) {
+                step.uri = to;
+                current_moved |= index == self.position;
+            }
+        }
+        if current_moved {
+            self.moves += 1;
+        }
+        current_moved
     }
 
     /// How many times the tab moved to another location: a navigation,

@@ -111,6 +111,19 @@ impl BrowserWindow {
         Some(context)
     }
 
+    /// Whether an operation of this window may be moving or deleting the
+    /// folder at `uri` right now: one of its items is that folder or holds
+    /// it.
+    pub(in crate::window) fn may_be_moving(&self, uri: &str) -> bool {
+        let folder = gio::File::for_uri(uri);
+        self.imp().file_operations.borrow().jobs.iter().any(|job| {
+            job.locations.iter().any(|item| {
+                let item = gio::File::for_uri(item);
+                folder == item || folder.has_prefix(&item)
+            })
+        })
+    }
+
     pub(super) fn panel_for_operation(&self, cancel: &Cancellation) -> TransferPanel {
         self.imp()
             .file_operations
