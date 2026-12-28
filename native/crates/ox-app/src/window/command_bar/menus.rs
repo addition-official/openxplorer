@@ -15,7 +15,7 @@ use ox_core::settings::{Preferences, Theme};
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sort_roles::SortRole;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
-use crate::icons::Icon;
+use crate::icons::{Art, Icon};
 use crate::text_size::Step;
 use crate::window::folder_pane::FolderView;
 use crate::window::menu_popover::{MenuEntry, MenuItem};
@@ -78,30 +78,39 @@ fn item(label: &str, glyph: Icon, action: WindowAction) -> MenuEntry {
 /// which Windows lists only with WordPad), then the user's `templates`,
 /// Linux's counterpart of further registered types (OPS-003). Every file
 /// is made at once and renamed in place; Shortcut opens the link dialog
-/// (OPS-004).
+/// (OPS-004). Each item shows the app's own icon of what it makes, as
+/// Windows shows its file icons there; Shortcut keeps its glyph.
 pub(in crate::window) fn new_menu(templates: Vec<MenuEntry>) -> Vec<MenuEntry> {
     let mut entries = vec![
-        item(&gettext("Folder"), Icon::FolderAdd, WindowAction::NewFolder),
+        MenuItem::new(&gettext("Folder"), Icon::FolderAdd, WindowAction::NewFolder)
+            .with_art(Art::Folder)
+            .into(),
         item(&gettext("Shortcut"), Icon::Link, WindowAction::NewLink),
-        item(
+        MenuItem::new(
             &gettext("Bitmap image"),
             Icon::Image,
             WindowAction::NewBitmapImage,
-        ),
+        )
+        .with_art(Art::for_file_name("a.bmp"))
+        .into(),
     ];
     // .odp, .ods, .odt and .rtf come between .bmp and .txt.
     entries.extend(crate::window::file_ops::document_entries());
     entries.extend([
-        item(
+        MenuItem::new(
             &gettext("Text Document"),
             Icon::DocumentText,
             WindowAction::NewTextDocument,
-        ),
-        item(
+        )
+        .with_art(Art::for_file_name("a.txt"))
+        .into(),
+        MenuItem::new(
             &gettext("Compressed (zipped) Folder"),
             Icon::FolderZip,
             WindowAction::NewCompressedFolder,
-        ),
+        )
+        .with_art(Art::for_file_name("a.zip"))
+        .into(),
     ]);
     entries.extend(templates);
     entries
@@ -328,6 +337,76 @@ pub(in crate::window) fn search_options_menu(in_box: bool) -> Vec<MenuEntry> {
         .without_glyph()
         .into(),
     ]);
+    entries
+}
+
+/// The Sort by submenu of the folder menus, as Windows 11 lists it there:
+/// Name, Date modified, Type and Size, then the direction. More's keys and
+/// Group by are in the command bar's Sort menu; Folders first stays while
+/// Settings asks for the app's own items.
+pub(in crate::window) fn folder_sort_menu(extras: MenuExtras) -> Vec<MenuEntry> {
+    let mut entries: Vec<MenuEntry> = [
+        SortColumn::Name,
+        SortColumn::Modified,
+        SortColumn::Type,
+        SortColumn::Size,
+    ]
+    .into_iter()
+    .map(column_item)
+    .collect();
+    entries.extend([
+        MenuEntry::Divider,
+        direction_item(&gettext("Ascending"), SortDirection::Ascending),
+        direction_item(&gettext("Descending"), SortDirection::Descending),
+    ]);
+    if extras.sort_items {
+        entries.extend([
+            MenuEntry::Divider,
+            MenuItem::toggle(
+                &gettext("Folders first"),
+                Icon::Folder,
+                WindowAction::FoldersFirst,
+            )
+            .without_glyph()
+            .into(),
+        ]);
+    }
+    entries
+}
+
+/// The Group by submenu of the folder menus, as Windows 11 lists it there:
+/// Name, Date modified, Type and Size, and (None) while the folder is
+/// grouped `by` one. Date created and Same as sort, the app's own, show
+/// while Settings asks for them or one is chosen. Windows' direction and
+/// More... are left out: the app's groups have neither.
+pub(in crate::window) fn folder_group_by_menu(extras: MenuExtras, by: Option<GroupBy>) -> Vec<MenuEntry> {
+    let is_listed = |choice: &GroupBy| match choice {
+        GroupBy::None => by.is_some_and(|by| by != GroupBy::None),
+        GroupBy::Created | GroupBy::SortKey => extras.sort_items || by == Some(*choice),
+        _ => true,
+    };
+    GroupBy::ALL
+        .into_iter()
+        .filter(is_listed)
+        .map(group_item)
+        .collect()
+}
+
+/// The View submenu of the folder menus, as Windows 11 lists it there: the
+/// eight views with their keys. The panes and Show stay with
+/// `own_commands`, the app's own; the parts `extras` asks for stay too.
+pub(in crate::window) fn folder_view_menu(extras: MenuExtras, own_commands: bool) -> Vec<MenuEntry> {
+    let views = FolderView::NAMED.len();
+    let mut entries = view_menu(extras);
+    for (entry, view) in entries.iter_mut().zip(FolderView::NAMED) {
+        if let (MenuEntry::Item(item), Some((_, keys))) = (entry, view.shortcut()) {
+            item.shortcut = Some(keys);
+        }
+    }
+    if !own_commands {
+        // The divider, Details pane, Preview pane and Show.
+        entries.drain(views..views + 4);
+    }
     entries
 }
 

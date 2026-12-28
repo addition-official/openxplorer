@@ -35,7 +35,7 @@ use crate::window::saved_search::saved_search_menu;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
 
-use super::entries::{drive_menu, local_disk_menu, RowLevel, RowTarget, Section, SidebarEntry};
+use super::entries::{drive_menu, local_disk_menu, ExpanderKind, RowLevel, RowTarget, Section, SidebarEntry};
 use super::{HiddenRow, Sidebar};
 
 /// The menu of the pin that opens `uri`; `facts.caching` says whether it
@@ -202,8 +202,8 @@ fn open_elsewhere_items(uri: &str) -> Vec<MenuEntry> {
 /// The menu of This PC's or Network's row, which opens `uri`, laid out as
 /// Windows 11's navigation pane lays it out. Windows' Pin to Quick access
 /// and Pin to Start are left out: the app cannot pin a page and has no
-/// Start menu. Rename and Delete, greyed out, go in the compact menu's
-/// icon strip and "Show more options" ends it ([`Sidebar::menu_at`]).
+/// Start menu. Rename and Delete are left out too, as
+/// neither can ever run here; "Show more options" ends it ([`Sidebar::menu_at`]).
 /// Network has no Add a network location, as in Windows, and no
 /// Properties, whose Windows twin is the Network and Sharing Center.
 pub(super) fn head_menu(section: Section, uri: &str, state: &HeadMenuState) -> Vec<MenuEntry> {
@@ -295,11 +295,11 @@ impl Sidebar {
                 this_pc: shown(Section::ThisPc),
                 network: shown(Section::Network),
             };
-            let mut menu = empty_space_menu(
+            let mut menu = without_glyphs(empty_space_menu(
                 self.imp().anything_hidden.get(),
                 self.folder_tree().options(),
                 sections,
-            );
+            ));
             if !more {
                 menu.truncate(WINDOWS_EMPTY_SPACE_ITEMS);
             }
@@ -324,7 +324,14 @@ impl Sidebar {
                     // A drive's menu is the same wherever it opens (This
                     // PC's tiles and its Quick access pin too), in Windows
                     // 11's order.
-                    Some(place @ PlaceMenu::Drive { .. }) => place.styled(facts_in(place, self), style),
+                    Some(place @ PlaceMenu::Drive { uri, .. }) => {
+                        let (menu, strip) = place.styled(facts_in(place, self), style);
+                        if style == MenuStyle::Compact && !entry.pinned {
+                            (self.as_a_tree_row(menu, entry, uri), strip)
+                        } else {
+                            (menu, strip)
+                        }
+                    }
                     // A pinned folder's compact menu is Windows 11's own.
                     _ if entry.pinned && style == MenuStyle::Compact => match &entry.target {
                         RowTarget::Location(uri) => (self.compact_pin_menu(uri), self.edit_strip(entry)),
@@ -354,13 +361,12 @@ impl Sidebar {
         // A pinned folder's compact menu is Windows 11's own; hiding the
         // section stays behind "Show more options".
         let pinned_compact = entry.pinned && style == MenuStyle::Compact && hidden == HiddenRow::Shown;
-        // Without the app's own items, only This PC and Network keep
-        // theirs, which Windows' "Show This PC" and "Show Network" undo.
-        let windows_hides = matches!(entry.section, Section::ThisPc | Section::Network);
+        // Windows has no such item: its Show This PC and Show Network, in
+        // the empty space's menu, hide and show the two.
         let hiding = entry
             .section
             .hiding()
-            .filter(|_| !pinned_compact && (more || windows_hides || hidden == HiddenRow::Section));
+            .filter(|_| !pinned_compact && (more || hidden == HiddenRow::Section));
         if let Some((key, name)) = hiding {
             if !menu.is_empty() {
                 menu.push(MenuEntry::Divider);
@@ -378,16 +384,14 @@ impl Sidebar {
     }
 
     /// The icon strip of the row `entry` in the compact style, as Windows
-    /// 11's navigation pane shows one: This PC, Network, Home, Recent
-    /// files, Recent locations and the Recycle Bin have Rename and Delete,
-    /// greyed out as Windows greys This PC's, since none can be renamed
-    /// or deleted; a folder or a network location has the file
-    /// list's Cut, Copy, Paste, Rename and Delete, acting on the row's
-    /// location, each only where it can run, as Windows 11 leaves out what
-    /// a folder does not allow (Paste only while there is something to
-    /// paste). Only a folder the user pinned
-    /// can be cut, renamed or deleted: a drive, a share and the standard
-    /// folders cannot.
+    /// 11's navigation pane shows one: a folder or a network location has
+    /// the file list's Cut, Copy, Paste, Rename and Delete, acting on the
+    /// row's location, each only where it can run, as Windows 11 leaves out
+    /// what a folder does not allow (Paste only while there is something to
+    /// paste). Only a folder the user pinned can be cut, renamed or
+    /// deleted: a drive, a share and the standard folders cannot. Home,
+    /// Gallery, This PC, Network, Recent files, Recent locations and the
+    /// Recycle Bin have none, as none of it could ever run there.
     fn edit_strip(&self, entry: &SidebarEntry) -> Vec<MenuItem> {
         let RowTarget::Location(uri) = &entry.target else {
             return Vec::new();
@@ -400,10 +404,7 @@ impl Sidebar {
             || matches!(entry.section, Section::Home | Section::RecentAndBin)
             || is_virtual_location(uri);
         if fixed_place {
-            return vec![
-                item("Rename", Icon::Rename, WindowAction::RenameFolder, false),
-                item("Delete", Icon::Delete, WindowAction::TrashFolder, false),
-            ];
+            return Vec::new();
         }
         let window = self.root().and_downcast::<BrowserWindow>();
         let own_pin = entry.pinned && window.as_ref().is_some_and(|window| is_own_pin(window, uri));
@@ -439,13 +440,6 @@ impl Sidebar {
     /// ([`finish_menu`]).
     fn compact_pin_menu(&self, uri: &str) -> Vec<MenuEntry> {
         let window = self.root().and_downcast::<BrowserWindow>();
-        let templates = window
-            .as_ref()
-            .map(|window| {
-                window.refresh_template_menu();
-                window.template_menu_entries()
-            })
-            .unwrap_or_default();
         let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
             MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
         };
@@ -453,12 +447,7 @@ impl Sidebar {
             .as_ref()
             .is_some_and(BrowserWindow::compress_to_opens_dialog);
         let compress = compress_to_item(uri, opens_dialog);
-        let new = MenuItem::submenu(
-            ox_core::i18n::gettext_static("New"),
-            Icon::Add,
-            WindowAction::NewIn,
-            crate::window::place_commands::new_menu_in(uri, crate::window::command_bar::new_menu(templates)),
-        );
+        let new = self.new_submenu(uri);
         vec![
             target("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab).into(),
             target(
@@ -469,7 +458,9 @@ impl Sidebar {
             .into(),
             target("Unpin from Quick access", Icon::Unpin, WindowAction::Unpin).into(),
             compress.into(),
-            target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf).into(),
+            target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf)
+                .with_shortcut("Ctrl+Shift+C")
+                .into(),
             new.into(),
             target("Properties", Icon::Wrench, WindowAction::PropertiesOf)
                 .with_shortcut("Alt+Enter")
@@ -482,6 +473,58 @@ impl Sidebar {
             )
             .into(),
         ]
+    }
+
+    /// `menu`, a drive's as This PC lists it, as Windows 11's navigation
+    /// pane lists it for the drive's row at `uri`: Expand or Collapse in
+    /// place of Open, which a click on the row does, and New before
+    /// Properties, for a drive this user can add items to.
+    fn as_a_tree_row(&self, mut menu: Vec<MenuEntry>, entry: &SidebarEntry, uri: &str) -> Vec<MenuEntry> {
+        let runs = |entry: &MenuEntry, action: WindowAction| matches!(entry, MenuEntry::Item(item) if item.action == action.into());
+        menu.retain(|entry| !runs(entry, WindowAction::GoTo));
+        if let Some(expander) = &entry.expander {
+            let (label, glyph) = if expander.expanded {
+                (ox_core::i18n::gettext("Collapse"), Icon::ChevronDown16)
+            } else {
+                (ox_core::i18n::gettext("Expand"), Icon::ChevronRight16)
+            };
+            let action = match expander.kind {
+                ExpanderKind::Computer => WindowAction::ToggleComputer,
+                ExpanderKind::Folder => WindowAction::ToggleFolder,
+            };
+            menu.insert(
+                0,
+                MenuItem::with_text_target(&label, glyph, action, &expander.uri).into(),
+            );
+        }
+        // The system's own drive takes new items from its administrator
+        // only.
+        let takes_items = uri.starts_with("file:") && !same_location(uri, "file:///");
+        let properties = menu
+            .iter()
+            .position(|entry| runs(entry, WindowAction::PropertiesOf));
+        if let Some(at) = properties.filter(|_| takes_items) {
+            menu.insert(at, self.new_submenu(uri).into());
+        }
+        menu
+    }
+
+    /// New, the command bar's New menu run in the folder at `uri`.
+    fn new_submenu(&self, uri: &str) -> MenuItem {
+        let templates = self
+            .root()
+            .and_downcast::<BrowserWindow>()
+            .map(|window| {
+                window.refresh_template_menu();
+                window.template_menu_entries()
+            })
+            .unwrap_or_default();
+        MenuItem::submenu(
+            ox_core::i18n::gettext_static("New"),
+            Icon::Add,
+            WindowAction::NewIn,
+            crate::window::place_commands::new_menu_in(uri, crate::window::command_bar::new_menu(templates)),
+        )
     }
 
     /// The menu of `entry` itself: a saved search's, a pin's, or a drive's
@@ -640,6 +683,17 @@ fn show_section_item(label: &str, glyph: Icon, section: Section, shown: bool) ->
         check: ItemCheck::Fixed(shown),
         ..item
     })
+}
+
+/// `entries` with marks and labels alone, as Windows 11 draws the menu of
+/// the navigation pane's empty space.
+fn without_glyphs(mut entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
+    for entry in &mut entries {
+        if let MenuEntry::Item(item) = entry {
+            item.shows_glyph = false;
+        }
+    }
+    entries
 }
 
 /// How many items of [`empty_space_menu`] are Windows 11's: those up to

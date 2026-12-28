@@ -189,6 +189,9 @@ mod imp {
         pub(super) keyboard_last: Cell<bool>,
         /// Each row's access key in a legacy menu, by item index.
         pub(super) access_keys: RefCell<Vec<Option<char>>>,
+        /// Makes the rows' shortcuts equally wide, so they start in one
+        /// column, as Windows 11's menus write them.
+        pub(super) shortcuts: RefCell<Option<gtk::SizeGroup>>,
         /// Whether an item was chosen, so the menu closed for it.
         pub(super) chose: Cell<bool>,
         /// The submenu open beside a row, and that row's item index.
@@ -1109,6 +1112,10 @@ impl MenuPopover {
         self.stop_filling_rows();
         self.redraw_strip();
         self.list().remove_all();
+        // Its widgets keep the group, so the last menu's goes with its rows.
+        self.imp()
+            .shortcuts
+            .replace(Some(gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal)));
         let mut after_divider = false;
         let entries = self.imp().entries.borrow().clone();
         // A menu with a choice or toggle keeps a column for the marks, as
@@ -1126,7 +1133,6 @@ impl MenuPopover {
         } else {
             GlyphColumn::None
         };
-        let more_options_key = self.shift_f10_opens_classic_menu().then_some(SHIFT_F10_TEXT);
         let legacy = self.imp().legacy.get();
         let keys = if legacy {
             access_keys(items_of(&entries).map(|item| (item.label.as_str(), item.access_key_at)))
@@ -1152,7 +1158,7 @@ impl MenuPopover {
                     .map(|(at, _)| at)
                     .filter(|_| self.imp().keyboard_cues.get()),
             };
-            rows.push((with_more_options_key(item, more_options_key), after_divider, look));
+            rows.push((item.clone(), after_divider, look));
             after_divider = false;
         }
         let mut rows = rows.into_iter();
@@ -1182,7 +1188,14 @@ impl MenuPopover {
         let list = self.list();
         for (item, after_divider, look) in rows {
             let can_choose = self.can_choose(&item);
-            let row = item_row(&item, self.check_mark(&item), marks, glyphs, look);
+            let row = item_row(
+                &item,
+                self.check_mark(&item),
+                marks,
+                glyphs,
+                look,
+                self.imp().shortcuts.borrow().as_ref(),
+            );
             row.set_sensitive(can_choose);
             describe_unavailable_row(self, &row, &item, can_choose);
             if after_divider {
@@ -1229,15 +1242,6 @@ impl MenuPopover {
     #[cfg(test)]
     pub(crate) fn has_every_row(&self) -> bool {
         self.imp().row_filler.borrow().is_none()
-    }
-
-    /// Whether Shift+F10 opens the classic menu in the window the menu is
-    /// in: the Settings choice "Shift+F10 opens the classic menu". The rows
-    /// are drawn again each time the menu shows, inside its window.
-    fn shift_f10_opens_classic_menu(&self) -> bool {
-        self.root()
-            .and_downcast::<super::BrowserWindow>()
-            .is_some_and(|window| window.context().settings_data().preferences.shift_f10_classic)
     }
 
     /// Fills the strip with a button per strip item, in the compact style
@@ -2387,33 +2391,16 @@ fn mark_slot(item: &MenuItem, check: CheckMark) -> gtk::Widget {
     image.upcast()
 }
 
-/// The key text "Show more options" shows when Shift+F10 opens the classic
-/// menu.
-const SHIFT_F10_TEXT: &str = "Shift+F10";
-
-/// `item`, a "Show more options" row (of the file list's, the navigation
-/// pane's or a place's menu) showing `key`, or none; any other item as it
-/// is.
-fn with_more_options_key(item: &MenuItem, key: Option<&'static str>) -> MenuItem {
-    let opens_classic_menu = matches!(
-        item.action,
-        MenuAction::Window(
-            super::window_action::WindowAction::ShowMoreOptions
-                | super::window_action::WindowAction::SidebarMoreOptions
-                | super::window_action::WindowAction::PlaceMoreOptions
-        )
-    );
-    let mut item = item.clone();
-    if opens_classic_menu {
-        item.shortcut = key;
-    }
-    item
-}
-
 /// A row's mark column when the menu has one, its glyph (the
 /// application's own icon for an item that opens one), its label and its
 /// shortcut.
-fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: GlyphColumn) -> gtk::Box {
+fn item_content(
+    item: &MenuItem,
+    check: CheckMark,
+    marks: MarkColumn,
+    glyphs: GlyphColumn,
+    shortcuts: Option<&gtk::SizeGroup>,
+) -> gtk::Box {
     let application_icon = row_application_icon(item)
         .as_deref()
         .and_then(|icon| integration::application_image(Some(icon), ROW_GLYPH))
@@ -2437,6 +2424,7 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     });
     let glyph = swatch
         .or_else(|| application_icon.map(gtk::Image::upcast))
+        .or_else(|| item.art.map(|art| art_slot(art, ROW_ICON)))
         .or_else(|| {
             item.shows_glyph.then(|| {
                 // Windows' two-tone glyph, unless the row draws its glyph
@@ -2482,8 +2470,12 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
     if let Some(shortcut) = shown_shortcut(item) {
         let shortcut = gtk::Label::builder()
             .label(&shortcut)
+            .xalign(0.0)
             .css_classes(["shortcut"])
             .build();
+        if let Some(shortcuts) = shortcuts {
+            shortcuts.add_widget(&shortcut);
+        }
         content.append(&shortcut);
     }
     if !item.submenu.is_empty() {
@@ -2492,6 +2484,13 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
         content.append(&chevron);
     }
     content
+}
+
+/// The file icon `art`, 16 pixels as in Details, in a column `edge` wide.
+fn art_slot(art: icons::Art, edge: i32) -> gtk::Widget {
+    let image = icons::ArtImage::new(art, ROW_GLYPH);
+    image.set_size_request(edge, edge);
+    image.upcast()
 }
 
 /// The edge of the small glyphs of Windows' window menu (Marlett's).
@@ -2572,6 +2571,8 @@ fn legacy_item_content(item: &MenuItem, check: CheckMark, look: RowLook) -> gtk:
         .and_then(|icon| integration::application_image(Some(icon), edge))
     {
         image.upcast()
+    } else if let Some(art) = item.art.filter(|_| look.submenu) {
+        art_slot(art, edge)
     } else if item.shows_glyph && item.legacy_glyph {
         // Windows' window menu draws Restore, Minimize, Maximize and Close
         // with small Marlett glyphs.
@@ -2763,6 +2764,7 @@ fn item_row(
     marks: MarkColumn,
     glyphs: GlyphColumn,
     look: RowLook,
+    shortcuts: Option<&gtk::SizeGroup>,
 ) -> gtk::ListBoxRow {
     let role = match check {
         CheckMark::NotCheckable => gtk::AccessibleRole::MenuItem,
@@ -2772,7 +2774,7 @@ fn item_row(
         .child(&if look.legacy {
             legacy_item_content(item, check, look)
         } else {
-            item_content(item, check, marks, glyphs)
+            item_content(item, check, marks, glyphs, shortcuts)
         })
         .accessible_role(role)
         .build();

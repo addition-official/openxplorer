@@ -83,6 +83,10 @@ pub(crate) struct ItemFacts {
     /// For one text file, the default text editor, offered as "Edit in
     /// <editor>" as Windows offers "Edit in Notepad".
     pub(crate) text_editor: Option<EditorShortcut>,
+    /// The icon of the program Open starts for a file, which its row shows
+    /// as in Windows 11; `None` for a folder, an archive the app shows
+    /// itself, or a file no program opens.
+    pub(crate) opened_with: Option<String>,
     /// The other applications for the item, each offered as "Open with
     /// <app>" (OPEN-013).
     pub(crate) applications: Vec<ApplicationChoice>,
@@ -234,8 +238,9 @@ fn for_one_item(item: MenuItem, facts: &ItemFacts, needs_writable: bool) -> Menu
     )
 }
 
-/// Open, the command Enter and a double-click run. Only a folder's draws
-/// Windows Explorer's open folder picture.
+/// Open, the command Enter and a double-click run, with the icon of the
+/// program it starts for a file. Only a folder's draws Windows Explorer's
+/// open folder picture.
 fn open_item(facts: &ItemFacts) -> MenuEntry {
     let open = item(
         ox_core::i18n::gettext_static("Open"),
@@ -246,6 +251,7 @@ fn open_item(facts: &ItemFacts) -> MenuEntry {
         open
     } else {
         open.without_action_picture()
+            .with_application_icon(facts.opened_with.as_deref())
     };
     open.with_shortcut("Enter")
         .disabled_because(
@@ -1007,10 +1013,7 @@ fn show_more_options_item() -> MenuEntry {
 
 /// "Show more options" that runs `action`, which opens its menu's classic
 /// style in its place: the file list's, or the navigation pane's. It shows
-/// no key, as in Windows 11, where Shift+F10 opens the new menu; the menu
-/// shows "Shift+F10" beside it only while the Settings choice "Shift+F10
-/// opens the classic menu" makes that key open what the row opens
-/// (`menu_popover.rs`, `with_more_options_key`).
+/// no key, as in Windows 11.
 pub(crate) fn more_options_item(action: WindowAction) -> MenuEntry {
     item(
         ox_core::i18n::gettext_static("Show more options"),
@@ -1090,6 +1093,8 @@ pub(crate) fn classic_look(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
                         && item.label == ox_core::i18n::gettext_static("Open"));
                 MenuEntry::Item(MenuItem {
                     shows_glyph: item.shows_glyph && !text_only,
+                    // Nor the program's icon on Open.
+                    application_icon: item.application_icon.clone().filter(|_| !is_default),
                     emphasised: item.emphasised || is_default,
                     ..without_shortcut(item)
                 })
@@ -2014,6 +2019,7 @@ mod tests {
             comparison: Comparison::Unavailable,
             editors: Vec::new(),
             text_editor: None,
+            opened_with: None,
             applications: Vec::new(),
             caching: None,
             delete_label: "Delete",
@@ -3033,6 +3039,40 @@ mod tests {
         assert_eq!(strip, ["Cut", "Copy", "Rename", "Share", "Delete"]);
         let unshared = labels(&item_menu(&file(), MenuStyle::Compact).entries);
         assert!(!unshared.contains(&"Share with".to_owned()), "{unshared:?}");
+    }
+
+    /// A file's Open shows the icon of the program it starts, a folder's
+    /// and one no program opens the folder; the classic menu's is text.
+    ///
+    /// parity: CMD-010
+    #[test]
+    fn open_shows_the_icon_of_the_program_it_starts() {
+        let facts = ItemFacts {
+            opened_with: Some("org.demo.Editor".to_owned()),
+            ..file()
+        };
+        let icon = |facts: &ItemFacts, style| {
+            let entries = item_menu(facts, style).entries;
+            let entries = if style == MenuStyle::Classic {
+                classic_look(entries)
+            } else {
+                entries
+            };
+            let open = items_of(&entries).next().expect("Open").clone();
+            assert_eq!(open.label, "Open");
+            open.application_icon
+        };
+        assert_eq!(
+            icon(&facts, MenuStyle::Compact).as_deref(),
+            Some("org.demo.Editor")
+        );
+        assert_eq!(icon(&facts, MenuStyle::Classic), None);
+        assert_eq!(icon(&file(), MenuStyle::Compact), None);
+        let folder = ItemFacts {
+            opened_with: facts.opened_with,
+            ..folder()
+        };
+        assert_eq!(icon(&folder, MenuStyle::Compact), None);
     }
 
     /// With Settings' "Compress to opens the Create archive dialog" on,
