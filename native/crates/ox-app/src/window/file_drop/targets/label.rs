@@ -134,6 +134,11 @@ pub(super) fn dragged_facts() -> Rc<DraggedFacts> {
     })
 }
 
+/// Whether any item this process drags now is in the Recycle Bin.
+pub(in crate::window::file_drop) fn dragged_from_recycle_bin() -> bool {
+    dragged_facts().from_recycle_bin
+}
+
 /// True when `weak` is `identity`.
 fn is_drop(weak: &glib::WeakRef<glib::Object>, identity: &glib::Object) -> bool {
     weak.upgrade().as_ref() == Some(identity)
