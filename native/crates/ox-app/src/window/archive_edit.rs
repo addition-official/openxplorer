@@ -19,7 +19,7 @@ use gtk::subclass::prelude::*;
 use ox_core::archive::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive};
 use ox_core::entry::EntryKind;
 use ox_core::location::ArchiveLocation;
-use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, UndoRecord};
+use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange};
 use ox_core::transfer::Cancellation;
 
 use super::transfer_panel::TransferKind;
@@ -255,7 +255,7 @@ impl BrowserWindow {
         // Undo cannot take the change back, and must not take an older step
         // for it: it stops here and says so.
         if result.as_ref().is_ok_and(|edited| edited.is_changed) {
-            self.context().record_operation(UndoRecord::ArchiveChange {
+            self.context().record_final(FinalChange::InArchive {
                 archive_uri: inside.archive_uri.clone(),
             });
         }

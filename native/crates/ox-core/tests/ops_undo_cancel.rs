@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Cancel while an Undo or a Redo runs: what it did can be taken back,
 //! and what it did not do stays the next step, so nothing is lost and no
-//! older operation is undone in its place (OPS-029, OPS-031). On temporary
-//! local files and the test run's private Recycle Bin.
+//! older operation is undone in its place (OPS-029, OPS-031). And Undo of
+//! operations that sent several files from one place to the Recycle Bin, each
+//! of which brings back its very own. On temporary local files and the test run's private Recycle Bin.
 
 mod ops_support;
 #[path = "ops_support/private_trash.rs"]
@@ -13,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use gio::prelude::*;
 use ox_core::ops::{
     items_still_there, rename_batch, reverse, run_resolved_transfer, run_transfer, scan_name_conflicts,
     BatchItem, BatchRename, FailureAsker, JournalDirection, JournalEntry, OperationContext, Resolution,
@@ -428,13 +430,13 @@ fn an_item_that_is_gone_is_not_asked_about() {
     assert_eq!(there, uris);
 }
 
-/// A change inside an archive reverses nothing, whatever is done with it.
+/// A change nothing can take back reverses nothing, whatever is done with it.
 ///
 /// parity: OPS-029
 #[test]
-fn a_change_inside_an_archive_reverses_nothing() {
-    let record = UndoRecord::ArchiveChange {
-        archive_uri: "file:///tmp/box.zip".to_owned(),
+fn a_change_nothing_can_take_back_reverses_nothing() {
+    let record = UndoRecord::Final {
+        change: ox_core::ops::FinalChange::Deleted,
     };
     let reversal = block_on(reverse(&record, &OperationContext::default(), |_| {})).unwrap();
     assert_eq!(reversal, Reversal::default());
@@ -488,4 +490,147 @@ fn cancel_at_move_by_copying_keeps_the_step() {
     let agreed = block_on(reverse(&step.record, &answering(true), |_| {})).unwrap();
     assert_eq!(agreed.remaining, None, "{:?}", agreed.result);
     assert_eq!(files.now().len(), 2);
+}
+
+/// Deletes `path` for good from the Recycle Bin, the item that holds
+/// `contents`, as another program would.
+fn purge(path: &Path, contents: &str) {
+    // The backend may list an item a moment after it went there.
+    for _ in 0..100 {
+        let items = block_on(ox_core::ops::list_recycle_bin(&Cancellation::new())).unwrap();
+        let item = items
+            .iter()
+            .filter(|item| item.original_path.as_deref() == Some(path))
+            .map(|item| gio::File::for_uri(&item.uri))
+            .find(|item| {
+                let read = item.load_contents(gio::Cancellable::NONE);
+                read.is_ok_and(|read| read.0.as_ref() == contents.as_bytes())
+            });
+        if let Some(item) = item {
+            item.delete(gio::Cancellable::NONE).unwrap();
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("“{contents}” is not in the Recycle Bin");
+}
+
+/// Undo of each of several deletes from one place brings back the files that
+/// delete took, whatever else went to the Recycle Bin from there before or
+/// after it, also a new file whose creation was undone, and again after
+/// Redo.
+///
+/// parity: OPS-029, OPS-031
+#[test]
+fn undo_of_a_delete_brings_back_the_very_file() {
+    require_private_trash();
+    for slowly in [false, true] {
+        let mut files = Files::new();
+        files.slowly = slowly;
+        let mut states = Vec::new();
+        for (contents, is_deleted) in [("first", true), ("second", false)] {
+            for name in ["a.txt", "b.txt"] {
+                files.write(&format!("from/{name}"), &format!("{contents} {name}"));
+            }
+            states.push(files.now());
+            if is_deleted {
+                files.transfer(TransferMode::Trash, &["a.txt", "b.txt"]);
+            } else {
+                // New files, whose Undo sends them to the Recycle Bin too.
+                files.journal.record(UndoRecord::Copy {
+                    copies: files.uris("from", &["a.txt", "b.txt"]),
+                });
+            }
+        }
+        for _ in 0..2 {
+            files.walk_fully(JournalDirection::Undo);
+            assert_eq!(files.now(), BTreeMap::new());
+            files.walk_fully(JournalDirection::Undo);
+            assert_eq!(files.now(), states[0], "slowly: {slowly}");
+            files.walk_fully(JournalDirection::Redo);
+            assert_eq!(files.now(), BTreeMap::new());
+            files.walk_fully(JournalDirection::Redo);
+            assert_eq!(files.now(), states[1], "slowly: {slowly}");
+        }
+    }
+}
+
+/// A deleted file that is no longer in the Recycle Bin is said to be gone:
+/// another one from its place stays there, and the other files of the delete
+/// come back.
+///
+/// parity: OPS-029
+#[test]
+fn undo_never_takes_another_file_for_one_that_is_gone() {
+    require_private_trash();
+    let mut files = Files::new();
+    files.write("from/a.txt", "deleted");
+    files.write("from/b.txt", "deleted b");
+    files.transfer(TransferMode::Trash, &["a.txt", "b.txt"]);
+    let step = files.journal.clone();
+    files.write("from/a.txt", "newer");
+    files.transfer(TransferMode::Trash, &["a.txt"]);
+    purge(&files.path("from/a.txt"), "deleted");
+    files.journal = step;
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    let context = OperationContext {
+        item_failure: Some(FailureAsker::new(move |item: &FailedItem| {
+            log.lock().unwrap().push((item.name.clone(), item.error.clone()));
+            FailureAnswer::Skip
+        })),
+        ..OperationContext::default()
+    };
+    let record = files.journal.take(JournalDirection::Undo).unwrap().record;
+    let undone = block_on(reverse(&record, &context, |_| {})).unwrap();
+
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(
+            "a.txt".to_owned(),
+            "It is no longer in the Recycle Bin.".to_owned()
+        )]
+    );
+    assert_eq!(undone.result.done.len(), 1);
+    assert_eq!(
+        files.now(),
+        BTreeMap::from([("from/b.txt".to_owned(), "deleted b".to_owned())])
+    );
+    // The newer one is still there.
+    purge(&files.path("from/a.txt"), "newer");
+}
+
+/// Two copies in a row that replaced the file of one name: each Undo brings
+/// back the one its copy replaced, and Redo and Undo go through both again.
+///
+/// parity: OPS-028, OPS-029, OPS-031
+#[test]
+fn undo_of_two_replaces_brings_back_each_ones_file() {
+    require_private_trash();
+    for slowly in [false, true] {
+        let mut files = Files::new();
+        files.slowly = slowly;
+        files.write("to/a.txt", "old");
+        files.write("from/a.txt", "one");
+        files.replace(TransferMode::Copy, &["a.txt"]);
+        files.write("from/a.txt", "two");
+        files.replace(TransferMode::Copy, &["a.txt"]);
+
+        for _ in 0..2 {
+            for (direction, contents) in [
+                (JournalDirection::Undo, "one"),
+                (JournalDirection::Undo, "old"),
+                (JournalDirection::Redo, "one"),
+                (JournalDirection::Redo, "two"),
+            ] {
+                files.walk_fully(direction);
+                assert_eq!(
+                    files.now()["to/a.txt"],
+                    contents,
+                    "{direction:?}, slowly: {slowly}"
+                );
+            }
+        }
+    }
 }

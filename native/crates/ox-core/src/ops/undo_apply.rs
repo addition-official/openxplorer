@@ -34,16 +34,16 @@ use super::context::{on_worker, MoveByCopyingAsker, OperationContext, WriteProte
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
-use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since, TrashedItem};
+use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
 use super::rename::rename_back;
 use super::resolved_transfer::canonical_item;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
-use super::undo::{ExpectedItem, MovedItem, RenamedPair, UndoRecord};
+use super::undo::{DeletedItem, ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
-    Cancellation, ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine,
-    TransferError, TransferMode, TransferResult,
+    ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine, TransferError,
+    TransferMode, TransferResult,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -195,11 +195,7 @@ pub async fn reverse_deleting(
                 merge_results(&mut result, part.clone());
             }
             merge_results(&mut result, restored.clone());
-            // Another step, as the rest of this one after a Cancel, may send
-            // an item from the same place to the Recycle Bin before this is
-            // taken back.
-            let inverse =
-                UndoRecord::replace_inverse(operation, &steps, &restored, reversed_since).map(told_apart);
+            let inverse = UndoRecord::replace_inverse(operation, &steps, &restored, reversed_since);
             Ok(Reversal {
                 result,
                 inverse,
@@ -242,6 +238,7 @@ fn remove_deleting(
             .filter(|uri| !gone_set.contains(uri.as_str()))
             .cloned()
             .collect(),
+        trashed: result.trashed.clone(),
         ..TransferResult::default()
     };
     (result, in_recycle_bin)
@@ -326,7 +323,7 @@ fn undo_replace(
             let remaining = if is_untouched {
                 Some(record.clone())
             } else {
-                rest_of_replace(record, left, kept_apart(replaced, &found))
+                rest_of_replace(record, left, replaced.clone())
             };
             return Ok(ReplaceUndone {
                 steps: done,
@@ -338,17 +335,12 @@ fn undo_replace(
     let restored = if replaced.is_empty() {
         TransferResult::default()
     } else {
-        restore_found(replaced, &found, context)
+        let paths: Vec<PathBuf> = replaced.iter().map(|item| item.original_path.clone()).collect();
+        restore_found(&paths, &found, context)
     };
     let remaining = if was_cancelled(&restored, context) {
-        let waiting = UndoRecord::Recycled {
-            items: kept_apart(replaced, &found),
-        };
-        let items = match waiting.remaining(&restored) {
-            Some(UndoRecord::Recycled { items }) => items,
-            _ => Vec::new(),
-        };
-        rest_of_replace(record, left, items)
+        let waiting = DeletedItem::left(replaced, &restored).unwrap_or_default();
+        rest_of_replace(record, left, waiting)
     } else {
         None
     };
@@ -360,28 +352,24 @@ fn undo_replace(
 }
 
 /// The rest of the Replace `record` after a Cancel: the steps `left`, then
-/// the replaced files `waiting` in the Recycle Bin, each by its address
-/// there. A step undone may have sent another item from the same path to
-/// the Recycle Bin, so its path does not tell it apart any more. `None`
-/// when nothing is left to do.
+/// the replaced files `waiting` in the Recycle Bin. `None` when nothing is
+/// left to do.
 fn rest_of_replace(
     record: &UndoRecord,
     mut left: Vec<UndoRecord>,
-    waiting: Vec<TrashedItem>,
+    waiting: Vec<DeletedItem>,
 ) -> Option<UndoRecord> {
     let UndoRecord::Replace {
         operation,
         steps,
+        replaced_since,
         overwritten,
         ..
     } = record
     else {
         return None;
     };
-    if !waiting.is_empty() {
-        left.push(UndoRecord::Recycled { items: waiting });
-    }
-    if left.is_empty() {
+    if left.is_empty() && waiting.is_empty() {
         return None;
     }
     // What the steps expect at their places holds for the rest of them.
@@ -395,77 +383,10 @@ fn rest_of_replace(
     Some(UndoRecord::Replace {
         operation: *operation,
         steps: left,
-        replaced: Vec::new(),
-        replaced_since: 0,
+        replaced: waiting,
+        replaced_since: *replaced_since,
         overwritten: overwritten.clone(),
     })
-}
-
-/// The Recycle Bin items `found` for `paths`, to be told apart for as long
-/// as Undo keeps them. One that was not found, or is another one by now,
-/// keeps only its path, and its Undo says that it is gone.
-fn kept_apart(paths: &[PathBuf], found: &[Option<TrashedItem>]) -> Vec<TrashedItem> {
-    let cancel = Cancellation::new();
-    paths
-        .iter()
-        .zip(found)
-        .map(|(path, item)| match item {
-            Some(item) if item.is_there(None, &cancel) => item.clone().kept().unwrap_or_else(|| item.clone()),
-            Some(item) => item.clone(),
-            None => TrashedItem {
-                uri: String::new(),
-                original_path: path.clone(),
-                deleted_at: 0,
-                mark: None,
-            },
-        })
-        .collect()
-}
-
-/// `inverse`, the inverse of a reversed Replace, with the items it takes
-/// from the Recycle Bin named by their addresses there: the newest item from
-/// a path need not be the one meant. One that is not listed yet is looked up
-/// by its path, as in any other step.
-fn told_apart(inverse: UndoRecord) -> UndoRecord {
-    let UndoRecord::Replace {
-        operation,
-        mut steps,
-        replaced,
-        replaced_since,
-        overwritten,
-    } = inverse
-    else {
-        return inverse;
-    };
-    if replaced.is_empty() {
-        return UndoRecord::Replace {
-            operation,
-            steps,
-            replaced,
-            replaced_since,
-            overwritten,
-        };
-    }
-    let found = find_trashed_since(&replaced, replaced_since, &Cancellation::new())
-        .unwrap_or_else(|_| vec![None; replaced.len()]);
-    let mut by_path = Vec::new();
-    let mut items = Vec::new();
-    for (path, item) in replaced.into_iter().zip(found) {
-        match item.and_then(TrashedItem::kept) {
-            Some(item) => items.push(item),
-            None => by_path.push(path),
-        }
-    }
-    if !items.is_empty() {
-        steps.push(UndoRecord::Recycled { items });
-    }
-    UndoRecord::Replace {
-        operation,
-        steps,
-        replaced: by_path,
-        replaced_since,
-        overwritten,
-    }
 }
 
 /// The places an Undo of several steps could not clear, or could not bring
@@ -687,10 +608,7 @@ fn undo_blocking(
         }
         UndoRecord::Restore { restored } => move_to_trash(&mut engine, restored, context),
         UndoRecord::Move { items } => move_back(&mut engine, items, context),
-        UndoRecord::Trash {
-            original_paths,
-            trashed_since,
-        } => restore_trashed_since(original_paths, *trashed_since, context)?,
+        UndoRecord::Trash { items, trashed_since } => restore_trashed_since(items, *trashed_since, context)?,
         UndoRecord::Recycled { items } => {
             let (paths, found): (Vec<_>, Vec<_>) = items
                 .iter()
@@ -700,7 +618,7 @@ fn undo_blocking(
         }
         // The first is read by the steps after it (`undo_replace`); nothing
         // can take back the second, and the window says so.
-        UndoRecord::Expects { .. } | UndoRecord::ArchiveChange { .. } => TransferResult::default(),
+        UndoRecord::Expects { .. } | UndoRecord::Final { .. } => TransferResult::default(),
         UndoRecord::EmptiedFolders { folders } => make_folders_again(folders, context),
         UndoRecord::RemadeFolders { folders } => remove_empty_folders(folders, context),
         UndoRecord::Replace { .. } => {

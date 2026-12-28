@@ -64,7 +64,7 @@ use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_named_on_engine, run_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{ExpectedItem, MovedItem, UndoRecord};
+use super::undo::{DeletedItem, ExpectedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
@@ -767,11 +767,12 @@ impl<'a> Run<'a> {
         match (replaced, own) {
             // Also when neither item is at the place now: Undo brings this
             // transfer's own back from the Recycle Bin.
-            (Replaced::ByIncoming | Replaced::ByNone, Some(own)) => {
+            (Replaced::ByIncoming(_) | Replaced::ByNone, Some(own)) => {
                 self.keep_replaced(&own, path, there.as_ref());
             }
-            (Replaced::ByIncoming, None) => self.kept.push(Kept {
+            (Replaced::ByIncoming(mark), None) => self.kept.push(Kept {
                 path,
+                mark,
                 trashed: None,
                 landed_before: self.landed.len(),
             }),
@@ -948,6 +949,7 @@ impl<'a> Run<'a> {
         }
         self.kept.push(Kept {
             path,
+            mark: None,
             trashed,
             landed_before: self.landed.len(),
         });
@@ -1186,11 +1188,14 @@ impl<'a> Run<'a> {
             .filter(|uri| self.overwritten.contains(uri))
             .chain(self.lost.iter().cloned())
             .collect();
-        let replaced: Vec<PathBuf> = self
+        let replaced: Vec<DeletedItem> = self
             .kept
             .iter()
             .filter(|kept| kept.trashed.is_none())
-            .map(|kept| kept.path.clone())
+            .map(|kept| DeletedItem {
+                original_path: kept.path.clone(),
+                mark: kept.mark.clone(),
+            })
             .collect();
         if replaced.is_empty() && remade.is_none() && overwritten.is_empty() && steps.len() < 2 {
             return steps.into_iter().next();
@@ -1214,6 +1219,8 @@ impl<'a> Run<'a> {
 struct Kept {
     /// Where it was.
     path: PathBuf,
+    /// What it was, to be told apart from another one from there.
+    mark: Option<ItemMark>,
     /// Its address in the Recycle Bin, known when another item went there
     /// from the same place, or an item of this transfer was there.
     trashed: Option<TrashedItem>,
@@ -1567,15 +1574,30 @@ fn note_mark(landed: &mut Landed) {
 }
 
 /// What became of an existing item that was to be replaced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Replaced {
     /// It is in its place, as before.
     Not,
-    /// It is in the Recycle Bin and the incoming item in its place.
-    ByIncoming,
+    /// It is in the Recycle Bin and the incoming item in its place. With
+    /// what it was, to be told apart there.
+    ByIncoming(Option<ItemMark>),
     /// It is in the Recycle Bin, but the incoming item did not arrive, and
     /// something kept the item from coming back.
     ByNone,
+}
+
+impl Replaced {
+    /// The item replaced at `path`, when it is in the Recycle Bin and the
+    /// incoming one in its place, as Undo finds it there.
+    pub(super) fn item(self, path: PathBuf) -> Option<DeletedItem> {
+        match self {
+            Replaced::ByIncoming(mark) => Some(DeletedItem {
+                original_path: path,
+                mark,
+            }),
+            Replaced::Not | Replaced::ByNone => None,
+        }
+    }
 }
 
 /// Replace as the name-conflict answers do it where the desktop's Trash
@@ -1620,9 +1642,10 @@ pub(super) fn replace_through_recycle_bin(
         };
         return Ok((outcome, Replaced::Not));
     }
+    let mark = trashed.trashed.into_iter().next().and_then(|item| item.mark);
     let placed = place();
     if placed.as_ref().is_ok_and(arrived) {
-        return placed.map(|part| (part, Replaced::ByIncoming));
+        return placed.map(|part| (part, Replaced::ByIncoming(mark)));
     }
     // The incoming item did not take the name: the replaced item comes
     // back from the Recycle Bin, also when the user cancelled the copy,
@@ -1632,10 +1655,14 @@ pub(super) fn replace_through_recycle_bin(
     let path = path.to_path_buf();
     let rollback = OperationContext::new(context.protection.clone());
     let paths = std::slice::from_ref(&path);
-    let restored = match there {
-        Some((there, started)) => just_trashed_from(&path, started, there)
-            .map(|item| restore_found(paths, &[Some(item)], &rollback)),
-        None => restore_trashed_since(paths, since, &rollback).ok(),
+    let restored = if let Some((there, started)) = there {
+        just_trashed_from(&path, started, there).map(|item| restore_found(paths, &[Some(item)], &rollback))
+    } else {
+        let item = DeletedItem {
+            original_path: path.clone(),
+            mark,
+        };
+        restore_trashed_since(&[item], since, &rollback).ok()
     };
     let is_back = restored.is_some_and(|result| result.errors.is_empty());
     if !is_back {
