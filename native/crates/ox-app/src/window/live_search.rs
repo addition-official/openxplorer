@@ -13,13 +13,17 @@ use gtk::subclass::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 use ox_core::entry::Entry;
-use ox_core::search::{matches_by_contents, walk_search, LiveSearch, NamePattern, SearchError, SearchIn};
+use ox_core::search::{
+    matches_by_contents, other_disks, walk_search, LiveSearch, LiveSearchEnd, NamePattern, SearchError,
+    SearchIn,
+};
 
 use crate::folder_view::filter::Visibility;
 use crate::folder_view::item::FileItem;
 use crate::search::{listed_matches_passing, Listing, SearchRun, RESULT_LIMIT};
 
 use super::BrowserWindow;
+use crate::locations::Page;
 
 /// Matches of a walk gathered for one turn of the main loop, about.
 const ROWS_SHOWN_TOGETHER: usize = 128;
@@ -49,6 +53,35 @@ fn searched_entries(store: &gio::ListStore, shows_hidden: bool) -> impl Iterator
         .filter_map(Result::ok)
         .filter(move |item| shows_hidden || item.visibility() == Visibility::Visible)
         .map(|item| item.entry().clone())
+}
+
+/// [`walk_search`], then with `whole_computer` the same search of every
+/// other disk mounted on this computer. One that cannot be read is left
+/// out, as a subfolder is.
+fn walk_with_disks(
+    search: &LiveSearch,
+    whole_computer: bool,
+    cancellable: &gio::Cancellable,
+    found: &mut dyn FnMut(Vec<Entry>),
+) -> Result<LiveSearchEnd, SearchError> {
+    let mut end = walk_search(search, cancellable, found)?;
+    let disks = if whole_computer {
+        other_disks().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for folder in disks {
+        let search = LiveSearch {
+            folder,
+            ..search.clone()
+        };
+        match walk_search(&search, cancellable, found) {
+            Ok(disk) => end.is_truncated |= disk.is_truncated,
+            Err(SearchError::Cancelled) => return Err(SearchError::Cancelled),
+            Err(_) => {}
+        }
+    }
+    Ok(end)
 }
 
 impl BrowserWindow {
@@ -123,13 +156,18 @@ impl BrowserWindow {
                 .then(crate::archive_view::archive_browser),
             newest_folders_first: false,
         };
+        // From This PC the walk goes on to the computer's other disks.
+        let whole_computer = self
+            .current_uri()
+            .is_some_and(|uri| Page::from_uri(&uri) == Some(Page::ThisPc));
         let (sender, batches) = async_channel::unbounded::<Vec<Entry>>();
         let cancellable = run.cancellable.clone();
         let walk = gio::spawn_blocking(move || {
-            walk_search(&search, &cancellable, &mut |batch| {
+            let mut found = |batch| {
                 // Fails only once the window stopped listening.
                 let _ = sender.send_blocking(batch);
-            })
+            };
+            walk_with_disks(&search, whole_computer, &cancellable, &mut found)
         });
         let window = self.downgrade();
         glib::spawn_future_local(async move {

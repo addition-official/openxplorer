@@ -793,10 +793,25 @@ impl BrowserWindow {
         let parent = self
             .current_uri()
             .as_deref()
-            .and_then(|uri| up_from(uri, &drives, full_path));
+            .and_then(|uri| up_from(uri, &drives, full_path).or_else(|| self.location_above(uri)));
         if let Some(parent) = parent {
             self.navigate_or_report(&parent);
         }
+    }
+
+    /// The location above `uri`: the folder that holds it, or from This PC
+    /// the desktop, the root of Windows' namespace, which "My Computer" is
+    /// right below (HOME-041); `None` where there is none, or no desktop
+    /// folder.
+    pub(super) fn location_above(&self, uri: &str) -> Option<String> {
+        if Page::from_uri(uri) != Some(Page::ThisPc) {
+            return parent_location(uri);
+        }
+        self.context()
+            .known_folders()
+            .into_iter()
+            .find(|place| place.known_folder == Some(ox_core::places::KnownFolder::Desktop))
+            .map(|place| place.uri)
     }
 
     /// Opens Home in the active tab (Alt+Home), as the sidebar's Home

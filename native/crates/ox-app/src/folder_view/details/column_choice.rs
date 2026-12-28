@@ -76,6 +76,17 @@ fn with_the_rest(first: &[SortColumn]) -> Vec<SortColumn> {
     first.iter().copied().chain(rest).collect()
 }
 
+/// The Recycle Bin's columns, in the order of Windows 11 (build 26200),
+/// while the user never changed the columns.
+const IN_THE_RECYCLE_BIN: [SortColumn; 6] = [
+    SortColumn::Name,
+    SortColumn::OriginalLocation,
+    SortColumn::Deleted,
+    SortColumn::Size,
+    SortColumn::Type,
+    SortColumn::Modified,
+];
+
 /// Every column in the order the view lays them out: Name (first unless
 /// `chosen` places it) with the listings' own columns after it, the
 /// `chosen` ones, then the hidden ones. A `listing` Windows orders its own
@@ -95,6 +106,9 @@ fn column_layout(chosen: &[SortColumn], listing: DetailsListing) -> Vec<SortColu
         if *column == SortColumn::Name {
             layout.extend(FOLLOWING_NAME);
         }
+    }
+    if chosen == default_chosen() && listing == DetailsListing::RecycleBin {
+        layout = IN_THE_RECYCLE_BIN.to_vec();
     }
     let rest = SortColumn::ALL
         .into_iter()

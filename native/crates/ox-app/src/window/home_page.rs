@@ -1461,6 +1461,10 @@ fn add_item_shortcut(
 const TILE_PITCH: i32 = 284;
 /// The room between two tiles across: the pitch less a tile's box.
 const TILE_GAP: i32 = TILE_PITCH - TILE_CONTENT.0;
+/// The least of that room: the tiles move this close where one more then
+/// fits, so a 1920-pixel window without the Details pane holds six, as
+/// Windows 11's (build 26200.9974).
+const LEAST_TILE_GAP: i32 = 16;
 
 /// Keeps Quick access's tiles a tile's width apart, as Windows 11 does,
 /// rather than spread over the whole width: the box holds as many tiles
@@ -1478,17 +1482,29 @@ fn keep_tiles_apart(flow: &gtk::FlowBox) {
             if flow.max_children_per_line() != per_row {
                 flow.set_max_children_per_line(per_row);
             }
+            let gap = u32::try_from(tile_gap(room, per_row)).unwrap_or(0);
+            if flow.column_spacing() != gap {
+                flow.set_column_spacing(gap);
+            }
         }),
     );
 }
 
+/// The room between `per_row` tiles across in a pane `room` pixels wide:
+/// [`TILE_GAP`], or less where the row only fits so.
+fn tile_gap(room: i32, per_row: u32) -> i32 {
+    let tiles = i32::try_from(per_row).unwrap_or(1).max(1);
+    let left = room - TILES_INDENT - PAGE_PADDING - tiles * TILE_CONTENT.0;
+    (left / (tiles - 1).max(1)).clamp(LEAST_TILE_GAP, TILE_GAP)
+}
+
 /// How many Quick access tiles a row holds in a pane `room` pixels wide:
-/// 284 pixels a tile, but the last one needs only its box, not a whole
-/// pitch, so a 1442-pixel pane (Home beside the Details pane in a
+/// 284 pixels a tile, or 280 where one more then fits, but the last one
+/// needs only its box, not a whole pitch, so a 1442-pixel pane (Home beside the Details pane in a
 /// 1920-pixel window) holds five, as Windows 11's 1444-pixel one does
 /// (ref-38).
 pub(super) fn tiles_that_fit(room: i32) -> u32 {
-    let fit = (room - TILES_INDENT - PAGE_PADDING + TILE_GAP) / TILE_PITCH;
+    let fit = (room - TILES_INDENT - PAGE_PADDING + LEAST_TILE_GAP) / (TILE_CONTENT.0 + LEAST_TILE_GAP);
     u32::try_from(fit.max(1)).unwrap_or(1).min(MOST_TILES_PER_ROW)
 }
 
