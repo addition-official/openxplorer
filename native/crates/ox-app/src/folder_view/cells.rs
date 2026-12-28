@@ -77,10 +77,15 @@ const TILE_ICON_GAP: i32 = 0;
 /// Gap between a compact item's icon and its name.
 const COMPACT_ICON_GAP: i32 = 6;
 
-/// How wide a compact item's name is, in characters: the columns are all
-/// this wide, and a longer name is cut off with an ellipsis (Dolphin's
-/// Compact view caps its columns the same way).
-const COMPACT_NAME_CHARS: i32 = 28;
+/// The most of a List item's name that shows, in characters: each column is
+/// as wide as its longest name, as Windows 11's are, and only a name
+/// longer than this is cut off with an ellipsis, so one very long name
+/// does not fill the view.
+const COMPACT_NAME_CHARS: i32 = 100;
+
+/// The least of a List item's name its column makes room for, so a column
+/// of very short names is still easy to hit.
+const LIST_NAME_CHARS_LEAST: i32 = 8;
 
 /// The narrowest a Small icons item's name asks to be, in characters: its
 /// column's width comes from the stylesheet (`small_icons_rule` in
@@ -631,14 +636,14 @@ impl FileCell {
             CellLayout::DetailsRow => cell.lay_out_as_row(),
             CellLayout::IconTile => cell.lay_out_as_tile(),
             CellLayout::CompactItem => {
-                cell.lay_out_as_compact_item(COMPACT_NAME_CHARS);
+                cell.lay_out_as_compact_item(LIST_NAME_CHARS_LEAST, COMPACT_NAME_CHARS);
                 // Grouped, List heads each group's column with its title
                 // alone, as Windows 11 does.
                 cell.add_css_class("item-cell");
                 cell.imp().heading_without_chevron.set(true);
             }
             CellLayout::SmallIconItem => {
-                cell.lay_out_as_compact_item(SMALL_ICONS_NAME_CHARS);
+                cell.lay_out_as_compact_item(SMALL_ICONS_NAME_CHARS, SMALL_ICONS_NAME_CHARS);
                 cell.imp().label.set_hexpand(true);
                 // Grouped, a heading's row draws on its slots' cells
                 // (VIEW-022), as in the other icon sizes.
@@ -1046,11 +1051,9 @@ impl FileCell {
         lines.set_orientation(gtk::Orientation::Vertical);
         // Content keeps the name on the row's first line, level with its
         // date, whether a line follows it or not, as Windows 11 does.
-        lines.set_valign(if content {
-            gtk::Align::Start
-        } else {
-            gtk::Align::Center
-        });
+        // Tiles start their lines at the tile's top, a folder's name alone
+        // too, as Windows 11 does (measured on build 26200).
+        lines.set_valign(gtk::Align::Start);
         lines.set_hexpand(true);
         lines.add_css_class("item-lines");
         let label = &imp.label;
@@ -1081,7 +1084,7 @@ impl FileCell {
                 }
             });
             frame.set_hexpand(true);
-            frame.set_valign(gtk::Align::Center);
+            frame.set_valign(gtk::Align::Start);
             self.append(&frame);
             return;
         }
@@ -1150,10 +1153,11 @@ impl FileCell {
         label.set_single_line_mode(true);
     }
 
-    /// The check box and the icon left of a one-line name `name_chars`
-    /// wide: [`COMPACT_NAME_CHARS`] in List, at least
-    /// [`SMALL_ICONS_NAME_CHARS`] in Small icons, whose column sets it.
-    fn lay_out_as_compact_item(&self, name_chars: i32) {
+    /// The check box and the icon left of a one-line name from `least` to
+    /// `most` characters wide: up to [`COMPACT_NAME_CHARS`] in List, at
+    /// least [`SMALL_ICONS_NAME_CHARS`] in Small icons, whose column sets
+    /// it.
+    fn lay_out_as_compact_item(&self, least: i32, most: i32) {
         self.set_orientation(gtk::Orientation::Horizontal);
         self.set_spacing(COMPACT_ICON_GAP);
         self.put_check_before_icon();
@@ -1161,11 +1165,11 @@ impl FileCell {
         label.set_xalign(0.0);
         label.set_ellipsize(pango::EllipsizeMode::End);
         label.set_single_line_mode(true);
-        label.set_width_chars(name_chars);
-        label.set_max_width_chars(name_chars);
+        label.set_width_chars(least);
+        label.set_max_width_chars(most);
     }
 
-    /// The icon above a centred name wrapped to two lines, or whole while
+    /// The icon above a centred name wrapped to up to four lines, or whole while
     /// the item is selected and has the keyboard ([`OverflowName`]).
     fn lay_out_as_tile(&self) {
         self.set_orientation(gtk::Orientation::Vertical);

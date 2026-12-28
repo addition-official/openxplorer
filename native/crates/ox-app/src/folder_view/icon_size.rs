@@ -180,28 +180,40 @@ impl CellSize {
 pub(crate) fn cell_size(size: IconSize, text_size: TextSize) -> CellSize {
     let metrics = text_size::metrics(text_size);
     if size == IconSize::SMALL {
-        // One line per item, as tall as List's, in columns Windows 11's
-        // distance apart.
+        // One line per item, 31 pixels apart, in columns 310 apart, as
+        // Windows 11's.
         return CellSize {
             width: text_size::ceil_pixels(SMALL_ICONS_COLUMN * metrics.scale),
-            height: compact_row(text_size) - 1,
+            height: windows_scaled(31.0, metrics.scale),
         };
     }
     let (pitch, _) = windows_spacing(size.pixels());
     CellSize {
         width: text_size::ceil_pixels(pitch * metrics.scale.max(1.0)),
-        // The icon, two lines of name and the box's 2 pixels above and
-        // below: 289 pixels from one row to the next in Extra large at
-        // 100%, as Windows 11 spaces them.
-        height: size.pixels()
-            + text_size::ceil_pixels(2.0 * tile_name_line(metrics.scale))
-            + 2 * TILE_BOX_PADDING,
+        // The icon, one line of name and the box's room above and below:
+        // 117 pixels from one row to the next in Large icons and 277 in
+        // Extra large at 100%, as Windows 11 (build 26200) spaces rows of
+        // short names. A row with a longer name is as much taller as the
+        // name has more lines (84 in Medium icons with two), up to
+        // [`NAME_LINES`].
+        height: size.pixels() + text_size::ceil_pixels(NAME_LINE * metrics.scale) + TILE_BOX_ROOM,
     }
 }
 
-/// Pixels between an icon item's box and its icon above, and its name
-/// below, as Windows 11 draws them.
+/// Pixels between an icon item's box and its icon above, as Windows 11
+/// draws them.
 pub(crate) const TILE_BOX_PADDING: i32 = 2;
+
+/// Pixels of an icon item's row beside its icon and its name's lines, 2
+/// above and 4 below, as Windows 11 (build 26200) spaces them.
+pub(crate) const TILE_BOX_ROOM: i32 = 6;
+
+/// Pixels between two lines of an icon's name at 100%, as Windows 11 sets
+/// them in Extra large, Large and Medium icons.
+pub(crate) const NAME_LINE: f64 = 15.0;
+
+/// Lines of name an icon item makes room for, as Windows 11's.
+pub(crate) const NAME_LINES: i32 = 4;
 
 /// Vertical padding inside an icon tile's box for `spacing`.
 pub(crate) const fn tile_box_padding(spacing: IconSpacing) -> i32 {
@@ -356,10 +368,10 @@ pub(crate) fn group_heading_row(text_size: TextSize) -> i32 {
     text_size::ceil_pixels(text_line(scale)) + HEADING_CHROME
 }
 
-/// Pixels of a Tiles cell beside its content: 8 pixels of padding above
-/// and below the icon and lines, and a 3-pixel margin above and below, so
-/// rows of tiles are 6 pixels apart (VIEW-071).
-pub(crate) const TILES_CHROME: i32 = 8 + 8 + 3 + 3;
+/// Pixels of a Tiles cell beside its content: 2 pixels of padding above
+/// and below the icon and lines, and a 2-pixel margin above and below, so
+/// rows of tiles are 56 pixels apart, as Windows 11's (VIEW-071).
+pub(crate) const TILES_CHROME: i32 = 2 + 2 + 2 + 2;
 
 /// Pixels of a Content row beside its two lines: 6 pixels of padding above
 /// and 6 below, and the 1-pixel line under it (VIEW-071).
@@ -367,15 +379,26 @@ pub(crate) const CONTENT_CHROME: i32 = 6 + 6 + 1;
 
 /// A Tiles cell at `text_size`: 254 pixels wide at 100%, Windows 11's
 /// tile and the gap to the next, growing with the text; as tall as its three lines of text
-/// (name, type and size, a pixel apart) or its icon, with its padding and
-/// margins, 75 pixels at 100%.
+/// (name, type and size, 16 pixels each) or its icon, with its padding and
+/// margins, 56 pixels at 100%, as measured on Windows 11 (build 26200).
 pub(crate) fn tiles_cell(text_size: TextSize) -> CellSize {
     let scale = text_size::metrics(text_size).scale;
     CellSize {
         // 254 pixels apart at 100%, as Windows 11's tiles, and as much more
         // as the text is larger, as Windows' scaling grows them.
         width: windows_scaled(254.0, scale),
-        height: text_size::ceil_pixels(3.0 * text_line(scale) + 2.0).max(TILES_ICON) + TILES_CHROME,
+        height: (3 * compact_density_line(text_size)).max(TILES_ICON) + TILES_CHROME,
+    }
+}
+
+/// A drive's cell in This PC's Tiles at `text_size`: as wide as a folder's
+/// tile and 75 pixels tall at 100%, which its name, bar and "N free of M"
+/// take, as measured on Windows 11's This PC.
+pub(crate) fn drive_tiles_cell(text_size: TextSize) -> CellSize {
+    let scale = text_size::metrics(text_size).scale;
+    CellSize {
+        width: tiles_cell(text_size).width,
+        height: text_size::ceil_pixels(3.0 * text_line(scale) + 2.0).max(TILES_ICON) + 22,
     }
 }
 
@@ -455,12 +478,11 @@ pub(crate) fn compact_density_heading_row(text_size: TextSize, content: bool) ->
 }
 
 /// The height of a compact-view item at `text_size`, as Explorer's List
-/// layout packs its names closer than the details rows: 26 pixels at
-/// 100%, growing with the text (the web's 38-pixel details row less its
-/// 12 pixels of roomy padding).
+/// layout spaces its names: 33 pixels at 100%, as measured on Windows 11
+/// (build 26200), growing with the text.
 pub(crate) fn compact_row(text_size: TextSize) -> i32 {
     let scale = text_size::metrics(text_size).scale;
-    text_size::ceil_pixels(24.0 * scale + 2.0).max(26)
+    windows_scaled(33.0, scale)
 }
 
 #[cfg(test)]
@@ -497,9 +519,9 @@ mod tests {
     /// The icon sizes stand as far apart as Windows 11's, measured on its
     /// Extra large, Large and Medium captures at 100% (1920x1080): 291,
     /// 109 and 75 pixels from column to column, their boxes 24, 8 and 5
-    /// pixels apart, and rows as tall as the icon, two lines of name and
-    /// 2 pixels above and below (289 in Extra large). Larger text widens
-    /// and heightens them.
+    /// pixels apart, and rows as tall as the icon, a line of name and 6
+    /// pixels (277 in Extra large, 117 in Large; build 26200). Larger text
+    /// widens and heightens them.
     ///
     /// parity: VIEW-005
     #[test]
@@ -510,7 +532,15 @@ mod tests {
             .map(|size| cell_size(*size, normal).width)
             .collect();
         assert_eq!(widths, [291, 109, 75]);
-        assert_eq!(cell_size(IconSize::EXTRA_LARGE, normal).height, 289);
+        let heights = [
+            IconSize::EXTRA_LARGE,
+            IconSize::LARGE,
+            IconSize::MEDIUM,
+            IconSize::SMALL,
+        ]
+        .map(|size| cell_size(size, normal).height);
+        assert_eq!(heights, [277, 117, 69, 31], "rows of one-line names");
+        assert_eq!(compact_row(normal), 33, "List's rows");
         let margins: Vec<(i32, i32)> = [IconSize::EXTRA_LARGE, IconSize::LARGE, IconSize::MEDIUM]
             .iter()
             .map(|size| icon_side_margins(*size))
@@ -522,8 +552,7 @@ mod tests {
         // Only the name grows with the text; the icon keeps its size.
         assert_eq!(
             cell_size(IconSize::LARGE, larger).height - cell_size(IconSize::LARGE, normal).height,
-            text_size::ceil_pixels(2.0 * tile_name_line(1.5))
-                - text_size::ceil_pixels(2.0 * tile_name_line(1.0))
+            text_size::ceil_pixels(NAME_LINE * 1.5) - text_size::ceil_pixels(NAME_LINE)
         );
         // The sizes between follow the line through the measured ones.
         let (pitch, gap) = windows_spacing(64);
@@ -543,10 +572,15 @@ mod tests {
             tiles_cell(normal),
             CellSize {
                 width: 254,
-                height: 75
+                height: 56
             }
         );
-        assert!(tiles_cell(larger).width > 254 && tiles_cell(larger).height > 75);
+        assert!(tiles_cell(larger).width > 254 && tiles_cell(larger).height > 56);
+        assert_eq!(
+            drive_tiles_cell(normal).height,
+            75,
+            "This PC's drives keep their bar's room"
+        );
         assert_eq!(tiles_cell(normal).columns_in(1000), 3);
         assert_eq!(content_row(normal), 48);
         assert!(content_row(larger) > 48);

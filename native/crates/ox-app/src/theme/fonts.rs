@@ -84,6 +84,10 @@ const FONT_SIZES: &[FontSize] = &[
     // items' names (VIEW-022).
     font("columnview.files .group-slot .group-title", 15.0),
     font("gridview.files .group-slot .group-title", 15.0),
+    // Content's names are larger than the lines beside and under them, as
+    // in Windows 11; by how much was not measured, so they take the size of
+    // a group's title.
+    font("gridview.files.content > child .item-lines label.item-name", 15.0),
     font(".details .detail-name", 14.0),
     font(".details button.detail-button", 12.0),
     font(".details .detail-section", 13.0),
@@ -509,12 +513,6 @@ fn menu_rules(scale: f64) -> String {
     )
 }
 
-/// Pixels between two lines of an icon's name at 100%, as Windows 11 sets
-/// them in Extra large, Large and Medium icons (measured on its captures:
-/// 235, 250, 265, 280). Set in pixels, not as a share of the font's own
-/// line height, which differs from font to font.
-const ICON_NAME_LINE: f64 = 15.0;
-
 /// Pixels between an icon item's box and its name's widest line, as
 /// Windows 11 leaves them.
 const NAME_INSET_IN_BOX: i32 = 5;
@@ -522,7 +520,7 @@ const NAME_INSET_IN_BOX: i32 = 5;
 /// A tile's size for icons of `icon_size` at `text_size`: its cell is a
 /// row of Windows 11's height ([`grid::cell_size`]), and the item's box
 /// in it, which draws its hover, selection and focus, holds the icon and
-/// the name with 2 pixels above and below and Windows' room beside them,
+/// the name, up to four lines, with 2 pixels above and 4 below and Windows' room beside them,
 /// Windows' gap from the next box. The cell's width comes from the column
 /// the window sets (`CellSize::columns_in` in `folder_view/grid.rs`), so
 /// the minimum is only the icon. A group heading's row is a line tall.
@@ -541,15 +539,17 @@ fn tile_rule(icon_size: IconSize, text_size: TextSize, icon_spacing: IconSpacing
         0 => "0".to_owned(),
         pixels => format!("{pixels}px"),
     };
+    let under = icon_size::tile_vertical_margin(icon_spacing).max(1);
     // The name may run wider than the icon, to 5 pixels inside the box,
     // as Windows 11's (59 pixels of a Medium name in a 70-pixel box).
     let wider = (beside - NAME_INSET_IN_BOX).max(0);
-    let line = text_size::ceil_pixels(ICON_NAME_LINE * text_size::metrics(text_size).scale - 0.5);
-    let below = pad + 1;
+    let line = text_size::ceil_pixels(icon_size::NAME_LINE * text_size::metrics(text_size).scale - 0.5);
+    // The last pixel of the row's room stays clear between two boxes.
+    let below = pad + icon_size::TILE_BOX_ROOM - 2 * icon_size::TILE_BOX_PADDING - 1;
     format!(
         "gridview.files.{class} > child {{ min-width: {width}px; min-height: {row}px; }}\n\
          gridview.files.{class} > child.heading-row {{ min-height: 0; }}\n\
-         gridview.files.{class} > child > box:not(.group-slot) {{ margin: {vgap} {right}px {vgap} {left}px; \
+         gridview.files.{class} > child > box:not(.group-slot) {{ margin: {vgap} {right}px {under}px {left}px; \
          padding: {pad}px {beside}px {below}px; }}\n\
          gridview.files.{class} > child .icon-name {{ margin: 0 -{wider}px; }}\n\
          gridview.files.{class} > child label {{ line-height: {line}px; }}"
@@ -578,9 +578,9 @@ fn small_icons_rule(text_size: TextSize) -> String {
 }
 
 /// The height of the List layout's items at `text_size`
-/// ([`compact_row`]), less the 1-pixel gap below each.
+/// ([`compact_row`]), which stand right under each other.
 fn compact_rule(text_size: TextSize) -> String {
-    let height = compact_row(text_size) - 1;
+    let height = compact_row(text_size);
     format!("gridview.files.compact > child {{ min-height: {height}px; }}")
 }
 
@@ -589,12 +589,28 @@ fn compact_rule(text_size: TextSize) -> String {
 /// box ([`TILES_CHROME`], [`CONTENT_CHROME`]). Both views size and draw an
 /// item on its cell, not on the grid's slot, which a group's heading has
 /// too (VIEW-071).
-fn tiles_and_content_rules(text_size: TextSize) -> [String; 3] {
+fn tiles_and_content_rules(text_size: TextSize) -> [String; 5] {
     let tile = tiles_cell(text_size).height - TILES_CHROME;
     let row = content_row(text_size) - CONTENT_CHROME;
     // A heading's row is as tall as Page Up and Page Down count it.
     let heading = group_heading_row(text_size) - HEADING_CHROME;
+    // Tiles' three lines 16 pixels each at 100%, whatever the font's own
+    // line height, so rows of tiles are 56 pixels apart as Windows 11's.
+    let line = compact_density_line(text_size);
+    // Content's larger name and the line under it fill the row's height.
+    let name = row - line - 2;
     [
+        format!(
+            "gridview.files.tiles > child .item-lines {{ border-spacing: 0; }}\n\
+             gridview.files.tiles > child .item-lines label {{ line-height: {line}px; }}"
+        ),
+        format!(
+            "window:not(.compact-density) gridview.files.content > child .item-lines {{ border-spacing: 0; }}\n\
+             window:not(.compact-density) gridview.files.content > child .item-lines label.item-name \
+             {{ line-height: {name}px; margin-bottom: 2px; }}\n\
+             window:not(.compact-density) gridview.files.content > child .item-lines label.cell-dim \
+             {{ line-height: {line}px; }}"
+        ),
         format!("gridview.files.tiles > child > .item-cell:not(.group-slot) {{ min-height: {tile}px; }}"),
         format!("gridview.files.content > child > .item-cell:not(.group-slot) {{ min-height: {row}px; }}"),
         format!("gridview.files > child > .item-cell.group-slot.heading-row {{ min-height: {heading}px; }}"),
@@ -675,7 +691,7 @@ mod tests {
             "columnview.files > header > button { min-height: 25px; }",
             ".sidebar list.places > row { min-height: 31px; }",
             ".sidebar .pill { margin-top: 8px; }",
-            "gridview.files.tiles > child > .item-cell:not(.group-slot) { min-height: 53px; }",
+            "gridview.files.tiles > child > .item-cell:not(.group-slot) { min-height: 48px; }",
             "gridview.files.content > child > .item-cell:not(.group-slot) { min-height: 35px; }",
             "gridview.files > child > .item-cell.group-slot.heading-row { min-height: 17px; }",
             "columnview.files .group-slot .group-title, gridview.files .group-slot .group-title \
@@ -707,23 +723,23 @@ mod tests {
         assert!(css.contains("window.ox { font-size: 13px; }"));
         assert!(css.contains(".statusbar { font-size: 11px; }"));
         assert!(css.contains("columnview.files > listview > row { min-height: 24px; }"));
-        // Large icons' rows as Windows 11's: the icon, two lines of name
-        // and 2 pixels above and below; the box 4 pixels in from its
+        // Large icons' rows as Windows 11's: the icon, a line of name
+        // and 6 pixels; the box 4 pixels in from its
         // column at each side, 8 from the next box; a heading's row is a
         // line tall (VIEW-005, VIEW-022).
         assert!(css.contains(
-            "gridview.files.icons-large > child { min-width: 96px; min-height: 129px; }\n\
+            "gridview.files.icons-large > child { min-width: 96px; min-height: 117px; }\n\
              gridview.files.icons-large > child.heading-row { min-height: 0; }\n\
-             gridview.files.icons-large > child > box:not(.group-slot) { margin: 0 4px 0 4px; \
+             gridview.files.icons-large > child > box:not(.group-slot) { margin: 0 4px 1px 4px; \
              padding: 2px 2px 3px; }\n\
              gridview.files.icons-large > child .icon-name { margin: 0 -0px; }\n\
              gridview.files.icons-large > child label { line-height: 15px; }"
         ));
-        assert!(css.contains("gridview.files.icons-small > child { min-width: 306px; min-height: 25px; }"));
+        assert!(css.contains("gridview.files.icons-small > child { min-width: 306px; min-height: 31px; }"));
         // Small icons' columns, 310 pixels apart at 100%, grow with the text.
         assert!(css_at(200).contains("gridview.files.icons-small > child { min-width: 616px;"));
         assert!(
-            css.contains("gridview.files.tiles > child > .item-cell:not(.group-slot) { min-height: 53px; }")
+            css.contains("gridview.files.tiles > child > .item-cell:not(.group-slot) { min-height: 48px; }")
         );
         assert!(css
             .contains("gridview.files.content > child > .item-cell:not(.group-slot) { min-height: 35px; }"));
