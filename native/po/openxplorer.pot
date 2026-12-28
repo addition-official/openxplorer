@@ -3459,10 +3459,6 @@ msgid "Animate menus when they open"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) show only while you point at the pane or move through it with the keyboard."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Choose Windows Explorer's icons folder"
 msgstr ""
 
@@ -3750,6 +3746,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "The gear at the right of the command bar opens Settings. Off, the command bar looks like Windows 11's, and See more (…) lists OpenXplorer settings after Options. Ctrl+, opens Settings either way."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The navigation pane's arrows (This PC, drives, Network and the folder tree) show only while you point at the pane or move through it with the keyboard. While this is off, they hide this way only in Compact view, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

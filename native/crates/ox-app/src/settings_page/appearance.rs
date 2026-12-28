@@ -89,8 +89,9 @@ const LANGUAGE: RowText = RowText {
 
 const HIDE_EXPAND_ARROWS: RowText = RowText {
     title: "Hide expand arrows in the sidebar",
-    description: "As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) \
-                  show only while you point at the pane or move through it with the keyboard.",
+    description: "The navigation pane's arrows (This PC, drives, Network and the folder tree) show \
+                  only while you point at the pane or move through it with the keyboard. While this \
+                  is off, they hide this way only in Compact view, as in Windows.",
     keywords: "hide expand arrows chevron expander triangle sidebar navigation pane tree folders \
                windows",
 };

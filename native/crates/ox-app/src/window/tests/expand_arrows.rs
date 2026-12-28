@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! "Hide expand arrows" in a real window (SIDE-032): the navigation pane's
-//! arrows draw nothing until keyboard focus is in the pane (or the pointer
-//! over it), the file list keeps its own, and the window takes up the
-//! choice at once, also when it is flipped in the Settings tab.
+//! The navigation pane's expand arrows in a real window (SIDE-032): in
+//! Compact view, or with "Hide expand arrows in the sidebar" on, they draw
+//! nothing until keyboard focus is in the pane (or the pointer over it).
+//! The file list keeps its own, and the window takes up either choice at
+//! once, also when it is flipped in the Settings tab.
 
 use std::fs;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::{file_uri, same_location};
-use ox_core::settings::{PreferencesUpdate, Settings};
+use ox_core::settings::{turn_on, PreferencesUpdate, Settings};
 
 use super::panes_layout::save_expandable_folders;
 use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
@@ -161,4 +162,50 @@ fn flipping_the_setting_from_the_settings_tab_hides_and_shows_the_arrows() {
             if hidden { "on" } else { "off" }
         );
     }
+}
+
+/// As in Windows 11, the arrows always show, also in Pure Windows mode,
+/// except in Compact view, where they draw nothing until keyboard focus is
+/// in the pane. "Hide expand arrows in the sidebar" keeps them hidden
+/// after Compact view is turned off again.
+///
+/// parity: SIDE-032
+#[gtk::test]
+fn the_arrows_hide_only_in_compact_view_as_in_windows() {
+    let fixture = Fixture::standard();
+    let test = window_with_every_arrow(&fixture);
+    let mut settings = Settings::open(test.settings_directory());
+    let mode = turn_on(&settings.data().preferences);
+    settings
+        .update_preferences(&mode)
+        .expect("Pure Windows mode is saved");
+    test.context.reload_settings();
+    test.window.folder_pane().grab_focus();
+    wait_for_frames(&test.window, 3);
+    let none_drawn = || {
+        let arrows = navigation_arrows(&test);
+        !arrows.is_empty() && !arrows.iter().any(draws)
+    };
+    let all_drawn = || {
+        let arrows = navigation_arrows(&test);
+        !arrows.is_empty() && arrows.iter().all(draws)
+    };
+    assert!(all_drawn(), "Pure Windows mode without Compact view");
+
+    test.activate("compact-density", None);
+    wait_until("Compact view to hide the arrows", none_drawn);
+    let row = test.window.sidebar().list().row_at_index(0).expect("a first row");
+    row.grab_focus();
+    wait_until("focus in the pane to show them", all_drawn);
+    test.window.folder_pane().focus_view();
+    wait_until("focus in the file list to hide them", none_drawn);
+
+    test.activate("compact-density", None);
+    wait_until("the arrows to show without Compact view", all_drawn);
+    test.activate("compact-density", None);
+    save_arrows_hidden(&test, true);
+    test.activate("compact-density", None);
+    wait_for_frames(&test.window, 3);
+    assert!(!test.window.shows_compact_density());
+    wait_until("the user's own choice to hide them", none_drawn);
 }
