@@ -1,3 +1,179 @@
-STATUS: RUNNING
-Testing upstream pull requests 683, 684, 690 and 691 against main 9ef9af65.
-Heads: 683 e3847026, 684 8595600c, 690 55d34b51, 691 a1696be1.
+STATUS: DONE
+Test of four open upstream pull requests, each alone on top of main, compared with main.
+
+Heads tested (unchanged when this was written):
+  main 9ef9af65   #683 e3847026   #684 8595600c   #690 55d34b51   #691 a1696be1
+Every head sits directly on that main, so "head" is the same as "main plus this pull request".
+
+
+VERDICTS
+========
+#684 Restore many items: fine to merge. No file was lost, overwritten, misplaced or misnamed,
+     and it also corrects a naming problem that main has.
+#690 Renumber many files: fine to merge. It gives the same result as main in every case, only faster.
+#691 Change only the case: fine to merge. It gives the same result as main in every case, only faster.
+#683 Photo thumbnails: no file is at risk, but better not merged as it is. After a photo was
+     mirrored, turned upside down, cropped or edited with some tools, the small picture still shows
+     the photo from before the edit. Main shows the right one. The usual photo viewers do not
+     cause this.
+
+No security finding.
+
+
+HOW IT WAS TESTED
+=================
+Release builds of the five commits (without LTO). Ubuntu 24.04, GTK 4.14.5, gvfs 1.54.4.
+Virtual display, regular user, new home, Recycle Bin and session bus for every run.
+"Window" below means the real app with real clicks and keys. "Driver" means a small program that
+calls the same functions the window calls, for the many cases a window is too slow for.
+Names, contents and places on disk were compared before and after every operation, also after Undo
+and Redo.
+Drives: ext4 loop image, and exFAT, FAT32 and NTFS loop images through FUSE drivers (exfat-fuse,
+fusefat, ntfs-3g), because this kernel has no FAT or exFAT driver.
+
+
+#683 PHOTO THUMBNAILS FROM THE EMBEDDED PREVIEW
+===============================================
+Visible besides speed: yes, findings 1 and 2. Untouched photos looked the same as on main.
+
+Finding 1. CONFIRMED. An edited photo keeps showing the picture from before the edit.
+  Steps: 1. Take a photo that has an embedded preview, EXIF block first in the file.
+         2. jpegtran -copy all -rotate 180 -outfile turned.jpg photo.jpg
+         3. Open the folder in the app.
+  Main: the turned photo. #683: the photo as it was before.
+  How often: every time. Seen in every run, from a new home each time.
+  Where it shows: Details and Medium icons with a usual 160x120 preview; also the 256-pixel
+  thumbnails when the preview is larger (tested with 512x384). The wrong picture is also written to
+  the thumbnail cache that other programs share.
+  Tools that cause it (tested):
+    jpegtran -copy all: turn by 180, mirror; also turn by 90 when the photo is square
+    exifautotran on a photo taken upside down
+    feh --edit, its mirror key (it runs jpegtran itself; 3 of 3 runs in which feh saved the file)
+    jhead -cmd "mogrify ..." and jhead -te
+    vips (libvips): invert, turn by 180, crop
+    exiftool, only when the whole EXIF block is copied into a file without a JFIF header
+  Tools that do not cause it (tested; the thumbnail was right):
+    Image Viewer (eog), gThumb, Gwenview, nomacs, qimgv and viewnior (turned twice and saved);
+    GIMP, darktable, ImageMagick, GraphicsMagick, Pillow, OpenCV with piexif, exiftran,
+    jpegoptim, exiv2, jhead -autorot, other exiftool changes (title, dates, orientation), and the
+    app's own Rotate right (1 to 4 turns, in the window).
+  How likely: low for someone who edits photos in the usual desktop programs. Likely for someone who
+  uses the tools above or a script built on them. A crop or a blur made with such a tool is not
+  visible in the thumbnail.
+  Cause: native/crates/ox-app/src/thumbnails/camera_picture.rs, camera_picture (line 77) and
+  same_picture (line 110). The preview is accepted when size, shape, dates and layout agree. These
+  tools keep the dates and the EXIF-first layout, and vips also updates the size in the EXIF. The
+  file's own comment (line 25) names this limit.
+
+  Draft review comment:
+    "With this change a photo that was turned by 180 degrees or mirrored with `jpegtran -copy all`
+    still shows its old thumbnail; main shows the new one. The same happens after `exifautotran`,
+    the mirror key of `feh --edit`, `jhead -cmd`, and a crop with `vips`. These tools keep the EXIF
+    block first and leave its dates and the embedded preview as they were. Files written by eog,
+    gThumb, Gwenview, nomacs, GIMP and ImageMagick were fine. To reproduce:
+    `jpegtran -copy all -rotate 180 -outfile turned.jpg photo.jpg`, then open the folder in Details."
+
+Finding 2. CONFIRMED. A damaged photo looks whole.
+  Steps: overwrite the second half of a photo with zeros and open the folder.
+  Main: the missing part is gray. With bytes damaged in the middle, main shows the plain picture icon.
+  #683: a complete, normal looking thumbnail in both cases.
+  How often: every time (2 of 2 clean runs, Details and Medium icons).
+  How likely: only with damaged photos, for example from a failing card or a recovery program. Then
+  the thumbnails no longer help to tell good photos from bad ones.
+  Cause: same function; only the start of the file is read. Also named in the comment there.
+
+  Draft review comment:
+    "A photo whose second half is damaged now gets a complete thumbnail, while main shows the
+    missing part in gray. Is that intended? It makes damaged photos harder to spot."
+
+Also checked, no problem: previews that are cut short, garbage, text, larger than the photo, gray,
+  of another shape, with black bars or of low quality; a preview claiming a huge size; all 8
+  orientations; Adobe RGB, sRGB profile; empty and very short files. Only a preview that was itself
+  damaged but still had its end mark was shown damaged, which needs a very unusual file.
+Speed, window: 16 photos of 24 megapixels had their thumbnails 0.4 to 0.5 s after the folder was
+  opened on main, and before my first measurement with #683 (2 runs each).
+Not tested: photos from real cameras or phones (the photos were made by script), Photoshop, phone
+  editors, Shotwell. Krita crashed here. gpicview did not save in my runs.
+
+
+#684 RESTORING MANY ITEMS FROM THE RECYCLE BIN
+==============================================
+Visible besides speed: yes, one improvement. A file whose name is not valid UTF-8 now comes back
+with its exact name. Main puts it back with the odd bytes replaced by a question-mark symbol.
+Findings against the pull request: none.
+
+Tested against main and against what GIO reports as the original place:
+  - 21 kinds of names (spaces, percent signs, line break, tab, not UTF-8, the longest names GIO can
+    trash, a.trashinfo, hidden, leading backslash and backtick, trailing space, emoji and others),
+    trashed by "gio trash" and by the app, restored together and one by one, dragged into another
+    folder, each with Undo and Redo.
+  - 44 hand-written description files: relative and absolute paths, "..", double slashes, wrong
+    percent codes, Windows line ends, two Path lines, missing date, missing or empty file and more.
+    Every item went where GIO says, or stayed in the bin with the same message as on main.
+  - Taken names with Replace, Skip, Keep both and Cancel, with both settings for replaced files, for
+    files, folders, links, a file against a folder and the reverse. In the window: Replace, Skip and
+    closing the question, each with Undo and Redo.
+  - Three items from the same place; folders that no longer exist; a folder and an item from inside
+    it, both orders; links, also dangling; hard links; an original folder that is now a link.
+  - No permission on the original folder, an unreadable description, a read-only bin; a full disk
+    (every item was in exactly one place afterwards; #684 restored one item more than main).
+  - Cancel at the start, in the middle and among 3,000 items; an item removed, its description
+    removed, an item swapped for another, a name taken, the folder renamed, all during the restore.
+  - Bins on other drives: .Trash-UID on ext4, exFAT, FAT32 and NTFS, .Trash/UID on ext4.
+Speed: 3,000 items with the driver: 19.5 s on main, 3.3 s with #684 (both ran at the same time).
+  2,000 items in the window: 9.6 s on main, 0.5 s with #684, all names, places and contents exact.
+  In the window 2,000 and 8,000 items were all restored before my Cancel click took effect, so
+  Cancel halfway was tested with the driver.
+
+Seen on main too, so not caused by #684:
+  - If another program swaps an item for a different one of the same bin name during the restore, the
+    new item is restored into the first one's folder. Only made to happen on purpose.
+  - Several items from one place, deleted in the same second as an Undo: Redo may restore another of
+    them. All of them were kept.
+  - An item in the home bin that belongs on another drive is refused with "The request is not
+    supported." It stays in the bin.
+Not tested: network shares, and together with #695 (the two change the same files).
+
+
+#690 RENUMBERING MANY FILES
+===========================
+Visible besides speed: nothing. Findings against the pull request: none.
+
+Tested:
+  - About 1,370 random cases on ext4 and 80 on exFAT, each run on main and on #690 with the same
+    names. Chains up and down, swaps, cycles, gaps, mixed files and folders, names taken by a file
+    outside the selection, names differing only in case, a refused file in the middle, Cancel, and
+    another program creating or renaming a file during the job. Results on disk, messages, Undo and
+    Redo were identical to main in every case.
+  - In every case each file kept its own content. In all cases without an interruption, no temporary
+    name remained and Undo and Redo gave exactly the earlier state.
+  - Window: Photo 1 to Photo 2 and so on with 60 and 1,500 files and one file left out, Undo, Redo.
+Speed with the driver, 8,000 files moved up by one: 3.58 s on main, 0.20 s with #690.
+
+Seen on main too, so not caused by #690: if a file in the middle of a swap is refused or the job is
+cancelled at that moment, one file can stay under a temporary name (15 of the first 400 cases, the
+same ones on both). The app says so and names the file, and nothing is lost.
+Not tested: network shares.
+
+
+#691 CHANGING ONLY THE CASE OF MANY NAMES
+=========================================
+Visible besides speed: nothing. Findings against the pull request: none.
+
+Tested:
+  - 600 random cases on ext4 and 100 on exFAT, on main and on #691, with names that already differ
+    only in case, accented letters, a refused file, Cancel, and another program creating or renaming
+    a file during the job. Results identical to main in every case; every file kept its content; no
+    temporary name remained; Undo and Redo were exact.
+  - FAT32: one run of 40 files with Undo and Redo on each build, exact. The long random run did not
+    finish on FAT32, on main either, so it says nothing there.
+  - Window: UPPERCASE for 1,500 files on ext4, 200 on exFAT and 200 on NTFS, with Undo and Redo.
+Folders that ignore case: exFAT and FAT32, both through FUSE drivers. An ext4 casefold folder could
+not be tested; this kernel cannot mount one.
+Speed with the driver, 2,000 files: 5.84 s on main, 0.07 s with #691.
+Not tested: network shares, phones, the kernel's own FAT and exFAT drivers.
+
+
+NOT DONE
+========
+No full test suites were run. No code was changed, and nothing was posted upstream.
