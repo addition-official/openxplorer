@@ -5,16 +5,18 @@ Findings 4, 5, 8 and 9 of status/bug-hunt-75.txt. All four are fixed, each on it
 
 RESULT
 - unreadable-subfolder   04192ffe9f58b1cbb30117b7076b30c59d232df1
-- tab-follows-parent     0ff7bef36b238b803f953bc982d5b441520b8560
-- pins-follow-rename     35df415d07fb091e8c747f275db092e501177a3d
-- drop-on-zip            19bdf68f59015f8a0e11fe5e1992fb623d85ed4e
-- No new sentences in any branch. Every message shown already existed and is translated. In the .pot only source references and the place of one entry changed. No .po edits.
+- tab-follows-parent     5fa714ac8638e3fd7012916762554a405cac1d85
+- pins-follow-rename     733e06e4aeacac7b21b8e9970fb52af965bd9507
+- drop-on-zip            cf68387713d8ba9fd9526759520655389e75ac29
+- One text is new: the description of "Open archives as folders" in Settings, on drop-on-zip (old and new text in part 4). It has no translations yet, so it shows in English until they are added. Every other message already existed and is translated. No .po edits.
 - The new window tests for findings 4, 5 and 8 fail on the unchanged code. For finding 9 the old behavior was the bug itself; its new tests cannot be built without the fix, so they were not run on the old code.
 
 MERGING
-- The four branches merge with each other without conflict, and with undo-honest (647e2565) of the other session. That merge was built, and 34 tests of the new parts pass in it.
+- The four branches merge without conflict with each other, with undo-honest (cefe843d) and with true-texts (25045652).
+- All four together with undo-honest were built, and 54 tests of the new parts pass in that merge. true-texts was only merged on trial, not built.
+- The newer undo-honest first clashed with two of the branches in one import line. A small commit on tab-follows-parent and pins-follow-rename avoids that; it changes nothing the app does.
 - error-code-wording and recycle-bin-delete-race are in main 0e6f9ca9 by now, so there is nothing left to merge.
-- tab-follows-parent and pins-follow-rename share their first commit (809529d4, how the app says what it moved). Git sees it as the same. Once one of the two is merged as a squash, the other should be updated from main.
+- tab-follows-parent and pins-follow-rename share the code by which the app says what it moved (commit 809529d4 and the small one above). It is identical, so Git merges it. Once one of the two is merged as a squash, the other should be updated from main.
 
 =====================================================================
 1. unreadable-subfolder (finding 4)
@@ -187,9 +189,15 @@ What each case does (the archive and the originals stay unchanged):
 - items from the Recycle Bin: not taken
 - RAR and ISO: as before, a drop goes into the folder shown
 
-Comments and tests that said ZIPs are read-only are corrected. Two texts for users still say it: in Settings, at "Open archives as folders" ("... inside OpenXplorer, read-only"), and in About ("ZIP files can be browsed read-only"). I left them, because changing them needs new translations.
+Comments and tests that said ZIPs are read-only are corrected, and so is the text in Settings.
+Settings, "Open archives as folders":
+  Old: "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
+  New: "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer. Opened like a folder, ZIP, TAR and 7z archives on this PC can also be changed; .tar.zst, RAR and ISO are read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
+"Opened like a folder" is there because the pop-up window still only shows archives.
+Search in Settings still finds the row; a new test checks "archives as folders", "browse zip", "rar", "read-only" and "iso". The search words are unchanged, so their translations stay.
+The text in About is left to the branch true-texts.
 
-Tests, all passed: window 137 (dropping, dragging, ZIP folders), archive unit tests 111. The new ones use a real mouse drag and compare the archives byte by byte.
+Tests, all passed: window 137 (dropping, dragging, ZIP folders), archive unit tests 111, Settings 140. The new ones use a real mouse drag and compare the archives byte by byte.
 Real app: dragged with and without Shift, onto a read-only ZIP, and from a small second program (copy, move only, itself).
 Not tested: Cancel in the middle of adding (the same code has a test of its own), Wayland, drags from Nautilus or Dolphin, touch.
 
@@ -205,17 +213,20 @@ Dropping a file on a ZIP in the file list did nothing and said nothing; the fram
 
 A ZIP, TAR or 7z the app can change now takes the drop into its top folder, through the code that pastes into the opened archive, and its row lights up. Into an archive items are only ever copied, whatever keys are held, and the drag says so. A right-button drop offers Copy here and Cancel. A drag of another program that offers only a move is refused, as that program may delete what it is told was moved. An archive that may not be changed refuses the drop and says why; one dropped on itself is refused.
 
+The description of "Open archives as folders" in Settings said that archives are read-only. It now says which can be changed.
+
 ## Validation
 
 - `cargo test -p ox-app --lib` for the drop, drag and ZIP folder tests, native GTK under Xvfb with a real pointer: 137 pass
 - `cargo test -p ox-core --lib archive`: pass
+- `cargo test -p ox-app --lib settings_page`: 140 pass
 - Drags within the app and from another GTK program tried in the running app under Xvfb
 - fmt, clippy, parity and i18n checks: no new finding
 - Not run: the full suite, Wayland, SMB
 
 ## Compatibility and release impact
 
-Tests use made-up names in temporary folders. No change to desktop integration, dependencies or license notices. No new text and no change to saved data.
+Tests use made-up names in temporary folders. No change to desktop integration, dependencies or license notices. One changed text, in the message template and not yet translated. No change to saved data.
 
 =====================================================================
 CHECKS FOR ALL FOUR
@@ -223,6 +234,5 @@ CHECKS FOR ALL FOUR
 - The full suite was not run, as asked. The .deb was not built.
 - "Real app" means a debug build of all four branches together, used with a real mouse and keyboard input on a virtual X11 display, as an ordinary user with a throwaway home.
 
-QUESTIONS (nothing waits for them)
-- Finding 4: should rename, move and Recycle Bin on the same local drive be let through, with the three checks above?
-- Should the two texts in Settings and About that call ZIPs read-only be changed?
+QUESTIONS
+None open. Answered on 2026-12-28: finding 4 keeps its safety rule; the Settings text is changed, the text in About stays with true-texts.
