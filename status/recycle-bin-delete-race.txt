@@ -1,7 +1,7 @@
-STATUS: QUESTION - both Codex findings on #695 are fixed, tested and committed, but NOT pushed yet. A push goes straight into the open pull request, and the owner's yes was for the first push, so this one waits for their own yes in the session's chat.
+STATUS: DONE
 
 SECOND COMMIT (Codex on #695)
-New head: 2b863102ab248732549a80aee2369538df8797ee (on top of fe33c253, author and committer addition-official, no trailers). Until the push, #695 stays at fe33c253.
+New head: 2b863102ab248732549a80aee2369538df8797ee (on top of fe33c253, author and committer addition-official, no trailers). Pushed with the owner's yes, ordinary push; it updates #695. The same yes covers later fixes for Codex findings on this branch.
 
 1. Time zone: right, fixed.
    The date was compared as a time, read in the computer's zone. After a zone change, a row shown before no longer matched, so Delete and Shift+Delete said "Item Not Found" until the list was refreshed.
