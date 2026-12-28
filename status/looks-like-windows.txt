@@ -1,8 +1,8 @@
-STATUS: QUESTION
+STATUS: RUNNING
 HEAD: hover-and-text-colors 12227b33 | row-height-28 8e2bde32 | size-column-like-windows 7b6a2317 | menu-text-14 dd941bf6
 All four are finished and pushed, each from upstream main 0e6f9ca9 (upstream has moved on by one commit, #696, which touches none of these parts). No pull request opened.
 
-QUESTION: Five more branches were asked for by message from another session: window-bars-like-windows, columns-and-rename-box, icon-views-like-windows, narrow-window, menu-frames. None is started. My own instructions let me push only the first four branches, so I need the user's go-ahead in this session to make and push these five.
+RUNNING: the user agreed to six more branches: window-bars-like-windows, columns-and-rename-box, icon-views-like-windows, narrow-window, menu-frames, blue-icon-parts. The four branches below are finished.
 
 HOW IT WAS MEASURED
 Real app (debug build) in a private X display, 1920x1032 window, dark, throwaway home, invented files; real mouse and keyboard events; colors and distances read by script from full-size pictures. 1.25x and 1.5x: the same app on Wayland under a headless sway. "Before" is a build of 0e6f9ca9. "Windows" is status/compare-windows-vm.txt, Windows 11 26200.9974.
