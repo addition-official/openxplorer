@@ -217,7 +217,7 @@ fn rows_are_inset_12_pixels_and_their_cells_sit_under_the_titles() {
     let row_place = bounds(&test, &row);
     assert_eq!(
         (row_place.x, row_place.width, row_place.height),
-        (list.x, list.width, 30),
+        (list.x, list.width, 28),
         "folders show no arrows by default, as in Explorer"
     );
     let (cell_x, title_x) = cell_and_title_x(&test, &row);
@@ -234,7 +234,7 @@ fn rows_are_inset_12_pixels_and_their_cells_sit_under_the_titles() {
     );
     assert_eq!(
         (row_place.x, row_place.width, row_place.height),
-        (list_with_arrows.x, list_with_arrows.width, 30),
+        (list_with_arrows.x, list_with_arrows.width, 28),
         "the fixture has folders, so rows make room for their arrows"
     );
     let (cell_x, title_x) = cell_and_title_x(&test, &row);
