@@ -208,18 +208,28 @@ impl ScaledHeight {
     }
 }
 
-/// The title bar (`.titlebar`).
+/// The title bar (`.titlebar`): a tab and 7 pixels above it, 39 pixels at
+/// 100%, as measured on Windows 11 (build 26200).
 const TITLE_BAR: ScaledHeight = ScaledHeight {
     selector: ".ox-titlebar",
-    floor: 42,
+    floor: 39,
     per_scale: 25.0,
-    fixed: 12.0,
+    fixed: 14.0,
 };
 
-/// A tab (`.tab`).
+/// The title bar of a maximized or full-screen window: the tabs alone, 32
+/// pixels at 100%, as Windows 11 lowers it.
+const MAXIMIZED_TITLE_BAR: ScaledHeight = ScaledHeight {
+    selector: "window.ox.maximized .ox-titlebar, window.ox.fullscreen .ox-titlebar",
+    floor: 32,
+    per_scale: 25.0,
+    fixed: 7.0,
+};
+
+/// A tab (`.tab`), 32 pixels at 100%, as Windows 11's.
 const TAB: ScaledHeight = ScaledHeight {
     selector: ".tab",
-    floor: 35,
+    floor: 32,
     per_scale: 25.0,
     fixed: 7.0,
 };
@@ -283,6 +293,7 @@ fn group_title_rule(scale: f64) -> String {
 /// them.
 const SCALED_HEIGHTS: &[ScaledHeight] = &[
     TITLE_BAR,
+    MAXIMIZED_TITLE_BAR,
     TAB,
     SIDEBAR_ROW,
     // 47 pixels and its line, as Windows 11's command bar (owner
@@ -860,8 +871,12 @@ mod tests {
     #[test]
     fn the_title_bar_and_the_frame_band_grow_together() {
         let css = css_at(200);
-        assert!(css.contains(".ox-titlebar { min-height: 62px; }"));
-        assert!(css.contains("box-shadow: inset 0 65px @ox_title"));
+        assert!(css.contains(".ox-titlebar { min-height: 64px; }"));
+        assert!(css.contains("box-shadow: inset 0 67px @ox_title"));
+        // A maximized window's is as tall as its tabs, as Windows 11's.
+        let maximized = "window.ox.maximized .ox-titlebar, window.ox.fullscreen .ox-titlebar";
+        assert!(css.contains(&format!("{maximized} {{ min-height: 57px; }}")));
+        assert!(css_at(100).contains(&format!("{maximized} {{ min-height: 32px; }}")));
     }
 
     #[test]

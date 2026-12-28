@@ -343,7 +343,7 @@ impl CommandBar {
         let group = &*imp.file_commands;
         let new_button = text_menu_button(
             &ox_core::i18n::gettext("New"),
-            Icon::Add,
+            Icon::AddCircle,
             "new-command",
             new_menu(Vec::new()),
         );

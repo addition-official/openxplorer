@@ -4,7 +4,7 @@
 
 /* GTK's own theme gives a window's title bar a 46px height, 6px padding at
    both ends and a line along the bottom. The Explorer title bar has none of
-   these: it is 42px of @ox_title (Windows 11's Mica Alt, as a flat tint:
+   these: it is 39px of @ox_title, 32px while maximized, (Windows 11's Mica Alt, as a flat tint:
    GTK cannot sample the wallpaper) from edge to edge, and the tab in front
    runs straight into the navigation row. */
 window.ox:not(.system-window-decorations) > .titlebar,
@@ -32,36 +32,41 @@ window.ox.system-window-decorations > .titlebar windowcontrols > button:hover,
 window.ox.system-window-decorations > .titlebar windowcontrols > button:active {
   background: none;
 }
-.ox-titlebar { background-color: @ox_title; min-height: 42px; padding-left: 9px; }
+/* 39px, and 32px in a maximized or full-screen window, whose tabs start at
+   the screen's edge, as measured on Windows 11 build 26200; the text size
+   grows both (src/theme/fonts.rs). */
+.ox-titlebar { background-color: @ox_title; min-height: 39px; padding-left: 9px; }
 window.ox:backdrop .ox-titlebar { background-color: @ox_title_backdrop; }
 
 /* ---- Tabs ---- */
 .tab {
-  min-height: 35px;
+  min-height: 32px;
   border-radius: 8px 8px 0 0;
   padding: 0 10px 0 13px;
   color: @ox_tab_text_inactive;
   transition: background-color 83ms linear, color 83ms linear, box-shadow 150ms ease-out;
 }
-/* The tab in front is the command bar's surface and joins the navigation
+/* The tab in front is the address row's surface and joins the navigation
    row below it without a seam; inactive tabs have none until hovered. */
-.tab.active { background-color: @ox_chrome; color: @ox_text; box-shadow: 0 -1px 2px @ox_tab_shadow; }
+.tab.active { background-color: @ox_address_row; color: @ox_text; box-shadow: 0 -1px 2px @ox_tab_shadow; }
+/* Its title is bold, as Windows 11's. */
+.tab.active label { font-weight: 600; }
 .tab:not(.active):hover { background-color: @ox_tab_hover; }
 .tab:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* A separator between two tabs that are neither in front nor hovered,
-   1 x 19 (the 35px tab less the Windows 11 separator's 8px margins), and
+   1 x 16 (the 32px tab less the Windows 11 separator's 8px margins), and
    the 4px outward curves at the foot of the tab in front, in its own
    colour: the corner outside a quarter circle, fading from the same colour
    at no opacity, as GTK fades through black from `transparent`. A tab
    cannot draw outside itself, so the strip shows these where they belong
    (src/window/tab_strip/edges.rs). */
-.ox-titlebar .tab-separator { min-width: 1px; min-height: 19px; background-color: @ox_tab_separator; }
+.ox-titlebar .tab-separator { min-width: 1px; min-height: 16px; background-color: @ox_tab_separator; }
 .ox-titlebar .tab-flare { min-width: 4px; min-height: 4px; }
 .ox-titlebar .tab-flare.start {
-  background-image: radial-gradient(circle 4px at left top, alpha(@ox_chrome, 0) 3.5px, @ox_chrome 4.5px);
+  background-image: radial-gradient(circle 4px at left top, alpha(@ox_address_row, 0) 3.5px, @ox_address_row 4.5px);
 }
 .ox-titlebar .tab-flare.end {
-  background-image: radial-gradient(circle 4px at right top, alpha(@ox_chrome, 0) 3.5px, @ox_chrome 4.5px);
+  background-image: radial-gradient(circle 4px at right top, alpha(@ox_address_row, 0) 3.5px, @ox_address_row 4.5px);
 }
 /* The 16px icon (I03) sits where the web's 17px one did, and the title
    starts 10px after it (S06), at x=50 as in the current app. */
@@ -75,6 +80,7 @@ window.ox:backdrop .ox-titlebar { background-color: @ox_title_backdrop; }
    down. A one-pixel margin on the far side puts these on the same pixels
    as the current app: the tab's close button and the open-windows glyph. */
 .tab button.tab-close { min-width: 22px; min-height: 22px; margin-top: 1px; }
+.tab.active button.tab-close:hover { background-color: @ox_address_hover; }
 /* On an inactive tab the close button sits on the strip's colour, where
    @ox_hover would barely show (§4.1). */
 .tab:not(.active) button.tab-close:hover { background-color: @ox_title_hover; }
@@ -103,19 +109,19 @@ window.ox:backdrop .ox-titlebar button.caption { color: @ox_text_tertiary; }
 /* ---- Scroll arrows at the ends of an overflowing strip (TAB-019) ----
    As Windows 11 shows them: small glyph buttons on the strip's colour,
    level with the tabs' titles, darkening a little when hovered. */
-.ox-titlebar button.tab-scroll { min-width: 24px; min-height: 28px; padding: 0; margin: 4px 2px 0 2px; border-radius: 4px; }
+.ox-titlebar button.tab-scroll { min-width: 24px; min-height: 24px; padding: 0; margin: 4px 2px 0 2px; border-radius: 4px; }
 .ox-titlebar button.tab-scroll:hover { background-color: @ox_title_hover; }
 .ox-titlebar button.tab-scroll:active { background-color: @ox_title_pressed; }
 .ox-titlebar button.tab-scroll:disabled { color: @ox_text_tertiary; }
 
 /* ---- New tab and drag area ---- */
-.ox-titlebar button.newtab { min-width: 38px; min-height: 34px; margin: 0 3px 0 5px; }
+.ox-titlebar button.newtab { min-width: 38px; min-height: 28px; margin: 0 3px 0 5px; }
 /* The empty part of the bar always leaves room to grab the window
    (TitleBarMinDragRegionWidth). */
 .ox-titlebar .title-drag { min-width: 48px; }
 
 /* ---- Caption buttons ---- */
-.ox-titlebar button.caption { min-width: 46px; min-height: 42px; border-radius: 0; }
+.ox-titlebar button.caption { min-width: 46px; min-height: 32px; border-radius: 0; }
 /* The strip's buttons darken it a little when hovered (D-A03): @ox_hover
    on @ox_title was nearly invisible. */
 .ox-titlebar button.caption:hover,

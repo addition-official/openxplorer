@@ -17,7 +17,18 @@
 @define-color ox_flyout #2c2c2c;                   /* C07, D-A13 menus */
 @define-color ox_tooltip #2c2c2c;                  /* C08 */
 @define-color ox_card #202020;                     /* C09 visible: #2b2b2b */
-@define-color ox_field_bg #202020;                 /* C26 address, search */
+@define-color ox_field_bg #202020;                 /* C26 fields */
+/* The bars at the top of a window, measured on Windows 11 build 26200,
+   dark, 1x: the tab in front and the address row share one shade, the
+   command bar is the file list's, and the address and search boxes are a
+   step lighter than their row, without an edge. */
+@define-color ox_address_row #2c2c2c;
+@define-color ox_command_row @ox_bg;
+@define-color ox_address_box #383838;
+@define-color ox_address_box_edge alpha(white, 0);
+@define-color ox_address_box_bottom alpha(white, 0);
+@define-color ox_address_hover alpha(white, .08);  /* its buttons and crumbs, on both shades */
+@define-color ox_address_hint #aaaaaa;             /* its placeholder, 5:1 on the box */
 
 /* Text */
 @define-color ox_text #f1f1f1;                     /* C10 visible: #ffffff */

@@ -70,7 +70,7 @@ fn pinned_rows_line_up_with_home_on_the_32_pixel_pitch() {
     let home = bounds(&test, &row_named(&test, "Home"));
     assert_eq!(
         home,
-        Bounds::new(7, 152, 196, 31),
+        Bounds::new(7, 149, 196, 31),
         "Home is 14 pixels below the command bar"
     );
     let pinned: Vec<Bounds> = descendants::<gtk::ListBoxRow>(test.window.sidebar().list())

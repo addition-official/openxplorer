@@ -32,7 +32,11 @@ fn the_details_pane_gives_way_below_961_pixels_and_comes_back() {
         .and_then(|state| state.get::<bool>());
     assert_eq!(switched_on, Some(true), "still switched on");
     let tab = test.window.tab_strip().tab_list().first_child().expect("a tab");
-    assert_eq!(bounds(&test, &tab).width, 180, "narrower tabs");
+    assert_eq!(
+        bounds(&test, &tab).width,
+        240,
+        "tabs as wide as in a wide window, as in Windows 11"
+    );
     resize(&test, 1320);
     assert!(pane.is_visible(), "the pane comes back");
 }

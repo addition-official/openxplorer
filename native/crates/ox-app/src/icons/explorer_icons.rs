@@ -93,7 +93,7 @@ impl Look {
 pub(crate) const fn command_file(icon: Icon) -> Option<&'static str> {
     Some(match icon {
         // The command bar.
-        Icon::Add => "windows.newitem",
+        Icon::Add | Icon::AddCircle => "windows.newitem",
         Icon::Cut => "windows.cut",
         Icon::Copy => "windows.copy",
         Icon::ClipboardPaste => "windows.paste",

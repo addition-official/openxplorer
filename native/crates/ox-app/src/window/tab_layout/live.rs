@@ -35,11 +35,11 @@ pub(super) type Width<'a> = &'a dyn Fn(&gtk::Widget) -> f64;
 pub(super) const SLIDE: Duration = Duration::from_millis(200);
 
 /// How far the pointer must go after one move of the order before the
-/// next, for a tab 215 pixels wide; narrower tabs need less.
+/// next, for a tab 240 pixels wide; narrower tabs need less.
 const REORDER_HYSTERESIS: f64 = 16.0;
 
 /// A tab's width when there is room, which [`REORDER_HYSTERESIS`] is for.
-const STANDARD_WIDTH: f64 = 215.0;
+const STANDARD_WIDTH: f64 = 240.0;
 
 /// One tab sliding into its place: its offset from there, shrinking to
 /// nothing.

@@ -2,7 +2,8 @@
 //! How the tab strip shares its width between tabs.
 //!
 //! Ports the flex rules of `.tabs` and `.tab` in `v2.0.0:desktop/ui/style.css`:
-//! every tab is 215 pixels wide (180 or 150 in a narrow window), tabs
+//! every tab is 240 pixels wide, in every window, as measured on Windows 11
+//! (build 26200; 215 in the Python app), tabs
 //! shrink evenly toward 100 pixels when the title bar runs out of room, or
 //! as far as keeps the icon, about three letters of the title and the
 //! close button when that is wider, and below that the strip scrolls. A `GtkBox` cannot shrink its children
@@ -21,8 +22,9 @@ use live::{frame_time, slide_length, LiveTabs};
 
 use super::widget_tree::{laid_out_children, widest_minimum_width};
 
-/// A tab's width when there is room (`.tab{width:215px}`).
-pub(super) const TAB_WIDTH: i32 = 215;
+/// A tab's width when there is room, as measured on Windows 11 (build
+/// 26200), in a wide window and in a narrow one.
+pub(super) const TAB_WIDTH: i32 = 240;
 /// The narrowest a tab gets before the strip scrolls: the Windows 11 tab
 /// minimum (ui-spec.md §4.1), where the web's `min-width:80px` left too
 /// little of a title to read.
@@ -31,7 +33,7 @@ pub(super) const MIN_TAB_WIDTH: i32 = 100;
 pub(super) const TAB_GAP: i32 = 2;
 /// What a tab showing a previous version gets beyond the others, for its
 /// "Previous version" badge (`.tab.snapshot-tab{width:330px}`).
-const SNAPSHOT_TAB_EXTRA: i32 = 330 - TAB_WIDTH;
+const SNAPSHOT_TAB_EXTRA: i32 = 330 - 215;
 /// The narrowest a tab showing a previous version gets, so its badge
 /// stays legible (`.tab.snapshot-tab{min-width:285px;flex-shrink:0}`).
 const MIN_SNAPSHOT_TAB_WIDTH: i32 = 285;
@@ -246,7 +248,8 @@ glib::wrapper! {
 }
 
 impl TabLayout {
-    /// Makes tabs `width` pixels wide when there is room.
+    /// Makes tabs `width` pixels wide when there is room, for tests.
+    #[cfg(test)]
     pub(crate) fn set_tab_width(&self, width: i32) {
         if self.imp().widest.replace(width) != width {
             self.layout_changed();
@@ -512,7 +515,7 @@ mod tests {
         let snapshot = gtk::Box::new(gtk::Orientation::Horizontal, 0).upcast::<gtk::Widget>();
         snapshot.add_css_class("snapshot-tab");
         assert_eq!(width_of(&plain, TAB_WIDTH), TAB_WIDTH);
-        assert_eq!(width_of(&snapshot, TAB_WIDTH), 330);
+        assert_eq!(width_of(&snapshot, TAB_WIDTH), 355);
         assert_eq!(width_of(&plain, MIN_TAB_WIDTH), MIN_TAB_WIDTH);
         assert_eq!(width_of(&snapshot, MIN_TAB_WIDTH), 285);
         assert_eq!(strip_width(&[plain, snapshot], MIN_TAB_WIDTH), 100 + 2 + 285);

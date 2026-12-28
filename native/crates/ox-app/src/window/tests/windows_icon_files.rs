@@ -259,8 +259,9 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
         |result| result.expect("saved"),
     );
     wait_until("the font to be read", || {
-        // Cancel (E711) draws both X glyphs.
-        matches!(user_glyphs::status(), user_glyphs::Status::Ready { found: 6, .. })
+        // Cancel (E711) draws both X glyphs, and AddTo has an icon of
+        // its own.
+        matches!(user_glyphs::status(), user_glyphs::Status::Ready { found: 7, .. })
     });
     let shown = |name: &str| {
         descendants::<gtk::Image>(&test.window)
@@ -270,14 +271,14 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
     for glyph in [
         // New's circled plus in its 18-pixel square, Back at its 12-pixel
         // em in its 16-pixel square, and the tab's close at its 12.
-        "ox-win-add-20-box18-symbolic",
+        "ox-win-add-circle-20-box18-symbolic",
         "ox-win-arrow-left-20-box16-symbolic",
         "ox-win-dismiss-16-symbolic",
     ] {
         wait_until(&format!("{glyph} on screen"), || shown(glyph));
     }
     assert!(shown(Icon::Cut.name()), "Cut keeps the app's glyph");
-    assert!(!shown(Icon::Add.name()), "New uses the font's");
+    assert!(!shown(Icon::AddCircle.name()), "New uses the font's");
 
     // A folder's right-click menu, built after the font was read.
     assert!(test.window.select_named("Documents"), "Documents is listed");
@@ -313,7 +314,7 @@ fn the_windows_glyphs_come_from_the_chosen_symbol_font() {
         |result| result.expect("saved"),
     );
     wait_until("the app's glyphs to return", || {
-        shown(Icon::Add.name())
+        shown(Icon::AddCircle.name())
             && !descendants::<gtk::Image>(&test.window)
                 .iter()
                 .any(|image| image.icon_name().is_some_and(|name| name.starts_with("ox-win-")))
