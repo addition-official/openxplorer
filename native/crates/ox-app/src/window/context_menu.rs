@@ -48,7 +48,7 @@ use entries::{
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
 pub(super) use entries::{
-    classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
+    classic_look, more_options_item, windows_10_look, PictureFacts, SendToDrive, SendToPhone, SendToTargets,
 };
 
 /// How far into a row, and from the view's corner without one, a menu
@@ -79,6 +79,28 @@ fn item_shape(entry: &Entry) -> ItemShape {
 /// Whether `entry` is a row of Recent files (the `recent:` items of `GVfs`).
 pub(super) fn is_recent_row(entry: &Entry) -> bool {
     ox_core::location::scheme(&entry.uri).as_deref() == Some("recent")
+}
+
+/// Whether the items `(is a folder, type, name)` open with one command:
+/// unless they are files of different types. A file without a type is
+/// known by its extension.
+fn open_together<'a>(items: impl Iterator<Item = (bool, Option<&'a str>, &'a str)>) -> bool {
+    let mut first = None;
+    let mut differ = false;
+    for (is_folder, content_type, name) in items {
+        // What Windows does with a folder in the selection was not
+        // measured, so Open stays there.
+        if is_folder {
+            return true;
+        }
+        let extension = || name.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let kind = content_type.map_or_else(|| extension().to_lowercase(), str::to_owned);
+        match &first {
+            None => first = Some(kind),
+            Some(first) => differ |= *first != kind,
+        }
+    }
+    !differ
 }
 
 /// Where the item at `uri` is, as its menu cares.
@@ -325,7 +347,8 @@ impl BrowserWindow {
             }
             (Some(_), true) => recycle_bin_item_menu(items.len() == 1),
             (Some(first), false) if style == MenuStyle::Compact && self.shows_gallery() => {
-                let facts = self.item_facts(first.entry(), items.len() == 1);
+                let mut facts = self.item_facts(first.entry(), items.len() == 1);
+                facts.pictures = self.picture_facts();
                 return entries::gallery_photo_menu(&facts);
             }
             (Some(first), false) => {
@@ -334,6 +357,7 @@ impl BrowserWindow {
                 if two_files && Tool::Diff.installed().is_some() {
                     facts.comparison = Comparison::TwoFiles;
                 }
+                facts.pictures = self.picture_facts();
                 return item_menu(&facts, style);
             }
         };
@@ -456,6 +480,8 @@ impl BrowserWindow {
             send_to: self.send_to_targets(),
             can_share: self.share_offered(),
             favorite: self.favorite_fact(entry, is_single),
+            can_open: is_single || self.selection_opens_together(),
+            pictures: PictureFacts::default(),
             is_recent: is_recent_row(entry),
             own_commands: self.own_menu_commands(),
             disk_usage: entry.is_dir && self.offers_disk_usage(entry.opened_uri()),
@@ -508,18 +534,39 @@ impl BrowserWindow {
         }
     }
 
-    /// What a file's menu says of Favorites (HOME-014): the real file, a
-    /// Recent row's included, and whether it is one already. Every file's
-    /// menu offers it, as Windows 11's does, whatever Home shows.
+    /// What the menu of `entry`, or of the selection it is in, says of
+    /// Favorites (HOME-014): the real files, a Recent row's included, one
+    /// address a line, and whether every one is a favorite already. Every
+    /// file's menu offers it, as Windows 11's does, whatever Home shows; a
+    /// selection with a folder in it does not.
     fn favorite_fact(&self, entry: &Entry, is_single: bool) -> Option<(String, bool)> {
-        if !is_single || entry.is_dir {
-            return None;
-        }
-        let uri = entry.meta.recent_target.as_deref().unwrap_or(&entry.uri);
         // Only a file Favorites can keep: not one inside an archive, on a
         // web address or in a virtual place.
-        ox_core::settings::favorite_key(uri)?;
-        Some((uri.to_owned(), self.is_favorite(uri)))
+        let kept = |entry: &Entry| {
+            let uri = entry.meta.recent_target.as_deref().unwrap_or(&entry.uri);
+            (!entry.is_dir && ox_core::settings::favorite_key(uri).is_some()).then(|| uri.to_owned())
+        };
+        let uris = if is_single {
+            vec![kept(entry)?]
+        } else {
+            let items = self.folder_pane().model().selected_items();
+            items
+                .iter()
+                .map(|item| kept(item.entry()))
+                .collect::<Option<Vec<_>>>()?
+        };
+        let all_are_favorites = uris.iter().all(|uri| self.is_favorite(uri));
+        Some((uris.join("\n"), all_are_favorites))
+    }
+
+    /// Whether the menu of several selected items offers Open: not for
+    /// files of different types, as in Windows 11. Enter still opens them.
+    fn selection_opens_together(&self) -> bool {
+        let items = self.folder_pane().model().selected_items();
+        open_together(items.iter().map(|item| {
+            let entry = item.entry();
+            (entry.is_dir, entry.content_type.as_deref(), entry.name.as_str())
+        }))
     }
 
     /// Opens Shift+F10's menu ([`Self::shift_f10_menu_style`]), pointing
@@ -1130,6 +1177,24 @@ mod tests {
             menu_style_for(MenuStyle::Classic, gdk::ModifierType::empty()),
             MenuStyle::Classic
         );
+    }
+
+    /// Files of different types have no Open together; those of one type,
+    /// and folders, do.
+    ///
+    /// parity: CMD-010
+    #[test]
+    fn files_of_different_types_do_not_open_together() {
+        let text = (false, Some("text/plain"), "Agenda.txt");
+        let more = (false, Some("text/plain"), "Notes.log");
+        let sheet = (false, Some("text/csv"), "Contacts.csv");
+        let folder = (true, Some("inode/directory"), "Photos");
+        assert!(open_together([text, more].into_iter()));
+        assert!(!open_together([text, more, sheet].into_iter()));
+        assert!(open_together([folder, folder].into_iter()));
+        assert!(open_together([text, sheet, folder].into_iter()));
+        let untyped = [(false, None, "a.ODT"), (false, None, "b.odt")];
+        assert!(open_together(untyped.into_iter()));
     }
 
     #[test]

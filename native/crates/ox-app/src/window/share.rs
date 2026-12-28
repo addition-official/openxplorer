@@ -56,6 +56,20 @@ pub(super) const SHARE_PORTAL: &str = NO_PORTAL;
 #[cfg(test)]
 pub(crate) const NO_PORTAL: &str = ":1.4294967";
 
+/// The bus name asked for KDE Plasma's shell, which sets the background
+/// where the portal cannot; in tests nobody's, as [`SHARE_PORTAL`].
+#[cfg(not(test))]
+const PLASMA_SHELL: &str = ox_core::integration::PLASMA_SHELL;
+
+/// Who can set the desktop background here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum BackgroundSetter {
+    /// The Wallpaper portal, under this bus name.
+    Portal(String),
+    /// KDE Plasma's shell, under this bus name.
+    Plasma(String),
+}
+
 /// How long opening the files may take: a share that stopped answering
 /// must not leave Share waiting for ever.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -68,9 +82,11 @@ pub(super) struct ShareState {
     /// The portal's bus name and whether it can share, once the latest
     /// check answered.
     service: RefCell<Option<(String, bool)>>,
-    /// The portal's bus name when it can set the desktop background, as
-    /// the latest check found.
-    wallpaper: RefCell<Option<String>>,
+    /// Who can set the desktop background, as the latest check found.
+    background: RefCell<Option<BackgroundSetter>>,
+    /// The bus name a test's stand-in for Plasma's shell has.
+    #[cfg(test)]
+    pub(super) plasma: RefCell<Option<String>>,
 }
 
 /// Whether the item at `uri` of kind `kind` can be attached to an email:
@@ -151,8 +167,16 @@ impl BrowserWindow {
         let check = state.check.get().wrapping_add(1);
         state.check.set(check);
         let (window, portal) = (self.downgrade(), portal.to_owned());
+        #[cfg(not(test))]
+        let plasma = PLASMA_SHELL.to_owned();
+        #[cfg(test)]
+        let plasma = state
+            .plasma
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| NO_PORTAL.to_owned());
         glib::spawn_future_local(async move {
-            let (available, wallpaper) = match gio::bus_get_future(gio::BusType::Session).await {
+            let (available, background) = match gio::bus_get_future(gio::BusType::Session).await {
                 Ok(connection) => {
                     crate::theme::system::portal_ready(&connection).await;
                     let email = email_portal_version(&connection, &portal)
@@ -161,16 +185,23 @@ impl BrowserWindow {
                     let wallpaper = ox_core::integration::wallpaper_portal_version(&connection, &portal)
                         .await
                         .is_some();
-                    (email, wallpaper)
+                    let background = if wallpaper {
+                        Some(BackgroundSetter::Portal(portal.clone()))
+                    } else {
+                        ox_core::integration::plasma_shell_runs(&connection, &plasma)
+                            .await
+                            .then_some(BackgroundSetter::Plasma(plasma))
+                    };
+                    (email, background)
                 }
-                Err(_) => (false, false),
+                Err(_) => (false, None),
             };
             let Some(window) = window.upgrade() else {
                 return;
             };
             let state = &window.imp().share;
             if state.check.get() == check {
-                state.wallpaper.replace(wallpaper.then(|| portal.clone()));
+                state.background.replace(background);
                 state.service.replace(Some((portal, available)));
                 window.update_share_command();
                 window.show_gallery_commands();
@@ -178,13 +209,13 @@ impl BrowserWindow {
         });
     }
 
-    /// The bus name of the portal that can set the desktop background;
-    /// `None` where none can, and in an Open or Save dialog.
-    pub(super) fn wallpaper_portal(&self) -> Option<String> {
+    /// Who can set the desktop background; `None` where nobody can, and in
+    /// an Open or Save dialog.
+    pub(super) fn background_setter(&self) -> Option<BackgroundSetter> {
         if self.is_picking() {
             return None;
         }
-        self.imp().share.wallpaper.borrow().clone()
+        self.imp().share.background.borrow().clone()
     }
 
     /// Whether the latest check asked `portal` and has its answer.
