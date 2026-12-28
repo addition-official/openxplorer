@@ -659,10 +659,12 @@ where it differs; ✓ means the target equals the current app.
 | Element | Target | Windows reference | Tag |
 |---|---|---|---|
 | Cell | width `max(135, ceil(90·s + 45))`, height `130 + max(0, ceil((s − 1)·46))`; tiles are 4 px apart (cell minus 4 wide, minus 2 high); the grid starts 10 px from the left and 5 px from the top | — | Keep. |
-| Tile | radius **4** (6); padding `12 10`; gap 8; icon **96** (Large icons; 56 before, owner decision 2026-11-06), top-aligned; name 12 px, centred, at most two lines, line height 1.35, ellipsis | GridViewItem radius 4 (GV#L109); grid items use centred caption text (L-SPACE) | safe |
+| Tile | radius **4** (6); padding `12 10`; gap 8; icon **96** (Large icons; 56 before, owner decision 2026-11-06), top-aligned; name 12 px, centred, at most four lines, ellipsis | GridViewItem radius 4 (GV#L109); grid items use centred caption text (L-SPACE) | safe |
 | States | as rows, without an edge | GV#L111 draws a 2 px selected border; File Explorer's Windows 11 item view draws none (observed, unverified) | Applied (2026-11-06). |
 | Thumbnails (gain) | images and video show the freedesktop thumbnail in the icon box, radius 4, 1 px `@ox_border` | Dolphin and Explorer both preview (§8) | gain |
 | Other sizes | Small **16**, Medium **48**, Extra large **256** (28, 40 and 96 before, owner decision 2026-11-06); Ctrl + wheel also stops at 22, 28, 32, 40, 56, 64, 80, 128, 160 and 192 (gain); cell width `max(grid_width, icon + 79)`, height `grid_row + icon − 56`, so a 56 px tile keeps the web's 135 × 130 cell. A size saved before keeps its pixels. | Explorer sizes 16 / 48 / 96 / 256 (observed, unverified) | Applied. |
+| Rows and names | a name wraps to up to **4** lines (2 before) and its row is as tall as the longest name in it: the icon, 15 px a line and 6; Large icons **117** apart with one line, Medium **84** with two, Extra large **277** with one; Small icons **31** apart; all growing with the text. List's rows **33** apart, each column as wide as its longest name (up to 100 characters; 28 before). Tiles' rows **56** apart (75), three lines of 16, the lines from the tile's top, a folder's name alone too | the same distances (measured on Windows 11 build 26200.9974, 1x, 2026-12-28): Large 117, Medium 84, Extra large 277, Small 31, List 33, Tiles 56; names on 4 lines in Large and Medium; the other icon sizes follow them, and List's limit is the app's own | Applied (2026-12-28) |
+| Content's names | **15** px, the other lines 12, in the 48 px row | larger than the other lines (seen, measured on Windows 11 build 26200.9974, 1x, 2026-12-28; the size itself was not measured, 15 is a group title's) | Applied (2026-12-28) |
 
 ### 4.7 Status bar
 

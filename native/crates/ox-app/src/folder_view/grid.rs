@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The icon view: tiles with an icon and up to two lines of name, the
+//! The icon view: tiles with an icon and up to four lines of name, the
 //! compact list of small icons with their names beside them, or Windows
 //! 11's Tiles and Content.
 //!
@@ -58,12 +58,16 @@ const GRID_SIDE_PADDING: i32 = 12 + 8;
 const SMALL_ICONS_RIGHT_PADDING: i32 = 8;
 const GRID_RIGHT_PADDING: i32 = 12;
 
+/// List's padding above and below its rows (`skin/folder-views.css`).
+const LIST_TOP_PADDING: i32 = 4;
+const LIST_BOTTOM_PADDING: i32 = 8;
+
 /// About a line of a tile's name, in pixels: a tile is as much shorter when
 /// its name takes one line less.
 const LEAST_NAME_LINE: i32 = 20;
 
 /// The least a column of List is wide, in pixels.
-const LEAST_LIST_COLUMN: i32 = 150;
+const LEAST_LIST_COLUMN: i32 = 70;
 
 /// The CSS class of the compact layout.
 const COMPACT_CLASS: &str = "compact";
@@ -156,11 +160,12 @@ mod imp {
         /// The tiles.
         pub(super) grid: gtk::GridView,
         /// The grid's own style: the width left free at the right of its
-        /// columns ([`super::IconView::fit_lines`]).
+        /// columns, or the height under List's rows
+        /// ([`super::IconView::fit_lines`]).
         pub(super) spare_style: gtk::CssProvider,
-        /// The padding at the right [`Self::spare_style`] gives the grid,
+        /// The padding at the right and bottom [`Self::spare_style`] gives the grid,
         /// or 0 while it gives none.
-        pub(super) spare: Cell<i32>,
+        pub(super) spare: Cell<(i32, i32)>,
         /// Set by [`super::IconView::new`].
         pub(super) registries: OnceCell<TileRegistries>,
         /// How the items are laid out.
@@ -205,7 +210,7 @@ mod imp {
                 scroller: gtk::ScrolledWindow::default(),
                 grid: gtk::GridView::default(),
                 spare_style: gtk::CssProvider::new(),
-                spare: Cell::new(0),
+                spare: Cell::new((0, 0)),
                 registries: OnceCell::new(),
                 layout: Cell::new(GridLayout::Icons(IconSize::LARGE)),
                 icon_size: Cell::new(IconSize::LARGE),
@@ -425,7 +430,9 @@ impl IconView {
         if row != heading + 1 {
             return;
         }
-        let top = self.row_heights().top_of(&layout, heading);
+        let top = self
+            .drawn_heading_top(position)
+            .unwrap_or_else(|| self.row_heights().top_of(&layout, heading));
         let adjustment = self.scroll_adjustment();
         if top < adjustment.value() {
             adjustment.set_value(top.max(adjustment.lower()));
@@ -442,9 +449,14 @@ impl IconView {
         if let GridLayout::Icons(size) = self.layout() {
             // Compact view leaves the icon sizes' rows as they are.
             let spacing = self.imp().icon_spacing.get();
+            let one_line = cell_size_with_spacing(size, text_size, spacing).height;
             return RowHeights {
                 page,
-                item: cell_size_with_spacing(size, text_size, spacing).height,
+                // A row is as tall as its longest name needs: counting with
+                // the tallest on screen, a page never passes an item by.
+                item: self
+                    .tallest_item()
+                    .map_or(one_line, |tallest| tallest.max(one_line)),
                 heading: group_heading_row(text_size),
             };
         }
@@ -462,6 +474,32 @@ impl IconView {
             ),
         };
         RowHeights { page, item, heading }
+    }
+
+    /// How far down the icon sizes' list the heading over the item at the
+    /// listing's `position`, in its group's first row, starts: their rows
+    /// are as tall as the names in them need, so it is read off the item
+    /// drawn. `None` in the other layouts and while the item is not drawn.
+    fn drawn_heading_top(&self, position: u32) -> Option<f64> {
+        if !matches!(self.layout(), GridLayout::Icons(_)) {
+            return None;
+        }
+        let grid = self.grid();
+        let cell = self.imp().registries.get()?.owners.widget_at(position)?;
+        let item = std::iter::successors(Some(cell), WidgetExt::parent)
+            .find(|widget| widget.parent().as_ref() == Some(grid.upcast_ref()))
+            .filter(WidgetExt::is_mapped)?;
+        let below = f64::from(item.compute_bounds(grid)?.y());
+        let heading = f64::from(group_heading_row(self.imp().text_size.get()));
+        Some(self.scroll_adjustment().value() + below - heading)
+    }
+
+    /// The height of the tallest item on screen, headings left out.
+    fn tallest_item(&self) -> Option<i32> {
+        crate::window::widget_tree::children(self.grid())
+            .filter(|item| item.is_mapped() && !item.has_css_class("heading-row"))
+            .map(|item| item.height())
+            .max()
     }
 
     /// Whether the window showing the view is in Compact view: it carries
@@ -516,17 +554,10 @@ impl IconView {
         // How far apart the tiles are at least along the scroll, and how
         // much of the view they fill that way.
         let (tile, along) = match self.layout() {
-            // A tile whose name takes one line of two is shorter.
+            // The cell is a tile's with a one-line name, the shortest.
             GridLayout::Icons(icon) => {
                 let cell = cell_size_with_spacing(icon, text_size, imp.icon_spacing.get());
-                (
-                    if icon == IconSize::SMALL {
-                        cell.height
-                    } else {
-                        cell.height - line
-                    },
-                    height,
-                )
+                (cell.height, height)
             }
             GridLayout::Tiles => (tiles_cell(text_size).height - line, height),
             GridLayout::Content => (content_row(text_size) - line, height),
@@ -728,12 +759,23 @@ impl IconView {
             GridLayout::Icons(IconSize::SMALL) => SMALL_ICONS_RIGHT_PADDING + spare,
             _ => GRID_RIGHT_PADDING + spare,
         };
-        if imp.spare.replace(right) != right {
-            let style = if right > 0 {
-                format!("gridview {{ padding-right: {right}px; }}")
-            } else {
-                String::new()
-            };
+        // List's rows keep Windows 11's distance the same way: the height
+        // left under the last one stays free.
+        let bottom = if layout.flows_sideways() && !self.in_compact_density() {
+            let row = compact_row(text_size).max(1);
+            let inner = self.room(gtk::Orientation::Vertical) - LIST_TOP_PADDING - LIST_BOTTOM_PADDING;
+            LIST_BOTTOM_PADDING + if inner > row { inner % row } else { 0 }
+        } else {
+            0
+        };
+        if imp.spare.replace((right, bottom)) != (right, bottom) {
+            let mut style = String::new();
+            if right > 0 {
+                style = format!("gridview {{ padding-right: {right}px; }}");
+            }
+            if bottom > 0 {
+                style = format!("gridview {{ padding-bottom: {bottom}px; }}");
+            }
             imp.spare_style.load_from_string(&style);
         }
         if imp.grid.max_columns() != lines {
@@ -775,6 +817,13 @@ impl IconView {
         };
         imp.grid.add_css_class(class);
         imp.grid.set_orientation(orientation);
+        // List's columns are as wide as their names want to be; the
+        // default gives a column the least its names can do with.
+        imp.grid.set_hscroll_policy(if layout.flows_sideways() {
+            gtk::ScrollablePolicy::Natural
+        } else {
+            gtk::ScrollablePolicy::Minimum
+        });
         if regroups && imp.group_title.borrow().is_some() && imp.items.borrow().is_some() {
             self.show_model();
         }

@@ -927,7 +927,7 @@ fn grouping_by_the_sort_key_heads_each_group() {
 /// parity: VIEW-008
 #[gtk::test]
 fn the_compact_view_places_items_down_columns() {
-    let fixture = Fixture::with_files(150);
+    let fixture = Fixture::with_files(400);
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("compact"));
     wait_for_frames(&test.window, 4);

@@ -383,8 +383,8 @@ fn icon_sizes_keep_the_folders_groups_under_headings() {
             .find(|cell| cell.is_mapped() && cell.slot().is_none() && !cell.name().is_empty())
             .expect("a tile on screen");
         assert!(
-            (slot_height(&tile) - item_px).abs() < 1.0,
-            "{key}: an item row keeps its tile's height: {} vs {item_px}",
+            slot_height(&tile) < item_px + 1.0,
+            "{key}: an item row is as tall as its names need, none taller than a page counts: {} vs {item_px}",
             slot_height(&tile)
         );
         pane.model().select_only(1);
