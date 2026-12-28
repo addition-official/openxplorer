@@ -593,7 +593,7 @@ mod tests {
     /// The pixels "9,999,999 KB", a Size of 9.5 GB, takes in the list's
     /// own font, which a larger desktop font or text size widens.
     fn size_text_width(view: &DetailsView) -> i32 {
-        let text = ox_core::format::column_size_text(Some(9_999_999 * 1024));
+        let text = ox_core::format::archive_column_size_text(Some(9_999_999 * 1024));
         view.column_view().create_pango_layout(Some(&text)).pixel_size().0
     }
 

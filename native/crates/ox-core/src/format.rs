@@ -157,10 +157,18 @@ pub fn size_text(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| UNKNOWN_DATE.to_owned(), pretty_bytes)
 }
 
-/// A file's size as Windows Explorer's Size column writes it: whole
+/// A file's size as Windows 11's Size column writes it (measured on build
+/// 26200): [`short_size`], three significant digits cut short, not rounded
+/// (`1.17 KB`, `36.0 KB`, `2.29 MB`, `0 bytes`), as in its Properties and
+/// tooltips; empty when unknown.
+pub fn column_size_text(bytes: Option<u64>) -> String {
+    bytes.map(short_size).unwrap_or_default()
+}
+
+/// A file's size as Windows 11's Size column writes it inside a ZIP: whole
 /// kilobytes, rounded up, with thousands separated (`1 KB` for 20 bytes,
 /// `0 KB` for an empty file, `2,345 KB`); empty when unknown.
-pub fn column_size_text(bytes: Option<u64>) -> String {
+pub fn archive_column_size_text(bytes: Option<u64>) -> String {
     let Some(bytes) = bytes else {
         return String::new();
     };
@@ -506,17 +514,64 @@ mod tests {
     use super::locale_pattern::LocaleSamples;
     use super::*;
 
-    /// The Size column writes whole kilobytes, rounded up and grouped, as
-    /// Windows Explorer's does, and nothing for an unknown size.
+    /// The Size column writes three significant digits, cut short rather
+    /// than rounded, and the next unit from 1000 of one, as Windows 11's
+    /// does; and nothing for an unknown size.
     ///
     /// parity: VIEW-001
     #[test]
-    fn the_size_column_writes_whole_kilobytes_rounded_up() {
-        assert_eq!(column_size_text(Some(0)), "0\u{a0}KB");
-        assert_eq!(column_size_text(Some(20)), "1\u{a0}KB");
-        assert_eq!(column_size_text(Some(1024)), "1\u{a0}KB");
-        assert_eq!(column_size_text(Some(1025)), "2\u{a0}KB");
+    fn the_size_column_writes_three_digits_cut_short() {
+        const KB: u64 = 1 << 10;
+        const MB: u64 = 1 << 20;
+        const GB: u64 = 1 << 30;
+        const TB: u64 = 1 << 40;
+        for (bytes, text) in [
+            // Read off Windows 11's column (build 26200). The last file is
+            // 2,356 KB when rounded up to whole kilobytes, so 2.2998 MB or
+            // more: rounded to three digits it would read 2.30 MB.
+            (0, "0 bytes"),
+            (1_200, "1.17 KB"),
+            (36 * KB, "36.0 KB"),
+            (2_411_724, "2.29 MB"),
+            // The borders.
+            (1, "1 byte"),
+            (999, "999 bytes"),
+            (1_000, "1,000 bytes"),
+            (1_023, "1,023 bytes"),
+            (KB, "1.00 KB"),
+            (KB + 1, "1.00 KB"),
+            (10 * KB - 1, "9.99 KB"),
+            (10 * KB, "10.0 KB"),
+            (100 * KB - 1, "99.9 KB"),
+            (100 * KB, "100 KB"),
+            (999 * KB, "999 KB"),
+            (1_000 * KB - 1, "999 KB"),
+            (1_000 * KB, "0.97 MB"),
+            (MB - 1, "0.99 MB"),
+            (MB, "1.00 MB"),
+            (999 * MB, "999 MB"),
+            (1_000 * MB, "0.97 GB"),
+            (GB, "1.00 GB"),
+            (GB + GB / 2, "1.50 GB"),
+            (TB, "1.00 TB"),
+        ] {
+            let written = column_size_text(Some(bytes)).replace('\u{a0}', " ");
+            assert_eq!(written, text, "{bytes}");
+        }
         assert_eq!(column_size_text(None), "");
+    }
+
+    /// Inside a ZIP the column writes whole kilobytes, rounded up and
+    /// grouped, as Windows 11's does, and nothing for an unknown size.
+    ///
+    /// parity: VIEW-001
+    #[test]
+    fn a_zips_size_column_writes_whole_kilobytes_rounded_up() {
+        assert_eq!(archive_column_size_text(Some(0)), "0\u{a0}KB");
+        assert_eq!(archive_column_size_text(Some(20)), "1\u{a0}KB");
+        assert_eq!(archive_column_size_text(Some(1024)), "1\u{a0}KB");
+        assert_eq!(archive_column_size_text(Some(1025)), "2\u{a0}KB");
+        assert_eq!(archive_column_size_text(None), "");
         let commas = DigitGrouping::COMMAS;
         assert_eq!(commas.group(2_345), "2,345");
         assert_eq!(commas.group(999), "999");

@@ -65,7 +65,8 @@ const fn edge_gutter(column: SortColumn) -> u32 {
 /// so it starts wider than the web app's 152 pixels, enough for
 /// `12/31/2026 11:59 PM` at 125% text size. Size keeps the web app's 90
 /// pixels here, but the view widens it to [`size_minimum`], measured in the
-/// list's font, which is wider for a size such as `6,291,456 KB`.
+/// list's font, which is wider for a size such as `6,291,456 KB`, as a ZIP
+/// shows it.
 const fn default_width(column: SortColumn) -> Option<u32> {
     match column {
         SortColumn::Name => None,
@@ -135,8 +136,11 @@ pub(crate) fn scaled_width(width: u32, scale: f64) -> u32 {
 }
 
 /// The size the Size column fits whole at its narrowest and by default:
-/// `9,999,999 KB`, 9.5 GB, as Windows' Size column writes it.
+/// `9,999,999 KB`, 9.5 GB, as Windows' Size column writes it inside a ZIP.
 pub(crate) const SIZE_THAT_FITS: u64 = 9_999_999 * 1024;
+
+/// The longest size a folder's Size column writes: `1,023 bytes`.
+pub(crate) const LONGEST_SHORT_SIZE: u64 = 1_023;
 
 /// A Size cell's room beside its text, without the list's end gutter:
 /// 12 pixels at the start and 26 at the end, 14 of them the gutter, and 2
