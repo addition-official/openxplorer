@@ -2371,11 +2371,12 @@ impl BrowserWindow {
     }
 
     /// Follows the rename of the item at `from` to `to` (HOME-036): the
-    /// desktop's recently used list and Favorites go on naming it, and the
-    /// files inside a renamed folder, under its new name, as Windows' Home
-    /// follows a renamed file. Tests change only a private data folder's
+    /// desktop's recently used list goes on naming it, and the files inside
+    /// a renamed folder, under its new name, as Windows' Home follows a
+    /// renamed file. Favorites follow with the other saved places, as the
+    /// operation is recorded. Tests change only a private data folder's
     /// recently used list (native/tools/check.py).
-    pub(super) fn follow_renamed_item(&self, from: &str, to: &str) {
+    pub(super) fn follow_renamed_item(from: &str, to: &str) {
         if from == to {
             return;
         }
@@ -2402,9 +2403,6 @@ impl BrowserWindow {
                 }
             }
         }
-        let (from, to) = (from.to_owned(), to.to_owned());
-        let change: Change = Box::new(move |settings| settings.move_favorites(&from, &to).map(|_| ()));
-        self.context().remember_change(change);
     }
 
     /// The menu of the Recent row for the file at `uri`, in `style`, with
