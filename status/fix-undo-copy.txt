@@ -1,4 +1,59 @@
-STATUS: RUNNING (second round on undo-honest: Undo brings back the very file deleted; Undo stops after actions that cannot be undone. The first round below is done, 647e2565 stays as it is.)
+STATUS: DONE
+
+SECOND ROUND: undo-honest, one more commit
+New head: cefe843dd638e84a7613bdbe622cbe7a6a35445b (on top of 647e2565, which is in deb 76). Ordinary push, author and committer addition-official, no trailers. Clippy clean with Rust 1.95. The first round is further below, unchanged except where noted.
+
+1. UNDO OF A DELETE BRINGS BACK THE VERY FILE
+Cause: Undo looked in the Recycle Bin for the newest file that came from the same place.
+In one sentence: Undo now brings back exactly the file you deleted, even if you have deleted another one with the same name since.
+How: right before a file goes to the Recycle Bin, the app notes which file it is: its file number and creation time, both of which it keeps there. Undo takes only that file.
+Why not the address in the Recycle Bin, as proposed: the address is only known after the delete, and finding it would mean reading the whole Recycle Bin after every delete. The check from main (is it still the same item?) still runs right before a file is put back.
+- Several files, Redo and then Undo again, one or two Replaces of the same name: each brings back its own file. The same rule now serves all of them, so the special case from the first round is gone.
+- The deleted one is no longer in the Recycle Bin: "Could not find this item" (existing text). The other files of that delete come back, and a newer file from the same place stays in the Recycle Bin.
+- A drive that keeps no file numbers (FAT, some network drives): size and date decide. Two files alike in both cannot be told apart there; the later one is taken. For a folder on such a drive only its place and time of deletion count.
+- Steps from an older version of the app: there are none. Undo steps are never saved, they are gone when the app closes.
+
+2. UNDO STOPS AT WHAT CANNOT BE UNDONE
+Same box as after a change in an archive: it says so, names the step before, OK. The next Ctrl+Z goes on with that step. Several of one kind in a row: one box. Redo has nothing to do afterwards.
+
+Now covered:
+- Shift+Delete, also in the folder tree, and Yes for a broken shortcut
+- Delete where there is no Recycle Bin, or on a removable drive with that setting
+- Delete in the Recycle Bin, and Empty Recycle Bin, also from the sidebar
+- a permanent delete that was canceled or failed halfway through a folder
+- formatting a drive
+- Properties: permissions, owner and group, Read-only, Hidden, and what a shortcut opens
+- colour tags
+- rotating pictures
+
+Found, and it can be undone: a previous version restored as a copy. It was never remembered, so Ctrl+Z took an older step. It is an ordinary "Undo Copy" now.
+
+Left out on purpose, as no file changes: a custom icon and "trust this launcher" (kept by the desktop, not in the file), the name of a drive, sharing a folder, pins, views and settings.
+Not covered: a delete in the Recycle Bin that is canceled in the middle of one single folder. That folder stays listed, but part of it may be gone, and Undo does not mention it.
+
+NEW TEXTS, word for word
+  Undo can't bring back what was permanently deleted.
+  Undo can't take back the formatting of a drive.
+  Undo can't take back changes to the properties of files or folders.
+  Undo can't take back the rotation of pictures.
+Changed, as it now follows all of them (deb 76 still has "before them"):
+  Use Undo again to go on with the step before that: “{step}”.
+
+TESTS, all passed on the final code unless noted
+- Core: ops_undo_cancel 10 (3 new: the very file, one that is gone, two Replaces; each step also in a second of its own), ops_undo 14, ops_name_conflicts 42, ops_restore_conflicts 17, ops_recycle_bin 23, ops_partial_failures 12. Before the last style fixes also ops_organizer 3, transfer 170 and 272 unit tests.
+- Window: 161, among them 2 new ones and checks added to 5 existing ones (Read-only, Security, Hidden, shortcut, rotate).
+- Two unit tests and three tests of Replace were adapted to the new way a file is remembered.
+- fmt, clippy, parity, i18n: clean.
+- By hand in the real app: delete a.txt, copy in a newer a.txt, Undo, Undo, Redo, Undo: the original came back each time. Shift+Delete, then Undo: the box, nothing else changed.
+- The wrong file coming back was shown in the old code with a small test of the undo functions, not by hand.
+NOT TESTED: formatting a drive (needs a real drive; the code only notes it after a successful format), a FAT or NTFS drive, a share, the folder tree and the broken shortcut (they run through the same code as Shift+Delete), the full suite, the deb, Wayland.
+
+MERGING: no conflicts with busy-across-windows, refused-rename, test-combined-76, properties-several-files, true-texts, honest-controls and pages-like-windows. Merged on top of test-combined-76 it compiles, with its tests; those were not run there.
+
+PULL REQUEST TEXT 1 (undo-honest) below is updated for both commits.
+
+================================================================
+FIRST ROUND
 
 Findings 1, 2, 3, 6 and 7 of bug-hunt-75.txt are fixed, on three branches. Nothing was left out as too risky. No pull request, nothing on GitHub upstream.
 2026-12-28. All three branches start from upstream main 0e6f9ca9 (#692 to #695 merged), as the workflow session asked during the work; the brief still named older starting points.
@@ -115,12 +170,8 @@ NOT TESTED
 - In the real app, only deleting inside a ZIP was tried. Paste, rename and new folder there are covered by a window test. A drop runs through the same code as paste, but was not tried on its own.
 - Redo with Cancel only in tests, not in the real app.
 
-FOUND ON THE WAY, NOT FIXED
-CONFIRMED, also in upstream main, not from these branches: Undo can bring back the wrong file. Delete a.txt. Make a new a.txt in the same folder. Undo twice. The second Undo brings back the new a.txt and not the deleted one. The deleted one stays in the Recycle Bin, so nothing is lost. Tried once with a small test of the undo functions, not by hand. Cause: Undo of a delete looks for the newest file in the Recycle Bin that came from that place (ox-core/src/ops/recycle_bin.rs, find_trashed_since).
-
-QUESTIONS
-1. Should I fix that last one too? The method is ready: finding 2 now remembers files in the Recycle Bin by their own address.
-2. Shift+Delete and emptying the Recycle Bin cannot be undone either, and Ctrl+Z after them still undoes the step before without a word (read in the code, not tried). Should Undo stop and say so there too?
+FOUND ON THE WAY
+Undo could bring back the wrong file, and Undo went past Shift+Delete and the like. Both are fixed in the second round, above.
 
 ----------------------------------------------------------------
 DRAFT PULL REQUEST TEXTS
@@ -137,22 +188,25 @@ CLA: I agree
 Undo could go past the step the user meant and reverse an older one elsewhere without a word.
 
 - After a change inside an archive (delete, paste, drop, rename, new folder), Ctrl+Z undid the operation before it, in another folder. The change is a step of its own now: Undo says that it cannot be taken back, names the step before it, and does nothing else. Only the next Undo goes on with that one, as after a Replace that overwrote files. Redo is emptied, as after any new operation.
-- Cancel during an Undo or a Redo ("Move by copying?", the progress window, an item that failed) dropped what was not reversed yet. It stays the next step now, and what came back can be taken back with the other command. For a Replace, the files in the Recycle Bin are remembered by their address there, since an item from the same place may go there in between.
+- Cancel during an Undo or a Redo ("Move by copying?", the progress window, an item that failed) dropped what was not reversed yet. It stays the next step now, and what came back can be taken back with the other command.
 - For a copy that is no longer where it was put, Undo asked whether to delete it permanently. It only says that the item could not be found. The question for places without a Recycle Bin is unchanged.
+
+- Undo of a delete or a Replace took the newest item from the same place in the Recycle Bin, so it could bring back another file of that name. Each file is marked right before it goes, by inode and creation time, or by size and date where a drive keeps none, and only that very item comes back.
+- After a permanent delete (also in the Recycle Bin, or by emptying it), formatting a drive, changed properties or colour tags, and rotated pictures, Undo reversed the step before. It stops there and says so, once for several of a kind. A previous version restored as a copy can be undone now.
 
 A real Undo inside archives is not part of this.
 
 ## Validation
 
-- `cargo test -p ox-core --test ops_undo_cancel --test ops_undo --test ops_name_conflicts --test ops_restore_conflicts --test ops_organizer`: pass
-- `cargo test -p ox-app --lib` for the Undo, restore, name conflict, ZIP folder, Recycle Bin and file operation tests, native GTK under Xvfb with a private Recycle Bin: pass
+- `cargo test -p ox-core --test ops_undo_cancel --test ops_undo --test ops_name_conflicts --test ops_restore_conflicts --test ops_recycle_bin --test ops_partial_failures`: pass
+- `cargo test -p ox-app --lib` for the Undo, restore, name conflict, ZIP folder, Recycle Bin, file operation, Properties, colour tag and rotate tests, native GTK under Xvfb with a private Recycle Bin: pass
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with the documented flags for ox-core and ox-app, `python3 native/parity/check.py`, `python3 native/tools/i18n.py check`: clean
-- By hand under Xvfb, before and after the change: a delete in a ZIP followed by Ctrl+Z, Cancel at the question and in the progress window for a move to another file system, a copied item whose folder was renamed.
-- Not run: the full suite, Wayland, SMB, a removable drive.
+- By hand under Xvfb, before and after the change: a delete in a ZIP followed by Ctrl+Z, Cancel at the question and in the progress window for a move to another file system, a copied item whose folder was renamed. With the change: a delete followed by a newer file of the same name, and Shift+Delete followed by Ctrl+Z.
+- Not run: the full suite, Wayland, SMB, a removable drive, formatting.
 
 ## Compatibility and release impact
 
-Two new messages, in the template. No change to persisted data, desktop integration, dependencies or license notices. The tests use made-up names in temporary folders.
+Six new messages, in the template. No change to persisted data, desktop integration, dependencies or license notices. The tests use made-up names in temporary folders.
 
 === 2. busy-across-windows ===
 Title: fix(transfers): Keep a running operation's files from every window
