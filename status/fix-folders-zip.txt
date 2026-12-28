@@ -1,3 +1,228 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Findings 4, 5, 8 and 9 of status/bug-hunt-75.txt. Work started 2026-12-28 from upstream main 9ef9af65.
+Findings 4, 5, 8 and 9 of status/bug-hunt-75.txt. All four are fixed, each on its own branch from upstream main 0e6f9ca9 (the new main, as asked during the work). No pull request opened, nothing written on upstream.
+2026-12-28.
+
+RESULT
+- unreadable-subfolder   04192ffe9f58b1cbb30117b7076b30c59d232df1
+- tab-follows-parent     0ff7bef36b238b803f953bc982d5b441520b8560
+- pins-follow-rename     35df415d07fb091e8c747f275db092e501177a3d
+- drop-on-zip            19bdf68f59015f8a0e11fe5e1992fb623d85ed4e
+- No new sentences in any branch. Every message shown already existed and is translated. In the .pot only source references and the place of one entry changed. No .po edits.
+- The new window tests for findings 4, 5 and 8 fail on the unchanged code. For finding 9 the old behavior was the bug itself; its new tests cannot be built without the fix, so they were not run on the old code.
+
+MERGING
+- The four branches merge with each other without conflict, and with undo-honest (647e2565) of the other session. That merge was built, and 34 tests of the new parts pass in it.
+- error-code-wording and recycle-bin-delete-race are in main 0e6f9ca9 by now, so there is nothing left to merge.
+- tab-follows-parent and pins-follow-rename share their first commit (809529d4, how the app says what it moved). Git sees it as the same. Once one of the two is merged as a squash, the other should be updated from main.
+
+=====================================================================
+1. unreadable-subfolder (finding 4)
+
+In plain words: the message now says which folder is in the way.
+
+Cause: before a folder is moved, renamed or deleted, everything in it is checked for protected locations (transfer/guard.rs, gio_node/local_tree.rs). A folder that cannot be read stopped the check, but its name was thrown away.
+Fix: the check passes on the folder that stopped it. The safety rule is unchanged: such a folder is still never moved, renamed or deleted.
+
+What it says now (existing sentences, put together):
+  Folder Access Denied
+  You need permission to perform this action
+  /home/demo/Proj/box/data is not accessible.
+  Access is denied.
+The buttons stay as they are.
+
+Is there a safe way to let such folders through? Partly. Not built, as asked.
+- Rename, move and Recycle Bin on the same local drive: yes, I think so. Nothing in the folder is touched, only its name or place, and it can be undone. The app would have to check three things first: the drive is a local one, no other drive is mounted inside the unreadable folder, and none of the protected locations set in the app is inside it. All three can be answered without reading it. What is left: a snapshot folder known only by its name, hidden in the unreadable folder, would move along. It would not be damaged.
+- Deleting for good and moving to another drive: no. Both need to read the folder, so they would fail halfway.
+
+Tests, all passed: ops_partial_failures 13, transfer 170, unit tests of transfer, gio_node and ops 274, window tests (questions, renaming, deleting) 101.
+Real app: delete, rename and move each showed the message, and the folder was still there.
+Not tested: a folder that really belongs to root (the tests use one without any rights, which gives the same error), network shares.
+
+DRAFT PULL REQUEST TEXT
+Title: fix(file-ops): Name the unreadable folder that keeps a folder from being changed
+
+Model: <to be filled in by the owner>
+CLA: <the owner's own statement, see the template>
+
+## Problem and resulting behavior
+
+A folder that holds a folder the user may not read cannot be checked for protected locations, so moving, renaming and deleting it is refused. The question said "You need permission to perform this action" and showed only the outer folder, so the user could not know what to do.
+
+The question now names the folder in the way: "<path> is not accessible. Access is denied." The rule itself is unchanged. Both sentences existed. A delete that offers Continue as administrator goes on offering it.
+
+## Validation
+
+- `cargo test -p ox-core`: ops_partial_failures, transfer, and the unit tests of transfer, gio_node and ops: pass, as a user without root's rights
+- `cargo test -p ox-app --lib` for the question, renaming and delete tests, native GTK under Xvfb: pass
+- Delete, rename and move tried in the running app under Xvfb
+- fmt, clippy, parity and i18n checks: no new finding
+- Not run: the full suite, Wayland, SMB
+
+## Compatibility and release impact
+
+Tests use made-up names in temporary folders. No change to desktop integration, dependencies or license notices. No new text.
+
+=====================================================================
+2. tab-follows-parent (finding 5)
+
+In plain words: a tab goes along when the app moves a folder above it, and notices within a moment when another program does.
+
+Cause: the app watched only the open folder. The system reports nothing there when a folder further up is renamed.
+Fix, two parts:
+- Renamed or moved in the app, also with Undo and Redo and from another window: the tab goes to the new place, with its selection and its Back and Forward list, without a warning. This also holds for the open folder itself.
+- Renamed, moved or deleted by another program: the kernel is asked to report only that a folder on the way itself moved. After about 0.1 seconds the tab does what it already did when the open folder disappears. If another folder stands at the old address, the tab shows and watches that one.
+
+Cost, measured with 40 tabs against the unchanged version (debug builds): one more sleeping thread for all tabs together. No measurable processor time while idle, nor for 4,500 file changes beside the open folders. Nothing is read from disk for it. Nothing waits on the main thread, and folders on network mounts are left out.
+
+Two faults of my own that the tests found, both fixed and tested:
+- Opening "/" would have stopped the change notices of every folder opened after it.
+- With two tabs in the same place, the new folder could have been missed, because GLib shares one watch per path.
+
+Tests, all passed: core 8 (watching the way, following addresses), window 396 (tabs, history, listing, network, unmounting). The new window tests also ran 12 times at once on a busy computer.
+Real app: renamed outside, replaced outside, renamed in the app with a second tab.
+
+What stays as it was:
+- A folder on a network mount that is renamed outside is noticed when it is listed again.
+- A folder above that the user may not read cannot be watched.
+- A tab inside a ZIP follows a move in the app, but does not notice one from outside.
+- A closed tab that is opened again still has the old address.
+- While Undo moves several things back between two drives, a tab can leave for the nearest folder before the last one is back.
+Not tested: Wayland, real network drives, USB sticks.
+
+DRAFT PULL REQUEST TEXT
+Title: fix(tabs): Follow or leave a folder that moved with one further up
+
+Model: <to be filled in by the owner>
+CLA: <the owner's own statement, see the template>
+
+## Problem and resulting behavior
+
+When a folder further up was renamed, a tab open inside it kept its old list and everything done there failed. The folder monitor hears nothing of such a rename.
+
+A tab now goes along with what the app renames or moves, also with Undo and Redo and across windows, keeping selection and history. When another program does it, the tab leaves for the nearest folder that exists with the existing message, or shows the folder that took the old address.
+
+The monitor thread also watches each local folder on the way with `IN_MOVE_SELF` and `IN_DELETE_SELF` only, so ordinary file changes send no event. One inotify instance and one sleeping thread serve all tabs. Folders on network mounts are left out. GIO shares one watch for each path, so a monitor ends once its folder left, and the new one starts after that.
+
+## Validation
+
+- `cargo test -p ox-core` for path_watch and moved_items: pass
+- `cargo test -p ox-app --lib` for tabs, history, listing, network, unmounting and the new moved_folder tests, native GTK under Xvfb: 396 pass. The new tests fail without the change.
+- 40 tabs in the running app: one more thread, no measurable processor time while idle or during 4,500 file changes
+- fmt, clippy, parity and i18n checks: no new finding
+- Not run: the full suite, Wayland, SMB, a removable drive
+
+## Compatibility and release impact
+
+Tests use made-up names in temporary folders. No change to desktop integration, dependencies or license notices. No new text and no change to saved data.
+
+=====================================================================
+3. pins-follow-rename (finding 8)
+
+In plain words: a pinned folder keeps its pin when the app renames or moves it.
+
+Cause: nothing told the pins about a rename.
+Fix: the place where the app notes every rename and move for Undo now also updates the saved places. So it covers renames, bulk renames, moves, folders further up, Undo and Redo. The pin keeps its position. It takes the folder's new name, unless the user had given the pin a name of its own. The settings file is written only when something changed.
+
+Other saved places
+Same problem, same small change, so fixed too:
+- Favorites after a move, Undo or Redo (they followed only a rename)
+- the folders of Gallery
+- the folder new windows open in
+- the saved view of a single folder
+Same problem, not fixed because it is not the same small change:
+- Recent files: follow a rename, but not a move, Undo or Redo. It is the desktop's own list.
+- saved tab sessions, saved searches, the rules of the file organizer, addresses typed earlier, places hidden from the sidebar. I read this from the code and did not try each one.
+No problem: color tags are stored with the file itself.
+Not checked: folder pictures and custom icons. They are kept by the desktop's own metadata service, not in the app's settings.
+
+Limits: what another program renames is not followed. If a pinned folder is moved onto a folder of the same name and the two are merged, the pin stays at the old place, because only the contents moved.
+
+Tests, all passed: settings unit tests 184, window tests 190 (sidebar, Home, renaming), plus Gallery and Undo tests.
+One test compares the settings with the old Python app and needs tag v2.0.0, which the fork does not have. It passed with the last Python sources from the history instead.
+Real app: pin, rename, Undo, Redo.
+Not tested: pins on network shares.
+
+DRAFT PULL REQUEST TEXT
+Title: fix(quick-access): Keep a pin on its folder when the app renames or moves it
+
+Model: <to be filled in by the owner>
+CLA: <the owner's own statement, see the template>
+
+## Problem and resulting behavior
+
+Renaming a folder pinned to Quick access left a dead pin with the old name.
+
+The pin now follows a rename, bulk rename or move made in the app, also of a folder further up, and Undo and Redo. It keeps its position, and takes the new name unless the user named it. Favorites, Gallery's folders, the startup folder and per-folder views follow in the same way.
+
+## Validation
+
+- `cargo test -p ox-core` for the settings: pass
+- `cargo test -p ox-app --lib` for the sidebar, Home and renaming tests, native GTK under Xvfb: 190 pass. The new window test fails without the change.
+- Pin, rename, Undo and Redo tried in the running app
+- fmt, clippy, parity and i18n checks: no new finding
+- Not run: the full suite, Wayland, SMB
+
+## Compatibility and release impact
+
+The format of settings.json is unchanged; addresses in it are updated after a rename or move. The desktop's bookmarks file follows the pins as before. Tests use made-up names in temporary folders. No change to desktop integration, dependencies or license notices. No new text.
+
+=====================================================================
+4. drop-on-zip (finding 9)
+
+In plain words: dropping files on a ZIP in the list adds them to it, and the ZIP itself lights up.
+
+Cause: only folders and programs in the list took a drop.
+Fix: a ZIP in the list is now a target. The drop runs the same code as pasting into the opened ZIP, with the same progress, Cancel and messages. As with pasting, this also works for 7z and TAR (plain, gz, bz2, xz), which the app already changes when opened.
+Source for the Windows behavior: Microsoft's help page "Zip and unzip files", as already quoted in the project.
+
+Always a copy, never a move: the archive code only copies, so that nothing is lost if the archive cannot take a file. The drag says "Copy to box.zip", also with Shift. The right mouse button offers "Copy here" and "Cancel". If another program offers only a move, for example with Shift held, the drop is refused, because that program might then delete its files. The same now holds for a ZIP opened like a folder.
+
+What each case does (the archive and the originals stay unchanged):
+- read-only, or on a network share: does not light up; "An archive is read-only. Extract it to add items."
+- with a password: "The archive was not changed", and that it is password-protected
+- damaged: "The archive was not changed", with the reason
+- name already in it: "This archive already holds an item named {name}. Nothing was changed."
+- dropped on itself from another program: "A folder cannot be copied into itself."
+- items from the Recycle Bin: not taken
+- RAR and ISO: as before, a drop goes into the folder shown
+
+Comments and tests that said ZIPs are read-only are corrected. Two texts for users still say it: in Settings, at "Open archives as folders" ("... inside OpenXplorer, read-only"), and in About ("ZIP files can be browsed read-only"). I left them, because changing them needs new translations.
+
+Tests, all passed: window 137 (dropping, dragging, ZIP folders), archive unit tests 111. The new ones use a real mouse drag and compare the archives byte by byte.
+Real app: dragged with and without Shift, onto a read-only ZIP, and from a small second program (copy, move only, itself).
+Not tested: Cancel in the middle of adding (the same code has a test of its own), Wayland, drags from Nautilus or Dolphin, touch.
+
+DRAFT PULL REQUEST TEXT
+Title: feat(archives): Add items dropped on an archive in the file list to it
+
+Model: <to be filled in by the owner>
+CLA: <the owner's own statement, see the template>
+
+## Problem and resulting behavior
+
+Dropping a file on a ZIP in the file list did nothing and said nothing; the frame of the whole folder lit up. Windows adds it: "To add files or folders to a zipped folder you created earlier, drag them to the zipped folder" (support.microsoft.com, Zip and unzip files).
+
+A ZIP, TAR or 7z the app can change now takes the drop into its top folder, through the code that pastes into the opened archive, and its row lights up. Into an archive items are only ever copied, whatever keys are held, and the drag says so. A right-button drop offers Copy here and Cancel. A drag of another program that offers only a move is refused, as that program may delete what it is told was moved. An archive that may not be changed refuses the drop and says why; one dropped on itself is refused.
+
+## Validation
+
+- `cargo test -p ox-app --lib` for the drop, drag and ZIP folder tests, native GTK under Xvfb with a real pointer: 137 pass
+- `cargo test -p ox-core --lib archive`: pass
+- Drags within the app and from another GTK program tried in the running app under Xvfb
+- fmt, clippy, parity and i18n checks: no new finding
+- Not run: the full suite, Wayland, SMB
+
+## Compatibility and release impact
+
+Tests use made-up names in temporary folders. No change to desktop integration, dependencies or license notices. No new text and no change to saved data.
+
+=====================================================================
+CHECKS FOR ALL FOUR
+- fmt, parity and i18n: clean. clippy: nothing new from these changes in the files touched. This computer has a newer Rust (1.100), which also complains about old code, so clippy with "-D warnings" would fail here on unchanged main as well.
+- The full suite was not run, as asked. The .deb was not built.
+- "Real app" means a debug build of all four branches together, used with a real mouse and keyboard input on a virtual X11 display, as an ordinary user with a throwaway home.
+
+QUESTIONS (nothing waits for them)
+- Finding 4: should rename, move and Recycle Bin on the same local drive be let through, with the three checks above?
+- Should the two texts in Settings and About that call ZIPs read-only be changed?
