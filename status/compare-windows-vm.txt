@@ -1,6 +1,6 @@
-STATUS: DONE
+STATUS: RUNNING
 HEAD: test-combined-75 87414254 (deb 75), report only, no product code changed
-QUESTION: none. The VM is no longer needed by this session.
+QUESTION: none. Second round in the VM is under way (checks asked for by the manager session).
 NOTE: Windows 11 VM and OpenXplorer side by side: both 1920x1080 at 1x, dark, window maximized to 1920x1032, same file names and sizes, Details sorted by name, extensions shown on both. OpenXplorer in Pure Windows mode. "W" = Windows, "OX" = OpenXplorer. All numbers are pixels, read by script from full-size pictures.
 
 HOW TO REPEAT (all steps are for /run; coordinates belong to this setup)
