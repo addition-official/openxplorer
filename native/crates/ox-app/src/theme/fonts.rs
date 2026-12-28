@@ -118,12 +118,19 @@ const FONT_SIZES: &[FontSize] = &[
     font(".sign-in-dialog .sign-in-choices button", 12.0),
     font(".empty-state .empty-title", 16.0),
     font(".empty-state", 12.0),
-    font("popover.ox-menu list > row", 12.0),
-    font("popover.ox-menu .shortcut", 10.0),
+    // Windows 11's menus: 14-pixel text (measured on build 26200) with the
+    // shortcut at WinUI's 12 (ui-spec.md §4.9). The classic menus ("Show
+    // more options", the title bar's) keep Windows' 12-pixel menu font, and
+    // the address bar's suggestions, a list rather than a menu, their own.
+    font("popover.ox-menu list > row", 14.0),
+    font("popover.ox-menu .shortcut", 12.0),
+    font("popover.ox-menu.legacy list > row", 12.0),
+    font("popover.ox-menu.legacy .shortcut", 10.0),
+    font("popover.ox-menu list.address-suggestions > row", 12.0),
     // Windows 10's menu draws Undo's "Ctrl+Z" at the label's size.
     font("popover.ox-menu.legacy.win10 .shortcut", 12.0),
-    font("popover.menu.ox-menu modelbutton", 12.0),
-    font("popover.menu.ox-menu accelerator", 10.0),
+    font("popover.menu.ox-menu modelbutton", 14.0),
+    font("popover.menu.ox-menu accelerator", 12.0),
     font("tooltip", 12.0),
     // The Settings page, at the settings mockup's sizes.
     font(".settings-match-count", 12.0),
@@ -733,6 +740,27 @@ mod tests {
         assert!(css.contains("popover.ox-menu.compact list > row { min-height: 28px; }"));
         assert!(css.contains("popover.ox-menu.compact > contents { min-width: 274px; }"));
         assert!(css.contains("popover.ox-menu list.address-suggestions > row { min-height: 40px; }"));
+    }
+
+    /// Menus draw Windows 11's 14-pixel text and the classic menus its
+    /// 12-pixel menu font, both growing with the text, in rows as far apart
+    /// as before.
+    ///
+    /// parity: LOOK-019
+    #[test]
+    fn menus_draw_windows_11s_text_and_classic_menus_the_menu_font() {
+        for (percent, menu, classic, row) in [(100, 14, 12, 28), (150, 21, 18, 39), (200, 28, 24, 50)] {
+            let css = css_at(percent);
+            for rule in [
+                format!("popover.ox-menu list > row {{ font-size: {menu}px; }}"),
+                format!("popover.menu.ox-menu modelbutton {{ font-size: {menu}px; }}"),
+                format!("popover.ox-menu.legacy list > row {{ font-size: {classic}px; }}"),
+                format!("popover.ox-menu list.address-suggestions > row {{ font-size: {classic}px; }}"),
+                format!("popover.ox-menu.compact list > row {{ min-height: {row}px; }}"),
+            ] {
+                assert!(css.contains(&rule), "{percent}: {rule}");
+            }
+        }
     }
 
     /// Properties windows draw Windows 11's 9-point dialog text, 12 pixels
