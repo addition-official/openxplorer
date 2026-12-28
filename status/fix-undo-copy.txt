@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (second round on undo-honest: Undo brings back the very file deleted; Undo stops after actions that cannot be undone. The first round below is done, 647e2565 stays as it is.)
 
 Findings 1, 2, 3, 6 and 7 of bug-hunt-75.txt are fixed, on three branches. Nothing was left out as too risky. No pull request, nothing on GitHub upstream.
 2026-12-28. All three branches start from upstream main 0e6f9ca9 (#692 to #695 merged), as the workflow session asked during the work; the brief still named older starting points.
