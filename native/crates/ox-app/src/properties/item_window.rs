@@ -426,14 +426,27 @@ impl ItemPages {
                 }
             }),
         };
+        // A link's own bits always allow everything on Linux, so the tab
+        // shows the item it leads to; none is known of a broken link.
+        let is_link = properties.link_target.is_some();
+        let shown = if is_link {
+            properties.linked_item.clone().unwrap_or_default()
+        } else {
+            properties.permissions()
+        };
+        let object_name = shown
+            .path
+            .clone()
+            .unwrap_or_else(|| self.context.locations.display_location(&properties.entry.uri));
         let facts = SecurityFacts {
             uri: properties.entry.uri.clone(),
             name: properties.entry.name.clone(),
-            object_name: self.context.locations.display_location(&properties.entry.uri),
-            owner: properties.owner_account(),
-            group: properties.group_account(),
-            mode: properties.mode.map(|mode| mode & 0o7777),
-            mode_text: properties.mode_text(),
+            object_name,
+            owner: shown.owner_account(),
+            group: shown.group_account(),
+            mode: shown.mode.map(|mode| mode & 0o7777),
+            mode_text: shown.mode_text(),
+            is_link,
             is_folder: properties.entry.is_dir,
             can_edit,
         };
@@ -456,7 +469,9 @@ impl ItemPages {
                 &properties.entry.uri,
                 mount,
                 &self.context.locations,
-                Some(window),
+                // The system drive, which the desktop lists as no drive of
+                // its own, keeps its name.
+                Some(window).filter(|_| crate::window::is_listed_drive(&properties.entry.uri)),
             );
             self.general.append(&general);
             if let Some(hardware) = &self.hardware {

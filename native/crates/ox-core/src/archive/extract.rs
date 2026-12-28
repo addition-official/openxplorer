@@ -54,7 +54,7 @@ use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::transfer::{
     Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
 };
-use plan::{plan, plan_selected, ExtractionPlan, PathKind};
+use plan::{check_storable, plan, plan_selected, ExtractionPlan, PathKind};
 pub(super) use staging::is_staging_name;
 use staging::{ExtractionStaging, Output};
 use unpack::Unpacking;
@@ -282,6 +282,9 @@ impl ZipExtractor {
             Some(selected) => plan_selected(archive.members(), selected, &self.limits, cancel)?,
             None => plan(archive.members(), archive.link_targets(), &self.limits, cancel)?,
         };
+        // ARC-014: refused only where the destination cannot store a name.
+        let filesystem = destination.folder.filesystem(Some(cancel));
+        check_storable(&plan, filesystem.and_then(|info| info.kind).as_deref())?;
         // ARC-012, ARC-016: a link is checked against the folder the
         // archive is unpacked in. Into an existing folder that is a private
         // folder whose items are then moved in beside what the folder

@@ -99,6 +99,14 @@ pub(super) fn desktop_attaches_modal_dialogs() -> bool {
         .is_some_and(|settings| settings.boolean(ATTACH_MODAL_DIALOGS))
 }
 
+/// Whether Settings' "Block the app while its Open/Save dialog is open"
+/// changes anything here: only on Wayland, where a dialog can be tied to
+/// another app's window, and where the desktop glues modal dialogs.
+pub(crate) fn blocking_the_caller_is_a_choice() -> bool {
+    gtk::gdk::Display::default().is_some_and(|display| display.is::<gdk_wayland::WaylandDisplay>())
+        && desktop_attaches_modal_dialogs()
+}
+
 /// Whether a dialog attached to its caller's window is modal: always
 /// with `keep_modal`, and otherwise only where the desktop does not glue
 /// modal dialogs to their parents (`desktop_attaches`).
