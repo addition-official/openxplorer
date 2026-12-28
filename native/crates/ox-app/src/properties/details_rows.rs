@@ -120,6 +120,74 @@ pub(super) fn detail_sections(
     sections
 }
 
+/// A value the selected files do not share, as Windows writes it.
+const MULTIPLE_VALUES: &str = message_id("(multiple values)");
+
+/// The Details of several files together: the rows of each file's
+/// [`detail_sections`], `media` in the files' order, with the value they
+/// share, or "(multiple values)" where they differ or not all have one.
+/// Size is their sum; Name, which always differs, is left out.
+pub(super) fn shared_sections(
+    items: &[ItemProperties],
+    kind: Option<MediaKind>,
+    media: &[MediaDetails],
+    locations: &LocationContext,
+) -> Vec<DetailSection> {
+    let mut shared: Vec<DetailSection> = Vec::new();
+    let name = ox_core::i18n::gettext("Name");
+    let size = ox_core::i18n::gettext("Size");
+    let total: u64 = items.iter().filter_map(|item| item.entry.size).sum();
+    let all: Vec<Vec<DetailSection>> = items
+        .iter()
+        .enumerate()
+        .map(|(at, item)| detail_sections(item, kind, media.get(at), locations))
+        .collect();
+    for sections in &all {
+        for section in sections {
+            let at = shared.iter().position(|kept| kept.heading == section.heading);
+            let at = at.unwrap_or_else(|| {
+                // File ends the list, whatever a later file adds.
+                let before_file = if kind.is_some() {
+                    shared.len().saturating_sub(1)
+                } else {
+                    shared.len()
+                };
+                let at = if shared.is_empty() { 0 } else { before_file };
+                shared.insert(
+                    at,
+                    DetailSection {
+                        heading: section.heading.clone(),
+                        rows: Vec::new(),
+                    },
+                );
+                at
+            });
+            for row in &section.rows {
+                if row.name != name && !shared[at].rows.iter().any(|kept| kept.name == row.name) {
+                    shared[at].rows.push(row.clone());
+                }
+            }
+        }
+    }
+    for section in &mut shared {
+        for row in &mut section.rows {
+            let is_shared = all.iter().all(|sections| {
+                sections
+                    .iter()
+                    .filter(|other| other.heading == section.heading)
+                    .any(|other| other.rows.contains(row))
+            });
+            if row.name == size {
+                row.value = DetailValue::Text(format::short_size(total));
+            } else if !is_shared {
+                row.value = DetailValue::Text(ox_core::i18n::gettext(MULTIPLE_VALUES));
+            }
+        }
+    }
+    shared.retain(|section| !section.rows.is_empty());
+    shared
+}
+
 /// The rows of a picture's, video's or audio file's own details that
 /// the Details pane lists under its file rows, as Windows 11's pane does
 /// (PROP-009): the most telling ones of [`detail_sections`], in the pane's
@@ -419,10 +487,7 @@ fn file_section(properties: &ItemProperties, locations: &LocationContext) -> Sec
                 .modified
                 .map(|modified| format::date_short_time_text(Some(modified))),
         )
-        .text(
-            message_id("Size"),
-            entry.size.map(|size| format::size_text(Some(size))),
-        )
+        .text(message_id("Size"), entry.size.map(format::short_size))
         .text(message_id("Attributes"), attributes_text(properties))
         .text(message_id("Owner"), properties.owner.clone())
         .text(message_id("Computer"), Some(computer_text()));
@@ -749,7 +814,7 @@ mod tests {
         assert_eq!(text(&sections, "File location").as_deref(), Some("/tmp/ox-test"));
         assert_eq!(
             text(&sections, "Size").as_deref(),
-            Some(format::size_text(Some(322_003)).as_str())
+            Some(format::short_size(322_003).as_str())
         );
         assert_eq!(text(&sections, "Attributes").as_deref(), Some("RA"));
         assert_eq!(text(&sections, "Owner").as_deref(), Some("tester"));

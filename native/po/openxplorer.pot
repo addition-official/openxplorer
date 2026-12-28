@@ -1897,6 +1897,10 @@ msgstr ""
 msgid "#"
 msgstr ""
 
+#: crates/ox-app/src/properties/details_rows.rs
+msgid "(multiple values)"
+msgstr ""
+
 #: crates/ox-app/src/properties/details_rows.rs crates/ox-core/src/format/explorer_text.rs
 msgctxt "decimal separator"
 msgid "."
@@ -2913,12 +2917,12 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/selection_view.rs
-msgid "{first}, {second} Properties"
+msgid "{first}, ... Properties"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/selection_view.rs
-msgid "{first}, {second}, ... Properties"
+msgid "{first}, {second} Properties"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -12012,6 +12016,13 @@ msgstr ""
 #: crates/ox-core/src/format.rs crates/ox-core/src/format/explorer_text.rs
 msgid "{bytes} byte"
 msgid_plural "{bytes} bytes"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/format/explorer_text.rs
+msgid "{count} minute ago"
+msgid_plural "{count} minutes ago"
 msgstr[0] ""
 msgstr[1] ""
 

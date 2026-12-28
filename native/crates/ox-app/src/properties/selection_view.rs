@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Properties of several selected items (PROP-002), as Windows 11's
-//! Properties of a multiple selection show them: titled with the first two
-//! names (`a.txt, b.txt, ... Properties`), a General tab with how many
+//! Properties of a multiple selection show them: titled with one name
+//! (`a.txt, ... Properties`), a General tab with how many
 //! files and folders are selected, their common type and folder, their
 //! combined size, size on disk and content, counting up as the folders are
 //! measured, and their Read-only and Hidden attributes
 //! ([`super::selection_attributes`]); and a Security tab whose change
 //! applies to all of them, when the user owns every one, and keeps every
-//! bit the user did not change.
+//! bit the user did not change. A selection of files alone also has a
+//! Details tab with what the files share
+//! ([`super::details_tab::DetailsPanel::show_all`]).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,6 +22,7 @@ use ox_core::location::parent_location;
 use ox_core::permissions::Account;
 use ox_core::transfer::Cancellation;
 
+use super::details_tab::DetailsPanel;
 use super::folder_count::{count_folders, FolderCountRows, Totals};
 use super::item_window::{can_edit_permissions, can_rename, PropertiesContext};
 use super::metadata::{read_properties, ItemProperties};
@@ -37,15 +40,15 @@ const NOT_EDITABLE: &str = crate::i18n::message_id(
                             versions and shares.",
 );
 
-/// The title of a selection's Properties, as Windows 11 writes it: the
-/// first two names, then `, ...` when more are selected
-/// (`a.txt, b.txt, ... Properties`).
+/// The title of a selection's Properties: the two names of two items, and
+/// for more the first alone, as Windows 11 (build 26200.9974) writes it:
+/// `a.txt, ... Properties`.
 pub(crate) fn selection_title(names: &[String]) -> String {
     let first = names.first().map_or("", String::as_str);
     let second = names.get(1).map_or("", String::as_str);
     let arguments = [("first", first), ("second", second)];
     if names.len() > 2 {
-        ox_core::i18n::format_message("{first}, {second}, ... Properties", &arguments)
+        ox_core::i18n::format_message("{first}, ... Properties", &[("first", first)])
     } else {
         ox_core::i18n::format_message("{first}, {second} Properties", &arguments)
     }
@@ -77,6 +80,25 @@ pub(crate) fn open_selection_properties(
         &security,
     );
     window.select_tab(initial.page_name());
+    // A folder has no Details tab, alone or among files.
+    let details = entries
+        .iter()
+        .all(|entry| !entry.is_dir)
+        .then(|| DetailsPanel::new(context.locations.clone()));
+    if let Some(details) = &details {
+        window.add_tab(
+            PropertiesTab::Details.page_name(),
+            PropertiesTab::Details.label(),
+            details.page(),
+        );
+        details.follow_window(&window);
+        let shown = details.clone();
+        window.connect_tab_shown(move |name| {
+            if name == PropertiesTab::Details.page_name() {
+                shown.shown();
+            }
+        });
+    }
     let cancel = Cancellation::new();
     window.track_work(cancel.clone());
     let rows = fill_general(&general, &entries, context);
@@ -100,6 +122,7 @@ pub(crate) fn open_selection_properties(
         context: context.clone(),
         window: window.downgrade(),
         attributes,
+        details,
     };
     read_permissions(&security, read);
     window
@@ -114,6 +137,8 @@ struct ReadItems {
     window: glib::WeakRef<PropertiesWindow>,
     /// The General tab's Read-only and Hidden.
     attributes: Rc<SelectionAttributes>,
+    /// The Details tab, for files alone.
+    details: Option<DetailsPanel>,
 }
 
 /// Fills the General tab and returns its Size, Size on disk and Contains
@@ -148,7 +173,12 @@ fn fill_general(panel: &gtk::Box, entries: &[Entry], context: &PropertiesContext
     let sizes = Rows::new();
     let size = sizes.add(&ox_core::i18n::gettext("Size"), "");
     let on_disk = sizes.add(&ox_core::i18n::gettext("Size on disk"), "");
-    let contains = sizes.add(&ox_core::i18n::gettext("Contains"), "");
+    // Files alone contain nothing, and Windows 11 has no such row for them.
+    let contains = if folders > 0 {
+        sizes.add(&ox_core::i18n::gettext("Contains"), "")
+    } else {
+        gtk::Label::new(None)
+    };
     panel.append(sizes.widget());
     FolderCountRows {
         size,
@@ -285,6 +315,7 @@ fn read_permissions(panel: &gtk::Box, read: ReadItems) {
             context,
             window,
             attributes,
+            details,
         } = read;
         let mut items: Vec<ItemProperties> = Vec::new();
         for entry in entries {
@@ -299,6 +330,9 @@ fn read_permissions(panel: &gtk::Box, read: ReadItems) {
         };
         while let Some(child) = panel.first_child() {
             panel.remove(&child);
+        }
+        if let Some(details) = details {
+            details.show_all(items.clone());
         }
         let Some(first) = items.first() else {
             panel.append(&note(ox_core::i18n::gettext_static(NOT_EDITABLE)));

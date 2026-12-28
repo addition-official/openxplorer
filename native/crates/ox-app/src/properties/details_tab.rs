@@ -28,7 +28,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::location::LocationContext;
 
-use super::details_rows::{detail_sections, DetailSection, DetailValue};
+use super::details_rows::{detail_sections, shared_sections, DetailSection, DetailValue};
 use super::metadata::ItemProperties;
 use super::window::PropertiesWindow;
 use crate::icons::{self, Icon};
@@ -39,7 +39,12 @@ const LIST_HEIGHT: i32 = 120;
 /// The size of a Rating star.
 const STAR_SIZE: i32 = 14;
 
-/// The Details tab of one file.
+/// The most files of a selection whose media details are read; each takes a
+/// process of its own, one after another. A larger selection shows the
+/// files' own rows alone.
+const MOST_READ: usize = 50;
+
+/// The Details tab of one file, or of several.
 #[derive(Clone)]
 pub(super) struct DetailsPanel {
     inner: Rc<Inner>,
@@ -49,8 +54,10 @@ struct Inner {
     page: gtk::Box,
     rows: gtk::ListBox,
     locations: LocationContext,
-    properties: RefCell<Option<ItemProperties>>,
-    media: RefCell<Option<MediaDetails>>,
+    /// The files, one or several.
+    properties: RefCell<Vec<ItemProperties>>,
+    /// The media details read, in the files' order.
+    media: RefCell<Vec<MediaDetails>>,
     kind: Cell<Option<MediaKind>>,
     shown: Cell<bool>,
     reading: Cell<bool>,
@@ -131,13 +138,22 @@ impl DetailsPanel {
     /// Shows the File rows of `properties`, and reads the media rows if
     /// the tab is shown.
     pub(super) fn show_properties(&self, properties: &ItemProperties) {
-        let kind = properties
-            .entry
-            .content_type
-            .as_deref()
-            .and_then(MediaKind::for_content_type);
-        self.inner.kind.set(kind);
-        self.inner.properties.replace(Some(properties.clone()));
+        self.show_all(vec![properties.clone()]);
+    }
+
+    /// [`Self::show_properties`] for the files `items`, whose media rows
+    /// are read when all are of one kind and at most [`MOST_READ`].
+    pub(super) fn show_all(&self, items: Vec<ItemProperties>) {
+        let kind_of = |item: &ItemProperties| {
+            item.entry
+                .content_type
+                .as_deref()
+                .and_then(MediaKind::for_content_type)
+        };
+        let kind = items.first().and_then(kind_of);
+        let is_read = items.len() <= MOST_READ && items.iter().all(|item| kind_of(item) == kind);
+        self.inner.kind.set(kind.filter(|_| is_read));
+        self.inner.properties.replace(items);
         self.fill();
         self.read_media();
     }
@@ -153,16 +169,14 @@ impl DetailsPanel {
         let Some(kind) = inner.kind.get() else {
             return;
         };
-        // Read once, when the tab is shown and the item is known.
-        let Some((uri, size)) = inner
+        // Read once, when the tab is shown and the items are known.
+        let files: Vec<(String, Option<u64>)> = inner
             .properties
             .borrow()
-            .as_ref()
+            .iter()
             .map(|properties| (properties.entry.uri.clone(), properties.entry.size))
-        else {
-            return;
-        };
-        if !inner.shown.get() || inner.reading.replace(true) {
+            .collect();
+        if files.is_empty() || !inner.shown.get() || inner.reading.replace(true) {
             return;
         }
         let panel = Rc::downgrade(&self.inner);
@@ -171,8 +185,17 @@ impl DetailsPanel {
                 Some(inner) => inner.process.clone(),
                 None => return,
             };
-            let media = read_in_reader(&uri, kind, size, &process).await;
-            if let Some(inner) = panel.upgrade().filter(|_| media.is_some()) {
+            let mut media = Vec::new();
+            for (uri, size) in files {
+                let read = read_in_reader(&uri, kind, size, &process).await;
+                // The window closed, which stopped the reader.
+                if panel.strong_count() == 0 {
+                    return;
+                }
+                media.push(read);
+            }
+            if let Some(inner) = panel.upgrade().filter(|_| media.iter().any(Option::is_some)) {
+                let media = media.into_iter().map(Option::unwrap_or_default).collect();
                 inner.media.replace(media);
                 DetailsPanel { inner }.fill();
             }
@@ -182,15 +205,13 @@ impl DetailsPanel {
     /// Fills the list from what is known, keeping the selected row.
     fn fill(&self) {
         let inner = &self.inner;
-        let Some(properties) = inner.properties.borrow().clone() else {
-            return;
+        let properties = inner.properties.borrow();
+        let media = inner.media.borrow();
+        let sections = match properties.as_slice() {
+            [] => return,
+            [only] => detail_sections(only, inner.kind.get(), media.first(), &inner.locations),
+            several => shared_sections(several, inner.kind.get(), &media, &inner.locations),
         };
-        let sections = detail_sections(
-            &properties,
-            inner.kind.get(),
-            inner.media.borrow().as_ref(),
-            &inner.locations,
-        );
         let had_focus = inner.rows.focus_child().is_some();
         let selected = inner.rows.selected_row().map(|row| row.widget_name().to_string());
         let cursor = inner.rows.focus_child().map(|row| row.widget_name().to_string());

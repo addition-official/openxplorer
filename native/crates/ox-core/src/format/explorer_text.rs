@@ -137,7 +137,10 @@ pub fn contents_text(files: u64, folders: u64) -> String {
 
 /// `Tuesday, October 20, 2026, 14:24:52` for `time` seen at `now`, with
 /// `Today` or `Yesterday` for the weekday of those days, and the clock time
-/// with seconds on `clock`: the Accessed row's text.
+/// with seconds on `clock`: the Accessed row's text. Within the last hour
+/// it says how long ago instead of the clock time, as Windows 11 writes
+/// `Today, December 28, 2026, 3 minutes ago`; the first minute, a time in
+/// the future and one before midnight keep the clock time.
 pub(super) fn long_date_time_with(
     time: &DateTime,
     now: &DateTime,
@@ -152,6 +155,17 @@ pub(super) fn long_date_time_with(
     } else {
         super::format_time(time, "%A")?
     };
+    let minutes = now.difference(time).as_minutes();
+    if time.ymd() == now.ymd() && (1..60).contains(&minutes) {
+        let minutes = u64::try_from(minutes).ok()?;
+        let pattern = crate::i18n::ngettext("{count} minute ago", "{count} minutes ago", minutes);
+        let ago = crate::i18n::format_message(&pattern, &[("count", &grouped(minutes))]);
+        let date = super::format_time(time, &crate::i18n::gettext(LONG_DATE))?;
+        return Some(crate::i18n::format_message(
+            "{day}, {date}, {clock}",
+            &[("day", &day), ("date", &date), ("clock", &ago)],
+        ));
+    }
     day_date_time(&day, time, patterns, clock)
 }
 
@@ -279,7 +293,7 @@ mod tests {
     }
 
     /// The long date names the weekday, or Today and Yesterday, and keeps
-    /// the seconds.
+    /// the seconds, or says how many minutes ago within the last hour.
     ///
     /// parity: PROP-003
     #[test]
@@ -304,6 +318,13 @@ mod tests {
             text(&at(10, 30, 9)).as_deref(),
             Some("Yesterday, October 30, 2026, 09:24:52")
         );
+        let ago =
+            |seconds: i32| text(&now.add_seconds(-f64::from(seconds)).expect("a time")).expect("written");
+        assert_eq!(ago(3 * 60 + 5), "Today, October 31, 2026, 3 minutes ago");
+        assert_eq!(ago(60), "Today, October 31, 2026, 1 minute ago");
+        assert_eq!(ago(59), "Today, October 31, 2026, 16:23:53");
+        assert_eq!(ago(60 * 60), "Today, October 31, 2026, 15:24:52");
+        assert_eq!(ago(-120), "Today, October 31, 2026, 16:26:52", "in the future");
     }
 
     /// Created and Modified always name the weekday, even for today and
