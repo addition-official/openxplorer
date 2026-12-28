@@ -1502,7 +1502,7 @@ mod tests {
         let expected = [
             ColumnWidth {
                 column: Column::Modified,
-                pixels: 176.0,
+                pixels: 144.0,
             },
             ColumnWidth {
                 column: Column::ParentUri,
@@ -1518,7 +1518,7 @@ mod tests {
             },
             ColumnWidth {
                 column: Column::Created,
-                pixels: 176.0,
+                pixels: 144.0,
             },
             ColumnWidth {
                 column: Column::Extension,

@@ -28,17 +28,17 @@ window.no-column-title-line columnview.files > header { border-bottom-color: tra
 columnview.files > header > button {
   background: none;
   border-style: none;
-  /* A faint divider after each title, shown all the time as in Windows
-     11 File Explorer (its reference capture without hover: #636363 on
-     #191919, the full height of the titles). */
-  border-right: 1px solid alpha(@ox_text, 0.32);
+  /* A faint divider after each title, the last one too, shown all the
+     time as in Windows 11 File Explorer (#636363 on #191919, the full
+     height of the titles). */
+  border-right: 1px solid @ox_column_divider;
   border-radius: 0;
   color: @ox_item_muted;
   font-weight: normal;
   padding: 0 12px;
-  /* 31px plus the header's line, as Windows 11's column header (owner
-     decision 2026-11-06); theme/fonts.rs grows it with the text. */
-  min-height: 31px;
+  /* 25px plus the header's line, as Windows 11's column header (measured
+     on build 26200); theme/fonts.rs grows it with the text. */
+  min-height: 25px;
   box-shadow: none;
 }
 columnview.files > header > button:hover { background-color: @ox_hover; }
@@ -53,14 +53,7 @@ columnview.files > header > button:hover { background-color: @ox_hover; }
 columnview.files > header > button:first-child { padding-left: 14px; }
 columnview.files > header > button.name-title { min-width: 115px; }
 /* Every title is left-aligned, Size's too, as in Windows 11; the sizes
-   under it stay right-aligned. Size's padding holds the 14px end. */
-columnview.files > header > button:last-child { border-right: none; padding-right: 26px; }
-/* Size's divider stands 14px before the column's end, where the web
-   header's padding starts, drawn as a 1px band of the background. */
-columnview.files > header:hover > button:last-child {
-  background-image: linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
-}
-columnview.files > header > button:last-child:hover { background-color: @ox_hover; }
+   under it stay right-aligned. */
 /* Only the sorted column shows an arrow: a 12px chevron right after its
    title, up while ascending and down while descending, drawn as GTK's sort
    indicator from the class src/folder_view/column_titles.rs gives the
@@ -97,7 +90,7 @@ columnview.files > header > button.custom-sort {
    title is drawn as in Windows 11 File Explorer instead: only a thin gray
    chevron, 8 by 5 pixels at 100% scale (13px of the 16px glyph), on the
    title's first row and centered over the column, up while ascending and
-   down while descending; every title's text sits 2px higher than in the
+   down while descending; every title's text sits a pixel lower than in the
    app's own style, its caps 8 pixels down, the title keeping its height,
    so 3 pixels stay clear between them, as measured on Windows 11's
    Details header (reference ref-01 on the status branch). The title
@@ -106,15 +99,7 @@ columnview.files > header > button.custom-sort {
    The chevron is the title's background, centered on the content box,
    whose padding is even once the 14px ends are left out, so it stands
    over the column's middle. */
-.windows-column-headers columnview.files > header > button > box { margin-bottom: 4px; }
-/* Compact view's titles are 6 pixels shorter (theme/fonts.rs), and the
-   chevron keeps its place at their top: the text, centered, would come 3
-   pixels higher and touch it. It sits a pixel lower than centered
-   instead, its capitals again 3 pixels clear of the chevron. */
-window.compact-density.windows-column-headers columnview.files > header > button > box {
-  margin-bottom: 0;
-  margin-top: 2px;
-}
+.windows-column-headers columnview.files > header > button > box { margin-top: 2px; }
 .windows-column-headers columnview.files > header > button.sort-ascending,
 .windows-column-headers columnview.files > header > button.sort-descending {
   color: @ox_item_muted;
@@ -135,24 +120,6 @@ window.compact-density.windows-column-headers columnview.files > header > button
   margin: 0;
 }
 .windows-column-headers columnview.files > header > button:active { background-color: @ox_pressed; }
-/* A sorted Size title under the pointer draws both its chevron and its
-   divider. */
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-ascending,
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-descending {
-  background-repeat: no-repeat, no-repeat;
-  background-origin: content-box, padding-box;
-  background-position: center -4px, left top;
-  background-size: 13px 13px, auto;
-}
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-ascending {
-  background-image: -gtk-icontheme("ox-chevron-up-16-symbolic"),
-    linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
-}
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-descending {
-  background-image: -gtk-icontheme("ox-chevron-down-16-symbolic"),
-    linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
-}
-
 /* ---- Details view: rows ---- */
 /* Rows are inset 12px as in the web list. GTK places each cell at its
    column's position within the row, so a cell moves back by the row's
@@ -204,10 +171,13 @@ columnview.files > listview > row:selected {
   color: @ox_item_text;
 }
 columnview.files > listview > row:selected:hover { background-color: @ox_item_selected_hover; }
-columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { box-shadow: inset 0 0 0 1px @ox_item_focus_outer; }
+columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { box-shadow: inset 0 0 0 1px @ox_item_outline; }
 columnview.files > listview > row:focus-visible:not(.renaming) { box-shadow: inset 0 0 0 3px @ox_item_focus_inner, inset 0 0 0 2px @ox_item_focus_outer; }
 columnview.files > listview > row > cell {
-  padding: 0 12px;
+  /* The next column's 12px keep two texts apart, so a text may run to 2px
+     before its column's end, as in Windows 11, whose columns are this
+     narrow. */
+  padding: 0 2px 0 12px;
   margin: 0;
   /* Equal-width figures line up sizes and dates (T14); Noto Sans's
      default figures already are, so this matters for other fonts. */
@@ -444,7 +414,7 @@ gridview.files > child:selected {
   color: @ox_item_text;
 }
 gridview.files > child:selected:hover { background-color: @ox_item_selected_hover; }
-gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
+gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_outline; outline-offset: -1px; }
 gridview.files > child:focus-visible:not(.renaming) {
   outline: 2px solid @ox_item_focus_outer;
   outline-offset: -2px;
@@ -461,7 +431,7 @@ gridview.files > child .icon-name > .name-backdrop {
 }
 gridview.files > child:selected:hover .icon-name > .name-backdrop { background-color: @ox_item_selected_hover; }
 gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) .icon-name > .name-backdrop {
-  box-shadow: inset 1px -1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+  box-shadow: inset 1px -1px @ox_item_outline, inset -1px 0 @ox_item_outline;
 }
 gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop {
   box-shadow: inset 3px -3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
@@ -473,7 +443,7 @@ gridview.files > child:focus-visible:not(.renaming) .icon-name > .name-backdrop 
    line comes last. */
 gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box.whole-name:not(.group-slot) {
   outline: none;
-  box-shadow: inset 1px 1px @ox_item_focus_outer, inset -1px 0 @ox_item_focus_outer;
+  box-shadow: inset 1px 1px @ox_item_outline, inset -1px 0 @ox_item_outline;
 }
 gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slot) {
   outline: none;
@@ -593,7 +563,7 @@ gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-dro
 gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: none; }
 gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
 gridview.files.content > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot) {
-  outline: 1px solid @ox_item_focus_outer;
+  outline: 1px solid @ox_item_outline;
   outline-offset: -1px;
 }
 /* GTK's theme gives every box in a tile a 12px margin; the lines beside
@@ -659,7 +629,7 @@ gridview.files.icon-groups > child > box:not(.group-slot):active,
 gridview.files.icon-groups > child:selected > box:not(.group-slot) { background-color: @ox_item_selected; }
 gridview.files.icon-groups > child:selected > box:not(.group-slot):hover { background-color: @ox_item_selected_hover; }
 gridview.files.icon-groups > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > box:not(.group-slot) {
-  outline: 1px solid @ox_item_focus_outer;
+  outline: 1px solid @ox_item_outline;
   outline-offset: -1px;
 }
 gridview.files.icon-groups > child:focus-visible > box:not(.group-slot) {

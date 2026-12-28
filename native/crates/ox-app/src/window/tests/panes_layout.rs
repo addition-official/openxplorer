@@ -50,7 +50,7 @@ fn columns_run_from_14_pixels_in_with_the_web_widths() {
     let size = i32::try_from(test.window.folder_pane().details().size_minimum()).expect("a width");
     assert_eq!(
         &widths[1..],
-        [176, 135, size + 14],
+        [144, 120, size + 14],
         "Date, Type, and Size with the end padding"
     );
     assert_eq!(titles[0].x, list.x, "Name holds the 14 pixels before the columns");
@@ -60,8 +60,8 @@ fn columns_run_from_14_pixels_in_with_the_web_widths() {
         "Size holds the 14 pixels after them"
     );
     assert!(
-        titles.iter().all(|title| title.height == 31),
-        "31-pixel titles above a 1-pixel line, as Windows 11's"
+        titles.iter().all(|title| title.height == 25),
+        "25-pixel titles above a 1-pixel line, as Windows 11's"
     );
 }
 

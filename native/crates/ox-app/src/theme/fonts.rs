@@ -257,17 +257,6 @@ const SIDEBAR_ROW: ScaledHeight = grows(".sidebar list.places > row", 31, 20.0, 
 const COMPACT_SIDEBAR_ROW: ScaledHeight =
     grows("window.compact-density .sidebar list.places > row", 23, 20.0, 3.0);
 
-/// The column titles in Compact view: 25 pixels at 100% instead of 31,
-/// so with the header's line the header is 26 tall, as Windows 11's
-/// Compact view draws its column header, growing with the text as the
-/// usual titles do.
-const COMPACT_COLUMN_TITLES: ScaledHeight = grows(
-    "window.compact-density columnview.files > header > button",
-    25,
-    24.0,
-    1.0,
-);
-
 /// A group heading's title (VIEW-022): its 15-pixel text on a line 20
 /// pixels tall at 100%, growing with the text, whatever the font's and
 /// GTK's own line height (21 pixels with Noto Sans on GTK 4.14, 20 on
@@ -305,9 +294,9 @@ const SCALED_HEIGHTS: &[ScaledHeight] = &[
         24.0,
         6.0,
     ),
-    // 31 pixels and the header's line, as Windows 11's column header
-    // (owner decision 2026-11-06; the web's was 37).
-    grows("columnview.files > header > button", 31, 24.0, 7.0),
+    // 25 pixels and the header's line, as Windows 11's column header in
+    // Compact view and out of it (measured on build 26200).
+    grows("columnview.files > header > button", 25, 24.0, 1.0),
     grows(".statusbar", 29, 15.0, 9.0),
     grows("window.ox.ox-dialog entry", 33, 24.0, 8.0),
     grows("window.ox.ox-dialog button.dialog-button", 30, 24.0, 6.0),
@@ -414,7 +403,6 @@ fn compact_density_rules(scale: f64, text_size: TextSize) -> Vec<String> {
              window.compact-density columnview.files > listview > row > cell > .group-rule \
              {{ min-height: {box_height}px; margin-top: 3px; margin-bottom: 1px; padding-bottom: 1px; }}"
         ),
-        COMPACT_COLUMN_TITLES.rule(scale),
         // The first heading's title 14 pixels under the header, as in
         // Windows (the usual list starts 1 pixel down).
         "window.compact-density columnview.files.grouped > listview { padding-top: 4px; }".to_owned(),
@@ -640,7 +628,6 @@ mod tests {
             "window.compact-density columnview.files > listview > row > cell > .group-slot, \
              window.compact-density columnview.files > listview > row > cell > .group-rule \
              { min-height: 27px; margin-top: 3px; margin-bottom: 1px; padding-bottom: 1px; }",
-            "window.compact-density columnview.files > header > button { min-height: 25px; }",
             "window.compact-density columnview.files.grouped > listview { padding-top: 4px; }",
             "window.compact-density .sidebar list.places > row { min-height: 23px; }",
             "window.compact-density gridview.files.tiles > child > .item-cell:not(.group-slot) \
@@ -658,7 +645,7 @@ mod tests {
         for rule in [
             "window.compact-density columnview.files > listview > row \
              { min-height: 32px; margin-top: 0; margin-bottom: -1px; border-width: 0; border-radius: 1px; }",
-            "window.compact-density columnview.files > header > button { min-height: 37px; }",
+            "columnview.files > header > button { min-height: 37px; }",
             "window.compact-density .sidebar list.places > row { min-height: 33px; }",
             ".sidebar list.places > row { min-height: 41px; }",
             "columnview.files > listview > row { min-height: 38px; }",
@@ -685,7 +672,7 @@ mod tests {
             "columnview.files > listview > row { min-height: 24px; }",
             "columnview.files > listview > row > cell > .group-slot, \
              columnview.files > listview > row > cell > .group-rule { min-height: 30px; }",
-            "columnview.files > header > button { min-height: 31px; }",
+            "columnview.files > header > button { min-height: 25px; }",
             ".sidebar list.places > row { min-height: 31px; }",
             ".sidebar .pill { margin-top: 8px; }",
             "gridview.files.tiles > child > .item-cell:not(.group-slot) { min-height: 53px; }",
@@ -830,7 +817,7 @@ mod tests {
         for (selector, at_100, at_200) in [
             (".sidebar list.places > row", 31, 51),
             (".commandbar", 47, 72),
-            ("columnview.files > header > button", 31, 55),
+            ("columnview.files > header > button", 25, 49),
             (".statusbar", 29, 39),
             ("window.ox.ox-dialog entry", 33, 56),
             ("window.ox.ox-dialog button.dialog-button", 30, 54),

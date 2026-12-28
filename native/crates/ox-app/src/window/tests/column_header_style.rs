@@ -264,8 +264,7 @@ fn the_apps_own_style_comes_back_with_its_accent() {
 /// clear of the text under it (3 pixels above its capitals, as in Windows
 /// 11), in a column as wide as a new window's, in one narrower than its
 /// title, where the text runs under the middle (up and down chevrons), and
-/// in a wide one, in normal and in Compact view, whose titles are six
-/// pixels shorter.
+/// in a wide one, in normal and in Compact view.
 ///
 /// parity: VIEW-014, VIEW-067
 #[gtk::test]
@@ -275,7 +274,6 @@ fn windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width() {
     save_style(&test, ColumnHeaderStyle::Windows);
     let view = test.window.folder_pane().details();
     let modified = view.column(SortColumn::Modified).expect("a Date modified column");
-    let normal_height = title_of(&test, SortColumn::Modified).height();
     // A new window's width, then one narrower than the title and one wider
     // than a new window's, in each density; each case sets its own.
     let new_window_width = modified.fixed_width();
@@ -291,9 +289,7 @@ fn windows_style_keeps_the_chevron_clear_of_the_text_in_any_column_width() {
     for (compact, width) in cases {
         if compact != is_compact {
             test.activate("compact-density", None);
-            wait_until("the compact titles", || {
-                title_of(&test, SortColumn::Modified).height() < normal_height
-            });
+            wait_until("the compact titles", || test.window.shows_compact_density());
             settle_colors(&test);
             is_compact = compact;
         }

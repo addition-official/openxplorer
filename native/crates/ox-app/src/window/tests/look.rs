@@ -752,7 +752,7 @@ fn assert_row_paints(row: &gtk::Widget, expected: &[(i32, &str)], what: &str) {
 /// in light and a neutral grey one in dark for the selection, with no
 /// edge, and fainter in dark, while the list does not have the keyboard; a
 /// 1 pixel outline,
-/// dark in light and white in dark, around the item that has it after a
+/// dark in light and light gray in dark, around the item that has it after a
 /// click, selected or not, and hovered too; a fainter fill without an
 /// outline under the pointer alone; the drop outline, not the focus
 /// outline, on a folder a drag would drop into; and keyboard navigation's
@@ -772,9 +772,11 @@ fn items_take_windows_11s_fill_outline_and_ring_in_each_state() {
             "light", "#cce8ff", "#cce8ff", "#e5f3ff", "#1a1b1c", "#000000", 227, "#f0f8ff", "#0067c0",
         ),
         (
-            "dark", "#505050", "#333333", "#4d4d4d", "#ffffff", "#ffffff", 255, "#181818", "#74beff",
+            "dark", "#505050", "#333333", "#4d4d4d", "#c3c3c3", "#c3c3c3", 255, "#181818", "#74beff",
         ),
     ] {
+        // Keyboard navigation's ring stays white in dark.
+        let ring = if theme == "dark" { "#ffffff" } else { outline };
         show_theme(&test, theme);
         test.window.folder_model().select_only(1);
         let selected = row_at(&test, 1);
@@ -853,7 +855,7 @@ fn items_take_windows_11s_fill_outline_and_ring_in_each_state() {
         focus_row(&test, &selected, true);
         assert_row_paints(
             &selected,
-            &[(0, outline), (1, outline), (2, inner), (6, fill)],
+            &[(0, ring), (1, ring), (2, inner), (6, fill)],
             &format!("{theme} keyboard navigation's two-tone ring"),
         );
         test.window.set_focus_visible(false);
@@ -875,7 +877,7 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
     let test = laid_out(&fixture.uri_of("Documents/Letters"));
     for (theme, fill, away, outline) in [
         ("light", "#cce8ff", "#cce8ff", "#1a1b1c"),
-        ("dark", "#505050", "#333333", "#ffffff"),
+        ("dark", "#505050", "#333333", "#c3c3c3"),
     ] {
         show_theme(&test, theme);
         test.window
