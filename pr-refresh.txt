@@ -1,32 +1,50 @@
-STATUS: QUESTION - both branches are merged with upstream main and pushed; error-code-wording has one place where the two Undo behaviors contradict (see QUESTION). No pull request opened.
+STATUS: DONE - error-code-wording 8f4ca5b8 closes the gap of the earlier QUESTION; all-files-without-dot c0ff5116 unchanged. No pull request opened.
 
-NEW HEADS (ordinary merge commits of upstream main 9ef9af65, 2.1.11 plus #673; ordinary pushes, fast-forward, no force push; author and committer addition-official, no trailers; no .po change, no image or binary added):
-- error-code-wording       2a3e852d -> ab89e924
-- all-files-without-dot    5cc44e5d -> c0ff5116
+HEADS
+- error-code-wording       8f4ca5b8 (ab89e924 -> 8f4ca5b8, one commit, ordinary fast-forward push)
+- all-files-without-dot    c0ff5116 (unchanged since the last report; left alone)
+Author and committer addition-official, no trailers. No .po file changed; no image or binary added.
 
-1. error-code-wording (ab89e924)
-Conflict: native/crates/ox-core/src/ops.rs, the "pub use recycle_bin::{...}" list. Resolved as codex-fixes.txt round 6 says, keeping every name of both sides:
-    restore_from_recycle_bin, trashed_items_for_taken_names, RecycledItem, RecycledName, TrashedItem, TrashedItems,
-The line git does not point out, ops/recycle_bin.rs in trashed_items_for_taken_names: main's find_trashed_since now returns TrashedItem (address, original path, deletion date, mark) instead of an address, so
-    for (path, uri) ... match uri { Some(uri) => items.uris.push(uri),
-became
-    for (path, item) ... match item { Some(item) => items.uris.push(item.uri),
-Nothing else was changed by hand. fmt left it as written.
+1. error-code-wording
+1a. Merge with upstream main 9ef9af65 (ab89e924, from the last report): conflict in native/crates/ox-core/src/ops.rs, the "pub use recycle_bin::{...}" list, resolved as codex-fixes.txt round 6 says (all names of both sides: restore_from_recycle_bin, trashed_items_for_taken_names, RecycledItem, RecycledName, TrashedItem, TrashedItems), plus the one line git does not point out in ops/recycle_bin.rs trashed_items_for_taken_names (main's find_trashed_since returns TrashedItem now).
 
-QUESTION (not guessed, not changed): main's check and this branch's question do not both hold in one case.
-- Main (#663): Undo of a delete runs restore_trashed_since -> restore_found, which checks item.is_there(...) right before each restore, so a bin item that is no longer the one found (bin emptied, another file deleted under the reused name) is left alone and said to be gone; it never overwrites.
-- This branch: when a name the Undo restores is taken again, the window asks "Replace or Skip Files" and restores through Restore (journal.rs reverse_step -> restore_asking -> restore_scan, the question, restore_free_items / restore_answered_items). That path works by the bin address only (TrashedItems.uris) and never calls is_there.
-- So after the merge, for Undo of a delete onto a taken name, main's check is not made: the items are found, the question may stay open, then they are restored by address. Main itself did make the check there (restore_found, with an error question per item instead of Replace or Skip). Undo of a delete onto a free name still goes through restore_found with the check, and Undo of a Replace (Recycled items) is main's code unchanged.
-- This is the gap round 6 already wrote down for this branch ("Undo of a delete onto a taken name goes through that same Restore, so it has the gap while its question is open"); after #663 it means the branch drops main's check in that case.
-- Keeping both needs new code, for example passing the TrashedItem (not only its address) through restore_asking and checking is_there right before each restore, leaving a changed item alone and saying it is gone. Should that be done on error-code-wording before its pull request, or is the gap acceptable as round 6 recorded it?
+1b. The gap, closed (8f4ca5b8 "fix(undo): restore only the Recycle Bin item that was found"):
+- Undo of a delete onto a taken name: TrashedItems now holds the TrashedItem of each item as Undo found it (address, original path, deletion date, mark), not only the address. journal.rs passes them to restore_asking, which starts the restore with RestoreSoFar::expecting(found); RestoreSoFar keeps them through the question, every later round for names taken meanwhile, restore_free_items and restore_answered_items.
+- Right before each item is restored (free items, Keep both, Replace), still_found() checks item.is_there(...) of main's TrashedItem, the same check main's restore_found makes. For Replace it runs before replace() is entered, so before the file in the folder is moved to the Recycle Bin or overwritten. An item that is gone, or another item at that address, is left alone; the file in the folder stays as it is; the item is reported with the message the app already has for an item gone from the Recycle Bin: "Could not find this item" / "This is no longer located in Recycle Bin. Verify the item's location and try again." (Try Again, Skip, Cancel). Items not in the found list are restored as before.
+- The ordinary Restore command: included, with little code. Restore reads the chosen items as it starts (found_in_recycle_bin: each item's original path and deletion date), Restore all items takes them from the listing it already reads, and both go through the same check. So an item swapped while "Replace or Skip Files" shows is no longer restored there either. The gap between the Recycle Bin's listing on screen and pressing Restore stays as on main.
+- Not changed: dragging items out of the Recycle Bin into a folder (restore_asking with an empty list), as on main. Undo of a delete onto a free name and Undo of a Replace are main's code (restore_found), unchanged.
+- replace() itself is unchanged from main: the check sits in restore_answered_items before it is called.
+- ops/recycle_bin.rs is touched only in two places, to keep merging with recycle-bin-delete-race easy: TrashedItem::is_there becomes pub(super) (one line), and the branch's own TrashedItems / trashed_items_for_taken_names (field uris: Vec<String> -> items: Vec<TrashedItem>). recycle-bin-delete-race is not on the fork or upstream yet, so the merge with it was not tried.
 
-Checks on ab89e924 (isolated, G_DEBUG=fatal-criticals):
+New text: none. The .pot changed only by a source reference (restore_conflicts.rs added beside recycle_bin.rs for the existing msgid "It is no longer in the Recycle Bin."), written by native/tools/i18n.py extract.
+
+Tests added (ox-app window/tests/restore_conflicts.rs; fictional files "Notes 2.txt" of the fixture and a folder "Elsewhere"; while "Replace or Skip Files" shows, the test takes the item out of the Recycle Bin, as another program emptying it would, and in the first two trashes another "Notes 2.txt" from Elsewhere, which gets the same address):
+- replace_never_restores_another_item_under_the_same_address: Replace says "Could not find this item"; Skip there; the newer file keeps its contents and is not moved to the Recycle Bin; the other item stays in the Recycle Bin and is not restored.
+- skip_leaves_another_item_under_the_same_address_alone: the same, answered Skip: nothing changes, nothing is asked.
+- replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin: the item simply gone; Replace says "Could not find this item"; the newer file stays.
+Run on ab89e924's code (the tests alone on the old sources): replace_never_restores_another_item_under_the_same_address FAILS (no "gone" report comes; Replace goes ahead with the other item), replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin FAILS (it shows "An unexpected error is keeping you from moving the file ... Error 0x80070002 ..." instead), skip_leaves_another_item_under_the_same_address_alone passes (Skip changed nothing there either). On 8f4ca5b8 all three pass.
+
+Checks on 8f4ca5b8 (isolated, G_DEBUG=fatal-criticals):
 - cargo fmt --all --check: clean.
 - cargo clippy --workspace --all-targets --locked -- -D warnings: clean.
-- python3 native/parity/check.py: pass. python3 native/tools/i18n.py check: pass. tools/sync-docs.py --check: pass (run at the same time as fmt and clippy).
-- cargo test -p ox-core --no-fail-fast --test ops_undo --test ops_recycle_bin --test ops_restore_conflicts --test ops_partial_failures: 60 passed, 0 failed (ops_undo 14, ops_recycle_bin 18, ops_restore_conflicts 16, ops_partial_failures 12).
-- cargo test -p ox-app --lib --no-fail-fast window::file_ops::failure_dialog window::tests::restore_conflicts:: (failure window and restore question): 16 passed, 0 failed.
-No test covers the case in the QUESTION (a bin item replaced by another while the Replace or Skip question is open).
+- python3 native/parity/check.py: pass. python3 native/tools/i18n.py check: pass (after extract). tools/sync-docs.py --check: pass.
+- cargo test -p ox-core --lib --no-fail-fast ops::restore_conflicts ops::recycle_bin: 12 passed, 0 failed.
+- cargo test -p ox-core --no-fail-fast --test ops_undo --test ops_recycle_bin --test ops_restore_conflicts --test ops_partial_failures: 60 passed, 0 failed.
+- cargo test -p ox-app --lib --no-fail-fast window::file_ops window::tests::restore_conflicts:: window::tests::recycle_bin:: window::tests::undo_without_recycle_bin:: (failure window, Undo, Restore and its question, drag out of the Recycle Bin): 82 passed, 0 failed, the three new tests among them.
+Not run: the full suite, a real start, a Recycle Bin on another drive, a share.
+
+1c. Pull request text, brought up to date
+Title: fix(errors): never promise an error code that is not shown
+Body:
+The "Interrupted Action" window said "you can use the error code to search for help with this problem" above messages that have no error code, for example when Undo of a delete found the name taken.
+
+- The sentence is shown only above a line with an error code. Otherwise the window says what could not be done, then why.
+- Undo of a delete onto a taken name asks "Replace or Skip Files", as Restore in the Recycle Bin does. Neither item is overwritten or lost without the user choosing it, and Cancel keeps the step to undo.
+- While that question shows, the Recycle Bin may lose the item and give its address to another. Each item is restored only while its address still holds the item Undo found, checked right before it is restored and before Replace touches the file in its way; otherwise the file in the folder stays as it is and the window says "Could not find this item". Restore and Restore all items in the Recycle Bin check the items they were chosen for the same way.
+- Undo of a delete after the Recycle Bin was emptied no longer shows "This is no longer located in ."
+- Undo of a rename that fails says "could not be renamed" instead of speaking of a move.
+
+Tests: a message without a code never mentions one (all operations, files and folders); Undo onto a taken name for a file (Cancel, Replace, Redo, Undo, Skip) and a folder; Undo onto a taken name whose Recycle Bin item is replaced by another under the same address while the question shows (Replace, Skip), or is gone (Replace).
 
 2. all-files-without-dot (c0ff5116)
 Conflict: native/parity/features.toml, INT-032 native_note. Kept main's text as it is (with #673's removal of a deleted test's name and the new Open/Save setting title) and put the branch's one sentence before it:
