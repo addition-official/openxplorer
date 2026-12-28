@@ -59,7 +59,7 @@
 //! | `disk_tools` | Disks, the Disk Image Mounter and a disk-usage analyser | (new) |
 //! | `drive_format` | Formatting a removable drive through UDisks | (new) |
 //! | `email_portal` | Share: emailing files through the desktop's Email portal | (new) |
-//! | `wallpaper_portal` | Set as background through the desktop's Wallpaper portal | (new) |
+//! | `wallpaper_portal` | Set as background through the desktop's Wallpaper portal, or KDE Plasma's shell | (new) |
 //! | `bluetooth_sender` | Send to ▸ Bluetooth device: the desktop's Bluetooth file sender | (new) |
 //! | `phone_link` | Send to ▸ a phone paired with KDE Connect or GSConnect | (new) |
 //! | `program` | Starting a program the user chose: drops, custom commands | (new) |
@@ -168,5 +168,6 @@ pub use terminal::{
     HOLD_SCRIPT, SYSTEM_PATH,
 };
 pub use wallpaper_portal::{
-    open_picture, set_wallpaper_file, wallpaper_portal_version, WallpaperError, WALLPAPER_INTERFACE,
+    open_picture, plasma_shell_runs, set_plasma_wallpaper, set_wallpaper_file, wallpaper_portal_version,
+    WallpaperError, PLASMA_SHELL, PLASMA_SHELL_INTERFACE, PLASMA_SHELL_PATH, WALLPAPER_INTERFACE,
 };

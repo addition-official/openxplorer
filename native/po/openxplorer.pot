@@ -1740,6 +1740,18 @@ msgstr ""
 msgid "The GVfs network browser is not installed."
 msgstr ""
 
+#: crates/ox-app/src/photo_rotate.rs
+msgid "The file is read-only."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "The file was changed by another program. Try again."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "This picture can't be rotated without losing part of it."
+msgstr ""
+
 #: crates/ox-app/src/properties.rs
 msgid "Customize"
 msgstr ""

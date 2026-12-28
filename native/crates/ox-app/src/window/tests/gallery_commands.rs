@@ -302,7 +302,7 @@ fn choosing_a_location_shows_only_its_photos() {
 
 /// A photo's right-click menu is Windows 11's: Cut, Copy, Share and
 /// Delete in the strip, then Open, Open with, Share with, Set as desktop
-/// background, Rotate right, Rotate left, Open file location, Add to
+/// background (not here, where no desktop can set it), Rotate right, Rotate left, Open file location, Add to
 /// Favorites, Compress to, Copy as path, Properties and Show more
 /// options.
 ///
@@ -317,7 +317,6 @@ fn a_photos_menu_is_windows_galleries() {
     let expected = [
         "Open",
         "Open with",
-        "Set as desktop background",
         "Rotate right",
         "Rotate left",
         "Open file location",

@@ -113,10 +113,8 @@ is missing.
   headings; Icons and List currently show grouped order without headings.
   Preview settings offer a fixed large-file limit; folder artwork stays the
   bundled Fluent icon rather than a collage of the folder's contents.
-- **Gallery (2026-11-15).** Set as background and Set as desktop background
-  show grayed in Gallery: the app has no opt-in way to set the desktop's
-  background yet (HOME-030). Rotate left and Rotate right turn JPEG and PNG
-  photos only (HOME-032).
+- **Pictures.** Rotate left and Rotate right turn JPEG and PNG photos only,
+  and are not steps of Undo (HOME-032).
 - **Operation history.** Independent transfers have separate progress and
   cancellation panels, but completed and failed jobs are not retained and
   subsequent jobs are not queued (OPS-033).
@@ -255,7 +253,6 @@ baseline and GNOME integration. Priority is from the inventory.
 | CMD-025 | todo | could | Send to → Bluetooth device |
 | CMD-026 | todo | could | Send files by email as attachments |
 | CMD-027 | todo | could | Send files to a paired phone via Zorin Connect |
-| CMD-028 | todo | could | Set an image as desktop background |
 | CMD-029 | todo | could | Configure keyboard shortcuts |
 | CMD-034 | todo | could | Customise the command bar |
 

@@ -2292,12 +2292,16 @@ impl BrowserWindow {
         ]);
     }
 
-    /// Adds the file at `uri` to Favorites, or removes it, whatever Home
-    /// shows, as Windows 11 does; every window draws Home again once it is
-    /// saved ([`ox_core::settings::Settings::set_favorite`]).
-    fn set_favorite(&self, uri: &str, favorite: bool) {
-        let uri = uri.to_owned();
-        let change: Change = Box::new(move |settings| settings.set_favorite(&uri, favorite).map(|_| ()));
+    /// Adds the files at `uris`, one address a line, to Favorites, or
+    /// removes them, whatever Home shows, as Windows 11 does; every window
+    /// draws Home again once it is saved
+    /// ([`ox_core::settings::Settings::set_favorites`]).
+    fn set_favorite(&self, uris: &str, favorite: bool) {
+        let uris = uris.to_owned();
+        let change: Change = Box::new(move |settings| {
+            let uris: Vec<&str> = uris.lines().collect();
+            settings.set_favorites(&uris, favorite).map(|_| ())
+        });
         self.context().change_settings(
             change,
             glib::clone!(

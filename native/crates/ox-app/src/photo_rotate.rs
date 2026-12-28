@@ -9,29 +9,52 @@
 //! the end of the EXIF block and the header pointed at the copy, so no
 //! value moves and every offset in the block stays right; a JPEG without
 //! EXIF gets a small EXIF block that holds only the orientation. A PNG
-//! has no orientation viewers agree on, so its pixels are turned with
-//! gdk-pixbuf and saved as PNG again, which is lossless too (its text
-//! and colour chunks are not kept). Other types are not turned.
+//! has no orientation viewers agree on, so its samples are moved, at their
+//! own depth, and everything else in it is kept
+//! ([`ox_core::pictures::turn_png`]). Other types are not turned.
 //!
 //! The new file is written beside the photo and renamed over it, keeping
-//! its permissions, so a failure leaves the photo as it was.
+//! its permissions, owner and extended attributes, so a failure leaves the
+//! photo as it was; a read-only photo is refused
+//! ([`ox_core::pictures::replace_picture`]).
 
-use std::fs;
-use std::io::Write;
 use std::path::Path;
+
+use ox_core::pictures::{is_read_only, read_picture, replace_picture, turn_png};
 
 /// Why a photo was not turned.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RotateError {
     #[error("{0}")]
-    Io(#[from] std::io::Error),
-    /// Not a JPEG or PNG, or damaged.
-    #[error("This picture can't be rotated.")]
+    Io(std::io::Error),
+    /// The file, or the disk it is on, is read-only.
+    #[error("{}", ox_core::i18n::gettext("The file is read-only."))]
+    ReadOnly,
+    /// Another program changed the file since it was read.
+    #[error(
+        "{}",
+        ox_core::i18n::gettext("The file was changed by another program. Try again.")
+    )]
+    Changed,
+    /// Not a JPEG or PNG, damaged, or a kind a turn would lose something of.
+    #[error(
+        "{}",
+        ox_core::i18n::gettext("This picture can't be rotated without losing part of it.")
+    )]
     Unsupported,
 }
 
-/// The most pixels a PNG may have to be turned in memory.
-const PNG_PIXEL_LIMIT: i64 = 100_000_000;
+impl From<std::io::Error> for RotateError {
+    fn from(error: std::io::Error) -> Self {
+        if is_read_only(&error) {
+            RotateError::ReadOnly
+        } else if error.kind() == std::io::ErrorKind::ResourceBusy {
+            RotateError::Changed
+        } else {
+            RotateError::Io(error)
+        }
+    }
+}
 
 /// The kinds of picture Rotate turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,68 +91,17 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
     // writes.
     static TURNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turning = TURNING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let bytes = fs::read(path)?;
-    let turned = match Rotatable::of_bytes(&bytes).ok_or(RotateError::Unsupported)? {
+    let picture = read_picture(path)?;
+    let bytes = &picture.bytes;
+    let turned = match Rotatable::of_bytes(bytes).ok_or(RotateError::Unsupported)? {
         Rotatable::Jpeg => {
             let quarters = if clockwise { 1 } else { 3 };
-            turn_jpeg(&bytes, quarters).ok_or(RotateError::Unsupported)?
+            turn_jpeg(bytes, quarters).ok_or(RotateError::Unsupported)?
         }
-        Rotatable::Png => turn_png(path, clockwise)?,
+        Rotatable::Png => turn_png(bytes, clockwise).ok_or(RotateError::Unsupported)?,
     };
-    replace_file(path, &turned)
-}
-
-/// Writes `bytes` beside `path` and renames them over it, keeping its
-/// permissions.
-fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), RotateError> {
-    let folder = path.parent().ok_or(RotateError::Unsupported)?;
-    let name = path.file_name().ok_or(RotateError::Unsupported)?;
-    let permissions = fs::metadata(path)?.permissions();
-    let mut temporary = folder.join(format!(".{}.rotating", name.to_string_lossy()));
-    let mut attempt = 0;
-    while temporary.exists() {
-        attempt += 1;
-        temporary = folder.join(format!(".{}.rotating-{attempt}", name.to_string_lossy()));
-    }
-    let written = (|| -> std::io::Result<()> {
-        let mut file = fs::File::options()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(bytes)?;
-        file.set_permissions(permissions)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    Ok(written?)
-}
-
-/// The PNG at `path` with its pixels turned a quarter.
-fn turn_png(path: &Path, clockwise: bool) -> Result<Vec<u8>, RotateError> {
-    use gtk::gdk_pixbuf::PixbufRotation;
-    // Decoded whole, by the picture decoder process: a PNG may be damaged,
-    // and no C loader reads it in the app.
-    let limits = crate::picture_guard::Limits {
-        max_pixels: u64::try_from(PNG_PIXEL_LIMIT).unwrap_or(0),
-        max_jpeg_pixels: 0,
-        time: crate::picture_guard::TIME_LIMIT,
-    };
-    let file = gtk::gio::File::for_path(path);
-    let picture = crate::picture_guard::decode_to_fit(&file, i32::MAX, i32::MAX, limits, None)
-        .map_err(|_| RotateError::Unsupported)?
-        .pixbuf;
-    let rotation = if clockwise {
-        PixbufRotation::Clockwise
-    } else {
-        PixbufRotation::Counterclockwise
-    };
-    let turned = picture.rotate_simple(rotation).ok_or(RotateError::Unsupported)?;
-    turned
-        .save_to_bufferv("png", &[])
-        .map_err(|_| RotateError::Unsupported)
+    replace_picture(&picture, &turned)?;
+    Ok(())
 }
 
 /// EXIF orientation as (quarter turns clockwise, mirrored first).
@@ -349,6 +321,8 @@ fn turn_tiff(tiff: &[u8], quarters: u8) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn orientation_in(bytes: &[u8]) -> Option<u32> {
