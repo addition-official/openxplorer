@@ -1,0 +1,4 @@
+STATUS: RUNNING
+
+Bug hunt on test-combined-75 at 87414254, compared with upstream main 9ef9af65. Report only: no product code changed.
+Building both versions and setting up the isolated test desktop. No findings yet.
