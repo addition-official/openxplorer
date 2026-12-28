@@ -203,12 +203,13 @@ pub(crate) fn ceil_pixels(value: f64) -> i32 {
 }
 
 /// The metrics at `size`, with the formulas and minimums of `metrics()`
-/// in text-size.js, except the details rows: 32 pixels apart at 100%, as
-/// Windows 11 File Explorer's are, where the web's were 38 (owner decision
-/// 2026-11-06), growing with the text as the web's did.
+/// in text-size.js, except the details rows: 28 pixels apart at 100%, as
+/// measured on Windows 11 File Explorer (build 26200), where the web's were
+/// 38, and as many times that as the text is larger, as Windows' own
+/// scaling grows them.
 pub(crate) fn metrics(size: TextSize) -> Metrics {
     let scale = f64::from(size.percent()) / 100.0;
-    let detail_row = ceil_pixels(24.0 * scale + 8.0).max(32);
+    let detail_row = ceil_pixels(28.0 * scale).max(28);
     let grid_growth = ceil_pixels((scale - 1.0) * 46.0).max(0);
     let grid_width = ceil_pixels(90.0 * scale + 45.0).max(135);
     Metrics {
@@ -352,14 +353,14 @@ mod tests {
     }
 
     /// Ported from `v2.0.0:desktop/tests/text_size.test.cjs::default metrics unchanged`,
-    /// with Windows 11's 32-pixel details rows (owner decision 2026-11-06).
+    /// with Windows 11's 28-pixel details rows (measured on build 26200).
     ///
     /// parity: VIEW-044
     #[test]
     fn default_metrics_are_unchanged() {
         let expected = Metrics {
             scale: 1.0,
-            detail_row: 32,
+            detail_row: 28,
             grid_row: 130,
             grid_width: 135,
         };

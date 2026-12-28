@@ -47,7 +47,7 @@ and does not "improve" them away.
 | Area | Keep |
 |---|---|
 | Layout order | Tab strip in the title bar → navigation row (Back, Forward, Up, Refresh, breadcrumb address, search) → command bar (New ▾ │ Cut, Copy, Paste, Rename, Share, Delete │ Sort ▾, View ▾, More ··· ⟶ Details) → sidebar │ content │ details pane → status bar. |
-| Band heights | Title bar 42 (no border), navigation row 48, command bar 48, column header 32, status bar 30 (each of these four includes its 1 px border); row pitch 32. Windows 11's density (owner decision 2026-11-06, which replaced the identity's navigation row 62, command bar 55, column header 38 and row pitch 38, so about 22 rows fit a 900 px window instead of 17). |
+| Band heights | Title bar 42 (no border), navigation row 48, command bar 48, column header 32, status bar 30 (each of these four includes its 1 px border); row pitch 28. Windows 11's density (owner decision 2026-11-06, which replaced the identity's navigation row 62, command bar 55, column header 38 and row pitch 38; the row pitch was 32 until Windows' was measured on build 26200.9974, 2026-12-28). |
 | Widths | Tab 215, sidebar 210 plus a 6 px resizer, details pane 262, search 235, caption buttons 46. |
 | Palette character | Neutral tab strip (`#f3f3f3` / `#202020`), a flat stand-in for Mica Alt; the active tab merges into a light chrome band; white (or `#202020`) content; soft blue selection `#e8f1fb` / `#263c50` with a faint blue edge. |
 | Artwork | The project's own colour art (`folderIcon`, `appendFolderArt`, `zipFolderIcon`, `fileIcon`, `networkIcon` in `app.js`) and its own stroke glyphs (the `paths` table). Folder art: `#d99a22` back, `#ffce56` / `#f7bd40` front, `#fff0bd` paper. Network pipe: `#23873f` with `#62cf7c` / `#35a854` highlights. |
@@ -644,7 +644,7 @@ where it differs; ✓ means the target equals the current app.
 | Line under the column titles | Settings > Appearance > Columns > Show a line under column titles: on by default (the owner's choice), a 1px `@ox_border` line under the Details titles; off (`preferences.columnTitleLine: false`, stored only when off) draws none, as Windows 11, and the titles keep their height |
 | Columns | Name (flexible, min 170), Date modified 152, Type 135, Size **78** (native 90); at ≤ 1190: 140 / 132 / 112 / 63; at ≤ 680: Name and Size only; user-resized widths persist | — | Keep. |
 | Search-results columns | Name (min 160), Folder (min 210, 1.2×), Type 110, Size 74; folder text 11 → **12** px `@ox_muted` | — | Keep, except T04. |
-| Row, normal | pitch **32** = 30 row + 2 gap (`row = max(32, ceil(24·s + 8)) − 2`; 38 before); first row 4 below the header (5) | ListViewItem min height 40 (LV#L166); Explorer normal pitch about 30–32 (observed, unverified) | Applied (owner decision 2026-11-06). |
+| Row, normal | pitch **28** at 100 % (`max(28, ceil(28·s))`; 32 before, 38 in the Python app): a highlight **24** tall with 2 clear above and below it, which belong to the row, so hover, clicks and drops leave no gap between rows; a group heading's box **30** (`max(30, ceil(24·s + 6))`); first row 4 below the header (5) | pitch 28, highlight 24 (measured on Windows 11 build 26200.9974, dark, 1x, 2026-12-28: 106 of 106 row steps in four folders, and three rows, 84 px, per wheel notch); ListViewItem min height 40 (LV#L166) | Applied (2026-12-28). It replaces the owner decision of 2026-11-06, which took 32 for Windows' unverified value. |
 | Row, compact (new) | pitch **21** = 19 + 2 (`max(21, ceil(24·s − 3)) − 2`), behind a "Compact view" toggle in View; a group heading's box **27** (8 taller than a row, `max(21, ceil(24·s − 3)) + 6`), 2 above it and 1 below, so its 15 px title has room inside its hover box and its capitals stand 26 below the row before and 27 above the row after; the column header **26** with its line (titles `max(25, ceil(24·s + 1))`), the first heading's title 14 below it; Tiles' rows 57 apart (padding 4 above and below, a 1 px gap, lines on a 16 px pitch, each line 16 tall whatever the font's own line height) under headings 26 tall (no gap above, a box of padding 4 round the title, 1 below); Content's lines 18 apart (16 tall, 2 between) under headings 32 tall (2 above, padding 5, 3 below); the Icons and List layouts unchanged | Explorer "Compact view" (`UseCompactMode`), measured at 100% by the owner (2026-11-08): rows 21 apart, heading 26 / 27, column header 26, navigation rows 24, Tiles' heading over one row 83 to the next, Content 48 apart with headings 31–32 / 48–49 | Applied (2026-11-08; pitch 26 before, which kept 24 as the lowest row) |
 | Row backplate | inset 12 from both pane edges ✓ (S03); radius 4; inner padding `0 2`; cells padding `0 12` | ListViewItemCornerRadius 4 (LV#L210) | Keep. |
 | Name cell | icon **16** (21), gap 11, `@ox_text`, ellipsis at the end | Explorer details view uses 16 (I07) | Applied (owner decision 2026-11-06). |
@@ -1258,8 +1258,8 @@ holds.
 
 1. **Band metrics** (automatable with the pixel-run method used here): at
    1440 × 900 and 100 % text size, the title bar is 42, the navigation row 48
-   and the command bar 48; the column header is 32; the row pitch is 32
-   (compact 26); the status bar is 30; the sidebar is 210 + 6; the details
+   and the command bar 48; the column header is 32; the row pitch is 28
+   (compact 21); the status bar is 30; the sidebar is 210 + 6; the details
    pane is 262. Fields are 34, tabs 35 × 215 at y = 7, caption buttons 46 × 42. Check
    the same at 1190, 960 and 680 against the §4 breakpoint values, and at
    150 % and 200 % text size against the formulas.
