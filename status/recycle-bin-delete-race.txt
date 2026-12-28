@@ -1,7 +1,7 @@
-STATUS: QUESTION - finished, tested and committed, but NOT pushed yet. The owner's rule is "push no code branch" except the ones they name, so this new branch waits for their own yes in the session's chat.
+STATUS: DONE
 
 Branch: recycle-bin-delete-race, from upstream main 9ef9af65
-Head: fe33c253 (one commit, author and committer addition-official, no trailers). It exists only in the session's container until it is pushed.
+Head: fe33c25323b1eb3c711022dcea8fde3e9169d19c (one commit, author and committer addition-official, no trailers). Pushed to the fork with the owner's yes, ordinary push, no pull request.
 
 CAUSE
 The question was about the items listed, but Yes deleted by their addresses (trash:///name). The Recycle Bin uses a name again once its item is gone. If another program emptied the bin while the question showed and deleted something of the same name, the new item had the same address and was deleted for good, without a word. Reproduced in the window with Delete, before the change: "deleted, though nobody was asked about it".
