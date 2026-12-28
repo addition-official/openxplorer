@@ -1553,6 +1553,11 @@ fn the_tiles_stand_as_windows_11s_beside_the_details_pane() {
         5,
         "beside the Details pane at 1920 pixels"
     );
+    assert_eq!(
+        home_page::tiles_that_fit(1705),
+        6,
+        "without it, beside the navigation pane at its usual width"
+    );
     let fixture = Fixture::standard();
     let folders = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
     for folder in folders {

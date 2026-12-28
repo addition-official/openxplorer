@@ -12,7 +12,6 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
-use ox_core::location::parent_location;
 
 use crate::history::{History, SearchStep};
 
@@ -100,7 +99,7 @@ impl BrowserWindow {
             (uri.to_owned(), is_search)
         };
         let uri = match action {
-            WindowAction::Up => parent_location(&uri)?,
+            WindowAction::Up => self.location_above(&uri)?,
             _ => uri,
         };
         Some(step_title(&self.imp().locations.borrow(), &uri, is_search))
@@ -116,7 +115,7 @@ impl BrowserWindow {
         let index = match action {
             WindowAction::Back => position.checked_sub(1)?,
             WindowAction::Forward => position + 1,
-            WindowAction::Up => return Some((parent_location(history.current())?, None)),
+            WindowAction::Up => return Some((self.location_above(history.current())?, None)),
             WindowAction::Refresh => position,
             _ => return None,
         };

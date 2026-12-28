@@ -11,8 +11,7 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::{
-    self, is_archive_location, is_device_location, is_server_location, parent_location, LocationContext,
-    VirtualPlace,
+    self, is_archive_location, is_device_location, is_server_location, LocationContext, VirtualPlace,
 };
 use ox_core::ops::JournalDirection;
 use ox_core::places::{KnownFolder, NetworkLocation, Place};
@@ -411,7 +410,7 @@ impl BrowserWindow {
         // is General.
         let has_parent = match SettingsView::from_uri(uri) {
             Some(view) => view.parent().is_some(),
-            None => parent_location(uri).is_some(),
+            None => self.location_above(uri).is_some(),
         };
         let title = self.imp().locations.borrow().title_for(uri);
         // No tooltip of the place left stays over the one shown now
@@ -435,12 +434,12 @@ impl BrowserWindow {
         } else {
             search.set_folder_title(title.trim_start_matches('\\'));
         }
-        // Windows 11's Home searches the home folder (HOME-035); the other
-        // pages search nothing.
-        let searches_home = Page::from_uri(uri) == Some(Page::Home);
+        // Windows 11's Home searches the home folder (HOME-035) and This PC
+        // the whole computer (HOME-041); Network searches nothing.
+        let searches = matches!(Page::from_uri(uri), Some(Page::Home | Page::ThisPc));
         // Settings searches its own settings there (`show_page_for`).
         let on_settings = Page::from_uri(uri) == Some(Page::Settings);
-        search.set_enabled((!on_page || searches_home || on_settings) && !in_zip && !is_device_location(uri));
+        search.set_enabled((!on_page || searches || on_settings) && !in_zip && !is_device_location(uri));
         self.show_extract_button();
         self.update_more_menu();
         let tab = self.imp().session.borrow().active_id();
