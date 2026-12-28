@@ -5,8 +5,10 @@
 //! All of these rules are checked before the staging folder exists, so a
 //! refused archive leaves nothing behind:
 //!
-//! - ARC-014: a member path is relative and every segment is a name that
-//!   local disks, SMB shares and Windows can all store.
+//! - ARC-014: a member path is relative and every segment is a plain name.
+//!   A name Windows and SMB shares cannot store (`CON`, `a:b`, a dot or a
+//!   space at its end) is refused only where the destination is not a
+//!   Linux file system, which stores each as it is ([`check_storable`]).
 //! - ARC-015: no two members share a path, and no path is used as both a
 //!   file and a folder or spelled differently in case or Unicode
 //!   normalisation, so a case-insensitive share ends up with exactly the
@@ -188,6 +190,10 @@ pub(super) fn plan_selected(
             continue;
         }
         let segments = member_segments(member, limits)?;
+        // The copies may go on to a share or a drive not known here.
+        for segment in &segments {
+            check_share_name(segment)?;
+        }
         let kind = PathKind::of(member);
         paths.add(&segments, kind)?;
         if paths.count() > limits.max_paths {
@@ -346,18 +352,64 @@ fn check_name(member: &ZipMember) -> Result<(), ArchiveError> {
     if name.starts_with('/') || name.contains('\\') || has_control_character {
         return Err(ArchiveError::UnsafeMemberPath);
     }
+    // `C:/…` names a place on a Windows drive, not one in the new folder.
+    if matches!(name.as_bytes(), [letter, b':', b'/', ..] if letter.is_ascii_alphabetic()) {
+        return Err(ArchiveError::PathUnsafeForShares);
+    }
     Ok(())
 }
 
-/// ARC-014: one path segment must be a plain name that local disks and SMB
-/// shares store unchanged.
+/// ARC-014: one path segment must be a plain name.
 fn check_segment(segment: &str) -> Result<(), ArchiveError> {
     // `..` and `.` would leave or re-enter a folder; an empty segment means
-    // `//`. SMB and Windows drop trailing spaces and dots and read a colon
-    // as a stream name.
+    // `//`.
     let is_relative = matches!(segment, "" | "." | "..");
-    let is_altered_by_smb = segment.contains(':') || segment.ends_with([' ', '.']);
-    if is_relative || is_altered_by_smb || segment.len() > MAX_SEGMENT_BYTES {
+    if is_relative || segment.len() > MAX_SEGMENT_BYTES {
+        return Err(ArchiveError::PathUnsafeForShares);
+    }
+    Ok(())
+}
+
+/// The Linux file systems, as GIO names them, that store every plain name
+/// unchanged. Any other, a share, a Windows drive or one GIO does not
+/// name, gets only names Windows can store too.
+const LINUX_FILE_SYSTEMS: [&str; 12] = [
+    "ext2",
+    "ext3",
+    "ext4",
+    "ext2/ext3",
+    "ext3/ext4",
+    "btrfs",
+    "xfs",
+    "f2fs",
+    "zfs",
+    "tmpfs",
+    "overlay",
+    "bcachefs",
+];
+
+/// ARC-014: whether the file system GIO names `kind`, which the archive is
+/// extracted to, stores every name in `plan` as it is.
+///
+/// # Errors
+///
+/// The refusal of the first name it may not store.
+pub(super) fn check_storable(plan: &ExtractionPlan, kind: Option<&str>) -> Result<(), ArchiveError> {
+    if kind.is_some_and(|kind| LINUX_FILE_SYSTEMS.contains(&kind)) {
+        return Ok(());
+    }
+    plan.members
+        .iter()
+        .flat_map(|member| &member.segments)
+        .try_for_each(|segment| check_share_name(segment))
+}
+
+/// ARC-014: one path segment must be a name that Windows and SMB shares
+/// store unchanged.
+fn check_share_name(segment: &str) -> Result<(), ArchiveError> {
+    // SMB and Windows drop trailing spaces and dots and read a colon as a
+    // stream name.
+    if segment.contains(':') || segment.ends_with([' ', '.']) {
         return Err(ArchiveError::PathUnsafeForShares);
     }
     if crate::location::is_reserved_device_name(segment) {
@@ -538,13 +590,45 @@ mod tests {
     fn reserved_device_names_are_refused_with_any_extension_and_case() {
         for segment in ["CON", "nul.txt", "Com1.tar.gz", "lpt9"] {
             assert_eq!(
-                check_segment(segment),
+                check_share_name(segment),
                 Err(ArchiveError::ReservedDeviceName),
                 "{segment}"
             );
         }
         for segment in ["console", "com10", "nulled.txt", "lpt"] {
-            assert_eq!(check_segment(segment), Ok(()), "{segment}");
+            assert_eq!(check_share_name(segment), Ok(()), "{segment}");
+        }
+    }
+
+    /// Names Windows cannot store are refused on a share, a Windows drive
+    /// and an unknown file system, and taken on Linux' own.
+    ///
+    /// parity: ARC-014
+    #[test]
+    fn names_windows_cannot_store_are_taken_where_linux_stores_them() {
+        for name in ["CON", "a:b", "ends.", "ends "] {
+            let plan = ExtractionPlan {
+                members: vec![PlannedMember {
+                    index: 0,
+                    segments: owned(&["Folder", name]),
+                    kind: PathKind::File,
+                    link_target: None,
+                }],
+                summary: ExtractionSummary::default(),
+            };
+            for kind in ["ext3/ext4", "btrfs", "xfs", "tmpfs"] {
+                assert_eq!(check_storable(&plan, Some(kind)), Ok(()), "{name:?} on {kind}");
+            }
+            for kind in [
+                None,
+                Some("cifs"),
+                Some("smb-share"),
+                Some("fuse"),
+                Some("ntfs3"),
+                Some("msdos"),
+            ] {
+                assert!(check_storable(&plan, kind).is_err(), "{name:?} on {kind:?}");
+            }
         }
     }
 

@@ -729,7 +729,7 @@ msgstr ""
 msgid "Specify the folder that you want to connect to:"
 msgstr ""
 
-#: crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Type"
 msgstr ""
 
@@ -2773,18 +2773,13 @@ msgstr ""
 msgid "Advanced"
 msgstr ""
 
+#: crates/ox-app/src/properties/security_tab.rs
+msgid "Allow"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/security_tab.rs
 msgid "Allow {permission}"
-msgstr ""
-
-#: crates/ox-app/src/properties/security_tab.rs
-msgid "Deny"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/properties/security_tab.rs
-msgid "Deny {permission}"
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab.rs
@@ -2800,11 +2795,19 @@ msgid "For special permissions or advanced settings, click Advanced."
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab.rs
-msgid "Linux permissions have no deny entries."
+msgid "The permissions of this item are not known."
+msgstr ""
+
+#: crates/ox-app/src/properties/security_tab.rs
+msgid "These are the permissions of the item this link leads to."
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab.rs
 msgid "To change permissions, click Edit."
+msgstr ""
+
+#: crates/ox-app/src/properties/security_tab.rs
+msgid "You can't change the permissions of this item."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -2834,10 +2837,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/security_tab/advanced.rs
 msgid "Advanced Security Settings for {name}"
-msgstr ""
-
-#: crates/ox-app/src/properties/security_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs
-msgid "Allow"
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab/advanced.rs
@@ -8814,7 +8813,15 @@ msgid "Show status bar"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
+msgid "These apply when “Show more items in the navigation pane menus” is on in Settings > Appearance."
+msgstr ""
+
+#: crates/ox-app/src/window/folder_options.rs
 msgid "These apply when “Show more items in the navigation pane” is on in Settings > Appearance."
+msgstr ""
+
+#: crates/ox-app/src/window/folder_options.rs
+msgid "This applies when “Show Recent files in the navigation pane” is on in Settings > Appearance."
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -8917,10 +8924,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/gallery_locations.rs
 msgid "Choose which folders to see in Gallery"
-msgstr ""
-
-#: crates/ox-app/src/window/gallery_locations.rs
-msgid "Default save location"
 msgstr ""
 
 #: crates/ox-app/src/window/gallery_locations.rs
@@ -12342,8 +12345,9 @@ msgstr ""
 msgid "Formatting was cancelled."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/integration/drive_format.rs
-msgid "OpenXplorer was unable to complete the format."
+msgid "OpenXplorer was unable to complete the format. {reason}"
 msgstr ""
 
 #: crates/ox-core/src/integration/drive_format.rs
@@ -12943,7 +12947,12 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/usershare.rs
-msgid "Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. {error}"
+msgid "Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/network/usershare.rs
+msgid "Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}"
 msgstr ""
 
 #: crates/ox-core/src/network/usershare.rs

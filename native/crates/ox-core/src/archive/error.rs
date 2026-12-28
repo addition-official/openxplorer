@@ -232,8 +232,9 @@ pub enum ArchiveError {
         crate::i18n::gettext("The archive's nesting exceeds the 128-level safety limit.")
     )]
     NestingTooDeep,
-    /// ARC-014: a path segment is empty, `.`, `..`, has a colon, ends in a
-    /// space or dot, or is over 255 bytes.
+    /// ARC-014: a path segment is empty, `.`, `..` or over 255 bytes, or it
+    /// has a colon or ends in a space or dot, which the destination may not
+    /// store.
     #[error(
         "{}",
         crate::i18n::gettext(
@@ -241,7 +242,8 @@ pub enum ArchiveError {
         )
     )]
     PathUnsafeForShares,
-    /// ARC-014: a path segment is a Windows device name such as `CON`.
+    /// ARC-014: a path segment is a Windows device name such as `CON`, which
+    /// the destination may not store.
     #[error(
         "{}",
         crate::i18n::gettext(

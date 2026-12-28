@@ -9,9 +9,8 @@
 //! makes the files inside read-only or writable again. The second answer
 //! starts chosen, as in Windows; Cancel, Escape or closing makes no change
 //! at all. The wording is Windows 11's ("set read-only", "unset
-//! read-only"). Windows greys "this folder only" out for Read-only; here it
-//! stays available, as it is the one way to change the box without
-//! touching a single file inside, and it changes nothing.
+//! read-only"). "This folder only" is grayed, as in Windows, and so is "the
+//! selected items only" when only folders are selected.
 
 use gtk::prelude::*;
 
@@ -44,11 +43,13 @@ pub(crate) const SELECTION_AND_CONTENT: &str =
 /// Asks over `parent` whether making the items read-only (`read_only`) or
 /// writable again reaches into their folders: `Some(true)` for
 /// subfolders and files, `Some(false)` for the items alone, `None` when
-/// the question is cancelled. `several` words it for a selection.
+/// the question is cancelled. `several` words it for a selection, and the
+/// items alone can be chosen only when a file is among them, `has_file`.
 pub(crate) async fn ask_reach(
     parent: &impl IsA<gtk::Window>,
     read_only: bool,
     several: bool,
+    has_file: bool,
 ) -> Option<bool> {
     let gettext = ox_core::i18n::gettext_static;
     let dialog = Dialog::with_title_bar(parent, gettext(TITLE), gettext(CHOSEN));
@@ -77,6 +78,7 @@ pub(crate) async fn ask_reach(
     let inside = gtk::CheckButton::with_label(gettext(inside));
     inside.set_group(Some(&only));
     inside.set_active(true);
+    only.set_sensitive(has_file);
     let choices = gtk::Box::new(gtk::Orientation::Vertical, 4);
     choices.append(&only);
     choices.append(&inside);
