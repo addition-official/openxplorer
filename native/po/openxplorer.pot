@@ -3960,7 +3960,7 @@ msgid "Ask for a password when compressing to ZIP or 7z"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
+msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer. Opened like a folder, ZIP, TAR and 7z archives on this PC can also be changed; .tar.zst, RAR and ISO are read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs

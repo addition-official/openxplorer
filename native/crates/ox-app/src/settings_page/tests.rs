@@ -1613,6 +1613,27 @@ fn the_search_finds_settings_by_common_words() {
     }
 }
 
+/// "Open archives as folders" says which archives can be changed and which
+/// are read-only, and is found by the words for either.
+///
+/// parity: SET-004, ARC-030
+#[gtk::test]
+fn the_archives_row_says_which_can_be_changed_and_is_found_by_it() {
+    let settings = SettingsTest::open();
+    let title = "Open archives as folders";
+    let text = ox_core::i18n::gettext_static(settings.row(title).text().description);
+    assert!(
+        text.contains("ZIP, TAR and 7z archives on this PC can also be changed"),
+        "{text}"
+    );
+    assert!(text.contains(".tar.zst, RAR and ISO are read-only"), "{text}");
+    for typed in ["archives as folders", "browse zip", "rar", "read-only", "iso"] {
+        settings.page.search(typed);
+        let shown = settings.shown_rows();
+        assert!(shown.contains(&title), "{typed}: {shown:?}");
+    }
+}
+
 /// Every row has something to change or open, or says something of its
 /// own under its name: none is a title and an ⓘ alone, as "Calculate
 /// folder sizes" was.
