@@ -168,6 +168,9 @@ pub(crate) struct BrowserWindow {
     /// The row or tile of a folder view marked as having the keyboard
     /// ([`super::input::KEYBOARD_IN_CLASS`]).
     pub(super) keyboard_item: glib::WeakRef<gtk::Widget>,
+    /// The list, folder view or navigation pane, that has the keyboard
+    /// (`active_list.rs`).
+    pub(super) keyboard_list: glib::WeakRef<gtk::Widget>,
     /// The two folder panes side by side.
     #[template_child]
     pub(super) pane_split: TemplateChild<gtk::Paned>,
