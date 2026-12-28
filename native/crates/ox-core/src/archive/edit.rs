@@ -136,6 +136,13 @@ pub fn can_edit_archive(archive_uri: &str) -> bool {
     local_path(archive_uri).is_some_and(|path| has_editable_name(&path) && is_writable(&path))
 }
 
+/// Whether the editor writes archives of the kind `name` says: a ZIP, TAR
+/// (plain, gzip, bzip2 or XZ) or 7z. Nothing is read, so whether this one
+/// may be changed is [`can_edit_archive`]'s to say.
+pub fn is_editable_archive_name(name: &str) -> bool {
+    has_editable_name(Path::new(name))
+}
+
 /// Whether the user may write the file at `path` and the folder it is in,
 /// which replacing it needs.
 fn is_writable(path: &Path) -> bool {

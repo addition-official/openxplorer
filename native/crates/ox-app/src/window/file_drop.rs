@@ -9,7 +9,8 @@
 //! take drops ([`targets`]). Where the items go is a [`DropDestination`]:
 //! a folder, Quick access, a program or launcher ([`program`],
 //! [`launcher`]), or the Recycle Bin, which moves them to the Trash as
-//! Delete does (OPS-045). Items dragged out of the Recycle Bin into a
+//! Delete does (OPS-045). An archive in the file list takes copies like the
+//! folder it opens as ([`archive`]). Items dragged out of the Recycle Bin into a
 //! folder are always moved there (OPS-046). What happens to them in a folder is a [`DropAction`]
 //! ([`action`]): copy, move, link, or the drop menu that asks.
 //!
@@ -29,6 +30,7 @@
 //!   day, so they are never linked to (ARC-026).
 
 mod action;
+mod archive;
 mod drive;
 mod launcher;
 mod program;
@@ -39,8 +41,8 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, glib};
-use ox_core::location::{require_item_uri, same_location, LocationError, TRASH_URI};
+use gtk::{gdk, gio, glib};
+use ox_core::location::{require_item_uri, same_location, ArchiveLocation, LocationError, TRASH_URI};
 use ox_core::ops::{is_recycle_bin_item, LinkRequest};
 use ox_core::transfer::TransferMode;
 
@@ -180,6 +182,18 @@ pub(crate) enum DropRefusal {
         ox_core::i18n::gettext("Drag items out of the Recycle Bin on their own.")
     )]
     MixedWithRecycleBin,
+    /// Items dropped into an archive that may not be changed.
+    #[error(
+        "{}",
+        ox_core::i18n::gettext("An archive is read-only. Extract it to add items.")
+    )]
+    ArchiveReadOnly,
+    /// Recycle Bin items dropped into an archive.
+    #[error(
+        "{}",
+        ox_core::i18n::gettext("Items in the Recycle Bin can only be restored or deleted.")
+    )]
+    RecycleBinToArchive,
     /// Links asked for copies taken out of a ZIP, which are removed after
     /// a day (ARC-026).
     #[error(
@@ -544,7 +558,11 @@ impl BrowserWindow {
         folder: String,
         action: DropAction,
     ) -> Result<(), DropRefusal> {
+        let archive = ArchiveLocation::from_uri(&folder);
         if uris.iter().any(|uri| is_recycle_bin_item(uri)) {
+            if archive.is_some() {
+                return Err(DropRefusal::RecycleBinToArchive);
+            }
             check_recycle_bin_items(uris)?;
             // A right-button drop asks first (Move here or Cancel, DND-027);
             // any other drop moves them out at once (OPS-046).
@@ -555,12 +573,22 @@ impl BrowserWindow {
             return self.drop_from_recycle_bin(uris, folder);
         }
         let uris = dropped_uris(uris)?;
-        if uris.iter().any(|uri| same_location(uri, &folder)) {
+        let itself = archive.as_ref().map_or(&folder, |inside| &inside.archive_uri);
+        let itself = gio::File::for_uri(itself);
+        if uris.iter().any(|uri| itself.equal(&gio::File::for_uri(uri))) {
             return Err(DropRefusal::IntoItself);
         }
         // Into an archive, items are copied, whatever the drop asked:
         // the archive takes copies, and the dropped items stay (ARC-030).
-        if crate::window::archive_edit::is_editable_archive_folder(&folder) {
+        // A right-button drop asks first (Copy here or Cancel).
+        if archive.is_some() {
+            if !crate::window::archive_edit::is_editable_archive_folder(&folder) {
+                return Err(DropRefusal::ArchiveReadOnly);
+            }
+            if let DropAction::Ask(origin) = action {
+                self.ask_drop_action(uris, folder, origin);
+                return Ok(());
+            }
             glib::spawn_future_local(glib::clone!(
                 #[weak(rename_to = window)]
                 self,

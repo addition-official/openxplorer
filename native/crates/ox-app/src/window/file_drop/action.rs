@@ -33,7 +33,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
-use ox_core::location::{parent_location, same_location};
+use ox_core::location::{is_archive_location, parent_location, same_location};
 use ox_core::ops::is_recycle_bin_item;
 
 use gtk::gio;
@@ -164,6 +164,10 @@ impl DropRun {
             // alone; the window answers with it and runs the drop's own
             // action, such as the shortcuts an Alt-drop makes.
             gdk::DragAction::ASK
+        } else if offered.contains(gdk::DragAction::MOVE) {
+            // Shift over an archive, which takes copies alone: the window
+            // copies, and its own drag never deletes its items.
+            gdk::DragAction::MOVE
         } else {
             gdk::DragAction::empty()
         }
@@ -358,7 +362,7 @@ pub(crate) struct DropMenuOffer {
     /// (OPS-046).
     pub(crate) copies: bool,
     /// Move here: items that may be deleted where they are, and not
-    /// copies taken out of a ZIP, which stays read-only.
+    /// copies taken out of a ZIP, where the originals stay.
     pub(crate) moves: bool,
     /// Create shortcuts here: items on this computer, into a folder on
     /// this computer whose file system takes symbolic links.
@@ -401,6 +405,10 @@ const OFFER_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) fn drop_menu_offer(uris: &[String], folder: &str, origin: DragOrigin) -> DropMenuOffer {
     if uris.iter().any(|uri| is_recycle_bin_item(uri)) {
         return DropMenuOffer::MOVE_ONLY;
+    }
+    // An archive takes copies alone (ARC-030).
+    if is_archive_location(folder) {
+        return DropMenuOffer::COPY_ONLY;
     }
     // Dropped back in their own folder, as Windows Explorer does there:
     // Copy here makes copies beside them, a move would do nothing and is
@@ -565,17 +573,10 @@ impl BrowserWindow {
     }
 
     /// The action `drop` shows now, or `None` when it is refused. For
-    /// tests; a hover answers with [`Self::hover_action`].
+    /// tests.
     #[cfg(test)]
     pub(super) fn drop_action(&self, drop: &impl OfferedDrop) -> Option<DropAction> {
         self.drop_run(drop).map(DropRun::shown)
-    }
-
-    /// The action the window answers `drop` with while it hovers, one the
-    /// drag offers; empty when the drop is refused.
-    pub(super) fn hover_action(&self, drop: &impl OfferedDrop) -> gdk::DragAction {
-        self.drop_run(drop)
-            .map_or_else(gdk::DragAction::empty, |run| run.protocol_action(drop.offered()))
     }
 
     /// The keys held now that change what a drop does.

@@ -2,8 +2,8 @@
 //! Where a drop at one point of a zone goes (DND-011, DND-014, DND-016,
 //! TAB-018).
 //!
-//! A folder view takes drops on a writable folder, on a program, or on
-//! blank space for the folder shown; the sidebar on a place's folder, and
+//! A folder view takes drops on a writable folder, on an archive that may
+//! be changed, on a program, or on blank space for the folder shown; the sidebar on a place's folder, and
 //! in Quick access to pin; the breadcrumbs and the tabs on their folders,
 //! and the tab strip beside the tabs to open dropped folders as tabs.
 //! The Recycle Bin takes drops too, to move them to the Trash.
@@ -14,6 +14,7 @@ use ox_core::location::{same_location, TRASH_URI};
 
 use super::DropZone;
 use crate::window::file_drag::{drags_files, is_being_dragged, is_draggable_location};
+use crate::window::file_drop::archive::ArchiveTarget;
 use crate::window::file_drop::DropDestination;
 use crate::window::session::TabId;
 use crate::window::sidebar::SidebarDropSpot;
@@ -100,9 +101,13 @@ impl BrowserWindow {
     }
 
     /// Where a drop on the folder view at `position`, or on blank space,
-    /// goes: into a writable folder, to a program, or into the folder
-    /// shown.
+    /// goes: into a writable folder or archive, to a program, or into the
+    /// folder shown; nowhere on an archive that may not be changed.
     pub(super) fn folder_view_spot(&self, position: Option<u32>) -> Option<DropSpot> {
+        // Meant for the archive, so it does not go into the folder instead.
+        if position.is_some_and(|position| self.is_read_only_archive(position)) {
+            return None;
+        }
         let under_pointer = position.and_then(|position| self.item_destination(position));
         if let Some(destination) = under_pointer {
             return Some(DropSpot::FolderView {
@@ -118,7 +123,8 @@ impl BrowserWindow {
     }
 
     /// Where a drop on the item at `position` goes: into it when it is a
-    /// folder that takes drops, to it when it is a program; `None` for any
+    /// folder or an archive that takes drops, to it when it is a program;
+    /// `None` for any
     /// other item and for an item being dragged, whose drop goes into the
     /// folder shown.
     pub(super) fn item_destination(&self, position: u32) -> Option<DropDestination> {
@@ -135,7 +141,21 @@ impl BrowserWindow {
                 .takes_drops(&folder)
                 .then_some(DropDestination::Folder(folder));
         }
-        self.program_under_drag(entry).map(DropDestination::Program)
+        match self.archive_under_drag(entry) {
+            Some(ArchiveTarget::Takes(folder)) => Some(DropDestination::Folder(folder)),
+            Some(ArchiveTarget::ReadOnly) => None,
+            None => self.program_under_drag(entry).map(DropDestination::Program),
+        }
+    }
+
+    /// Whether the item at `position` is an archive items could be added
+    /// to, had the user the right to change it, and is not being dragged.
+    pub(super) fn is_read_only_archive(&self, position: u32) -> bool {
+        let item = self.folder_pane().model().item(position);
+        item.is_some_and(|item| {
+            let entry = item.entry();
+            !is_being_dragged(&entry.uri) && self.archive_under_drag(entry) == Some(ArchiveTarget::ReadOnly)
+        })
     }
 
     /// Where a drop on the folder view at `position` goes, for tests that

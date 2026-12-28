@@ -7887,6 +7887,10 @@ msgstr ""
 msgid "Items from an archive cannot be linked. Copy or move them instead."
 msgstr ""
 
+#: crates/ox-app/src/window/file_drop.rs crates/ox-app/src/window/file_ops/availability.rs
+msgid "Items in the Recycle Bin can only be restored or deleted."
+msgstr ""
+
 #: crates/ox-app/src/window/file_drop.rs
 msgid "Open a writable destination folder before dropping files."
 msgstr ""
@@ -7951,7 +7955,7 @@ msgstr ""
 msgid "“{name}” is on a network share, a removable drive or a drive where every file can run, such as a Windows drive. Run it only if you trust where it came from."
 msgstr ""
 
-#: crates/ox-app/src/window/file_drop/targets.rs crates/ox-app/src/window/file_ops/availability.rs
+#: crates/ox-app/src/window/file_drop.rs crates/ox-app/src/window/file_drop/targets.rs crates/ox-app/src/window/file_ops/availability.rs
 msgid "An archive is read-only. Extract it to add items."
 msgstr ""
 
@@ -7977,10 +7981,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/availability.rs
 msgid "Items in an archive can be copied, renamed or deleted. Extract them to do more."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/availability.rs
-msgid "Items in the Recycle Bin can only be restored or deleted."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/availability.rs
