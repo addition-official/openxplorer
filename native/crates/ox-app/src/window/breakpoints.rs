@@ -6,9 +6,11 @@
 //! width falls in; the window carries a CSS class for every limit it is
 //! within (`max-1190` and so on), so `resources/skin/breakpoints.css`
 //! narrows paddings and widths, and [`BrowserWindow::fit_to_width`] hides
-//! what CSS cannot:
-//! the details pane below 961 pixels, and the search box, some commands
-//! and two columns below 681. Hiding the details pane this
+//! the details pane below 961 pixels. As in Windows 11 (build 26200), a
+//! narrow window keeps everything else: the search box gets short, the
+//! columns keep their widths and the list scrolls sideways, and the
+//! commands that do not fit move into "…" (`command_bar/overflow.rs`),
+//! where the Python app hid them below 681. Hiding the details pane this
 //! way leaves the saved preference alone, so it comes back when the window
 //! is wider again. The 1190-pixel column and sidebar widths of the web
 //! stylesheet are overridden there by later `!important` rules, so they
@@ -18,11 +20,9 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use crate::folder_view::details::DetailsColumns;
 use crate::settings_page::PageWidth;
 
 use super::details_pane::{PaneMode, PANE_WIDTH};
-use super::folder_pane::FolderPane;
 use super::tab_layout::TAB_WIDTH;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -54,7 +54,7 @@ pub(super) enum WindowWidth {
     Reduced,
     /// 681 to 960 pixels: no details pane, narrower tabs.
     Narrow,
-    /// 680 pixels or less: no search box, fewer commands and columns.
+    /// 680 pixels or less: closer navigation buttons.
     Compact,
 }
 
@@ -214,31 +214,9 @@ impl BrowserWindow {
         }
         self.fit_details_pane();
         self.tab_strip().set_tab_width(band.tab_width());
-        self.fit_search_box();
         self.command_bar().fit_to_width(band);
-        for pane in self.folder_panes() {
-            self.fit_columns_in(pane);
-        }
         self.settings_page().fit_to_width(band.settings_page_width());
         self.render_landing();
-    }
-
-    /// Shows the search box unless the window is at its most compact.
-    /// Settings keeps it there too: it is the only place a settings
-    /// search is typed.
-    pub(super) fn fit_search_box(&self) {
-        let compact = self.imp().window_width.get().is_compact();
-        self.search_box().set_visible(!compact || self.shows_settings());
-    }
-
-    /// Shows the columns of `pane` that the window has room for.
-    pub(super) fn fit_columns_in(&self, pane: &FolderPane) {
-        let columns = if self.imp().window_width.get().is_compact() {
-            DetailsColumns::NameAndSize
-        } else {
-            DetailsColumns::All
-        };
-        pane.details().show_columns(columns);
     }
 
     /// Gives the details pane its width for a window `width` pixels wide

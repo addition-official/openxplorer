@@ -299,7 +299,6 @@ impl BrowserWindow {
         // none); the status bar counts files and switches their view.
         self.command_bar().set_visible(!settings);
         self.fit_status_bar();
-        self.fit_search_box();
         self.search_box().search_settings(settings);
         self.fit_side_slot();
         let Some(view) = view else {

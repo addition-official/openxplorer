@@ -131,7 +131,6 @@ impl BrowserWindow {
         self.show_click_mode_in(pane);
         pane.owners().set_hides_infotips(preferences.hide_infotips);
         self.follow_folders_first_in(pane, &preferences);
-        self.fit_columns_in(pane);
         self.show_cut_items_in(pane);
         self.apply_chooser_listing_to(pane);
     }

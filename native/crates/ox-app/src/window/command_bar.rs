@@ -64,15 +64,6 @@ const TEXT_COMMAND_GLYPH: i32 = 18;
 /// chevron inks 6 by 4 pixels, as Windows 11's drop-down caret does.
 const CARET_GLYPH: i32 = 12;
 
-/// Whether a command stays in a compact window (the 680-pixel rules).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InCompactWindow {
-    /// Shown at every width.
-    Kept,
-    /// Hidden at 680 pixels or less (`.commandbar #cut{display:none}`).
-    Hidden,
-}
-
 /// An icon-only command (`button.command` in index.html).
 #[derive(Debug)]
 struct IconCommand {
@@ -82,7 +73,6 @@ struct IconCommand {
     name: &'static str,
     /// The tooltip (`title`).
     tooltip: &'static str,
-    compact: InCompactWindow,
 }
 
 /// Cut to Delete, as index.html lists them.
@@ -92,42 +82,36 @@ const EDIT_COMMANDS: [IconCommand; 6] = [
         action: WindowAction::Cut,
         name: crate::i18n::message_id("Cut"),
         tooltip: crate::i18n::message_id("Cut (Ctrl+X)"),
-        compact: InCompactWindow::Hidden,
     },
     IconCommand {
         glyph: Icon::Copy,
         action: WindowAction::Copy,
         name: crate::i18n::message_id("Copy"),
         tooltip: crate::i18n::message_id("Copy (Ctrl+C)"),
-        compact: InCompactWindow::Kept,
     },
     IconCommand {
         glyph: Icon::ClipboardPaste,
         action: WindowAction::Paste,
         name: crate::i18n::message_id("Paste"),
         tooltip: crate::i18n::message_id("Paste (Ctrl+V)"),
-        compact: InCompactWindow::Kept,
     },
     IconCommand {
         glyph: Icon::Rename,
         action: WindowAction::Rename,
         name: crate::i18n::message_id("Rename"),
         tooltip: crate::i18n::message_id("Rename (F2)"),
-        compact: InCompactWindow::Hidden,
     },
     IconCommand {
         glyph: Icon::Share,
         action: WindowAction::Share,
         name: crate::i18n::message_id("Share"),
         tooltip: crate::i18n::message_id("Share"),
-        compact: InCompactWindow::Hidden,
     },
     IconCommand {
         glyph: Icon::Delete,
         action: WindowAction::Trash,
         name: crate::i18n::message_id("Delete"),
         tooltip: crate::i18n::message_id("Delete (Delete)"),
-        compact: InCompactWindow::Kept,
     },
 ];
 
@@ -219,15 +203,10 @@ mod imp {
         /// The glyph of [`Self::details_toggle`].
         #[template_child]
         pub(super) details_glyph: TemplateChild<gtk::Image>,
-        /// Cut, Rename and Details, which a compact window hides.
-        pub(super) hidden_when_compact: RefCell<Vec<gtk::Widget>>,
-        /// Share, which a compact window hides too, and which shows only
-        /// where the desktop can share.
+        /// Share, which shows only where the desktop can share.
         pub(super) share_button: OnceCell<gtk::Button>,
         /// Whether the window offers Share.
         pub(super) share_offered: Cell<bool>,
-        /// Whether the window is compact (680 pixels or less).
-        pub(super) compact: Cell<bool>,
         /// New ▾, disabled where nothing can be created.
         pub(super) new_button: OnceCell<gtk::MenuButton>,
         /// Delete, labelled for the folder.
@@ -336,7 +315,7 @@ glib::wrapper! {
 
 impl CommandBar {
     /// New ▾ │ Cut … Delete │ Sort ▾, View ▾ and See more ("…"),
-    /// remembering the commands a compact window hides.
+    /// each with what it becomes in "…" when it does not fit.
     fn add_file_commands(&self) {
         let imp = self.imp();
         let group = &*imp.file_commands;
@@ -372,8 +351,6 @@ impl CommandBar {
                 imp.share_button
                     .set(button.clone())
                     .expect("the bar has one Share");
-            } else if command.compact == InCompactWindow::Hidden {
-                imp.hidden_when_compact.borrow_mut().push(button.clone().upcast());
             }
             if command.action == WindowAction::Trash {
                 imp.delete_button
@@ -595,7 +572,7 @@ impl CommandBar {
     }
 
     /// The commands "…" lists first: those the bar left out for lack of
-    /// room and those a compact window hides, in the bar's order.
+    /// room, in the bar's order.
     fn commands_in_more(&self) -> Vec<MenuEntry> {
         let imp = self.imp();
         let left_out = imp
@@ -603,21 +580,10 @@ impl CommandBar {
             .get()
             .map(OverflowLayout::left_out)
             .unwrap_or_default();
-        let compact = imp.compact.get();
-        let hidden_when_compact = imp.hidden_when_compact.borrow();
-        let share = imp
-            .share_button
-            .get()
-            .map(|share| share.clone().upcast::<gtk::Widget>());
         imp.overflow_entries
             .borrow()
             .iter()
-            .filter(|(command, _)| {
-                let hidden_for_room = compact
-                    && (hidden_when_compact.contains(command)
-                        || (share.as_ref() == Some(command) && imp.share_offered.get()));
-                left_out.contains(command) || hidden_for_room
-            })
+            .filter(|(command, _)| left_out.contains(command))
             .map(|(_, entry)| entry.entry())
             .collect()
     }
@@ -724,8 +690,7 @@ impl CommandBar {
         self.imp().settings_button.is_visible()
     }
 
-    /// The pane glyph and the `win.details-pane` toggle; a compact window
-    /// hides the button.
+    /// The pane glyph and the `win.details-pane` toggle.
     fn finish_details_toggle(&self) {
         let imp = self.imp();
         icons::set_icon_at(
@@ -739,8 +704,6 @@ impl CommandBar {
         // Windows 11's tooltip (checked in Windows 11 26200).
         imp.details_toggle
             .set_tooltip_text(Some(&ox_core::i18n::gettext("Show or hide the details pane.")));
-        let details_toggle = imp.details_toggle.get().upcast();
-        imp.hidden_when_compact.borrow_mut().push(details_toggle);
     }
 
     /// While the pane is open, draws the Details glyph as Windows 11 does:
@@ -833,20 +796,6 @@ impl CommandBar {
         let imp = self.imp();
         imp.appearance_label.set_visible(band.shows_appearance_label());
         imp.update_label.set_visible(!band.is_compact());
-        for control in imp.hidden_when_compact.borrow().iter() {
-            control.set_visible(!band.is_compact());
-        }
-        imp.compact.set(band.is_compact());
-        self.show_share();
-        if let Some(layout) = imp.overflow.get() {
-            let gap = if band >= WindowWidth::Medium {
-                overflow::NARROW_GAP
-            } else {
-                overflow::GAP
-            };
-            layout.set_gap(gap);
-        }
-        self.refresh_more_menu();
     }
 
     /// Offers Share, or hides it where the desktop cannot share.
@@ -859,7 +808,7 @@ impl CommandBar {
     fn show_share(&self) {
         let imp = self.imp();
         if let Some(button) = imp.share_button.get() {
-            button.set_visible(imp.share_offered.get() && !imp.compact.get());
+            button.set_visible(imp.share_offered.get());
         }
     }
 
