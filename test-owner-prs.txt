@@ -90,7 +90,8 @@ Also checked, no problem: previews that are cut short, garbage, text, larger tha
   of another shape, with black bars or of low quality; a preview claiming a huge size; all 8
   orientations; Adobe RGB, sRGB profile; empty and very short files. Only a preview that was itself
   damaged but still had its end mark was shown damaged, which needs a very unusual file.
-Speed, window: 16 photos of 24 megapixels took about 1 s on main and under 0.5 s with #683 (2 runs each).
+Speed, window: 16 photos of 24 megapixels had their thumbnails 0.4 to 0.5 s after the folder was
+  opened on main, and before my first measurement with #683 (2 runs each).
 Not tested: photos from real cameras or phones (the photos were made by script), Photoshop, phone
   editors, Shotwell. Krita crashed here. gpicview did not save in my runs.
 
@@ -106,7 +107,7 @@ Tested against main and against what GIO reports as the original place:
     trash, a.trashinfo, hidden, leading backslash and backtick, trailing space, emoji and others),
     trashed by "gio trash" and by the app, restored together and one by one, dragged into another
     folder, each with Undo and Redo.
-  - 41 hand-written description files: relative and absolute paths, "..", double slashes, wrong
+  - 44 hand-written description files: relative and absolute paths, "..", double slashes, wrong
     percent codes, Windows line ends, two Path lines, missing date, missing or empty file and more.
     Every item went where GIO says, or stayed in the bin with the same message as on main.
   - Taken names with Replace, Skip, Keep both and Cancel, with both settings for replaced files, for
@@ -139,7 +140,7 @@ Not tested: network shares, and together with #695 (the two change the same file
 Visible besides speed: nothing. Findings against the pull request: none.
 
 Tested:
-  - About 1,380 random cases on ext4 and 80 on exFAT, each run on main and on #690 with the same
+  - About 1,370 random cases on ext4 and 80 on exFAT, each run on main and on #690 with the same
     names. Chains up and down, swaps, cycles, gaps, mixed files and folders, names taken by a file
     outside the selection, names differing only in case, a refused file in the middle, Cancel, and
     another program creating or renaming a file during the job. Results on disk, messages, Undo and
