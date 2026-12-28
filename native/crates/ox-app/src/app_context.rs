@@ -85,6 +85,10 @@ const FOLDER_VIEWS_CHANGED: &str = "folder-views-changed";
 /// relabels the commands.
 const JOURNAL_CHANGED: &str = "journal-changed";
 
+/// Emitted once an operation, an Undo or a Redo renamed or moved items,
+/// with the [`ox_core::location::MovedItems`] in a box.
+const ITEMS_MOVED: &str = "items-moved";
+
 /// Emitted with a server's host and whether to clear its cached file
 /// names, once Sign out of server finished (NET-022).
 const SERVER_SIGNED_OUT: &str = "server-signed-out";
@@ -103,7 +107,9 @@ mod imp {
     use ox_core::places::Place;
     use ox_core::versions::PreviousVersions;
 
-    use super::{FOLDER_VIEWS_CHANGED, JOURNAL_CHANGED, LAYOUT_RESET, PLACES_CHANGED, SERVER_SIGNED_OUT};
+    use super::{
+        FOLDER_VIEWS_CHANGED, ITEMS_MOVED, JOURNAL_CHANGED, LAYOUT_RESET, PLACES_CHANGED, SERVER_SIGNED_OUT,
+    };
     use crate::integration::DesktopIntegration;
     use crate::network::NetworkServices;
     use crate::search::SearchCache;
@@ -228,6 +234,9 @@ mod imp {
                     Signal::builder(LAYOUT_RESET).build(),
                     Signal::builder(FOLDER_VIEWS_CHANGED).build(),
                     Signal::builder(JOURNAL_CHANGED).build(),
+                    Signal::builder(ITEMS_MOVED)
+                        .param_types([glib::BoxedAnyObject::static_type()])
+                        .build(),
                     Signal::builder(SERVER_SIGNED_OUT)
                         .param_types([String::static_type(), bool::static_type()])
                         .build(),
