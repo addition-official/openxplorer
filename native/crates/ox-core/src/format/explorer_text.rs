@@ -29,8 +29,8 @@ pub fn exact_size_text(bytes: u64) -> String {
 /// in its status bar: `1 byte`, `912 bytes`, `1.50 KB`, `15.4 MB`, `314
 /// KB`. A size from 1000 of a unit up is written in the next unit (`0.97
 /// MB`), as Explorer writes it, so it never has four digits. The status
-/// bar, the details pane and an item's tooltip all write a size with it,
-/// so one file has one size wherever it is shown outside the Size column.
+/// bar, the details pane, an item's tooltip and the Size column all write
+/// a size with it, so one file has one size wherever it is shown.
 pub fn short_size(bytes: u64) -> String {
     short_size_with(bytes, &Separators::current())
 }
@@ -207,7 +207,7 @@ mod tests {
         );
         assert_eq!(exact_bytes(1_234_567), format!("1,234,567{joined}bytes"));
         assert_eq!(
-            super::super::column_size_text(Some(2_345 * 1024)),
+            super::super::archive_column_size_text(Some(2_345 * 1024)),
             format!("2,345{joined}KB")
         );
     }

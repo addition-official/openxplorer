@@ -2178,7 +2178,7 @@ fn calculate_folder_size_shows_the_size_in_the_view_and_the_bar() {
     assert!(item.folder_size().is_some_and(|size| size.is_complete()));
     assert_eq!(
         item.folder_size().map(|size| size.size_text()).as_deref(),
-        Some("10 bytes")
+        Some("10\u{a0}bytes")
     );
     capture(&test.window, "native-size-scan.png");
     test.activate("cancel-size-scan", None);
@@ -2202,7 +2202,7 @@ fn a_measured_folder_shows_its_size_in_its_row_at_once() {
             .any(|(cell, shown)| cell.is_drawable() && shown == text)
     };
     wait_until("the rows drawn", || shows("Notes 2.txt") || shows("Notes 2"));
-    assert!(!shows("10 bytes"));
+    assert!(!shows("10\u{a0}bytes"));
     let pane = test.window.folder_pane();
     let notes = test.position_of("Notes 2.txt");
     pane.reveal(notes);
@@ -2214,7 +2214,7 @@ fn a_measured_folder_shows_its_size_in_its_row_at_once() {
 
     let strip = test.window.size_strip();
     wait_until("the scan to end", || strip.button_label() == "Dismiss");
-    wait_until("the size in the Documents row", || shows("10 bytes"));
+    wait_until("the size in the Documents row", || shows("10\u{a0}bytes"));
     wait_for_frames(&test.window, 2);
     assert_eq!(
         pane.focused_position(),

@@ -5,7 +5,7 @@
 //! `state.folderSizes` map of `v2.0.0:desktop/ui/app.js`. A folder is measured
 //! only on request; its result lasts for the window's session, is never
 //! updated after later changes, and is never shown as a false zero: a
-//! partial or cancelled total reads `≥ 1.2 MB`.
+//! partial or cancelled total reads `≥ 1.21 MB`.
 
 use std::collections::HashMap;
 use std::time::UNIX_EPOCH;
@@ -30,14 +30,15 @@ pub(crate) enum FolderSizeState {
 }
 
 impl FolderSizeState {
-    /// The Size text: `Scanning…`, `Unavailable`, `1.2 MB`, or `≥ 1.2 MB`
-    /// for a lower bound (`folderSizeText`).
+    /// The Size text: `Scanning…`, `Unavailable`, `1.21 MB` as the files
+    /// beside it are written, or `≥ 1.21 MB` for a lower bound
+    /// (`folderSizeText`).
     pub(crate) fn size_text(&self) -> String {
         let size = match self {
             FolderSizeState::Unavailable(_) => return ox_core::i18n::gettext_static(UNAVAILABLE).to_owned(),
             FolderSizeState::Measured(size) => size,
         };
-        let bytes = format::pretty_bytes(size.bytes);
+        let bytes = format::short_size(size.bytes);
         match size.status {
             ScanStatus::Scanning => ox_core::i18n::gettext_static(SCANNING).to_owned(),
             ScanStatus::Complete => bytes,
@@ -184,19 +185,19 @@ mod tests {
             },
             SizeTextCase {
                 state: measured(1280, ScanStatus::Complete),
-                text: "1.3 KB",
+                text: "1.25\u{a0}KB",
             },
             SizeTextCase {
                 state: measured(0, ScanStatus::Complete),
-                text: "0 bytes",
+                text: "0\u{a0}bytes",
             },
             SizeTextCase {
                 state: measured(1280, ScanStatus::Partial(PartialReason::EntriesExcluded)),
-                text: "≥ 1.3 KB",
+                text: "≥ 1.25\u{a0}KB",
             },
             SizeTextCase {
                 state: measured(1280, ScanStatus::Cancelled),
-                text: "≥ 1.3 KB",
+                text: "≥ 1.25\u{a0}KB",
             },
         ];
         for case in cases {

@@ -64,7 +64,9 @@ pub(super) fn archive_view(listing: &ArchiveListing) -> gtk::Widget {
     view.append_column(&member_column(&gettext("Size"), false, |entry| {
         match entry.kind {
             ArchiveEntryKind::Folder => (None, String::new()),
-            ArchiveEntryKind::File { size, .. } => (None, ox_core::format::column_size_text(Some(size))),
+            ArchiveEntryKind::File { size, .. } => {
+                (None, ox_core::format::archive_column_size_text(Some(size)))
+            }
         }
     }));
     let scroller = gtk::ScrolledWindow::builder()
