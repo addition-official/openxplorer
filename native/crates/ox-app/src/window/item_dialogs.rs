@@ -30,8 +30,8 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::shown_name::{shown_name, shows_whole};
 use crate::locations::Page;
 use crate::properties::{
-    open_item_properties, open_selection_properties, PropertiesContext, PropertiesTab, PropertiesTarget,
-    RestoreRequest, SnapshotBanner, SnapshotTarget,
+    open_archived_properties, open_item_properties, open_selection_properties, PropertiesContext,
+    PropertiesTab, PropertiesTarget, RestoreRequest, SnapshotBanner, SnapshotTarget,
 };
 
 use super::actions::{plain_action, text_action};
@@ -127,8 +127,9 @@ impl BrowserWindow {
     pub(super) fn update_properties_actions(&self) {
         let selected = self.folder_pane().model().summary().count;
         let on_page = self.current_uri().as_deref().and_then(Page::from_uri).is_some();
-        // Items inside a ZIP opened like a folder have no file of their
-        // own to describe or to find versions of (ARC-026).
+        // Items inside a ZIP opened like a folder have no file of their own
+        // to find versions of; Properties say what the archive records of
+        // the selected ones (ARC-031).
         let in_zip = self
             .current_uri()
             .is_some_and(|uri| ox_core::location::is_archive_location(&uri));
@@ -138,7 +139,7 @@ impl BrowserWindow {
         let home_file = self.selected_home_file().is_some();
         self.set_action_enabled(
             WindowAction::Properties,
-            home_file || one_item || (!in_zip && selected > 1),
+            home_file || one_item || (in_zip && selected > 0) || selected > 1,
         );
         self.set_action_enabled(WindowAction::PreviousVersions, one_item);
     }
@@ -226,6 +227,15 @@ impl BrowserWindow {
         // A computer Network lists has no Properties, as in Windows: it is
         // not a folder, and its menu lists none (B4).
         if !selected.is_empty() && selected.iter().all(|item| item.entry().is_network_computer()) {
+            return;
+        }
+        let in_archive = selected
+            .first()
+            .is_some_and(|item| ox_core::location::is_archive_location(&item.entry().uri));
+        if in_archive {
+            let entries: Vec<_> = selected.iter().map(|item| item.entry().clone()).collect();
+            let window = open_archived_properties(self, &entries, &self.properties_context());
+            self.present_properties(&window);
             return;
         }
         if selected.len() > 1 && tab != PropertiesTab::PreviousVersions {

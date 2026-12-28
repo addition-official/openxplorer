@@ -25,7 +25,7 @@ use ox_core::search::{
 };
 
 use crate::folder_view::cells::RowTooltip;
-use crate::folder_view::details::DetailsListing;
+use crate::folder_view::details::{zip_listing, DetailsListing};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::reconcile;
 use crate::locations::Page;
@@ -633,7 +633,7 @@ impl BrowserWindow {
         } else if same_location(uri, TRASH_URI) {
             DetailsListing::RecycleBin
         } else {
-            DetailsListing::Folder
+            zip_listing(uri).unwrap_or(DetailsListing::Folder)
         }
     }
 

@@ -94,6 +94,9 @@ pub struct ArchiveListing {
     pub hidden_unsafe_count: usize,
     /// True when the listing stopped at [`MAX_LISTED_ENTRIES`] rows.
     pub is_truncated: bool,
+    /// True for a ZIP, whose members have a compressed size and a password
+    /// of their own; other formats compress members together or not at all.
+    pub is_zip: bool,
 }
 
 impl ArchiveBrowser {
@@ -140,7 +143,9 @@ impl ArchiveBrowser {
                 break;
             }
         }
-        Ok(rows.into_listing(uri))
+        let mut listing = rows.into_listing(uri);
+        listing.is_zip = matches!(archive, super::source::OpenedArchive::Zip(_));
+        Ok(listing)
     }
 
     /// [`Self::list`] on a GIO worker thread, for the main loop to await.
@@ -311,6 +316,7 @@ impl ListingRows {
             entries: self.entries,
             hidden_unsafe_count: self.hidden_unsafe_count,
             is_truncated,
+            is_zip: false,
         }
     }
 }

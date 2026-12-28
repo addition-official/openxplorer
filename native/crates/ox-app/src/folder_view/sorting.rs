@@ -43,6 +43,13 @@ pub(crate) enum SortColumn {
     GitStatus,
     /// The colour tags (`ox_core::tags`), offered while colour tags are on.
     Tags,
+    /// The size in a ZIP; this and the next two show only inside one
+    /// (ARC-031).
+    CompressedSize,
+    /// Whether an item in a ZIP needs a password.
+    PasswordProtected,
+    /// How much smaller an item in a ZIP is than unpacked.
+    Ratio,
 }
 
 impl SortColumn {
@@ -50,7 +57,7 @@ impl SortColumn {
     /// search Folder path (`columnFields` in app.js) and the Recycle Bin
     /// Original location and Date deleted, in the same place, as Windows
     /// File Explorer and Dolphin do.
-    pub(crate) const ALL: [SortColumn; 13] = [
+    pub(crate) const ALL: [SortColumn; 16] = [
         SortColumn::Name,
         SortColumn::Modified,
         SortColumn::FolderPath,
@@ -64,6 +71,9 @@ impl SortColumn {
         SortColumn::Permissions,
         SortColumn::GitStatus,
         SortColumn::Tags,
+        SortColumn::CompressedSize,
+        SortColumn::PasswordProtected,
+        SortColumn::Ratio,
     ];
 
     /// The columns the header's menu shows and hides; Name and Folder
@@ -105,6 +115,9 @@ impl SortColumn {
             SortColumn::Permissions => "permissions",
             SortColumn::GitStatus => "gitStatus",
             SortColumn::Tags => "tags",
+            SortColumn::CompressedSize => "compressedSize",
+            SortColumn::PasswordProtected => "passwordProtected",
+            SortColumn::Ratio => "ratio",
         }
     }
 
@@ -129,6 +142,9 @@ impl SortColumn {
             SortColumn::Permissions => ox_core::i18n::gettext_static("Permissions"),
             SortColumn::GitStatus => ox_core::i18n::gettext_static("Git status"),
             SortColumn::Tags => ox_core::i18n::gettext_static("Tags"),
+            SortColumn::CompressedSize => ox_core::i18n::gettext_static("Compressed size"),
+            SortColumn::PasswordProtected => ox_core::i18n::gettext_static("Password protected"),
+            SortColumn::Ratio => ox_core::i18n::gettext_static("Ratio"),
         }
     }
 }

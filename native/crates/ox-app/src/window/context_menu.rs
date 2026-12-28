@@ -268,7 +268,7 @@ impl BrowserWindow {
         let entries = if facts.folder.is_zip {
             let editable = facts.folder.is_editable_archive;
             match (items.is_empty(), compact) {
-                (false, _) => zip_item_menu(editable),
+                (false, _) => zip_item_menu(editable, self.own_menu_commands()),
                 (true, true) => {
                     compact_zip_background_menu(&self.undo_redo(), self.background_submenus(), editable)
                 }
@@ -450,6 +450,13 @@ impl BrowserWindow {
             } else {
                 Vec::new()
             },
+            archive_folder: (is_single && self.opens_zip_as_folder(entry)).then(|| {
+                let uri = Self::zip_root_of(entry);
+                entries::ArchiveFolder {
+                    takes_paste: super::archive_edit::is_editable_archive_folder(&uri),
+                    uri,
+                }
+            }),
             caching,
             delete_label: self.delete_label(),
             disk_tool: disk_tool_of(entry),

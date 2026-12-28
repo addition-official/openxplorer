@@ -47,7 +47,7 @@ pub use extension::known_extension;
 pub use info::entry_from_info;
 pub(crate) use info::read_colour_tags;
 pub use inspect::{inspect, pin_target, verify_pin, PinTarget};
-pub use meta::EntryMeta;
+pub use meta::{EntryMeta, ZippedFacts};
 pub use thumbnail::{
     cached_thumbnail, cached_thumbnail_for, thumbnail_file, thumbnail_path, CachedThumbnail, ThumbnailFlavor,
     THUMBNAIL_ATTRIBUTES,

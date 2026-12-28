@@ -176,6 +176,10 @@ impl BrowserWindow {
         }
         let mode = match files.mode() {
             ClipboardMode::Copy => TransferMode::Copy,
+            // Items cut in an archive are copied, then leave the archive.
+            ClipboardMode::Cut if crate::window::zip_copies::is_cut_from_archive(files.token()) => {
+                TransferMode::Copy
+            }
             ClipboardMode::Cut => TransferMode::Move,
         };
         let split = self.split_drives(files.uris());
@@ -194,6 +198,13 @@ impl BrowserWindow {
             return;
         };
         if mode == TransferMode::Move && !outcome.result.done.is_empty() {
+            self.consume_cut(&files, &outcome.result.done).await;
+        }
+        if mode == TransferMode::Copy && files.mode() == ClipboardMode::Cut && !outcome.result.done.is_empty()
+        {
+            let landed = outcome.result.landed.iter();
+            let landed = landed.map(|item| (item.source.clone(), item.destination.clone()));
+            self.remove_pasted_members(files.token(), landed.collect()).await;
             self.consume_cut(&files, &outcome.result.done).await;
         }
     }
