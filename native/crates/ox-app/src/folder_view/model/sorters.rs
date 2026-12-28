@@ -46,7 +46,21 @@ pub(super) fn compare_column(column: SortColumn, a: &FileItem, b: &FileItem) -> 
         SortColumn::GitStatus => a.git_status().cmp(&b.git_status()),
         // By the colours in their order, untagged items first.
         SortColumn::Tags => tag_sort_key(a).cmp(&tag_sort_key(b)),
+        SortColumn::CompressedSize | SortColumn::PasswordProtected | SortColumn::Ratio => {
+            zipped_number(column, a).cmp(&zipped_number(column, b))
+        }
     }
+}
+
+/// What a ZIP's own `column` sorts `item` by: folders, which have no
+/// value, first.
+fn zipped_number(column: SortColumn, item: &FileItem) -> i128 {
+    let entry = item.entry();
+    entry.meta.zipped.map_or(-1, |zipped| match column {
+        SortColumn::CompressedSize => zipped.compressed_size.into(),
+        SortColumn::PasswordProtected => zipped.is_encrypted.into(),
+        _ => zipped.saved_percent(entry.size.unwrap_or_default()).into(),
+    })
 }
 
 /// What the Tags column sorts by: the colours of the item in their order,
@@ -352,6 +366,9 @@ fn sort_key(items: &[FileItem], by: SortBy, direction: SortDirection) -> Key {
         SortBy::Column(SortColumn::GitStatus) => {
             ranks(&items.iter().map(FileItem::git_status).collect::<Vec<_>>())
         }
+        SortBy::Column(
+            column @ (SortColumn::CompressedSize | SortColumn::PasswordProtected | SortColumn::Ratio),
+        ) => numbers(&|item| zipped_number(column, item)),
         SortBy::Column(SortColumn::Tags) => ranks(&items.iter().map(tag_sort_key).collect::<Vec<_>>()),
         SortBy::Column(SortColumn::Created) | SortBy::Role(SortRole::Created) => {
             numbers(&|item| known(item.entry().meta.created))

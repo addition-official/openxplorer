@@ -108,7 +108,7 @@ fn text_factory(
     let rows = rows.clone();
     factory.connect_setup(move |factory, object| {
         let label = cells::dim_cell_text();
-        if column == SortColumn::Size {
+        if matches!(column, SortColumn::Size | SortColumn::CompressedSize) {
             // `.file-row .size-cell{text-align:right}`
             label.set_xalign(1.0);
         }
@@ -263,6 +263,20 @@ pub(crate) enum DetailsListing {
     /// The Recycle Bin's items, which show Original location and Date
     /// deleted in place of Date modified (VIEW-062).
     RecycleBin,
+    /// A folder inside a ZIP, which shows Compressed size, Password
+    /// protected and Ratio too (ARC-031).
+    Zip,
+}
+
+/// The listing of the folder at `uri` inside a ZIP; `None` for any other
+/// place. Known by the archive's name: a TAR or 7z, whose members have no
+/// compressed size of their own, lists as a folder.
+pub(crate) fn zip_listing(uri: &str) -> Option<DetailsListing> {
+    let inside = ox_core::location::ArchiveLocation::from_uri(uri)?;
+    let is_zip = std::path::Path::new(&inside.archive_uri)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
+    is_zip.then_some(DetailsListing::Zip)
 }
 
 /// Whether `listing` has `column` at all, whatever the room.
@@ -272,10 +286,16 @@ pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool 
         SortColumn::Tags => ox_core::tags::enabled(),
         // The Recycle Bin shows Date modified too, after its own columns,
         // as Windows 11 does.
-        SortColumn::Modified => matches!(listing, DetailsListing::Folder | DetailsListing::RecycleBin),
+        SortColumn::Modified => matches!(
+            listing,
+            DetailsListing::Folder | DetailsListing::RecycleBin | DetailsListing::Zip
+        ),
         SortColumn::FolderPath => matches!(listing, DetailsListing::SearchResults),
         SortColumn::OriginalLocation | SortColumn::Deleted => matches!(listing, DetailsListing::RecycleBin),
         SortColumn::GitStatus => matches!(listing, DetailsListing::Folder),
+        SortColumn::CompressedSize | SortColumn::PasswordProtected | SortColumn::Ratio => {
+            matches!(listing, DetailsListing::Zip)
+        }
         _ => true,
     }
 }
@@ -314,7 +334,10 @@ fn is_column_shown(
     lists_column(listing, column)
         && match column {
             SortColumn::Name | SortColumn::FolderPath | SortColumn::OriginalLocation => true,
-            SortColumn::Deleted => is_roomy,
+            SortColumn::Deleted
+            | SortColumn::CompressedSize
+            | SortColumn::PasswordProtected
+            | SortColumn::Ratio => is_roomy,
             SortColumn::GitStatus => is_roomy && in_git,
             _ if !chosen.contains(&column) => false,
             SortColumn::Size => is_roomy || !is_search,
@@ -941,6 +964,7 @@ impl DetailsView {
         let earlier = self.imp().listing.replace(listing);
         if earlier != listing {
             self.carry_shared_widths(earlier, listing);
+            self.arrange_columns();
         }
         self.show_fitting_columns();
         let column = self.sort_order().column;

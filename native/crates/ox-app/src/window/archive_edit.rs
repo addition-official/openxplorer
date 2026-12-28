@@ -164,6 +164,23 @@ impl BrowserWindow {
         }
     }
 
+    /// Deletes `members`, cut and pasted elsewhere, from the archive at
+    /// `archive_uri`, without a question; whether it was done.
+    pub(super) async fn delete_cut_members(&self, archive_uri: &str, members: Vec<String>) -> bool {
+        let shown = self.current_uri().as_deref().and_then(ArchiveLocation::from_uri);
+        let inside = shown
+            .filter(|shown| shown.archive_uri == archive_uri)
+            .unwrap_or_else(|| ArchiveLocation::root(archive_uri));
+        let edit = ArchiveEdit::DeleteMembers { members };
+        match self.run_archive_edit(&inside, edit).await {
+            Some(edited) => {
+                self.show_archive_changes(&inside, &edited);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Asks before items inside an archive are deleted, which is for
     /// good: the app's question before a permanent delete, with its
     /// caption ([`permanent_delete_confirmation`]). Yes has focus, No and

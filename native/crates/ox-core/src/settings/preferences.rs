@@ -122,12 +122,19 @@ pub enum Column {
     GitStatus,
     /// The colour tags (`ox_core::tags`), while colour tags are on.
     Tags,
+    /// The compressed size of an item in a ZIP; this and the next two show
+    /// only there.
+    CompressedSize,
+    /// Whether an item in a ZIP needs a password.
+    PasswordProtected,
+    /// How much smaller an item in a ZIP is than unpacked.
+    Ratio,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 11] = [
+    pub const ALL: [Column; 14] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -139,6 +146,9 @@ impl Column {
         Column::Permissions,
         Column::GitStatus,
         Column::Tags,
+        Column::CompressedSize,
+        Column::PasswordProtected,
+        Column::Ratio,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -155,6 +165,9 @@ impl Column {
             Column::Permissions => "permissions",
             Column::GitStatus => "gitStatus",
             Column::Tags => "tags",
+            Column::CompressedSize => "compressedSize",
+            Column::PasswordProtected => "passwordProtected",
+            Column::Ratio => "ratio",
         }
     }
 
@@ -164,7 +177,12 @@ impl Column {
             Column::Name | Column::ParentUri => 140..=1600,
             Column::Modified | Column::Created => 100..=1000,
             Column::Type | Column::Owner | Column::Permissions | Column::Tags => 80..=1000,
-            Column::Size | Column::Extension | Column::GitStatus => 70..=600,
+            Column::Size
+            | Column::Extension
+            | Column::GitStatus
+            | Column::CompressedSize
+            | Column::PasswordProtected
+            | Column::Ratio => 70..=600,
         }
     }
 }
@@ -216,6 +234,15 @@ pub struct ColumnWidths {
     /// Width of [`Column::Tags`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<u32>,
+    /// Width of [`Column::CompressedSize`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressed_size: Option<u32>,
+    /// Width of [`Column::PasswordProtected`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password_protected: Option<u32>,
+    /// Width of [`Column::Ratio`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ratio: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -233,6 +260,9 @@ impl ColumnWidths {
             Column::Permissions => self.permissions,
             Column::GitStatus => self.git_status,
             Column::Tags => self.tags,
+            Column::CompressedSize => self.compressed_size,
+            Column::PasswordProtected => self.password_protected,
+            Column::Ratio => self.ratio,
         }
     }
 
@@ -266,6 +296,9 @@ impl ColumnWidths {
             Column::Permissions => &mut self.permissions,
             Column::GitStatus => &mut self.git_status,
             Column::Tags => &mut self.tags,
+            Column::CompressedSize => &mut self.compressed_size,
+            Column::PasswordProtected => &mut self.password_protected,
+            Column::Ratio => &mut self.ratio,
         }
     }
 }

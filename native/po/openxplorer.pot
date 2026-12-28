@@ -1041,12 +1041,20 @@ msgstr ""
 msgid "Modified"
 msgstr ""
 
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "No"
+msgstr ""
+
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Untracked"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "Yes"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -1251,6 +1259,10 @@ msgid "User group"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
+msgid "Compressed size"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/sorting.rs
 msgid "Date deleted"
 msgstr ""
 
@@ -1268,6 +1280,14 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
 msgid "Original location"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/sorting.rs
+msgid "Password protected"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/sorting.rs
+msgid "Ratio"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/entries.rs
@@ -1778,6 +1798,11 @@ msgstr ""
 
 #: crates/ox-app/src/properties.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/send_to.rs crates/ox-core/src/entry/type_label.rs
 msgid "Shortcut"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties.rs crates/ox-app/src/properties/archived_view.rs crates/ox-app/src/properties/general_tab.rs
+msgid "{title} Properties"
 msgstr ""
 
 #: crates/ox-app/src/properties/attribute_confirm.rs
@@ -2509,11 +2534,6 @@ msgstr ""
 
 #: crates/ox-app/src/properties/general_tab.rs
 msgid "Type of file"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/properties.rs crates/ox-app/src/properties/general_tab.rs
-msgid "{title} Properties"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -6538,10 +6558,6 @@ msgstr ""
 msgid "This item is not a regular file or a readable folder."
 msgstr ""
 
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "No"
-msgstr ""
-
 #: crates/ox-app/src/window/activation/broken_shortcut.rs
 msgid "Problem with Shortcut"
 msgstr ""
@@ -6554,10 +6570,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/activation/broken_shortcut.rs
 msgid "The item ‘{name}’ that this shortcut refers to has been changed or moved, so this shortcut will no longer work properly.\n\nDo you want to delete this shortcut?"
-msgstr ""
-
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "Yes"
 msgstr ""
 
 #: crates/ox-app/src/window/activation/outcome.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
@@ -11018,6 +11030,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/zip_copies.rs
 msgid "The copies could not be made."
+msgstr ""
+
+#: crates/ox-app/src/window/zip_copies.rs
+msgid "The items were copied. Some also stay in the archive, because it changed since the cut or not everything was pasted."
 msgstr ""
 
 #: crates/ox-app/src/window/zip_copies.rs

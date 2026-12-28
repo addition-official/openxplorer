@@ -20,6 +20,7 @@
 //! | `window` | [`PropertiesWindow`]: the window, its tabs and OK, Cancel and Apply |
 //! | `item_window` | The Properties window of one item |
 //! | `selection_view` | Properties of several items |
+//! | `archived_view` | Properties of items inside an archive |
 //! | `selection_attributes` | Read-only and Hidden of several items |
 //! | `attribute_confirm` | Confirm Attribute Changes: whether Read-only reaches into folders |
 //! | `metadata` | Reading an item's properties off the main thread |
@@ -48,6 +49,7 @@
 //! | `folder_sizes` | [`FolderSizeState`] and [`FolderSizes`]: measured sizes and their text |
 //! | `size_scan_strip` | [`SizeScanStrip`]: the bar of a running folder-size scan |
 
+mod archived_view;
 mod attribute_confirm;
 mod change_icon;
 mod custom_icon;
@@ -85,6 +87,7 @@ use ox_core::places::KnownFolder;
 /// Shown while the properties are read.
 const READING: &str = crate::i18n::message_id("Reading file properties…");
 
+pub(crate) use archived_view::open_archived_properties;
 #[cfg(test)]
 pub(crate) use custom_icon::set_custom_icon;
 pub(crate) use details_rows::pane_media_rows;

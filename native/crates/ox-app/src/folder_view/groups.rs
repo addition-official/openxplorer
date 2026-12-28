@@ -329,6 +329,20 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
             ),
             None => Group::numbered(&gettext("Unchanged"), 0),
         },
+        SortBy::Column(SortColumn::CompressedSize) => match entry.meta.zipped {
+            Some(zipped) => {
+                let (title, rank) = size_bucket(zipped.compressed_size);
+                Group::numbered(&title, rank)
+            }
+            None => size_group(item),
+        },
+        SortBy::Column(column @ (SortColumn::PasswordProtected | SortColumn::Ratio)) => {
+            let text = crate::folder_view::details::column_text::zipped_text(column, entry);
+            text_or(
+                Some(text.as_str()).filter(|text| !text.is_empty()),
+                &gettext("Folders"),
+            )
+        }
         SortBy::Column(SortColumn::Tags) => {
             let colours = entry.meta.colour_tags.unwrap_or_default().labels();
             text_or(

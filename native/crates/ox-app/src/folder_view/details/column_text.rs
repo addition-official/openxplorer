@@ -87,6 +87,9 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
                 )
             })
             .unwrap_or_default(),
+        SortColumn::CompressedSize | SortColumn::PasswordProtected | SortColumn::Ratio => {
+            zipped_text(column, entry)
+        }
         SortColumn::GitStatus => item
             .git_status()
             .map(git_status_text)
@@ -104,6 +107,21 @@ fn file_size_text(item: &FileItem) -> String {
         format::archive_column_size_text(size)
     } else {
         format::column_size_text(size)
+    }
+}
+
+/// What a ZIP's own `column` shows for `entry`: whole kilobytes, as the
+/// Size beside it, Yes or No, or the share of the size saved; nothing for
+/// a folder (ARC-031).
+pub(crate) fn zipped_text(column: SortColumn, entry: &ox_core::entry::Entry) -> String {
+    let Some(zipped) = entry.meta.zipped else {
+        return String::new();
+    };
+    match column {
+        SortColumn::CompressedSize => format::archive_column_size_text(Some(zipped.compressed_size)),
+        SortColumn::PasswordProtected if zipped.is_encrypted => ox_core::i18n::gettext("Yes"),
+        SortColumn::PasswordProtected => ox_core::i18n::gettext("No"),
+        _ => format!("{}%", zipped.saved_percent(entry.size.unwrap_or_default())),
     }
 }
 

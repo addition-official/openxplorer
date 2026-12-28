@@ -159,7 +159,7 @@ fn fill_general(panel: &gtk::Box, entries: &[Entry], context: &PropertiesContext
 
 /// The items' type when they share one, else "Multiple Types", as
 /// Windows writes it.
-fn common_type(entries: &[Entry]) -> String {
+pub(super) fn common_type(entries: &[Entry]) -> String {
     let first = entries
         .first()
         .map(|entry| entry.type_label.as_str())
@@ -173,7 +173,7 @@ fn common_type(entries: &[Entry]) -> String {
 
 /// "All in <folder>" when the items share a folder, else "Multiple
 /// locations".
-fn common_location(entries: &[Entry], context: &PropertiesContext) -> String {
+pub(super) fn common_location(entries: &[Entry], context: &PropertiesContext) -> String {
     let first = entries.first().and_then(|entry| parent_location(&entry.uri));
     let shared = entries.iter().all(|entry| parent_location(&entry.uri) == first);
     match first.filter(|_| shared) {

@@ -55,6 +55,30 @@ pub struct EntryMeta {
     /// colour tags are on and the item is on this computer; `None` when
     /// they were not read.
     pub colour_tags: Option<crate::tags::ColourTags>,
+    /// For a file listed inside a ZIP, what the ZIP records of it; `None`
+    /// everywhere else, and for a folder.
+    pub zipped: Option<ZippedFacts>,
+}
+
+/// What a ZIP records of a file in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZippedFacts {
+    /// Its size in the ZIP, in bytes.
+    pub compressed_size: u64,
+    /// Whether it is encrypted, so that opening it needs the password.
+    pub is_encrypted: bool,
+}
+
+impl ZippedFacts {
+    /// How much smaller the file is in the ZIP than its `size` unpacked,
+    /// in whole percent; 0 for one that is not smaller.
+    pub fn saved_percent(self, size: u64) -> u64 {
+        let saved = u128::from(size.saturating_sub(self.compressed_size));
+        let percent = (saved * 100 + u128::from(size) / 2)
+            .checked_div(u128::from(size))
+            .unwrap_or(0);
+        u64::try_from(percent).unwrap_or(0)
+    }
 }
 
 impl EntryMeta {
@@ -86,6 +110,7 @@ impl EntryMeta {
             taken: None,
             pixel_size: None,
             colour_tags: None,
+            zipped: None,
         }
     }
 
@@ -122,6 +147,21 @@ impl EntryMeta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// parity: ARC-031
+    #[test]
+    fn the_ratio_is_the_share_of_the_size_saved() {
+        let packed = |compressed_size| ZippedFacts {
+            compressed_size,
+            is_encrypted: false,
+        };
+        assert_eq!(packed(25).saved_percent(100), 75);
+        assert_eq!(packed(1).saved_percent(3), 67);
+        assert_eq!(packed(100).saved_percent(100), 0, "stored");
+        assert_eq!(packed(112).saved_percent(100), 0, "larger, as an encrypted one");
+        assert_eq!(packed(0).saved_percent(0), 0, "empty");
+        assert_eq!(packed(0).saved_percent(u64::MAX), 100);
+    }
 
     #[test]
     fn listed_properties_are_read_and_permissions_written_as_ls_does() {
