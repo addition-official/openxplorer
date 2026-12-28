@@ -91,9 +91,7 @@ pub use computers::{
 };
 pub use credential::{Credential, CredentialScope, Password};
 pub use credential_store::{CredentialGeneration, CredentialStore, ForgetScope, SMB_CREDENTIAL_SCHEMA};
-pub use discovery::{
-    discover_servers, discovery_sources, DiscoveredServer, Discovery, DiscoverySources, DISCOVERY_NOTE,
-};
+pub use discovery::{discover_servers, discovery_sources, DiscoveredServer, Discovery, DiscoverySources};
 pub use error::NetworkError;
 pub use kde_phone::{normalise_opened, KdePhoneAddress};
 pub use keyring::{Keyring, KeyringCollection, KeyringError, NewSecret, SecretAttributes};

@@ -100,7 +100,7 @@ impl BrowserWindow {
         let heading = format_message("OpenXplorer cannot access {location}", &[("location", location)]);
         let advice = if settings.is_some() {
             gettext(
-                "Check the spelling of the name. Otherwise, there might be a problem with your network. To try to identify and resolve network problems, click Diagnose.",
+                "Check the spelling of the name. Otherwise, there might be a problem with your network. To check your network connection, click Network settings.",
             )
         } else {
             gettext("Check the spelling of the name. Otherwise, there might be a problem with your network.")
@@ -121,9 +121,10 @@ impl BrowserWindow {
             expander.set_label(Some(&label));
         });
         dialog.add_field(&expander);
+        // Windows' Diagnose, named for what it opens here.
         let diagnose = settings
             .as_ref()
-            .map(|_| dialog.add_button(&gettext("Diagnose"), ButtonStyle::Accent));
+            .map(|_| dialog.add_button(&gettext("Network settings"), ButtonStyle::Accent));
         let cancel_style = if diagnose.is_some() {
             ButtonStyle::Bordered
         } else {

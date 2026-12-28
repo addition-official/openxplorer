@@ -201,7 +201,7 @@ fn different_credentials_are_refused_for_a_share_already_connected() {
     );
     assert!(refused
         .to_string()
-        .starts_with("Multiple connections to a server"));
+        .starts_with("This share is already connected."));
     assert!(accept_mount(Ok(()), CredentialChoice::Different).is_ok());
     let failed = Err(glib::Error::new(gio::IOErrorEnum::PermissionDenied, "refused"));
     assert!(accept_mount(failed, CredentialChoice::Known).is_err());

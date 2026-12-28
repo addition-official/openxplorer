@@ -26,15 +26,15 @@ msgid "- Deleted items go to the Recycle Bin of their drive. Restore puts them b
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, \"New Text Document.txt\" (or \"New Text Document (2).txt\" when that name is taken), then renamed in place: type its name and press Enter.\n- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.\n- Rename with F2. Select several items to rename them together. As in Windows, \\ / : * ? \" < > | can’t be typed in a name, and a file given a name that is taken is offered the next free number, such as Report (2).txt.\n- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.\n- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.\n- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.\n- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.\n- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive."
+msgid "- New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, \"New Text Document.txt\" (or \"New Text Document (2).txt\" when that name is taken), then renamed in place: type its name and press Enter.\n- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.\n- Rename with F2. Select several items to rename them together. As in Windows, \\ / : * ? \" < > | can’t be typed in a name, unless you turn on Allow Linux file name characters when renaming in Settings, and a file given a name that is taken is offered the next free number, such as Report (2).txt.\n- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.\n- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.\n- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.\n- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.\n- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\\\server\\share or smb://server/share in the address bar.\n- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that network discovery is turned off, those services are missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.\n- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their \"…\" menu, connects a share such as \\\\server\\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Its link Connect to a Web site, and Add a network location in that menu, connect SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.\n- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.\n- Right-click a share or server and choose Sign out of server to disconnect and forget a session."
+msgid "- Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\\\server\\share or smb://server/share in the address bar.\n- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that no computers or devices were found, those services may be missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.\n- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their \"…\" menu, connects a share such as \\\\server\\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Add a network location, a link there and a command in that menu, connects SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.\n- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.\n- Right-click a share or server and choose Sign out of server to disconnect and forget a session."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and never replaces the original."
+msgid "- Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and does not replace the original, unless you turn on Restore over the original (Windows) in Settings."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -54,7 +54,7 @@ msgid "- View switches between Details, Compact list and icon sizes; its slider 
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files."
+msgid "- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history and the desktop's recent files. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -70,7 +70,7 @@ msgid "Getting help"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network says that network discovery is turned off, one of them is missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\\\server or \\\\server\\share, in the address bar."
+msgid "OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network finds no computers, one of them may be missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\\\server or \\\\server\\share, in the address bar."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -576,7 +576,7 @@ msgid "Safely remove"
 msgstr ""
 
 #: crates/ox-app/src/devices.rs crates/ox-app/src/window/mounting.rs
-msgid "Save any open files on this disc, and then close the files or programs using the files before trying again."
+msgid "Save any open files on this drive, and then close the files or programs using the files before trying again."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -643,7 +643,7 @@ msgid "Volume label"
 msgstr ""
 
 #: crates/ox-app/src/dialogs/format_drive.rs
-msgid "WARNING: Formatting will erase ALL data on this disk.\nTo format the disk, click OK. To quit, click CANCEL."
+msgid "WARNING: Formatting will erase ALL data on this drive.\nTo format the drive, click OK. To quit, click CANCEL."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -674,10 +674,6 @@ msgstr ""
 
 #: crates/ox-app/src/dialogs/network_map.rs
 msgid "Connect"
-msgstr ""
-
-#: crates/ox-app/src/dialogs/network_map.rs
-msgid "Connect to a Web site that you can use to store your documents and pictures."
 msgstr ""
 
 #: crates/ox-app/src/dialogs/network_map.rs
@@ -1882,6 +1878,10 @@ msgid "Pictures"
 msgstr ""
 
 #: crates/ox-app/src/properties/custom_icon/folder_type.rs
+msgid "Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options."
+msgstr ""
+
+#: crates/ox-app/src/properties/custom_icon/folder_type.rs
 msgid "The folder's window has closed."
 msgstr ""
 
@@ -2550,7 +2550,7 @@ msgid "Check this destination before applying."
 msgstr ""
 
 #: crates/ox-app/src/properties/location_panel.rs
-msgid "Check this folder, then Apply. Existing files stay where they are."
+msgid "Check this folder, then Apply. Existing files stay where they are unless you choose to move them afterwards."
 msgstr ""
 
 #: crates/ox-app/src/properties/location_panel.rs
@@ -2958,7 +2958,7 @@ msgid "Password Protection"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
-msgid "People must have a user account and password for this computer to access shared folders, unless the share allows guests."
+msgid "People need a Samba user name and password on this computer to open shared folders, unless the share allows guests."
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -3195,7 +3195,7 @@ msgid "Snapshot source..."
 msgstr ""
 
 #: crates/ox-app/src/properties/versions_panel.rs
-msgid "Snapshots must already exist and be readable through your NAS. Built-in layouts include .snapshot, #snapshot, .zfs/snapshot, and Snapper .snapshots/<id>/snapshot. Restore a copy never overwrites the live item. A cached search result is not a previous version."
+msgid "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For others, click Snapshot source..."
 msgstr ""
 
 #: crates/ox-app/src/properties/versions_panel.rs
@@ -3581,7 +3581,7 @@ msgid "Light"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Lists Recent files in the navigation pane while it shows more items. Off, recent files are on Home only, as in Windows 11."
+msgid "Lists Recent files in the navigation pane while it shows more items. Off, recent files show only on Home, while Open Quick access on Home is on."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3722,7 +3722,7 @@ msgid "Text size"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Text uses your desktop's interface font and size instead of Segoe UI."
+msgid "Text uses your desktop's interface font and size instead of OpenXplorer's own."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -5012,7 +5012,7 @@ msgid "Show check boxes only while Ctrl is held"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
-msgid "Show hidden files, folders, and drives"
+msgid "Show hidden files and folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5204,7 +5204,7 @@ msgid "show file name extensions file extensions suffix type known types folder 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "show hidden items hidden files dot files dotfiles invisible ctrl+h folder options"
+msgid "show hidden items hidden files folders and drives dot files dotfiles invisible ctrl+h folder options"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -8220,10 +8220,6 @@ msgstr ""
 msgid "Location is not available"
 msgstr ""
 
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "Remove the write-protection or use another disk."
-msgstr ""
-
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/unstorable_dialog.rs
 msgid "Skip"
 msgstr ""
@@ -8247,10 +8243,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "The destination folder is a subfolder of the source folder."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "The disk is write-protected."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
@@ -8291,6 +8283,10 @@ msgid "There is not enough space on {drive}."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "This drive can only be read."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "This file can't be moved to the Recycle Bin. Do you want to permanently delete it?"
 msgstr ""
 
@@ -8305,6 +8301,10 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/mounting.rs
 msgid "Try Again"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "Use another drive."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
@@ -8683,7 +8683,7 @@ msgid "Advanced settings:"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
-msgid "Always search file names and contents (this might take several minutes)"
+msgid "Always search file names and contents on this PC (this might take several minutes)"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -8707,7 +8707,7 @@ msgid "C_lear"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
-msgid "Clear OpenXplorer history"
+msgid "Clear OpenXplorer history and the desktop's recent files"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -8727,7 +8727,7 @@ msgid "Do you want to reset all folders to their default view settings?"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
-msgid "Don't show hidden files, folders, or drives"
+msgid "Don't show hidden files and folders"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -9075,11 +9075,7 @@ msgid "Check the spelling of the name. Otherwise, there might be a problem with 
 msgstr ""
 
 #: crates/ox-app/src/window/loading/network_error.rs
-msgid "Check the spelling of the name. Otherwise, there might be a problem with your network. To try to identify and resolve network problems, click Diagnose."
-msgstr ""
-
-#: crates/ox-app/src/window/loading/network_error.rs
-msgid "Diagnose"
+msgid "Check the spelling of the name. Otherwise, there might be a problem with your network. To check your network connection, click Network settings."
 msgstr ""
 
 #: crates/ox-app/src/window/loading/network_error.rs
@@ -9088,6 +9084,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/loading/network_error.rs
 msgid "Network Error"
+msgstr ""
+
+#: crates/ox-app/src/window/loading/network_error.rs
+msgid "Network settings"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9147,7 +9147,7 @@ msgid "Finish the current operation before disconnecting."
 msgstr ""
 
 #: crates/ox-app/src/window/mounting.rs
-msgid "If you choose to continue, the files will be closed, which might cause data to be lost."
+msgid "If you choose to continue, the drive is disconnected while its files are in use, which might cause data to be lost."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9179,7 +9179,7 @@ msgid "How to turn on network discovery"
 msgstr ""
 
 #: crates/ox-app/src/window/network_info_bar.rs
-msgid "Network discovery is turned off. Network computers and devices are not visible. Click to change..."
+msgid "No computers or devices were found on the network. Click for help..."
 msgstr ""
 
 #: crates/ox-app/src/window/network_info_bar.rs
@@ -11475,10 +11475,6 @@ msgid_plural "Extracting {name} · {number}/{count} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/ox-core/src/archive/preview.rs
-msgid "Opened a read-only temporary copy. Changes are NOT saved back into the ZIP."
-msgstr ""
-
 #: crates/ox-core/src/archive/zip/error.rs
 msgid "A file name in this ZIP is marked as UTF-8 but is not valid UTF-8."
 msgstr ""
@@ -12708,10 +12704,6 @@ msgstr ""
 msgid "Use {location} without a server name."
 msgstr ""
 
-#: crates/ox-core/src/network/discovery.rs
-msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed."
-msgstr ""
-
 #: crates/ox-core/src/network/error.rs
 msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
 msgstr ""
@@ -12731,10 +12723,6 @@ msgstr ""
 
 #: crates/ox-core/src/network/error.rs
 msgid "Make sure the system keyring is running and try Sign out again."
-msgstr ""
-
-#: crates/ox-core/src/network/error.rs
-msgid "Multiple connections to a server or shared resource by the same user, using more than one user name, are not allowed. Disconnect all previous connections to the server or shared resource and try again."
 msgstr ""
 
 #: crates/ox-core/src/network/error.rs
@@ -12787,6 +12775,10 @@ msgstr ""
 
 #: crates/ox-core/src/network/error.rs
 msgid "This server is being signed out. Reopen it after sign-out finishes."
+msgstr ""
+
+#: crates/ox-core/src/network/error.rs
+msgid "This share is already connected. Disconnect it, and then try again."
 msgstr ""
 
 #: crates/ox-core/src/network/error.rs
@@ -13995,15 +13987,15 @@ msgid "Cannot create a file when that file already exists."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs
-msgid "Incorrect function."
-msgstr ""
-
-#: crates/ox-core/src/system_error.rs
 msgid "No application is associated with the specified file for this operation."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs
 msgid "Not enough memory resources are available to process this command."
+msgstr ""
+
+#: crates/ox-core/src/system_error.rs
+msgid "OpenXplorer was not ready to do this."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs
@@ -14027,6 +14019,10 @@ msgid "The directory name is invalid."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs
+msgid "The file is no longer open."
+msgstr ""
+
+#: crates/ox-core/src/system_error.rs
 msgid "The file or directory is corrupted and unreadable."
 msgstr ""
 
@@ -14044,10 +14040,6 @@ msgstr ""
 
 #: crates/ox-core/src/system_error.rs
 msgid "The filename, directory name, or volume label syntax is incorrect."
-msgstr ""
-
-#: crates/ox-core/src/system_error.rs
-msgid "The handle is invalid."
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs

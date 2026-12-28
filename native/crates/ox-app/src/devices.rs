@@ -111,7 +111,7 @@ impl Removal {
             [
                 ox_core::i18n::format_message("'{drive}' is currently in use.", &[("drive", label)]),
                 ox_core::i18n::gettext(
-                    "Save any open files on this disc, and then close the files or programs using the files \
+                    "Save any open files on this drive, and then close the files or programs using the files \
                      before trying again.",
                 ),
             ]

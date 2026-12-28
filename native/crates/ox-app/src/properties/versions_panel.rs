@@ -49,12 +49,10 @@ const NO_VERSIONS: &str = crate::i18n::message_id("There are no previous version
 const TRUNCATED_NOTE: &str = crate::i18n::message_id(
     "Showing at most 100 versions. Configure a narrower snapshot folder to see more.",
 );
-/// The tooltip of the list: what counts as a previous version.
+/// The tooltip of the list: which snapshot folders are looked in.
 const LAYOUTS_NOTE: &str = crate::i18n::message_id(
-    "Snapshots must already exist and be readable through your NAS. Built-in \
-                            layouts include .snapshot, #snapshot, .zfs/snapshot, and Snapper \
-                            .snapshots/<id>/snapshot. Restore a copy never overwrites the live item. A \
-                            cached search result is not a previous version.",
+    "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For \
+     others, click Snapshot source...",
 );
 /// The intro's glyph.
 const INTRO_GLYPH: i32 = 32;

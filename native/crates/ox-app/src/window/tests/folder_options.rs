@@ -327,7 +327,7 @@ fn the_search_tab_searches_names_and_contents() {
     let test = TestWindow::open(&fixture.uri());
     let search_in = || test.window.imp().search.borrow().search_in();
     assert_eq!(search_in(), SearchIn::Names);
-    let contents = "Always search file names and contents (this might take several minutes)";
+    let contents = "Always search file names and contents on this PC (this might take several minutes)";
     let options = open_folder_options(&test);
     option_check(&options, "Search", contents).set_active(true);
     options.press("Apply");
@@ -536,7 +536,7 @@ fn folder_options_follows_preferences_changed_while_it_is_open() {
     let options = open_folder_options(&test);
     let view = |label: &str| option_check(&options, "View", label);
     let start = descendants::<gtk::DropDown>(&options_tab(&options, "General")).remove(0);
-    assert!(view("Don't show hidden files, folders, or drives").is_active());
+    assert!(view("Don't show hidden files and folders").is_active());
     assert!(!view("Display the full path in the title bar").is_active());
     view("Show status bar").set_active(false);
 
@@ -551,7 +551,7 @@ fn folder_options_follows_preferences_changed_while_it_is_open() {
         },
     );
     wait_until("Folder Options to show the saved choices", || {
-        view("Show hidden files, folders, and drives").is_active()
+        view("Show hidden files and folders").is_active()
             && view("Display the full path in the title bar").is_active()
     });
     assert!(
