@@ -1,18 +1,134 @@
-STATUS: QUESTION - ready for the VM
+STATUS: DONE
 HEAD: test-combined-75 87414254 (deb 75), report only, no product code changed
-QUESTION: the VM can be started; the token goes into the session's chat, not into this file
+QUESTION: none. The VM is no longer needed by this session.
+NOTE: Windows 11 VM and OpenXplorer side by side: both 1920x1080 at 1x, dark, window maximized to 1920x1032, same file names and sizes, Details sorted by name, extensions shown on both. OpenXplorer in Pure Windows mode. "W" = Windows, "OX" = OpenXplorer. All numbers are pixels, read by script from full-size pictures.
 
-READY
-- test-combined-75 (87414254) built from source (release build) and running on a virtual 1920x1080 display at 1x, window maximized to 1920x1032 (48 px kept free at the bottom, as Windows' taskbar does), dark, Pure Windows mode on (switched on in Settings), throwaway user and home.
-- Made-up files for both sides: Compare (5 folders, 15 files of different types and sizes) and Long (300 files); the cmd lines that make the same set in the VM.
-- OpenXplorer's side is already pictured: the Details, icon, List, Tiles and Content views, hover and selection, right-click menus, command bar menus.
-- Scripts for pictures, crops, pixel measurements and the wheel test, the bridge helper dry-run against a local stand-in.
+HOW TO REPEAT (all steps are for /run; coordinates belong to this setup)
+- Files are still in the VM: C:\Users\aaa\OXT\Compare (5 folders, 15 files) and C:\Users\aaa\OXT\Long (300 files).
+- Setup: maximize Explorer; View > Show > Compact view OFF, File name extensions ON; Details pane closed. I put Compact view and the Details pane back ON, as I found them.
+- SETUP-C (open Compare): {"steps":[{"do":"key","key":"KEY_LEFTALT+KEY_D"},{"do":"wait","ms":700},{"do":"type","text":"C:\\Users\\aaa\\OXT\\Compare"},{"do":"wait","ms":300},{"do":"key","key":"KEY_ENTER"},{"do":"wait","ms":1800},{"do":"click","x":1300,"y":950},{"do":"wait","ms":300},{"do":"key","key":"KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_6"},{"do":"wait","ms":900},{"do":"shot","scale":1}]}
+- SETUP-L: the same with ...\\OXT\\Long
+- In /run the key step takes "key" with one combination, not "keys". One notch costs about 0.7 s. Long texts are cut off or jam Shift: keep them short.
 
-MEASURED SO FAR, OPENXPLORER ONLY (filmed at 60 pictures a second, one notch 3 times)
-- Details: one wheel notch moves the list 87 px (2.7 rows of 32 px) in one single picture, with no movement in between, all 3 times. 3 notches 261 px, 5 quick notches 435 px, each notch its own jump.
-- Large icons: one notch moves 89 px in one single picture, all 3 times.
-- No setting and no entry in native/parity/features.toml covers the plain wheel; it is what GTK does by itself.
-- Whether Windows differs is not known yet; that needs the VM.
+================ 1. MOUSE WHEEL ================
 
-LIMITS
-- This machine has no Segoe UI, so OpenXplorer's text is drawn in Noto Sans here. Letter shapes and text widths will not be counted as differences.
+1.1 EVERYDAY. In the icon views Windows moves whole rows per wheel notch, OpenXplorer moves about two thirds of a row.
+  View          W per notch          OX per notch
+  Details       84 (3 rows of 28)    87 (2.7 rows of 32)
+  Large icons   351 (3 rows of 117)  89 (0.7 row of 129)
+  Extra large   554 (2 rows of 277)  89
+  Tiles         168 (3 rows of 56)   89
+  Content       144 (3 rows of 48)   89
+  Medium        218 (first notch from the top, one measurement)  89
+  So in Large icons Windows gets through a folder about 4 times faster, and it always stops with rows in the same place. In Details the distance is nearly the same, but OX stops in the middle of a row, W does not.
+  W's first notch from the very top is shorter (73 in Details, 296 in Large icons); after that the full step.
+  Sure: yes for Details and Large icons (many repeats, pixel-exact); Extra large, Tiles, Content one measurement each.
+  On purpose? No. No setting and no entry in features.toml; OX uses what GTK does (a step from the height of the list, not from the rows).
+  Repeat: SETUP-L, then {"steps":[{"do":"scroll","x":1300,"y":600,"direction":"up","amount":4},{"do":"wait","ms":700},{"do":"scroll","x":1300,"y":600,"direction":"down","amount":2},{"do":"wait","ms":500},{"do":"shot","scale":1}]} ; for Large icons first KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_2 and x 1903.
+
+1.2 NOT DECIDED: is the movement in Windows animated?
+  OX: not animated. Filmed at 60 pictures a second: the whole step happens in one picture, 3 of 3 times in each of Details, Large, Extra large, Tiles and Content. Several quick notches are several separate jumps (5 quick notches in Details 435).
+  W: the bridge is too slow to tell. One notch takes about 0.7 s inside /run, and the picture after it comes an unknown part of a second later. It takes no pictures while /run runs (I tried in parallel: they queue).
+  What I saw: Details after 0, 50 and 100 ms, 3 times each, and Large icons 11 pictures after 0 to 1000 ms: always already at the final place. 19 more in Large icons with no wait, each compared with a second, settled picture: 19 at the final place, 0 in between. Two early pictures showed the old place, I cannot say why (a late picture or a lost notch).
+  So any animation in W is over before the bridge's first picture. That does not prove there is none.
+  Quick notches in W: could not test, the bridge cannot send them quickly.
+  To decide it: a screen recording of the VM window on the PC, or a phone's slow-motion video, of one notch in the folder Long.
+
+================ 2. MAIN WINDOW, DETAILS VIEW ================
+
+2.1 EVERYDAY. The row under the mouse is much brighter in Windows; in OpenXplorer it is hard to see.
+  Hover: W #4d4d4d, OX #2d2d2d (background #191919 in both). Selected: W #505050, OX #3d3d3d. Selected and hovered: the same as selected in both. The navigation pane's hover is the same: W #4d4d4d, OX #2d2d2d.
+  Sure: yes, 3 of 3 for each.
+  On purpose? Half. ui-spec C17 and C19 call these values "approximations", "observed, unverified". Selected stays at #3d3d3d on purpose so that the gray text keeps its contrast; with W's lighter text (2.2) that reason goes away.
+  Repeat: SETUP-C, {"steps":[{"do":"move","x":500,"y":452},{"do":"wait","ms":700},{"do":"shot","scale":1,"crop":[160,128,1000,800]}]}; for selected click 230,452 and move to 1300,950.
+
+2.2 EVERYDAY. Dates, types, sizes and column titles are clearly lighter in Windows.
+  Brightest text pixel: file names W #ffffff, OX #f1f1f1. Date, type, size and column titles W #dedede, OX #aaaaaa.
+  In Tiles W's second and third line are as bright as the name; in OX they are gray. In Content OX's words "Date modified:" and "Size:" are gray.
+  Sure: yes. On purpose? Known: ui-spec C10 and C11 name #ffffff and #cccccc as targets, dark.css still has the old values. Measured W is lighter than that target.
+  Repeat: SETUP-C.
+
+2.3 EVERYDAY. Windows shows more rows: its rows are 28 apart, OpenXplorer's 32.
+  Row pitch W 28, OX 32. Highlight box height W 24, OX 30. First row's middle at y 171 in W, 189 in OX.
+  Sure: yes for this VM, also after opening the folder again (Compact view off). In Compact view both have 21, that matches.
+  On purpose? The owner decided 32 on 2026-11-06 "as Windows 11's", but ui-spec marks the Windows number "observed, unverified". The VM says 28.
+  Repeat: SETUP-C.
+
+2.4 EVERYDAY. The Size column writes sizes differently.
+  W: 1.17 KB, 36.0 KB, 2.29 MB, 0 bytes. OX: 2 KB, 36 KB, 2,356 KB, 0 KB.
+  Sure: yes for this VM (all 15 files and the 300 empty ones). It may be new in this Windows version.
+  On purpose? Yes: VIEW-001 writes whole KB "as Windows Explorer's Size column does". That is not what this Windows shows. OX's tooltip and Tiles already write 1.17 KB, as W does.
+  Repeat: SETUP-C, SETUP-L.
+
+2.5 EVERYDAY. The top of the window has other heights and shades.
+  - Title bar with tabs: W 32 high, OX 42. All bars together, down to the column titles: W 128, OX 138.
+  - Command bar: W #191919, the same as the file list; OX #282828, the same as the address row.
+  - Active tab and address row: W #2c2c2c, OX #282828.
+  - Address and search box: W 32 high, lighter than the bar (#383838), no border. OX 34 high, darker than the bar (#202020), with a border and a brighter bottom line (#5a5a5a).
+  Sure: yes. On purpose? Partly: ui-spec 1.1 keeps 42 / 48 / 48 as the app's own look, there is no setting. The command bar's shade has no reason written down that I found.
+  Repeat: SETUP-C, read the column x=1000 from y=0 to 140.
+
+2.6 SOMETIMES. Command bar buttons are packed closer in OpenXplorer and have no blue.
+  Cut, Copy, Paste ... are 48 apart in W, 42 in OX. W's icons have blue parts, OX's are one color. W's New has a plus in a circle, OX a plain plus. Sure: yes.
+
+2.7 SOMETIMES. Columns are narrower in Windows and names sit closer to their icons.
+  Date modified W 144, OX 176; Type W 120, OX 135; Size W 80. Name ends at the same width of the text area in both (about 256). Icon to name: W 4, OX 11. W also has a line after Size, OX has none.
+  Title lines: W 25 high, #636363; OX 31 high, #5e5e5e. Sure: yes for this VM; the column widths could have been changed there earlier.
+
+2.8 TINY. The front tab is 240 wide with a bold title in Windows, 215 with a normal title in OpenXplorer. The bold title was left out on purpose (ui-spec 4.1).
+2.9 TINY. The outline of the focused, selected row: W #c3c3c3, OX #ffffff.
+2.10 TINY. Icon to name in the navigation pane is wider in OX (name starts at 58 in OX, at 55 in W, while W's icon stands 6 further right).
+
+================ 3. ICON VIEWS ================ (KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_1 to _8 in Compare)
+
+3.1 SOMETIMES. Long names are shown on 4 lines in Windows, on 2 in OpenXplorer (Large and Medium icons). Rows with one-line names: Large W 117 apart, OX 129. Columns 108 and 109, the same. Sure: yes.
+3.2 SOMETIMES. Tiles are packed tighter in Windows: rows 56 apart, OX 75. Folder names stand at the top of the tile in W, in the middle in OX. Sure: yes.
+3.3 SOMETIMES. List: rows W 33 apart, OX 25. W makes the column as wide as the longest name, OX cuts names at 36 characters (on purpose, VIEW-008). Sure: yes.
+3.4 TINY. Small icons: rows W 31 apart, OX 29.
+3.5 SOMETIMES. Content: names are in bigger letters than the rest in W, the same size in OX. Rows are 48 apart in both.
+
+================ 4. MENUS ================ (after SETUP-C: right, wait 3000, shot)
+
+4.1 EVERYDAY. Menu text is bigger in Windows.
+  Capital letters W 10 high, OX 9; that fits 14 px text in W and 12 px in OX (OX's 12 is in theme/fonts.rs). Rows are 32 apart and the file menu is about 326 wide in both. Sure: of the measured heights, yes; that W's size is exactly 14, likely.
+4.2 EVERYDAY. Shortcuts stand in a left-aligned column in W (Enter, Ctrl+Shift+C, Alt+Enter start at the same x), right-aligned in OX. OX writes Shift+F10 beside "Show more options", W writes nothing there. Sure: yes, in every menu.
+4.3 EVERYDAY. Menu icons have blue parts in W, one color in OX. "Open" shows the program's icon in W, a folder in OX, also for a text file. W's New menu uses the colored file icons, OX line drawings.
+4.4 File, right 230,340 (Agenda.txt). W: Open, Open with, Share with, Add to Favorites, Compress to..., Copy as path, Properties | Edit in Notepad | Show more options. OX: the same order without "Share with" (features.toml has it for Home and the Gallery). SOMETIMES.
+4.5 Picture, right 232,536 (Harbour.png). W also has "Set as desktop background" (CMD-028, still to do), "Rotate right" and "Rotate left"; OX has none of the three in the file list. SOMETIMES. (My picture file is not a real picture.) AI actions, Paint and Photo Viewer: Windows only, not counted.
+4.6 Several files (click 230,340, twice KEY_LEFTSHIFT+KEY_DOWN, right 230,368). W has no "Open", but "Share with" and "Add to Favorites"; OX has "Open", but not the other two. SOMETIMES. The three files had different types; whether W shows Open for files of one type: not checked.
+4.7 Folder, right 240,228. The same, apart from Pin to Start (Windows only).
+4.8 Empty space, right 1200,500: the same entries and order. Submenus differ, SOMETIMES:
+  - View: W has 8 views with their shortcuts (Ctrl+Shift+...). OX has no shortcuts there, and adds Details pane, Preview pane and Show.
+  - Sort by: W Name, Date modified, Type, Size | Ascending, Descending. OX has "More" instead of Size, and adds "Group by".
+  - Group by: W Name, Date modified, Type, Size | Ascending, Descending (gray) | More... OX: Name, Date modified, Type, Size, Date created, Same as sort, (None).
+  Steps: right 1200,500, wait 900, move 1270,521, move 1290,523, wait 1300 (Sort by y 553, Group by y 585, New y 626).
+4.9 Navigation pane. SOMETIMES.
+  - Home and Gallery (right 80,150 and 80,182): OX shows a strip with gray Rename and Delete, W has no strip. W's Gallery menu has "Pin to Quick access", OX's not.
+  - Downloads (85,278): W writes Ctrl+Shift+C beside Copy as path, OX nothing.
+  - This PC (80,502): W has Pin to Quick access and Properties; Rename, Delete and Disconnect network drive... are not gray. OX has none of the first two, the others are gray, and it has its own "Hide section". On purpose (SIDE-033); no switch in Pure Windows mode takes "Hide section" away.
+  - Drive (100,534): W has Expand, Format..., New. OX has not, but has "Open" and "Hide section", which W has not.
+  - Empty part (80,800): W also has "Show libraries". OX has icons before the entries, W has none.
+4.10 Column title, right 300,141. SOMETIMES. W uses its old, square menu: rows 22 apart, light border, 216 wide. OX uses a rounded one: rows 32 apart, 264 wide. W also offers Authors, Tags and Title (left out on purpose, VIEW-033). To the right of the last column (1200,141) W leaves out "Size Column to Fit", OX shows it gray.
+4.11 Tab, right 100,17: same entries, order and gray ones. W 220 wide, OX 262. TINY.
+4.12 "..." (598,105): the same, plus "OpenXplorer settings" (on purpose).
+4.13 "Show more options" on a file: OX has not Edit, Print and Give access to, and "Open with" is a submenu, in W it is "Open with...". SOMETIMES. Which programs' entries appear depends on the PC.
+
+================ 5. RENAME, NEW FOLDER, QUESTIONS ================
+
+5.1 SOMETIMES. A new folder appears at the end of the list in W while it is being named, and moves to its place later. In OX it stands in its sorted place at once. Seen once in each. I found nothing in the code notes that says it is on purpose.
+  Repeat: click 1300,950, KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_N, wait 1800, shot.
+5.2 TINY. The rename box is as wide as the name in W (about 90), as wide as the column in OX (about 200). The name without its extension is selected in both.
+5.3 TINY. Shift+Delete on a folder: same title, question, order and default button (Yes). OX has a warning triangle where W has a folder with a red cross.
+5.4 Same: the Replace or Skip Files wording and its three choices. W has the first choice highlighted, OX not; that can come from my test window manager, so not counted.
+5.5 Properties: compared only the opening of the General tab (W on a file, OX on a folder), so no findings.
+
+================ THE SAME IN BOTH ================
+File list background (#191919), menu background (#2c2c2c), 16 px icons in Details, navigation pane rows (32 apart), sort arrow over the column, width of the Name column, Large icon columns, Content rows, Compact rows (21), menu row height, order of the entries in the file, folder, tab and empty space menus, Compress to submenu, tooltip text (Type, Size, Date modified), status bar wording ("20 items | 1 item selected 1.17 KB").
+
+================ COULD NOT TELL, OR NOT COUNTED ================
+- Expand arrows in the navigation pane: visible in W in the 9 pictures I checked at normal density with the pointer elsewhere, absent in all 3 in Compact view. OX hides them until hovered (setting "Hide expand arrows in the sidebar", on in Pure Windows mode). What makes W show them: not found out.
+- The marked entry in the navigation pane: W stayed on Home after I typed a path, OX marks Local Disk. Not the same way of getting there, so not counted.
+- W's tab shows the whole path: probably an Explorer option in this VM.
+- Letter shapes and text widths: no Segoe UI here. The 24-hour clock in my OX pictures comes from my test machine.
+- Navigation pane width (159 and 215): can be dragged, not counted. Light theme: not compared.
+- My first try to make the test files typed the commands into Explorer's address bar, and Edge opened with failed searches (no internet). I closed my tabs. Explorer's typed address history may still hold a few of those lines.
