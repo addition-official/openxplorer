@@ -41,25 +41,61 @@ fn the_details_pane_gives_way_below_961_pixels_and_comes_back() {
     assert!(pane.is_visible(), "the pane comes back");
 }
 
+/// As in Windows 11 (build 26200), a narrow window keeps the search box,
+/// every column at its width, with the list scrolling sideways, and the
+/// Details button; the commands that do not fit leave the bar from the
+/// right, View first, then Sort, then Delete, and head "…".
+///
 /// parity: LOOK-022
 #[gtk::test]
-fn a_compact_window_drops_the_search_box_some_commands_and_two_columns() {
+fn a_narrow_window_keeps_the_search_box_and_columns_and_moves_commands_into_more() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
+    let details = test.window.folder_pane().details().clone();
+    let columns = [SortColumn::Modified, SortColumn::Type, SortColumn::Size];
+    let width_of = |column| details.column(column).map(|column| column.fixed_width());
+    let wide = columns.map(width_of);
     resize(&test, 672);
-    assert!(!test.window.search_box().is_visible());
-    for action in ["win.cut", "win.rename", "win.share"] {
-        assert!(!button_for(&test, action).is_visible(), "{action} is hidden");
-    }
-    assert!(button_for(&test, "win.copy").is_visible(), "Copy stays");
-    let details = test.window.folder_pane().details();
-    for column in [SortColumn::Modified, SortColumn::Type] {
+    let search = test.window.search_box();
+    assert!(search.is_visible());
+    assert!(
+        bounds(&test, search).right() <= 672,
+        "the search box is in the window"
+    );
+    for column in columns {
         let shown = details.column(column).is_some_and(|column| column.is_visible());
-        assert!(!shown, "{column:?} is hidden");
+        assert!(shown, "{column:?} stays");
+    }
+    assert_eq!(columns.map(width_of), wide, "the columns keep their widths");
+    let room = column_room(&test, test.window.folder_pane());
+    assert!(room.columns > room.shown, "the list scrolls sideways");
+    let toggle = button_for(&test, "win.details-pane");
+    assert!(toggle.is_visible());
+    assert!(bounds(&test, &toggle).right() <= 672, "Details is in the window");
+    let left_out: Vec<String> = test
+        .window
+        .command_bar()
+        .commands_left_out()
+        .iter()
+        .rev()
+        .map(|command| {
+            ["view-command", "sort-command"]
+                .into_iter()
+                .find(|class| command.has_css_class(class))
+                .unwrap_or("command")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        left_out.first().map(String::as_str),
+        Some("view-command"),
+        "{left_out:?}"
+    );
+    if let Some(second) = left_out.get(1) {
+        assert_eq!(second, "sort-command", "{left_out:?}");
     }
     resize(&test, 1320);
-    assert!(test.window.search_box().is_visible());
-    assert!(button_for(&test, "win.cut").is_visible());
+    assert!(test.window.command_bar().commands_left_out().is_empty());
 }
 
 /// How a folder pane's Details view lays its columns out: the width its

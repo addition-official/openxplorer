@@ -221,12 +221,11 @@ fn a_file_the_email_address_would_misread_is_refused_by_name() {
     assert!(portal.calls().is_empty(), "the portal is not asked");
 }
 
-/// A compact window hides Share with Cut and Rename, and a wider one
-/// shows it again.
+/// A narrow window keeps Share, as it keeps every command that fits.
 ///
 /// parity: CMD-037, LOOK-022
 #[gtk::test]
-fn a_compact_window_hides_share() {
+fn a_narrow_window_keeps_share() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let portal = EmailPortal::answering(0);
@@ -236,9 +235,5 @@ fn a_compact_window_hides_share() {
     test.window.set_default_size(672, 720);
     wait_until("the compact width", || test.window.width() <= 680);
     wait_for_frames(&test.window, 3);
-    assert!(!button.is_visible(), "hidden in a compact window");
-    test.window.set_default_size(1320, 720);
-    wait_until("the wide width", || test.window.width() >= 1300);
-    wait_for_frames(&test.window, 3);
-    assert!(button.is_visible(), "back in a wide window");
+    assert!(button.is_visible(), "offered in a narrow window too");
 }

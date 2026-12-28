@@ -11,8 +11,7 @@
   padding: 0 15px;
 }
 .commandbar { border-spacing: 4px; }
-/* The commands from New to "…" are 4px apart too, 1px in a window 1190px
-   or narrower: src/window/command_bar/overflow.rs places them. */
+/* The commands from New to "…" are 4px apart too: src/window/command_bar/overflow.rs places them. */
 /* 34px high; icon-only commands are 44px wide, so with their 4px gaps they
    stand 48px apart, as measured on Windows 11 build 26200. */
 .commandbar button.command, .commandbar menubutton.command > button {
