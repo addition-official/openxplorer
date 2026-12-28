@@ -1,2 +1,203 @@
-STATUS: RUNNING
-Four branches from upstream main 0e6f9ca9: hover-and-text-colors, row-height-28, size-column-like-windows, menu-text-14. No pull request.
+STATUS: QUESTION
+HEAD: hover-and-text-colors 12227b33 | row-height-28 8e2bde32 | size-column-like-windows 7b6a2317 | menu-text-14 dd941bf6
+All four are finished and pushed, each from upstream main 0e6f9ca9 (upstream has moved on by one commit, #696, which touches none of these parts). No pull request opened.
+
+QUESTION: Five more branches were asked for by message from another session: window-bars-like-windows, columns-and-rename-box, icon-views-like-windows, narrow-window, menu-frames. None is started. My own instructions let me push only the first four branches, so I need the user's go-ahead in this session to make and push these five.
+
+HOW IT WAS MEASURED
+Real app (debug build) in a private X display, 1920x1032 window, dark, throwaway home, invented files; real mouse and keyboard events; colors and distances read by script from full-size pictures. 1.25x and 1.5x: the same app on Wayland under a headless sway. "Before" is a build of 0e6f9ca9. "Windows" is status/compare-windows-vm.txt, Windows 11 26200.9974.
+
+================ 1. hover-and-text-colors ================
+What the user notices: in the dark theme the row under the mouse and the selected row stand out clearly, and dates, types and sizes are easier to read.
+
+                                       Before     After      Windows
+  Row under the mouse                  #2d2d2d    #4d4d4d    #4d4d4d
+  Navigation pane under the mouse      #2d2d2d    #4d4d4d    #4d4d4d
+  Selected row                         #3d3d3d    #505050    #505050
+  Selected and under the mouse         #3d3d3d    #505050    same as selected
+  Selected, a menu is open             #3d3d3d    #333333    #333333
+  Selected, keyboard in search box     #3d3d3d    #333333    not measured
+  File name                            #f1f1f1    #ffffff    #ffffff
+  Date, type, size, column titles      #aaaaaa    #dedede    #dedede
+  Tiles, 2nd and 3rd line              #aaaaaa    #ffffff    as bright as the name
+  Content, "Date modified:", "Size:"   #aaaaaa    #ffffff    as bright as the value
+  (File name colors are the values set; the brightest pixel in the pictures is 1 to 3 steps darker, from the smoothing of thin letters.)
+
+My reading where Windows was not measured:
+  - "Not active" means the keyboard is elsewhere: a menu, a dialog, another window, the address or search box, the other pane. The navigation pane's marked place follows the same rule, so it is #333333 while the file list has the keyboard.
+  - A selected row in such a list goes to #505050 when the mouse is over it.
+  - Home's own tiles and its Recent list keep their colors; Windows measured other values there earlier (ref-39, ref-40).
+  - This PC's rows take the new colors, as they are drawn like a folder's.
+Contrast on the lightest fill (#505050): names 8.1 to 1, dates 6.0. The Git column's green, red, blue and gray and the pin would have dropped below 4.5, so they have lighter shades in dark; with every accent color they stay at 4.5 or more (a test checks it).
+Light theme: measured before and after the change, no color differs.
+Checked in pictures: hovered, selected, both, focused, cut, several selected, high contrast, Tiles, Content, Large icons. Drop target by test. Color tags keep their colors (not looked at on the new fills).
+Tests: theme, look, tiles_and_content, git_status, sidebar, nav_pane, column_header_style, item_check_boxes, landing_pages, view_styles, gallery, pointer_feedback, focus, drag_and_drop: 358 of 359 passed; the last one (reset_returns_every_windows_sidebar_to_its_default_width) needs the 1.x Python sources from tag v2.0.0, which the fork does not have. theme and look again after the last edit: 70 of 70.
+
+================ 2. row-height-28 ================
+What the user notices: about one seventh more files fit on the screen in Details view.
+
+                                       Before     After      Windows
+  Row to row                           32         28         28 (106 of 106 steps)
+  Height of the highlight              30         24         24
+  Compact view, row to row             21         21         21
+  Text size 125 %                      38         35         -
+  Text size 150 %                      44         42         -
+  Text size 200 %                      56         56         -
+  Screen scale 1.25 / 1.5 / 2          40/48/64   35/42/56   -
+The 4 pixels between two highlights belong to the rows: at 14 of 14 mouse positions across a gap a row lights up, so no click falls between rows. (Drawn as a plain gap, one seventh of the list would have been dead.)
+Renaming: the box is 24 high, as the highlight; no row moves (test).
+Group headings keep their 30 px box, as Windows' was not measured there; they stand 38 below the row before (40) and 30 above the row after (32).
+Text is not cut off at any size above, also with umlauts, Thai, Arabic and Japanese names. A script with taller letters makes its row taller, as before.
+This PC's Details view follows (it uses the same height). Its highlight fills the row, as before.
+Tests: compact_spacing (with a new test that counts the highlight's pixels), look, theme, text_size, group_heading, renaming, drag_and_drop, selection, this_pc, screen_reader, accessibility: 304 of 305 passed; the last one (animations_stay_off_when_the_desktop_turns_them_off) reads the source folder, which my test user may not read here.
+Not tested: item check boxes in a picture (only by the selection tests), a real drag with the mouse, picture thumbnails other than one PNG.
+
+================ 3. size-column-like-windows ================
+What the user notices: sizes read 1.17 KB, 36.0 KB, 2.29 MB and 0 bytes instead of 2 KB, 36 KB, 2,356 KB and 0 KB.
+
+  File size (bytes)   Before      After         Windows
+  0                   0 KB        0 bytes       0 bytes
+  1,200               2 KB        1.17 KB       1.17 KB
+  36,864              36 KB       36.0 KB       36.0 KB
+  2,411,724           2,356 KB    2.29 MB       2.29 MB
+  1,023               1 KB        1,023 bytes   -
+  1,024               1 KB        1.00 KB       -
+  1,022,976           999 KB      999 KB        -
+  1,024,000           1,000 KB    0.97 MB       -
+  1,048,576           1,024 KB    1.00 MB       -
+  in a ZIP: 1,200     2 KB        2 KB          whole KB
+Rounding: cut off, not rounded. The report's file is 2,356 KB when rounded up, so it has at least 2.2998 MB; rounded to three digits Windows would write 2.30, it writes 2.29. The tooltip code (short_size) already did exactly this, also "0.97 MB" from 1000 KB on, so the column now uses it. That border was not measured in the Size column itself.
+Sorting goes by the true size, checked in a picture. Column width unchanged; the widest text still fits, right-aligned.
+Where sizes are written, afterwards:
+  - Size column in folders, search results, Recycle Bin, Open and Save dialogs: new form.
+  - Size column for a measured folder ("Calculate folder size"): new form too (1.25 KB, was 1.3 KB), so one column has one form.
+  - What a screen reader says for a row: follows the column.
+  - Size column inside a ZIP and other archives, and the quick preview's list of a ZIP: whole KB, unchanged. (Only ZIP was measured on Windows.)
+  - Tooltip, Tiles, Content, status bar, details pane, This PC, Properties > General: 1.17 KB already, unchanged.
+  - Properties > Details, quick preview's first line, questions about a file that failed or is deleted: 1.2 KB, unchanged (section 5.5 of the comparison names the first one).
+Tests: format in ox-core, with the borders above: 51 of 51. In ox-app folder_view, folder_sizes, item_dialogs, screen_reader, column_fitting, panes_layout, quick_preview, archives, zip_folder, accessibility, choose_details: 360 tests; two expected the old text and are corrected, two ZIP tests failed only because I ran them as root; repeated as an ordinary user and after the correction, all pass (99 of 99 and 32 of 32).
+
+================ 4. menu-text-14 ================
+What the user notices: menu text is a little bigger and easier to read; the menus stay as large as they were.
+
+                                       Before     After      Windows
+  Menu text                            12         14         14
+  "Copy as path", width                70         82         69 at 12 px, 80 at 14 px
+  Row to row                           32         32         32
+  File menu, width                     326        326        about 326
+  "Show more options" menu text        12         12         12
+  Shortcuts (Ctrl+Shift+C)             10         12         not measured
+Shortcuts: 12 is Microsoft's published size for them (already the target in ui-spec.md); 10 looked lost beside 14.
+Also at 14, as they are the same menus: the tab menu, the address bar's chevron menus, the menu of a text field. Unchanged at 12: classic menus, the title bar's window menu, the Windows 10 look, the address bar's suggestions, the labels under Cut and Copy.
+The widest a menu may get goes from 560 to 654, so a long name shows as much text as before.
+Checked in pictures: file, folder, empty space, View, "...", tab, submenu, a 100-letter folder name, a menu at the right edge, a 720x520 window, text size 200 %.
+Tests: theme, all menu tests, look, command_bar, tabs, address_bar, root_places: 496 tests. All pass except the_menu_watch_and_interval_rows_save_the_python_keys, which needs the 1.x Python sources (see 1). In one long run, whatever test follows keys_of_the_window_menu_and_text_fields_and_resets_that_clash_are_refused stops with a GTK warning about a closed window; that also happens without this change, and the tests concerned pass on their own.
+
+================ ALL FOUR ================
+- New or changed text: none that is translated. The Size column uses words that were already there. openxplorer.pot does not change, no .po file touched.
+- fmt, parity, i18n extract and sync-docs clean. clippy: exit 0 with the project's options on all four; this machine's newer compiler reports warnings on upstream main, and the branches add none (so "-D warnings" would fail here for main as well).
+- Settings: none new and none proposed. Nobody loses something they had; whole KB are the only thing that disappears, and Windows no longer shows them.
+- Nothing here exists only to imitate Windows.
+- Website: no TSX or CSS text affected. Its pictures of the app show the old look until the owner captures them again; I did not, as four branches would change the same pictures.
+- All four merged together (locally, not pushed): theme, look, compact_spacing, tiles_and_content, column_text 99 of 99.
+- Merging: every pair merges cleanly, except row-height-28 with size-column-like-windows. Both change one line in native/parity/features.toml (VIEW-001, "behaviour"). To solve it, take the Size sentences from one and the sentence "Rows are 28 px apart..." from the other. No code conflicts.
+- Not tested: real hardware, a real Windows beside it (I used the numbers), GTK versions other than 4.14.
+- One slip: I asked the upstream repository once which commit its main branch is on (reading only); after that I used only the fork.
+
+================ REPORT ONLY: BLUE PARTS IN THE ICONS ================
+The app has two mechanisms already:
+  a) When the user has Windows' symbol font, a clipped second copy of the glyph is drawn in the accent color (icons/user_glyphs.rs accent_of). Works only with that font.
+  b) The app's own SVG icons can mark parts with class="success"; GTK then draws them in Windows' blue. Six bundled icons do so today (Select all, Invert selection, Options, and the three network ones).
+For b) nothing new has to be invented. Needed: a two-part version of 11 icons: New (plus), Cut (rings), Copy (front sheet), Rename (text), Share (arrow), Sort (one arrow), Open with (arrow), Add to Favorites (star), Compress to (zipper), Copy as path (path), Show more options (arrow); Paste as a 12th, whose blue part is not measured. The app's icons are Microsoft's open-source Fluent icons (MIT), whose separate shapes can be marked without copying anything from Windows. The color rule in menus.css covers menu rows only; the command bar and the button strip need the same one line each. Gray and high contrast states need a look.
+Size: one small branch; mostly the SVG files, their list in SOURCES.md and one test. Risk: icons whose shape is a single line (Cut, Rename) have to be split by hand.
+
+================ DRAFT PULL REQUEST TEXTS ================
+(Fill in the line "Model:" when opening them; the template asks for it.)
+
+---- fix(theme): Draw dark hover, selection and list text as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+In the dark theme the row under the pointer is hard to see (#2d2d2d on #191919), and dates, types and sizes are darker than in Windows 11. ui-spec C17 and C19 call these values approximations, "observed, unverified". They have now been read by script from full-size pictures of Windows 11 (26200.9974, 100 %): hover #4d4d4d, selection #505050, selection while a menu or another window is in front #333333, names #ffffff, other columns and column titles #dedede.
+
+The dark theme now uses these values in the file list, the icon views and the navigation pane. Tiles' second and third line and Content's captions are as bright as the name. The selection stayed at #3d3d3d so that the gray text kept 4.5:1; with the lighter text it has 6.0:1. The Git column's colors and the pin get lighter dark shades for the same reason.
+
+The light theme was not measured and keeps every color.
+
+## Validation
+
+- Real app in Xvfb with a throwaway home, before and after: each color above read from the picture.
+- Tests of theme, look, tiles and content, Git status, sidebar, gallery, focus and drag and drop; a new test checks 4.5:1 for every item text on every fill with every accent.
+- fmt, Clippy, parity and i18n checks. Not run: the full test suite, a Wayland session.
+
+## Compatibility and release impact
+
+None for saved data. ui-spec and features.toml updated. The website's pictures show the old colors until they are captured again. Test files have invented names.
+
+---- fix(details): Set rows 28 pixels apart, as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Details rows are 32 px apart. That was decided on 2026-11-06 as Windows 11's value, which ui-spec marks "observed, unverified". We have now been able to measure it on Windows 11 (26200.9974, 100 %, Compact view off): 28 px, in 106 of 106 row steps in four folders, one of them C:\Windows\Cursors, and again after restarting Explorer. The wheel agrees: one notch moves 84 px, three rows of 28. The highlight is 24 px high. Compact view measures 21 in both, as the app already has it.
+
+If 32 was meant as the app's own choice rather than Windows' value, please say so, and we will offer it as a setting instead.
+
+Rows are now 28 px apart with a 24 px highlight and grow with the text size. The clear pixels between two highlights belong to the rows, so hover, clicks and drops leave no gap.
+
+## Validation
+
+- Real app before and after: 28 at 100 %, 35 at 125 %, 42 at 150 %, 56 at 200 % text; 35, 42 and 56 px at 1.25x, 1.5x (sway) and 2x; highlight 24; Compact view still 21.
+- Tests of spacing, group headings, renaming, selection, drag and drop, This PC and look. A new test counts the highlight's pixels and checks that no pixel between two rows is empty space.
+- fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+None for saved data. ui-spec and features.toml updated. The website's pictures show the old spacing until they are captured again. Test files have invented names.
+
+---- fix(details): Write the Size column as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The Size column writes whole kilobytes (2 KB, 2,356 KB), as Windows' column used to. Current Windows 11 (26200.9974) writes three significant digits: 1.17 KB, 36.0 KB, 2.29 MB, 0 bytes. The app's tooltip, Tiles, status bar and Properties already do.
+
+The column now uses the same text, cut off rather than rounded: a file of 2.2998 MB reads 2.29 MB in Windows. A measured folder's size follows. Inside an archive the column keeps whole kilobytes, as this Windows does in a ZIP. Sorting still uses the exact size.
+
+## Validation
+
+- Real app before and after, sorted by name and by size, and inside a ZIP.
+- Unit tests for the values above and the borders from 0 bytes to 1 TB; tests of the details view, column fitting, archives, folder sizes and screen reader text.
+- fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+None for saved data. No new translatable text. ui-spec and features.toml updated. Test files have invented names.
+
+---- fix(menus): Draw menu text at Windows 11's 14 pixels
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Menu text is 12 px; Windows 11's (26200.9974) is 14. Measured by comparing the same words in its new menu and in "Show more options", which uses Windows' 12 px menu font: 100 to 86, 80 to 69 and 61 to 52 px wide, and capitals 10 px high.
+
+Right-click menus and the command bar's menus now draw 14 px text, and shortcuts 12 px (10 before), the target ui-spec already names. Rows stay 32 px apart and the file menu 326 px wide. "Show more options", the title bar's window menu and the Windows 10 look stay at 12.
+
+## Validation
+
+- Real app before and after: file, folder, empty space, View, "...", tab menu, submenus, long names, the screen's edge, a 720 x 520 window, 200 % text.
+- Tests of the menus, look, command bar, tabs and address bar.
+- fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+None for saved data. ui-spec and features.toml updated. The website's pictures show the old size until they are captured again. Test files have invented names.
