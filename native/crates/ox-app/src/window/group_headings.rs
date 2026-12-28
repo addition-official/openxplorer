@@ -436,7 +436,7 @@ impl BrowserWindow {
     /// Windows 11's folder menu has them. Grouped List has neither: its
     /// groups stand side by side as columns, which do not collapse.
     pub(super) fn background_view_menu(&self) -> Vec<MenuEntry> {
-        let mut entries = super::command_bar::view_menu(self.menu_extras());
+        let mut entries = super::command_bar::folder_view_menu(self.menu_extras(), self.own_menu_commands());
         if self
             .folder_pane()
             .grouped()

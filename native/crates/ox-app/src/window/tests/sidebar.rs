@@ -639,8 +639,9 @@ fn hidden_sections_and_places_are_listed_dimmed_and_shown_again() {
     assert!(menu_labels("This PC").contains(&"Hide section \u{201c}This PC\u{201d}".to_owned()));
     assert!(menu_labels("Recycle Bin").contains(&"Hide".to_owned()));
     // Settings > Appearance > "Show more items in the navigation pane
-    // menus" off, as in Windows: only This PC and Network keep Hide
-    // section, and empty space has Windows' four items.
+    // menus" off, as in Windows: no row has Hide or Hide section, and
+    // empty space has Windows' four items, whose Show This PC and Show
+    // Network hide the two sections.
     let more_items = |on: bool| {
         let update = ox_core::settings::PreferencesUpdate {
             more_navigation_pane_menu_items: Some(on),
@@ -656,7 +657,13 @@ fn hidden_sections_and_places_are_listed_dimmed_and_shown_again() {
             .count(),
         0
     );
-    assert!(menu_labels("This PC").contains(&"Hide section \u{201c}This PC\u{201d}".to_owned()));
+    for row in ["This PC", "Local Disk", "Network"] {
+        let labels = menu_labels(row);
+        assert!(
+            !labels.iter().any(|label| label.starts_with("Hide")),
+            "{row}: {labels:?}"
+        );
+    }
     let empty_space = sidebar.menu_entries_at(100_000.0).expect("a menu on empty space");
     assert_eq!(
         empty_space.len(),
@@ -708,6 +715,34 @@ fn hidden_sections_and_places_are_listed_dimmed_and_shown_again() {
     let preferences = test.context.settings_data().preferences;
     assert!(preferences.hidden_sidebar_sections.is_empty());
     assert!(preferences.hidden_sidebar_places.is_empty());
+}
+
+/// A drive's row lists Expand where This PC's tile has Open, as Windows
+/// 11's navigation pane does; Local Disk has no New, as only an
+/// administrator adds to its root.
+///
+/// parity: SIDE-033
+#[gtk::test]
+fn a_drives_row_offers_expand_in_place_of_open() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let menu = test.window.sidebar().right_click_row("Local Disk");
+    let labels = menu.items_labels();
+    assert_eq!(
+        labels[..3],
+        ["Expand", "Open in new tab", "Open in new window"],
+        "{labels:?}"
+    );
+    assert!(!labels.contains(&"New".to_owned()), "{labels:?}");
+    menu.popup();
+    menu.click_row("Expand");
+    let sidebar = test.window.sidebar();
+    wait_until("the drive to expand", || {
+        let menu = sidebar.right_click_row("Local Disk");
+        let expanded = menu.items_labels()[0] == "Collapse";
+        menu.popdown();
+        expanded
+    });
 }
 
 /// This PC's menu, as Windows 11's navigation pane lists it: Collapse
@@ -847,11 +882,11 @@ fn sidebar_menus_take_the_file_menus_style_strip_and_show_more_options() {
     file_menu.popdown();
     assert_eq!(file_style, MenuStyle::Compact);
 
-    let greyed = vec![("Rename".to_owned(), false), ("Delete".to_owned(), false)];
+    // Nothing of a strip could run on these, so they have none.
     for label in ["This PC", "Network", "Recycle Bin"] {
         let (style, strip, last) = strip_of(label);
         assert_eq!(style, file_style, "{label}");
-        assert_eq!(strip, greyed, "{label}");
+        assert!(strip.is_empty(), "{label}: {strip:?}");
         assert_eq!(last.as_deref(), Some("Show more options"), "{label}");
     }
     // A drive's strip is Windows 11's, Copy and Rename; Copy copies the
@@ -878,9 +913,7 @@ fn sidebar_menus_take_the_file_menus_style_strip_and_show_more_options() {
     let rows = menu.row_labels();
     assert!(menu.strip_labels().is_empty());
     assert!(!rows.contains(&"Show more options".to_owned()), "{rows:?}");
-    for command in ["Rename", "Delete"] {
-        assert!(!menu.row(command).is_sensitive(), "{command}");
-    }
+    assert!(!rows.contains(&"Rename".to_owned()), "{rows:?}");
     menu.popdown();
 
     let classic = PreferencesUpdate {

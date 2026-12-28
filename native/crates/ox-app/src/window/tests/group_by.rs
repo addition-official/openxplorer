@@ -506,9 +506,13 @@ fn back_to_a_grouped_folder_keeps_its_scroll_position() {
 fn the_sort_menu_has_more_and_group_by_submenus() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    test.window.right_click(None);
-    let menu = test.window.context_menu();
-    let sort = menu.open_submenu_of("Sort by");
+    let button = sort_button(&test);
+    let sort = button
+        .popover()
+        .and_downcast::<crate::window::menu_popover::MenuPopover>()
+        .expect("an app menu");
+    button.popup();
+    wait_until("the Sort menu", || sort.is_visible());
     assert!(sort.row_labels().contains(&"Group by".to_owned()));
     capture_popover(&test.window, sort.upcast_ref(), "native-sort-menu.png");
     let sort_rows = sort.row_labels();
@@ -526,9 +530,9 @@ fn the_sort_menu_has_more_and_group_by_submenus() {
             "(None)"
         ]
     );
-    assert_eq!(sort.row_labels(), sort_rows, "the Sort submenu stays as it was");
-    assert!(menu.is_visible() && sort.is_visible(), "the menus stay open");
-    assert_eq!(open_menus(&test).len(), 3, "the menu and two submenus");
+    assert_eq!(sort.row_labels(), sort_rows, "the Sort menu stays as it was");
+    assert!(sort.is_visible(), "the menu stays open");
+    assert_eq!(open_menus(&test).len(), 2, "the menu and its submenu");
     capture_popover(&test.window, group_by.upcast_ref(), "native-group-by-menu.png");
 
     // Left closes only Group by, the keyboard back on its row; Right opens
@@ -566,7 +570,7 @@ fn the_sort_menu_has_more_and_group_by_submenus() {
     assert!(!more.is_visible(), "one submenu open beside a menu");
     group_by.row("Date modified").emit_activate();
     assert_eq!(test.action_state("group-by").as_deref(), Some("modified"));
-    wait_until("the menus to close", || !menu.is_visible());
+    wait_until("the menus to close", || !sort.is_visible());
     assert_eq!(open_menus(&test), Vec::<String>::new());
 }
 

@@ -48,6 +48,7 @@ pub(in crate::window) fn new_menu_in(uri: &str, entries: Vec<MenuEntry>) -> Vec<
                 MenuEntry::Item(MenuItem {
                     target: Some(target.to_variant()),
                     submenu: new_menu_in(uri, item.submenu),
+                    art: item.art,
                     ..MenuItem::with_text_target(&item.label, item.glyph, WindowAction::NewIn, &target)
                         .with_application_icon(item.application_icon.as_deref())
                 })

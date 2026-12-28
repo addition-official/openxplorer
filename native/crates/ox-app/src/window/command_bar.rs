@@ -42,8 +42,9 @@ use super::window_action::WindowAction;
 use menus::{appearance_items, more_menu};
 pub(super) use menus::{disconnect_network_drive, FolderPin, MoreMenuState, MorePlace, NetworkDrive};
 pub(super) use menus::{
-    gallery_view_menu, group_by_menu, new_menu, search_options_menu, sort_menu, this_pc_group_by_menu,
-    this_pc_sort_menu, view_glyph, view_glyph_size, view_menu, MenuExtras,
+    folder_group_by_menu, folder_sort_menu, folder_view_menu, gallery_view_menu, new_menu,
+    search_options_menu, sort_menu, this_pc_group_by_menu, this_pc_sort_menu, view_glyph, view_glyph_size,
+    view_menu, MenuExtras,
 };
 use overflow::OverflowLayout;
 
