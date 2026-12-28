@@ -1,8 +1,9 @@
-STATUS: RUNNING
-HEAD: hover-and-text-colors 12227b33 | row-height-28 8e2bde32 | size-column-like-windows 7b6a2317 | menu-text-14 dd941bf6
+STATUS: DONE
+HEAD: hover-and-text-colors 12227b33 | row-height-28 128955fa | size-column-like-windows 7b6a2317 | menu-text-14 dd941bf6
 All four are finished and pushed, each from upstream main 0e6f9ca9 (upstream has moved on by one commit, #696, which touches none of these parts). No pull request opened.
 
-RUNNING: the user agreed to six more branches: window-bars-like-windows, columns-and-rename-box, icon-views-like-windows, narrow-window, menu-frames, blue-icon-parts. The four branches below are finished.
+The user then agreed to six more branches. They are finished and pushed too: see SECOND PART.
+Added later to row-height-28: a second commit with one more test value (rows of 28 instead of 30 px in panes_layout.rs). I had not run that test the first time, so it would have failed in the project's checks.
 
 HOW IT WAS MEASURED
 Real app (debug build) in a private X display, 1920x1032 window, dark, throwaway home, invented files; real mouse and keyboard events; colors and distances read by script from full-size pictures. 1.25x and 1.5x: the same app on Wayland under a headless sway. "Before" is a build of 0e6f9ca9. "Windows" is status/compare-windows-vm.txt, Windows 11 26200.9974.
@@ -104,13 +105,6 @@ Tests: theme, all menu tests, look, command_bar, tabs, address_bar, root_places:
 - Not tested: real hardware, a real Windows beside it (I used the numbers), GTK versions other than 4.14.
 - One slip: I asked the upstream repository once which commit its main branch is on (reading only); after that I used only the fork.
 
-================ REPORT ONLY: BLUE PARTS IN THE ICONS ================
-The app has two mechanisms already:
-  a) When the user has Windows' symbol font, a clipped second copy of the glyph is drawn in the accent color (icons/user_glyphs.rs accent_of). Works only with that font.
-  b) The app's own SVG icons can mark parts with class="success"; GTK then draws them in Windows' blue. Six bundled icons do so today (Select all, Invert selection, Options, and the three network ones).
-For b) nothing new has to be invented. Needed: a two-part version of 11 icons: New (plus), Cut (rings), Copy (front sheet), Rename (text), Share (arrow), Sort (one arrow), Open with (arrow), Add to Favorites (star), Compress to (zipper), Copy as path (path), Show more options (arrow); Paste as a 12th, whose blue part is not measured. The app's icons are Microsoft's open-source Fluent icons (MIT), whose separate shapes can be marked without copying anything from Windows. The color rule in menus.css covers menu rows only; the command bar and the button strip need the same one line each. Gray and high contrast states need a look.
-Size: one small branch; mostly the SVG files, their list in SOURCES.md and one test. Risk: icons whose shape is a single line (Cut, Rename) have to be split by hand.
-
 ================ DRAFT PULL REQUEST TEXTS ================
 (Fill in the line "Model:" when opening them; the template asks for it.)
 
@@ -201,3 +195,245 @@ Right-click menus and the command bar's menus now draw 14 px text, and shortcuts
 ## Compatibility and release impact
 
 None for saved data. ui-spec and features.toml updated. The website's pictures show the old size until they are captured again. Test files have invented names.
+
+################ SECOND PART: SIX MORE BRANCHES ################
+window-bars-like-windows 72804ef1 | columns-and-rename-box d8392f0a | icon-views-like-windows e1306770 | narrow-window b10753e0 | menu-frames e712e16a | blue-icon-parts 1135ce15
+All from 0e6f9ca9, all pushed, no pull request. Measured in the same way as above. The light theme keeps its colors in all six; sizes are the same in both themes.
+"On purpose before" names places where the project's notes call the old value the app's own look; a pull request should say so politely.
+
+================ 5. window-bars-like-windows ================
+What the user notices: the top of the window looks like Windows 11's: flatter tabs, a bold title on the front tab, a command bar as dark as the file list and light address and search boxes.
+
+                                    Before    After     Windows
+  Title bar, normal window          42        39        39
+  Title bar, maximized              42        32        32
+  All bars, normal / maximized      138/138   135/128   135/128
+  Tab width, normal / narrow        215/180   240/240   240/240
+  Front tab, address row            #282828   #2c2c2c   #2c2c2c
+  Command bar                       #282828   #191919   #191919
+  Address and search box, height    34        32        32
+  Address and search box, color     #202020   #383838   #383838
+  Edge around them                  yes       no        no
+  Command bar icons, distance       42        48        48
+  New                               plus      plus in a circle (Microsoft's open-source add_circle, from the app's icon set)
+On purpose before: title bar 42, the recessed dark field and the normal weight of the front tab (ui-spec 1.1, 4.1, C26).
+Changed along with it: the hint in both boxes is #aaaaaa in dark (#757575 would be too faint on the lighter box); buttons and crumbs on the lighter row have their own hover shade. In a window 1190 wide or narrower the icons stay 45 apart until narrow-window is merged too.
+Checked in the real app: 12 tabs with the scroll arrows, keyboard focus on a tab, dragging the window by the empty bar, maximizing by double-click, the system's own title bar, light theme, 150 % text.
+Tests: chrome, look, theme, icons, tabs, tab_dragging, tab_layout, windows_icon_files, narrow_windows, window_decorations, address_bar, search, command_bar, full_screen, resize_edges: 475; five failed at first (three expected old values, two could not read the source folder as an ordinary user). After the correction 83 of 83, and the icon tests 56 of 56. The navigation pane, folder tree, details pane and spacing tests, which I first forgot: 159 of 159, after one expected position moved up by the 3 px of the lower title bar (second commit).
+
+================ 6. columns-and-rename-box ================
+What the user notices: names sit closer to their icons, columns are narrower, and the rename box is only as wide as the name.
+
+                                    Before    After     Windows
+  Date modified / Type              176/135   144/120   144/120
+  Size                              90        92        80
+  Icon to name                      11        4         4
+  Column titles, height             31        25        25
+  Lines between them                #5e5e5e   #636363   #636363
+  Line after the last column        no        yes       yes
+  Outline of the focused row        #ffffff   #c3c3c3   #c3c3c3
+  Navigation pane, icon / name at   28/58     34/55     34/55
+  Rename box for "Budget 2026.xlsx" 592       108       as wide as the name (about 90 for a short one)
+- Only people who never dragged a column get the new widths. A saved width stays.
+- Size stays a little wider than 80, because on this branch the column still writes sizes like "9,999,999 KB". Once size-column-like-windows is merged too, 80 is possible: a question of one constant (SIZE_THAT_FITS), but then such a size inside a ZIP would be cut.
+- A type text between 106 and 111 pixels long fitted before and now ends in "..."; Windows' 120 leaves no more room.
+- The white ring for the keyboard's own navigation (Tab, arrows) stays white, as it was not measured.
+- The rename box grows while typing and stops at the end of the Name column. Under an icon it stays as wide as the tile.
+Tests: details, column widths and fitting, renaming, navigation pane, compact view, theme: 292, of which 11 expected old values (corrected); then 274, of which 3 failed (two expected old values; the rename box had a least width of 150, a real fault, fixed). After that 79 of 79 in the parts concerned. New test: the_rename_field_is_as_wide_as_the_name_while_it_is_typed.
+
+================ 7. icon-views-like-windows ================
+What the user notices: long names are readable on up to four lines, and Tiles, List and the icon views are spaced as in Windows.
+
+                                    Before    After     Windows
+  Large icons, one-line names       129       117       117
+  Medium icons, two-line names      81        84        84
+  Extra large, one line             289       277       277
+  Small icons                       25        31        31
+  List, row to row                  25 to 26  33        33
+  List, column                      28 letters  longest name in it  longest name
+  Tiles                             75        56        56
+  Folder name in a tile             middle    top       top
+  Content, name                     12        15        larger, not measured
+- Lines in a name: 4 (before 2). A row is as tall as its longest name needs.
+- 15 for Content is my choice: the size of a group title. Please check it against Windows.
+- GTK used to share the height left over between List's rows (25 to 26 px before); the rows now keep 33 at every window height.
+- List cuts a name only after 100 letters, so that one very long name does not fill the view.
+- In Windows' fourth measurement (Small icons 25 or 29 in the app) the difference came from names in other scripts, whose letters are taller.
+- This PC's drives keep their 75 px tiles, which were measured on Windows separately.
+Tests: views, groups, selection, keys, This PC, theme, spacing: 387, of which 2 failed (a name in Content stood 3 px off its date, and the test of the pane that follows the pointer needs blank space between rows, which Windows' distances hardly leave: its folder now has a long name). Later 353, of which 2 failed: the Python sources again, and a fault in my new List test. Final code: 38 of 38 in the parts concerned. New tests: icon_rows_grow_with_their_longest_name_up_to_four_lines, list_rows_keep_their_distance_at_every_window_height.
+
+================ 8. narrow-window ================
+What the user notices: in a narrow window nothing disappears any more; what does not fit in the command bar is at the top of "...".
+
+  670 wide          Before                               After                      Windows (650)
+  Search box        gone                                 there, shorter            there, shorter
+  Columns           Name and Size                        all, list scrolls         all, list scrolls
+  Command bar       Cut, Rename, Share, Details gone     Sort and View in "..."    View in "..."
+  Order into "..."  -                                    View, Sort, Delete, ...   View, Sort, Delete
+- Sort goes at 800 already, before Windows does it, as the app also has the gear there. With the gear off, as in Pure Windows mode, more fits.
+- Name still gets narrower first (down to 140) before the list scrolls. Windows' name column keeps its width; the setting "Name column starts at Windows' width" does that.
+- The smallest window stays 670 x 470.
+On purpose before: the steps at 1190, 960 and 680 (ui-spec 4.3, LOOK-022).
+Tests: narrow windows, command bar, search, share, split view, settings, theme: 609, of which 8 failed: five compare with the old Python app, whose tag v2.0.0 is not on the fork, one reads the source folder and passes as a user who may, and two expected the old behavior (corrected). After that 36 of 36 in the parts concerned.
+
+================ 9. menu-frames ================
+What the user notices: the menu on the column titles is Windows' small old one, and deleting a folder shows a folder with a red cross.
+
+                                    Before    After     Windows
+  Column title menu, rows           32        22        22
+  Column title menu, width          264       216       216
+  Corners, border                   round     square, light border    the same
+  "Size Column to Fit" right of
+  the last column                   gray      left out  left out
+  Tab menu, width                   262       220       220
+  Delete question, one folder       triangle  folder with a red cross    the same
+- The first message said "keep the modern look" for the column title menu; the later one asked for the old look, so that is what I built. It uses the title bar's window menu, so both look alike. There the texts of rows without an icon started 10 px too far left; that is corrected for both.
+- Entries, check marks, keyboard and light theme are as before. Authors, Tags and Title are not added: the app cannot fill them (its own color tags stay as they were).
+- The same 10 px slip exists in "Show more options" (Open starts further left than Edit in ...). I left it alone, as another session works on that menu.
+Tests: menus, column titles, dialogs, file operations, theme: 423, of which 2 expected the old look (corrected). After that 108 of 108 in the parts concerned.
+
+================ 10. blue-icon-parts ================
+What the user notices: command icons have a blue part, as in Windows, drawn with the app's own icons.
+Blue: New's plus, Cut's rings, Copy's front sheet, Rename's text cursor, Share's arrow, Sort's down arrow; in menus also Open with (its tilted square; Windows has an arrow there), Add to Favorites, Compress to (zipper), Copy as path (the middle of the link) and Show more options (arrow). Paste stays in one color, as its blue part could not be measured.
+Color: #4cc2ff in dark (measured), #0078d4 in light (already in the app). Disabled commands are gray as a whole; high contrast draws one color.
+No icon file is changed and nothing of Windows is used: the app draws its open-source icon a second time in blue and shows only the part. The mechanism was there, but only for people who chose Windows' symbol font. People with that font see no change.
+It contains the same circled plus as window-bars-like-windows, so the two merge.
+Tests: icons, command bar, menus, theme, symbol font: 299, all but two passed; those two read the source folder, and pass as a user who may (57 of 57 icon tests).
+
+================ THE SIX TOGETHER ================
+- New or changed text: none. openxplorer.pot does not change, no .po file touched.
+- fmt, parity, i18n extract and sync-docs clean. clippy: exit 0 on all six, no kind of warning that upstream main does not have.
+- No new settings. Nothing here exists only to imitate Windows without a use.
+- Merging: I merged all ten branches locally (not pushed) and built them. Pairs that git cannot merge alone, always over neighboring words or one line:
+    ui-spec.md: window-bars with row-height, columns, narrow-window and blue parts; columns with colors, row-height and narrow-window. Take both changes.
+    features.toml VIEW-001: row-height with size-column. Take both changes.
+    Expected values in tests: look.rs, columns with colors; compact_spacing.rs, columns with row-height and with icon-views.
+    folder-views.css: columns with row-height. Result: "box-shadow: inset 0 0 0 1px @ox_item_outline;" (and the same line in the test in stylesheets.rs).
+    theme/fonts.rs: row-height with columns and with icon-views. Take both.
+    column_widths.rs: columns with size-column. Take both.
+    breakpoints.rs, command-bar.css: window-bars with narrow-window. Both remove code; leave out what either removes.
+  Tests on the merged state: 357 tests, of which 3 expected values that change only in the merge or were missing in a branch (corrected); then theme, layout, spacing, views, tiles: 151 of 151.
+- Not tested: a real Windows beside it, Wayland (these six), GTK other than 4.14, the full test suite.
+
+
+================ DRAFT PULL REQUEST TEXTS, SECOND PART ================
+(The line "Model:" is to fill in, as above. "Compatibility" is the same for all unless noted: none for saved data, no new translatable text, ui-spec and features.toml updated, the website's pictures show the old look until captured again, invented file names only.)
+
+---- fix(chrome): Size and shade the bars at the top as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The bars at the top differ from Windows 11 in height and shade. Read by script from full-size pictures of Windows 11 (26200.9974, 100 %, dark): title bar 39 px, 32 maximized; tab 240 px wide, also in narrow windows, with a bold title in front; front tab and address row #2c2c2c; command bar #191919, as the file list; address and search box 32 px high, #383838, without an edge; command bar icons 48 px apart.
+
+The app now uses these values. New has a plus in a circle (Fluent's add_circle_20_regular). We know that ui-spec 1.1 calls the 42 px title bar and the recessed dark field the app's own identity. As issue #464 makes Windows' look the default, we propose the measured values; if you would rather keep one of them, we will take it out or make it a setting.
+
+The light theme was not measured and keeps its colors.
+
+## Validation
+
+- Real app: normal and maximized window, 12 tabs, focus on a tab, dragging the window, the system's title bar, light theme, 150 % text. All bars together: 135 px, 128 maximized, as in Windows.
+- Tests of the frame, tabs, tab dragging, address bar, search, command bar, decorations and icons. fmt, Clippy, parity and i18n checks. Not run: the full test suite, Wayland.
+
+## Compatibility and release impact
+
+See above. One icon file from Fluent UI System Icons (MIT) is added and listed in SOURCES.md.
+
+---- fix(details): Fit columns, titles and the rename box as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Measured on Windows 11 (26200.9974, 100 %, dark): Date modified 144 px, Type 120, Size 80; 4 px from icon to name; column titles 25 px high with a #636363 line after each, the last one too; the focused row's outline #c3c3c3; the navigation pane's icons 34 and names 55 px in; a rename box as wide as the name.
+
+The app now does the same. Only columns that nobody resized change. Size stays as wide as "9,999,999 KB" needs in the font, so nothing is cut. The rename box grows and shrinks while the name is typed and stops at the end of the column.
+
+## Validation
+
+- Real app before and after, measured by script; renaming with the keyboard, typing a long name.
+- Tests of the details view, column widths and fitting, renaming, navigation pane and large text; a new test for the rename box. fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+See above. Saved column widths are kept.
+
+---- fix(views): Space the icon views, List and Tiles as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Long names in the icon views are cut after two lines; Windows 11 (26200.9974) shows up to four and makes the row as tall as its longest name needs. Its rows are 117 px apart in Large icons with one-line names, 84 in Medium with two lines, 31 in Small icons, 33 in List and 56 in Tiles. A List column is as wide as its longest name, a folder's name stands at the top of its tile, and names in Content are larger than the other lines.
+
+The app now does the same. Two values are ours: List cuts a name after 100 letters, and Content's names are 15 px, as we saw that they are larger but did not measure by how much.
+
+## Validation
+
+- Real app in all six views before and after. A new test measures rows with one and with four lines.
+- Tests of the views, groups, selection, keys and This PC. fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+See above.
+
+---- fix(window): Keep the columns and the search box in a narrow window
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+At 680 px and below the app hides the search box, two columns, Cut, Rename, Share and the Details button. Windows 11 (26200.9974) hides nothing: the search box gets shorter, the list scrolls sideways, and the commands that do not fit move into "...", View first, then Sort, then Delete.
+
+The app now does the same, with the overflow it already has. The smallest window stays 670 x 470.
+
+## Validation
+
+- Real app at 1000, 800 and 670 px. Tests of narrow windows, command bar, search, share and split view. fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+See above.
+
+---- fix(menus): Draw the column titles' menu and the tab menu as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Windows 11 (26200.9974) opens its old menu on the column titles: rows 22 px apart, square corners, a light border, 216 px wide, and no "Size Column to Fit" right of the last column. Its tab menu is 220 px wide. Before it deletes a folder it shows a folder with a red cross.
+
+The app now draws the column titles' menu as it already draws the title bar's window menu, and the tab menu 220 px wide. The delete question shows the app's own folder with its own red cross; other questions keep the warning triangle. Entries, check marks and keys are unchanged.
+
+## Validation
+
+- Real app in both themes, with mouse and keyboard. Tests of the column titles' menu, tab menu, dialogs and file operations. fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+See above.
+
+---- feat(icons): Draw a part of the command icons in blue, as Windows 11 does
+
+Model: <to fill in>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Windows 11 draws a part of its command icons in blue. The app does so only with Windows' own symbol font.
+
+Now eleven of the app's Fluent icons get such a part: New's plus, Cut's rings, Copy's front sheet, Rename's text cursor, Share's arrow, Sort's down arrow, and Open with, Add to Favorites, Compress to, Copy as path and Show more options in menus. No icon file is changed: the same icon is drawn again in the accent color and clipped to the part, as the open Details button already does. Disabled commands stay gray and high contrast draws one color.
+
+## Validation
+
+- Real app in dark, light and high contrast, at 1x and 2x. Tests of the icons, command bar, menus and symbol font; a new test checks that the same commands have a blue part with and without the font. fmt, Clippy, parity and i18n checks. Not run: the full test suite.
+
+## Compatibility and release impact
+
+See above. One icon file from Fluent UI System Icons (MIT) is added and listed in SOURCES.md.
