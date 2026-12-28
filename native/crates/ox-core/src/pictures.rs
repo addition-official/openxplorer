@@ -448,8 +448,11 @@ mod tests {
         [0, 0, 0, width, 0, 0, 0, height, depth, colour, 0, 0, 0]
     }
 
+    /// A PNG's header, its samples and its other chunks, by their names.
+    type PngParts = (Vec<u8>, Vec<u8>, Vec<([u8; 4], Vec<u8>)>);
+
     /// The header, the samples and the other chunks of the PNG `bytes`.
-    fn parts(bytes: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<([u8; 4], Vec<u8>)>) {
+    fn parts(bytes: &[u8]) -> PngParts {
         let mut rest = &bytes[8..];
         let (mut data, mut others) = (Vec::new(), Vec::new());
         while !rest.is_empty() {
