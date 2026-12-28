@@ -92,7 +92,7 @@ pub async fn mount_volume(
 
 /// Mounts `volume`. A phone that KDE has open is taken from it and mounted
 /// again ([`release_phone`]). `GVfs` says only "Unable to open MTP device"
-/// for a phone it does not get, which would show as "Unspecified error".
+/// for a phone it does not get, which would not help the user.
 async fn mount_or_take_from_kde(
     volume: &gio::Volume,
     operation: Option<&gio::MountOperation>,

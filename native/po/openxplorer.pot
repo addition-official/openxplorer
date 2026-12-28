@@ -7734,11 +7734,6 @@ msgctxt "error"
 msgid "Details"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/empty_page.rs crates/ox-app/src/window/loading/network_error.rs
-msgid "Error code: {code}\n{message}"
-msgstr ""
-
 #: crates/ox-app/src/window/empty_page.rs
 msgid "No MTP-compatible devices found"
 msgstr ""
@@ -8174,38 +8169,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/extension_confirm.rs
 msgid "If you change a file name extension, the file might become unusable.\nAre you sure you want to change it?"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from copying the file. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from copying the folder. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from deleting the file. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from deleting the folder. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from moving the file. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from moving the folder. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from renaming the file. If you continue to receive this error, you can use the error code to search for help with this problem."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "An unexpected error is keeping you from renaming the folder. If you continue to receive this error, you can use the error code to search for help with this problem."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
@@ -14017,11 +13980,6 @@ msgstr ""
 
 #: crates/ox-core/src/system_error.rs
 msgid "Cannot create a file when that file already exists."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/system_error.rs
-msgid "Error {code}: {message}"
 msgstr ""
 
 #: crates/ox-core/src/system_error.rs
