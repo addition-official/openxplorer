@@ -1,50 +1,61 @@
-STATUS: DONE - error-code-wording 8f4ca5b8 closes the gap of the earlier QUESTION; all-files-without-dot c0ff5116 unchanged. No pull request opened.
+STATUS: DONE - error-code-wording 9d5dca9b has the Restore fix of test-combined-75 (87414254); all-files-without-dot c0ff5116 unchanged. No pull request opened.
 
 HEADS
-- error-code-wording       8f4ca5b8 (ab89e924 -> 8f4ca5b8, one commit, ordinary fast-forward push)
-- all-files-without-dot    c0ff5116 (unchanged since the last report; left alone)
+- error-code-wording       9d5dca9b (8f4ca5b8 -> 9d5dca9b, one commit, ordinary fast-forward push)
+- all-files-without-dot    c0ff5116 (unchanged; left alone)
 Author and committer addition-official, no trailers. No .po file changed; no image or binary added.
 
 1. error-code-wording
-1a. Merge with upstream main 9ef9af65 (ab89e924, from the last report): conflict in native/crates/ox-core/src/ops.rs, the "pub use recycle_bin::{...}" list, resolved as codex-fixes.txt round 6 says (all names of both sides: restore_from_recycle_bin, trashed_items_for_taken_names, RecycledItem, RecycledName, TrashedItem, TrashedItems), plus the one line git does not point out in ops/recycle_bin.rs trashed_items_for_taken_names (main's find_trashed_since returns TrashedItem now).
+History on this branch: ab89e924 merged upstream main 9ef9af65 (conflict in ops.rs as codex-fixes.txt round 6 says); 8f4ca5b8 checks the Recycle Bin item before each restore; 9d5dca9b, new:
 
-1b. The gap, closed (8f4ca5b8 "fix(undo): restore only the Recycle Bin item that was found"):
-- Undo of a delete onto a taken name: TrashedItems now holds the TrashedItem of each item as Undo found it (address, original path, deletion date, mark), not only the address. journal.rs passes them to restore_asking, which starts the restore with RestoreSoFar::expecting(found); RestoreSoFar keeps them through the question, every later round for names taken meanwhile, restore_free_items and restore_answered_items.
-- Right before each item is restored (free items, Keep both, Replace), still_found() checks item.is_there(...) of main's TrashedItem, the same check main's restore_found makes. For Replace it runs before replace() is entered, so before the file in the folder is moved to the Recycle Bin or overwritten. An item that is gone, or another item at that address, is left alone; the file in the folder stays as it is; the item is reported with the message the app already has for an item gone from the Recycle Bin: "Could not find this item" / "This is no longer located in Recycle Bin. Verify the item's location and try again." (Try Again, Skip, Cancel). Items not in the found list are restored as before.
-- The ordinary Restore command: included, with little code. Restore reads the chosen items as it starts (found_in_recycle_bin: each item's original path and deletion date), Restore all items takes them from the listing it already reads, and both go through the same check. So an item swapped while "Replace or Skip Files" shows is no longer restored there either. The gap between the Recycle Bin's listing on screen and pressing Restore stays as on main.
-- Not changed: dragging items out of the Recycle Bin into a folder (restore_asking with an empty list), as on main. Undo of a delete onto a free name and Undo of a Replace are main's code (restore_found), unchanged.
-- replace() itself is unchanged from main: the check sits in restore_answered_items before it is called.
-- ops/recycle_bin.rs is touched only in two places, to keep merging with recycle-bin-delete-race easy: TrashedItem::is_there becomes pub(super) (one line), and the branch's own TrashedItems / trashed_items_for_taken_names (field uris: Vec<String> -> items: Vec<TrashedItem>). recycle-bin-delete-race is not on the fork or upstream yet, so the merge with it was not tried.
+9d5dca9b "fix(restore): check only the items Restore can compare as it starts"
+- The same change as 87414254 on test-combined-75, picked onto 8f4ca5b8 without conflict; nothing in it depends on recycle-bin-delete-race (TrashedItem::is_there has the same meaning on main and with that branch).
+- Restore and Restore all items put an item on the checked list only when is_there recognises it as Restore starts. An item whose description cannot be compared even when nothing changed (a DeletionDate with fractional seconds, which GVfs still reads; a DeletionDate that is no date) is restored exactly as on main, without the check. Restore all items reads its items the same way as Restore. Undo is unchanged by this commit.
+- An item with no description at all has no original location; it cannot be restored on main either, so it is not part of the test (checked: GVfs lists it without trash::orig-path).
+- New test (ox-app window/tests/restore_conflicts.rs, fictional files of the fixture): restore_puts_back_items_whose_description_cannot_be_compared, one item with DeletionDate "<date>.250" and one with "someday"; Restore puts both back with their contents and nothing is left in the Recycle Bin. On 8f4ca5b8's code it FAILS (the restore stops at an "Item Not Found" question and never ends); with 9d5dca9b it passes.
+- New text: none.
 
-New text: none. The .pot changed only by a source reference (restore_conflicts.rs added beside recycle_bin.rs for the existing msgid "It is no longer in the Recycle Bin."), written by native/tools/i18n.py extract.
-
-Tests added (ox-app window/tests/restore_conflicts.rs; fictional files "Notes 2.txt" of the fixture and a folder "Elsewhere"; while "Replace or Skip Files" shows, the test takes the item out of the Recycle Bin, as another program emptying it would, and in the first two trashes another "Notes 2.txt" from Elsewhere, which gets the same address):
-- replace_never_restores_another_item_under_the_same_address: Replace says "Could not find this item"; Skip there; the newer file keeps its contents and is not moved to the Recycle Bin; the other item stays in the Recycle Bin and is not restored.
-- skip_leaves_another_item_under_the_same_address_alone: the same, answered Skip: nothing changes, nothing is asked.
-- replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin: the item simply gone; Replace says "Could not find this item"; the newer file stays.
-Run on ab89e924's code (the tests alone on the old sources): replace_never_restores_another_item_under_the_same_address FAILS (no "gone" report comes; Replace goes ahead with the other item), replace_leaves_the_newer_file_when_the_item_left_the_recycle_bin FAILS (it shows "An unexpected error is keeping you from moving the file ... Error 0x80070002 ..." instead), skip_leaves_another_item_under_the_same_address_alone passes (Skip changed nothing there either). On 8f4ca5b8 all three pass.
-
-Checks on 8f4ca5b8 (isolated, G_DEBUG=fatal-criticals):
-- cargo fmt --all --check: clean.
-- cargo clippy --workspace --all-targets --locked -- -D warnings: clean.
-- python3 native/parity/check.py: pass. python3 native/tools/i18n.py check: pass (after extract). tools/sync-docs.py --check: pass.
+Checks on 9d5dca9b (isolated, G_DEBUG=fatal-criticals):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings: clean (after a doc comment named GVfs in backticks; the tests below ran just before that comment-only change).
+- python3 native/parity/check.py: pass. python3 native/tools/i18n.py check: pass. tools/sync-docs.py --check: pass.
 - cargo test -p ox-core --lib --no-fail-fast ops::restore_conflicts ops::recycle_bin: 12 passed, 0 failed.
 - cargo test -p ox-core --no-fail-fast --test ops_undo --test ops_recycle_bin --test ops_restore_conflicts --test ops_partial_failures: 60 passed, 0 failed.
-- cargo test -p ox-app --lib --no-fail-fast window::file_ops window::tests::restore_conflicts:: window::tests::recycle_bin:: window::tests::undo_without_recycle_bin:: (failure window, Undo, Restore and its question, drag out of the Recycle Bin): 82 passed, 0 failed, the three new tests among them.
-Not run: the full suite, a real start, a Recycle Bin on another drive, a share.
+- cargo test -p ox-app --lib --no-fail-fast window::file_ops window::tests::restore_conflicts:: window::tests::recycle_bin:: window::tests::undo_without_recycle_bin::: 83 passed, 0 failed (the new test among them).
 
-1c. Pull request text, brought up to date
+Merged with recycle-bin-delete-race, compared with test-combined-75 (local only, nothing pushed): upstream main 9ef9af65, the fork's workflow file, archive-delete-wording 2c86f08b, all-files-without-dot c0ff5116, error-code-wording 9d5dca9b and recycle-bin-delete-race fe33c253, merged in test-combined-75's order. The same three files conflict, each only at the marked lines (one import list in ops.rs, one in the app's file_ops/recycle_bin.rs, and the generated .pot), resolved as in deb 75 (union of the names, list_recycle_bin_names dropped in the app file, .pot regenerated with i18n.py extract). The resulting tree differs from test-combined-75 87414254 in one file only: native/crates/ox-app/src/window/tests/restore_conflicts.rs, +55 lines, the new test and its helper. App code: identical.
+
+PULL REQUEST TEXT (in the repository's template, .github/pull_request_template.md)
 Title: fix(errors): never promise an error code that is not shown
 Body:
-The "Interrupted Action" window said "you can use the error code to search for help with this problem" above messages that have no error code, for example when Undo of a delete found the name taken.
+Model: (left for the person who opens the pull request)
+CLA: (the owner's to accept; the line "CLA: I agree" from the template is not filled in here)
 
-- The sentence is shown only above a line with an error code. Otherwise the window says what could not be done, then why.
+## Problem and resulting behavior
+
+The "Interrupted Action" window said "you can use the error code to search for help with this problem" above messages that have no error code, for example when Undo of a delete found the name taken again. Undo of a rename that failed spoke of a move, and Undo of a delete after the Recycle Bin was emptied read "This is no longer located in ."
+
+- The sentence about the error code is shown only above a line that has one. Otherwise the window says what could not be done, then why.
 - Undo of a delete onto a taken name asks "Replace or Skip Files", as Restore in the Recycle Bin does. Neither item is overwritten or lost without the user choosing it, and Cancel keeps the step to undo.
-- While that question shows, the Recycle Bin may lose the item and give its address to another. Each item is restored only while its address still holds the item Undo found, checked right before it is restored and before Replace touches the file in its way; otherwise the file in the folder stays as it is and the window says "Could not find this item". Restore and Restore all items in the Recycle Bin check the items they were chosen for the same way.
+- While that question shows, the Recycle Bin may lose the item and give its address to another. Each item is restored only while its address still holds the item Undo found, checked right before it is restored and before Replace touches the file in its way; otherwise the file in the folder stays as it is and the window says "Could not find this item". Restore and Restore all items check the items they were chosen for the same way.
+- An item whose Recycle Bin description cannot be compared even when nothing changed (for example a DeletionDate written with fractional seconds) is restored as before, without the check, so nothing that Restore puts back today is refused.
 - Undo of a delete after the Recycle Bin was emptied no longer shows "This is no longer located in ."
 - Undo of a rename that fails says "could not be renamed" instead of speaking of a move.
 
-Tests: a message without a code never mentions one (all operations, files and folders); Undo onto a taken name for a file (Cancel, Replace, Redo, Undo, Skip) and a folder; Undo onto a taken name whose Recycle Bin item is replaced by another under the same address while the question shows (Replace, Skip), or is gone (Replace).
+## Validation
+
+Native GTK tests in the project's isolated runner (private home, Recycle Bin, X display and D-Bus; G_DEBUG=fatal-criticals); no browser tests, no Wayland or SMB checks.
+- cargo fmt --all --check; cargo clippy --workspace --all-targets --locked -- -D warnings: clean.
+- python3 native/parity/check.py, python3 native/tools/i18n.py check, python3 tools/sync-docs.py --check: pass.
+- cargo test -p ox-core --lib ops::restore_conflicts ops::recycle_bin: 12 passed.
+- cargo test -p ox-core --test ops_undo --test ops_recycle_bin --test ops_restore_conflicts --test ops_partial_failures: 60 passed.
+- cargo test -p ox-app --lib window::file_ops window::tests::restore_conflicts:: window::tests::recycle_bin:: window::tests::undo_without_recycle_bin::: 83 passed.
+- New tests: a message without a code never mentions one (all operations, files and folders); Undo onto a taken name for a file (Cancel, Replace, Redo, Undo, Skip) and a folder; Undo onto a taken name whose Recycle Bin item is replaced by another under the same address while the question shows (Replace, Skip) or is gone (Replace); Restore of items whose description cannot be compared. The tests for the item replaced or gone, and for the description, fail without this change.
+- In a test build with the other open fixes (test deb 75, Xvfb, a throwaway home, fictional files): Restore of one, several and all items; Restore onto a taken name with Replace and with Skip; Undo of a delete onto a taken name with Replace; Restore of an item with a rewritten DeletionDate.
+- Not run: the full test suite; a Recycle Bin on another drive; network shares; Wayland; other languages.
+
+## Compatibility and release impact
+
+No persisted data, settings, desktop integration, dependencies or license notices change. No new message: the texts shown are existing ones; the message template changes only by source references. No screenshots; the test files are fictional and follow docs/PRIVACY.md.
 
 2. all-files-without-dot (c0ff5116)
 Conflict: native/parity/features.toml, INT-032 native_note. Kept main's text as it is (with #673's removal of a deleted test's name and the new Open/Save setting title) and put the branch's one sentence before it:
@@ -59,4 +70,4 @@ Checks on c0ff5116 (isolated, G_DEBUG=fatal-criticals):
 - cargo test -p ox-core --no-fail-fast --test integration_file_chooser: 43 passed, 2 failed. The new all_files_written_with_a_dot_lets_files_without_a_dot_through passes. The 2 failures are main's own tests, unchanged by the branch (its diff to that file adds one import name and the new test): a_gtk_environment_file_that_cannot_be_written_leaves_dialogs_off and a_kde_script_that_cannot_be_written_leaves_dialogs_off. Each makes a folder mode 0555 and expects the write to fail; this container runs tests as root, which can still write there ("the file could not be written" / "the script could not be written" assertions). They failed the same way in debs 74's run. Not run on main alone here.
 - cargo test -p ox-app --lib --no-fail-fast window::picker folder_view::filter: 118 passed, 0 failed (all_files_in_an_open_dialog_lists_files_without_a_dot and all_files_lists_a_file_without_a_dot among them). A first attempt stopped while compiling because the disk was full; the build cache (target/debug/incremental) was deleted and the run repeated.
 
-Not done: no pull request, no deb, no full suite, no real start.
+Not done: no pull request, no deb, no full suite.
