@@ -1,0 +1,83 @@
+STATUS: DONE (deb ready; built by GitHub Actions)
+HEAD: test-combined-76 b26fa3fab2b023f0b7cebf946f64dfcec2e199a5
+DEB: claude/test-combined-76-deb 32fbb846a55ad12a4160feb2ea72106ca5ef1867
+  openxplorer_2.1.11+test76_all.deb (io.winspace.Development)
+SHA256: 2fd09f92be6ec315e0b072da900c196e623e67ac382cd4372421e2a5bf9bce9b
+RUN: https://github.com/addition-official/openxplorer/actions/runs/52400032386
+(The build wrote the lines above into test-combined-76.txt at the top of the status branch; this file is the full report.)
+
+HEADS: test-combined-76 b26fa3fa, started from upstream main 25c3bc2e (2.1.11 plus #692 to #696; nothing newer on main), so the deb is 2.1.11+test76.
+- 4f5c5a97 ci: the fork's test deb workflow, as on test-combined-75 (Rust 1.95.0). Fork-only file; Actions runs the workflow of the pushed branch.
+- undo-honest 647e2565 -> da03d893: no conflicts.
+- busy-across-windows bf7375e3 -> d522b28f: no conflicts.
+- refused-rename e4d05f03 -> 82c5b464: no conflicts.
+- no-windows-error-codes 78c7bebf -> d9e3f53f: one conflict (below).
+- true-texts cc96046e -> 6292fd13, hover-and-text-colors 12227b33 -> 8169257b, row-height-28 8e2bde32 -> 3b6fd5d1: no conflicts.
+- size-column-like-windows 7b6a2317 -> 922d6ebf: one conflict (below).
+- menu-text-14 dd941bf6 -> b26fa3fa: no conflicts.
+All nine taken at exactly the given heads. The .pot was regenerated with native/tools/i18n.py extract (and markdown.json with tools/sync-docs.py); no .po changed.
+
+FROM TEST-COMBINED-75, NOT IN MAIN: nothing but the workflow file. Checked by content (upstream took the branches as squashes #692 to #695): archive-delete-wording, all-files-without-dot and 75's own fix 87414254 are in main line for line; error-code-wording (up to a8e68944) differs only by import lists wrapped otherwise; recycle-bin-delete-race at 75's head fe33c253 had a description check (StoredMark::fits) that main has in the newer form the branch got after its Codex review, squashed as #695.
+
+CONFLICTS AND HOW EACH WAS RESOLVED (both in native/parity/features.toml):
+- OPS-047 native_note: no-windows-error-codes rewrote the sentence about error codes ("Any other error says what could not be done and why, never with Windows' error code ..."); busy-across-windows appended one sentence to main's text ("When the destination folder is gone and the item is not, 'Item Not Found' names the folder and where it was ..."). Kept no-windows-error-codes' text and appended busy-across-windows' sentence (checked: busy-across-windows changed nothing else in that line).
+- VIEW-001 behaviour (the known one): row-height-28 changed the rows sentence (28 px apart, 24 px highlight), size-column-like-windows the size sentences (three significant digits, '1.17 KB', archives in whole KB, sorting by exact size). Merged sentence by sentence (git merge-file on one sentence per line): both kept, nothing else changed.
+- The failure window (failure_dialog.rs) is changed by busy-across-windows, refused-rename and no-windows-error-codes in different places and merged without conflict: busy-across-windows decides which item "Item Not Found" names (the destination folder when that is what is gone), no-windows-error-codes the heading and reason line of "Interrupted Action". Both hold: every line each of the nine branches adds is in the merged files, except the two features.toml lines combined above. The real start (c) to (e) shows the texts.
+
+CHECKS AND TESTS (isolated, G_DEBUG=fatal-criticals; quick checks only, no full suite; on b26fa3fa):
+- cargo fmt --all --check: clean. cargo clippy --workspace --all-targets --locked -- -D warnings: clean. parity, i18n and sync-docs --check: pass (run at the same time as fmt and clippy).
+- cargo test -p ox-core --lib --no-fail-fast archive::edit entry::error format network:: ops:: settings::preferences system_error transfer::error transfer::held_staging: 451 passed, 1 failed.
+- cargo test -p ox-core --no-fail-fast --test ops_undo --test ops_undo_cancel --test transfer --test network_python: 196 passed, 1 failed.
+- cargo test -p ox-app --lib --no-fail-fast (busy places, extract and compress dialogs, folder_view, properties sizes and sharing, text size, theme, about, administrator, empty page, file_ops, folder options, input, picker, selection, single click, version restore; window tests undo_cancelled, zip_folder, worker_questions, renaming, renaming_several, network, folder_options, view_styles, look, compact_spacing, item_dialogs, context_menus, menu_sweep, page_menus, submenu_hover): 673 passed, 6 failed.
+- None of the 8 failures comes from these merges:
+  - From running as root (this container runs the tests as root, which can write where a test made something read-only, and owns the "administrator's" folder): archive::edit::tests::encrypted_rar_iso_and_remote_archives_are_refused; window::tests::zip_folder::a_zip_opens_in_the_tab_like_a_folder and the_menus_inside_a_zip_are_short ("a ZIP is read-only"); window::tests::context_menus::a_folder_without_write_permission_keeps_new_and_paste_and_shows_the_error; window::tests::worker_questions::an_item_in_a_folder_only_an_administrator_may_change_offers_continue and destination_folder_access_denied_offers_continue_with_the_shield ("File Access Denied" where "Destination Folder Access Denied" is expected). The two worker_questions tests fail the same way on upstream main 25c3bc2e alone and on busy-across-windows and no-windows-error-codes alone; run as a regular user, the real start (e) shows "Destination Folder Access Denied" as expected.
+  - From the 1.x comparison: network_python fuse_export_paths_match_native_opening_py. The 1.x sources are there; they import gi, which this image's default Python (3.13) cannot load (its gi is built for 3.12). An environment fault, not missing sources and not this merge.
+  - window::tests::compact_spacing::details_rows_stand_as_far_apart_as_windows_without_dead_pixels (row-height-28's own test): fails inside the painting helper ("the widget paints something", icons.rs:100), the same way on row-height-28 alone (8e2bde32) in this container, so not from the merge. The real start (f) measured the rows directly: 28 px apart.
+
+REAL START (Xvfb, a regular user, throwaway home, Recycle Bin and settings: dark theme and a 10 MB/s copy limit to have time; the built dev binary of b26fa3fa; real X clicks and keys; made-up files under ~/Demo; pictures of OpenXplorer only, kept local):
+ (a) PASS. Before.txt renamed to After.txt (a step), Box.zip opened, Inside.txt deleted in it (Yes), Ctrl+Z: a box "Undo": "Undo can't take back the changes inside “Box.zip”. Use Undo again to go on with the step before them: “Undo Rename”." with OK. After it the ZIP (only Other.txt, same checksum) and the folder were unchanged. Ctrl+Z again undid the rename (Before.txt back).
+ (b) PASS. Six 60 MB files moved from Demo/Move to a folder on another drive (a tmpfs) after "Move by copying?" ("Copy, then remove originals"). Ctrl+Z asked "Move by copying?" again; at "Undo Move… 25% complete" Cancel: 2 files back, 4 still on the other drive, no partial file left. Ctrl+Z again (asked again): the other 4 came back, all 6 at full size, the other drive empty.
+ (c) PASS. While Big.bin (200 MB) was copied into Dest, F2 on Dest in a second window (Ctrl+N), a new name, Enter: refused with "Wait for the operation using these files or folders to finish." shown over the list; Dest kept its name. (Once the copy had ended, the same rename of another folder went through, as it should.)
+ (d) PASS. In the read-only folder Locked, F2 on Fixed.txt, a new name, Enter: "File Access Denied", "You need permission to perform this action", Try Again and Cancel. Cancel, then a click in the list and a click on Home: no second message; the file kept its name.
+ (e) PASS, with one part not reproducible here. A copy into the read-only folder: "Destination Folder Access Denied", "You'll need to provide administrator permission to copy to this folder", Continue, Skip, Cancel; no code. A copy of a 2.3 MB file onto a 1 MB drive: "There is not enough space on Local Disk.", "2.3 MB is needed to copy this item. Delete or move files so you have enough space.", Space free 1.0 MB, Total size 1.0 MB; no code. smb://192.0.2.1/share: "Network Error", "OpenXplorer cannot access \\192.0.2.1\share", "Check the spelling of the name. Otherwise, there might be a problem with your network.", details "The remote computer refused the network connection."; no code. This container refuses the connection at once, so a server that never answers (a timeout) could not be shown.
+ (f) PASS. Details view, dark: hovered row #4d4d4d, selected row #505050 (#333333 while the keyboard was in another window, as the change says), names #ffffff, the other columns and the column titles #dedede; rows 28 px apart; Size 0 bytes, 2.28 MB (2,401,239 bytes, cut short), 36.0 KB, 1.17 KB. Right-click menu: capital letters 10 px high in the item text and 8 px in the shortcuts, which fits 14 px and 12 px text (measured from the pixels, not read from the font). Compact view: rows 21 px apart. Text size 150 % (Ctrl+plus three times): rows 42 px apart, all text larger; back to 100 % with Ctrl+0. Light theme once (Settings > Appearance > Light): selected #cce8ff, hover #e5f3ff, rows 28 px.
+ (g) PASS. Copy ((c), (e)), move ((b)), rename ((a)), open a ZIP ((a)) and Settings ((f)) worked; Before.txt deleted to the Recycle Bin and restored with its text.
+ - No critical and no error in the app's log; the app was alive to the end and stopped cleanly.
+
+PASSWORD-FREE UPDATES: native/packaging is identical to upstream main 25c3bc2e; a record of "off" stays off.
+
+IDENTITY AND SAFETY: the 19 commits on top of upstream main 25c3bc2e are by addition-official <239187859+addition-official@users.noreply.github.com>, author and committer, no trailers; no image or other binary added; no .po file changed. The Actions run checked the package for Windows icon, font and program files: none.
+
+VISIBLE CHANGES SINCE DEB 75 (plain words)
+From upstream main (#692 to #696):
+- #692 to #695 are the fixes already in deb 75 (the archive delete question, All Files listing files without a dot, error messages without promises of a code with Undo onto a taken name asking "Replace or Skip Files", and permanent deletes in the Recycle Bin removing only the items asked about), now upstream; nothing new to see compared with deb 75, except the Undo and Restore checks after the Codex reviews, which make no visible difference in ordinary use.
+- #696: phones open on KDE Plasma, also while KDE's own service has the phone open.
+From the nine branches:
+- Undo (undo-honest): a change inside an archive is a step of its own; Undo stops there, says it cannot take it back, names the step before it, and changes nothing; the next Undo goes on with that step, and there is nothing left to redo, as after any new operation. Cancel while an Undo or Redo runs (at "Move by copying?", in the progress window or at a failed item) keeps what was not reversed as the next step. An item that is no longer where Undo expects it is only said to be gone.
+- Running operations across windows (busy-across-windows): a copy, move, delete, rename, Undo, extraction or compression started in one window is refused while another window's operation uses the same files or folders, with the first window's message. When another program removes the destination folder, "Item Not Found" names that folder, not the item. A hidden folder left by an unfinished copy is found and removed where it is now.
+- Refused rename (refused-rename): Cancel after a rename the system refused ends it with the old name; leaving the name box no longer tries again with the same message. A name refused for another reason (such as a taken one) keeps the box open; leaving it with that same name ends the rename too, Enter tries again.
+- Error messages (no-windows-error-codes): failed copies, moves, deletes and renames, and shares and drives that cannot be reached, say what could not be done and the system's reason, never a Windows error code; an error without its own sentence shows the system's message instead of "Unspecified error"; a server that refuses, cannot be reached or does not answer says so. The phone messages say what to do.
+- Texts that were untrue on Linux (true-texts): Folder Options, the Sharing tab, the Save dialog, Extract, About this build and a few system errors no longer promise what the app does not do.
+- Dark theme (hover-and-text-colors): hovered rows #4d4d4d, selected #505050 (#333333 while the keyboard is elsewhere), names white, other columns and column titles #dedede, in the file list, the icon views and the navigation pane; the light theme is unchanged.
+- Details rows (row-height-28): 28 px apart at 100 % text with a 24 px highlight, growing with the text; no dead pixels between rows; Compact stays at 21 px.
+- Size column (size-column-like-windows): three significant digits, cut short, in the largest fitting unit (1.17 KB, 36.0 KB, 2.29 MB, 0 bytes), as the tooltip, Tiles and Properties already wrote it; inside an archive whole kilobytes; sorting by the exact size.
+- Menus (menu-text-14): right-click and command bar menus draw 14 px text and 12 px shortcuts; the classic menus keep 12 px.
+
+NEW TEXT SINCE DEB 75, word for word (from the message template):
+- "For SMB, open and sign in to the source and destination shares first."
+- "Set the share name, comments, guest access and whether others can only read."
+- "Replacing existing files requires confirmation; locations without a Recycle Bin offer a confirmed permanent delete. Cached filename/path search is opt-in. Images and supported media show previews. ZIP, TAR and 7z archives can be browsed, changed and extracted. Open folders update through GIO file monitors."
+- "Install your distribution’s GVfs administrator backend to use admin:// locations. OpenXplorer itself always runs as your user."
+- "Undo can't take back the changes inside “{name}”."
+- "Use Undo again to go on with the step before them: “{step}”."
+- "Show pop-up description for files and folders"
+- "Show recently visited folders"
+- "_Underline icon titles all the time"
+- "You don't have permission to save in this location."
+- "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+- "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+- "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
+- "The file or directory is not a symbolic link."
+- "The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files."
+Removed (22): "For SMB, open and sign in to the source and destination shares first. Password-protected ZIPs need an external archive manager."; "Set custom permissions, create multiple shares, and set other advanced sharing options."; "Replacing existing files requires confirmation; locations without a Recycle Bin offer a confirmed permanent delete. Cached filename/path search is opt-in. Images and supported media show previews. ZIP files can be browsed read-only and extracted. Open folders update through GIO file monitors."; "Install your distribution’s `GVfs` administrator backend to use admin:// locations. OpenXplorer itself always runs as your user."; "Error code: {code}\n{message}"; "Error {code}: {message}"; the eight "An unexpected error is keeping you from copying/deleting/moving/renaming the file/folder. If you continue to receive this error, you can use the error code to search for help with this problem."; "Restore previous folder windows at logon"; "Show frequently used folders"; "Show pop-up description for folder and desktop items"; "Underline icon titles consistent with my _browser"; "You don't have permission to save in this location. Contact the administrator to obtain permission."; "The file or directory is not a reparse point."; "The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files. For more information, contact your system administrator."; "The semaphore timeout period has expired."
+Texts the change shows that are not new in the template (read in the real start): "Wait for the operation using these files or folders to finish.", "There is not enough space on Local Disk.".
