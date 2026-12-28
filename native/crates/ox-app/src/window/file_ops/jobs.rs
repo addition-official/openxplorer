@@ -24,7 +24,7 @@ pub(super) struct Job {
     cancel: Cancellation,
     pub(super) panel: TransferPanel,
     /// The files and folders it uses, kept from every window's operations.
-    _places: BusyPlaces,
+    places: BusyPlaces,
 }
 
 /// The files a transfer of `uris` into `destination` in `mode` may change:
@@ -104,7 +104,7 @@ impl BrowserWindow {
         operations.jobs.push(Job {
             cancel: context.cancel.clone(),
             panel,
-            _places: places,
+            places,
         });
         drop(operations);
         self.update_file_commands();
@@ -116,12 +116,12 @@ impl BrowserWindow {
     /// it.
     pub(in crate::window) fn may_be_moving(&self, uri: &str) -> bool {
         let folder = gio::File::for_uri(uri);
-        self.imp().file_operations.borrow().jobs.iter().any(|job| {
-            job.locations.iter().any(|item| {
-                let item = gio::File::for_uri(item);
-                folder == item || folder.has_prefix(&item)
-            })
-        })
+        self.imp()
+            .file_operations
+            .borrow()
+            .jobs
+            .iter()
+            .any(|job| job.places.holds(&folder.uri()))
     }
 
     pub(super) fn panel_for_operation(&self, cancel: &Cancellation) -> TransferPanel {

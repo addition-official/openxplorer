@@ -2396,7 +2396,7 @@ impl BrowserWindow {
     /// renamed file. Favorites follow with the other saved places, as the
     /// operation is recorded. Tests change only a private data folder's
     /// recently used list (native/tools/check.py).
-    pub(super) fn follow_renamed_item(from: &str, to: &str) {
+    pub(super) fn follow_renamed_item(&self, from: &str, to: &str) {
         if from == to {
             return;
         }

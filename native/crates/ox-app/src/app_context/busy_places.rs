@@ -48,6 +48,18 @@ impl Drop for BusyPlaces {
     }
 }
 
+impl BusyPlaces {
+    /// Whether one of this operation's own places is the item at `uri` or
+    /// a folder it is in.
+    pub(crate) fn holds(&self, uri: &str) -> bool {
+        let running = self.registry.running.borrow();
+        running
+            .iter()
+            .filter(|places| places.id == self.id)
+            .any(|places| with_folders_around(uri).any(|place| places.used.contains(&place)))
+    }
+}
+
 /// The address of `uri` as GIO writes it, then that of each folder around
 /// it, the innermost first.
 fn with_folders_around(uri: &str) -> impl Iterator<Item = String> {

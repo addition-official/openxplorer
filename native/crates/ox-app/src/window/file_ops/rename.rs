@@ -402,7 +402,7 @@ impl BrowserWindow {
         if let Some(record) = renamed.undo_record() {
             self.context().record_operation(record);
         }
-        Self::follow_renamed_item(&renamed.original_uri, &renamed.uri);
+        self.follow_renamed_item(&renamed.original_uri, &renamed.uri);
     }
 }
 
