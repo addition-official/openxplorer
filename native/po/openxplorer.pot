@@ -11033,6 +11033,10 @@ msgid "The copies could not be made."
 msgstr ""
 
 #: crates/ox-app/src/window/zip_copies.rs
+msgid "The items were copied, but they also stay in the archive they were cut from."
+msgstr ""
+
+#: crates/ox-app/src/window/zip_copies.rs
 msgid "The items were copied. Some also stay in the archive, because it changed since the cut or not everything was pasted."
 msgstr ""
 
@@ -11257,6 +11261,10 @@ msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "Another program changed the archive while OpenXplorer was updating it. Your change was not saved."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/containment.rs
+msgid "Cannot place a folder inside itself."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -13020,10 +13028,6 @@ msgstr ""
 
 #: crates/ox-core/src/ops/context.rs crates/ox-core/src/transfer/parallel.rs
 msgid "The file operation stopped unexpectedly. Check the folder before trying again."
-msgstr ""
-
-#: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/containment.rs
-msgid "Cannot place a folder inside itself."
 msgstr ""
 
 #: crates/ox-core/src/ops/create.rs
