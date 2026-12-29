@@ -2,113 +2,343 @@
 <!--
   The OpenXplorer user manual that F1 and Settings > About > Help open
   (CMD-033). It is compiled into the program, so it is installed with
-  every package and works offline. Each "## " heading starts a topic of
-  the Help dialog; src/window/help.rs splits it there.
+  every package and works offline.
+
+  Four marks, each at the start of a line, and nothing else is markup
+  (src/manual.rs, and tools/i18n.py for the translators):
+    "## "   starts a topic; its English title is also its name in the code
+    "### "  starts a section of a topic
+    "- "    is a bullet, and a number, a dot and a space ("1. ") is a step
+    any other line is a paragraph
+  Each title, heading, paragraph, bullet and step is one message for the
+  translators, so keep each on one line and change only what must change.
+
+  Write for someone who wants to do something: a short heading, then one
+  to three short sentences or steps with the exact names of the buttons.
+  Describe what works with Pure Windows mode on and off, lead through
+  menus with " > ", and say nothing about how other systems behave.
 -->
 
 ## Getting started
 
-OpenXplorer shows your folders, drives, phones and network shares in one tabbed window.
+OpenXplorer shows your folders, drives and network shares in one window with tabs.
 
-- The navigation pane on the left lists Quick access, This PC, Network and the Recycle Bin. Choose Pin to Quick access on a folder's menu to keep it there.
-- The address bar shows where you are. Click a part of the path to go there, or click the empty space beside it (or press Ctrl+L) to type an address such as a folder path or smb://server/share.
-- Back, Forward and Up are beside the address bar (Alt+Left, Alt+Right, Alt+Up). Press F5 to refresh.
-- Ctrl+T opens a tab, Ctrl+W closes it and Ctrl+Shift+T reopens the last closed tab. Ctrl+1 to Ctrl+9, or Alt+1 to Alt+9, show the tab of that number. Ctrl+N opens a new window. Drag a tab out of the tab strip to give it a window of its own.
-- Type the start of a name to select it in the folder.
+### Find your way around
 
-The full list of keys is in Settings > About > Keyboard shortcuts (Ctrl+?).
+- The navigation pane at the left lists Home, your pinned folders, This PC and Network. Click one to open it.
+- The address bar at the top shows where you are. Click a part of the path to go there.
+- Back, Forward and Up are left of the address bar. Alt+Left, Alt+Right and Alt+Up do the same.
+- Press F5 to refresh the folder.
+
+### Go to a folder by typing
+
+1. Click the empty part of the address bar, or press Ctrl+L.
+2. Type a path such as /home, or a share such as \\server\share.
+3. Press Enter.
+
+### Work with tabs
+
+- Ctrl+T opens a tab. Ctrl+W closes it.
+- Ctrl+Tab shows the next tab.
+- To open a folder in a tab of its own, right-click it and choose Open in new tab.
+- Ctrl+N opens a new window.
+
+### Keep a folder in the navigation pane
+
+1. Right-click the folder.
+2. Choose Pin to Quick access.
+
+To take it out again, right-click it in the navigation pane and choose Unpin from Quick access.
+
+### See all keyboard shortcuts
+
+Open Settings > About and click Show keyboard shortcuts.
 
 ## Files and folders
 
-- New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, "New Text Document.txt" (or "New Text Document (2).txt" when that name is taken), then renamed in place: type its name and press Enter.
-- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.
-- Rename with F2. Select several items to rename them together. As in Windows, \ / : * ? " < > | can’t be typed in a name, unless you turn on Allow Linux file name characters when renaming in Settings, and a file given a name that is taken is offered the next free number, such as Report (2).txt.
-- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.
-- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.
-- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.
-- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.
-- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive.
+### Make a new folder or file
+
+1. Click New in the command bar.
+2. Choose Folder, or a kind of file.
+3. Type a name and press Enter.
+
+Ctrl+Shift+N also makes a new folder.
+
+### Copy or move items
+
+1. Select the items.
+2. Press Ctrl+C to copy them, or Ctrl+X to move them.
+3. Open the folder they should go to and press Ctrl+V.
+
+### Rename an item
+
+1. Select it and press F2.
+2. Type the new name and press Enter.
+
+### Delete items
+
+- Press Delete to move the selected items to the Recycle Bin.
+- Press Shift+Delete to delete them for good. OpenXplorer asks first.
+- Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good.
+
+### When a name is already taken
+
+OpenXplorer asks before it replaces a file. Nothing is replaced without your answer.
+
+### Undo a mistake
+
+Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again.
+
+### Pack or unpack a ZIP file
+
+- To pack, select the items, right-click them and choose Compress to… > ZIP File.
+- To unpack, select the ZIP file and click Extract all in the command bar.
 
 ## Views and sorting
 
-- View switches between Details, Compact list and icon sizes; its slider and Ctrl+mouse wheel adjust the size.
-- View > Split view toggles two panes in one tab. Click the pane you want to work in; the address bar and commands follow it.
-- View can show a folder tree, enable previews and group items. Folder views can keep their own layout and sorting, or share the default selected in Settings.
-- Sort offers name, modified and created dates, type, extension, size and further metadata. In Details, click a column heading to sort; the heading menu chooses visible columns and has Size Column to Fit, Size All Columns to Fit and More..., which opens Choose Details to show, hide, order and size the columns, and headings can be reordered. Ctrl+plus on the number pad also sizes all columns to fit.
-- In Details, expand a folder to browse its contents in place. Preview settings control network files and the maximum file size.
-- Right-click empty space in a folder for View, Sort by, New, Paste and the folder's other commands.
-- Ctrl+H, or View > Show > Hidden items, shows or hides hidden files. Alt+Shift+P shows the details pane and Alt+P the preview pane, which take turns in one place; F9 shows the navigation pane.
-- As in Windows, the extensions of known file types are hidden: Notes.txt shows as Notes. View > Show > File name extensions shows them. Renaming keeps the extension.
-- F11 shows the window full screen; press it again to get the window back as it was.
-- Ctrl+plus, Ctrl+minus and Ctrl+0 on the main keyboard change the text size.
-- While the navigation pane is shown, Ctrl+Shift+E opens it down to the folder you are in and moves to it there. In the navigation pane, the keypad's plus (+) opens the selected folder, its minus (-) closes it and its asterisk (*) opens every folder below it.
-- Ctrl+F5 refreshes like F5. Ctrl+Insert copies and Shift+Insert pastes, like Ctrl+C and Ctrl+V.
+### Change how items look
+
+Click View in the command bar and choose a view, from Extra large icons to Details, Tiles and Content.
+
+### Sort items
+
+- Click Sort in the command bar and choose Name, Date modified or Type. More lists further choices.
+- In Details view, click a column heading to sort by that column. Click it again to turn the order round.
+- Sort > Group by puts the items in groups.
+
+### Show hidden files
+
+Click View > Show > Hidden items. Click it again to hide them.
+
+### Show file name extensions
+
+Click View > Show > File name extensions. Until then a file such as Notes.txt shows as Notes.
+
+### Show details or a preview of a file
+
+- View > Details pane shows facts about the selected item. Alt+Shift+P does the same.
+- View > Preview pane shows what is in it. Alt+P does the same.
+
+### Choose the columns of Details view
+
+Right-click a column heading and tick the columns you want. More... has every column.
+
+### Show or hide the navigation pane
+
+Click View > Show > Navigation pane.
+
+### Use the whole screen
+
+Press F11. Press it again to get the window back.
 
 ## Search
 
-- Ctrl+F, Ctrl+E or F3 moves to the search box. Typing there filters the folder you are in.
-- Folders you choose can be cached for search: right-click a folder and choose Cache this folder for search, or use Cache this folder for search in Settings > Search for the folder you opened Settings from. Only names and paths are stored, on this computer; no file contents are read.
-- Open file location (on a result's menu) opens the folder that holds it, with the result selected.
-- A search is a step of the tab's history, as in Windows: the tab reads notes - Search Results in Documents and the address bar Search Results in Documents, Back returns to the folder and Forward to the results, and Back from a folder you opened from the results shows them again. Emptying the search box, Escape or Close search goes back to the folder too.
-- While a search shows, the words you searched for are marked in the names, and the command bar shows Search options and Close search, as in Windows 11. Search options chooses All subfolders or Current folder, a Date modified, Kind or Size, and File contents to look inside files too. On the results, ... > Pin to Quick access saves the search to the navigation pane. You can also type kind:, datemodified: or size: with your words, such as kind:picture or size:large.
-- Settings > Search > Show the search filter bar shows the earlier filter bar above the results instead of Search options.
+### Search a folder
+
+1. Open the folder.
+2. Click the search box at the top right, or press Ctrl+F.
+3. Type part of a name.
+
+The results come from that folder and its subfolders.
+
+### Narrow the results
+
+Click Search options in the command bar. Choose Current folder, or a Date modified, Kind or Size. File contents looks inside files too.
+
+### Open the folder of a result
+
+Right-click the result and choose Open file location.
+
+### Leave the search
+
+Click Close search in the command bar. The Back button left of the address bar returns to the folder too.
+
+### Make searches instant
+
+OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer.
+
+To choose the folders, open Settings > Search and click Manage… beside Indexed folders.
 
 ## Network locations
 
-- Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\server\share or smb://server/share in the address bar.
-- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that no computers or devices were found, those services may be missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.
-- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their "…" menu, connects a share such as \\server\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Add a network location, a link there and a command in that menu, connects SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.
-- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.
-- Right-click a share or server and choose Sign out of server to disconnect and forget a session.
+### Browse the network
+
+1. Click Network in the navigation pane.
+2. Open a computer to see its shared folders.
+
+### Connect to a shared folder
+
+1. Click the empty part of the address bar.
+2. Type the address of the share, such as \\server\share.
+3. Press Enter.
+
+If the server asks, type your user name and password.
+
+### Give a share a drive letter
+
+1. Right-click This PC in the navigation pane.
+2. Choose Map network drive…
+3. Choose a Drive, type the Folder, such as \\server\share, and click Finish.
+
+The share then shows under This PC.
+
+### Disconnect a share
+
+Right-click This PC in the navigation pane and choose Disconnect network drive.
+
+### A computer is missing from Network
+
+Network lists only computers that announce themselves. You can always type the address of a share instead. The topic Turning on network discovery says what Network needs.
 
 ## Turning on network discovery
 
-OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network finds no computers, one of them may be missing or stopped:
+OpenXplorer finds computers through the discovery services of your desktop. It never turns them on or changes them itself.
 
-- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
-- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.
-- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.
-- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.
+### What must be installed and running
 
-Then open Network again or press F5. You can always open a computer by typing its address, such as \\server or \\server\share, in the address bar.
+- GVfs lists the network. Install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
+- Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon and start it with: sudo systemctl enable --now avahi-daemon
+- wsdd finds Windows PCs. Install the wsdd package.
+
+### Check the firewall
+
+The firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.
+
+### Look again
+
+Open Network again, or press F5 there.
 
 ## Drives and phones
 
-- This PC lists drives, USB sticks and connected phones. Click one to open it; it is mounted when needed.
-- Use Eject or Safely remove on a drive's menu before unplugging it.
-- Copy a drive and paste it into a folder, or drag it there, to make a shortcut to it, such as Local Disk - Shortcut. The drive's files are not copied.
+### Open a drive
+
+Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you connect. Double-click one to open it.
+
+### Unplug a drive safely
+
+1. Right-click the drive.
+2. Choose Eject.
+3. Unplug it once it is gone from This PC.
 
 ## Recycle Bin
 
-- Deleted items go to the Recycle Bin of their drive. Restore puts them back where they were.
-- Empty Recycle Bin deletes everything in it permanently, after asking.
+### Get a deleted file back
 
-## Previous versions
+1. Click the empty part of the address bar, type Recycle Bin and press Enter.
+2. Right-click the file and choose Restore.
 
-- Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and does not replace the original, unless you turn on Restore over the original (Windows) in Settings.
+The file goes back to the folder it was deleted from. Right after deleting, Ctrl+Z brings it back too.
+
+### Get everything back
+
+In the Recycle Bin, click Restore all items in the command bar.
+
+### Empty the Recycle Bin
+
+In the Recycle Bin, click Empty Recycle Bin in the command bar. OpenXplorer asks first, then deletes everything in it for good.
 
 ## Properties
 
-- Properties opens in a window of its own, as in Windows 11, with OK, Cancel and Apply. Changes to the name, Read-only, Hidden and a folder's icon wait for OK or Apply; Cancel discards them.
+### See the details of an item
+
+Right-click it and choose Properties, or select it and press Alt+Enter.
+
+### Change its name or attributes
+
+Change them on the General tab and click OK or Apply. Cancel leaves the item as it was.
+
+## Previous versions
+
+### Look at an earlier version
+
+1. Right-click the item and choose Properties.
+2. Open the Previous Versions tab.
+3. Select a version and click Open.
+
+Versions are listed only where your file system or server keeps snapshots.
 
 ## Administrator access
 
-- Choose Open as administrator on a local folder’s menu, confirm, then retry the operation in that folder. You can also enter an admin:/// address explicitly. GVfs requests desktop authentication through polkit; OpenXplorer itself stays unprivileged. This requires your distribution’s GVfs administrator backend.
+### Change a folder that needs administrator rights
+
+1. Right-click the folder and choose Open as administrator…
+2. Confirm. Your desktop may ask for your password.
+
+The folder then opens with administrator permissions. Changes there can affect every user of the computer.
+
+### The command is missing
+
+Open as administrator… is one of OpenXplorer's own commands. Turn on Settings > Menus & shortcuts > Show OpenXplorer's own commands in menus.
 
 ## Service menus and scripts
 
-- Choose Configure service actions from a folder or item menu. Enable each installed action you trust, then Save. Matching enabled actions appear under Service actions; uncheck them to disable them. Changed definitions must be enabled again.
-- KDE service menus are read from kio/servicemenus and kservices5/ServiceMenus in XDG data folders. Executable Nautilus scripts are read from your XDG data folder’s nautilus/scripts directory. Installing or downloading scripts is your choice; OpenXplorer does neither automatically.
-- Selected paths are passed as separate arguments. Terminal launchers, interpreter commands and embedded field substitutions are unsupported. Scripts receive the selected paths and URIs and current-folder URI through Nautilus environment variables.
+### Add your own commands to the right-click menu
 
-## Settings and privacy
+1. Open Settings > Menus & shortcuts.
+2. Click Configure… beside Service actions.
+3. Tick the programs and scripts you trust.
 
-- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history and the desktop's recent files. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.
-- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.
-- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.
-- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.
-- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
+### Where the commands come from
+
+OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself.
+
+## Settings
+
+### Open Settings
+
+Press Ctrl and the comma key together.
+
+### Find a setting
+
+With Settings open, type in the search box at the top right.
+
+### Choose light or dark
+
+Open Settings > Appearance and choose System, Light or Dark under Theme.
+
+### Change many settings at once
+
+Settings > General > Pure Windows mode sets many settings together. Each of them can still be changed on its own.
+
+### Open Folder Options
+
+Click … in the command bar and choose Options.
+
+### Make OpenXplorer your file manager
+
+Open Settings > Default apps and click Make OpenXplorer default.
+
+## Privacy
+
+### What goes online
+
+- Once a day, when it starts, OpenXplorer asks GitHub whether a newer release exists. Check for updates in Settings > About asks at once.
+- It contacts the computers and shares you open, and looks for computers when you open Network.
+- Links such as Report an issue open in your browser, and only when you click them.
+
+OpenXplorer sends nothing else. It collects no usage data.
+
+### Turn off the daily update check
+
+Open Settings > About and turn off Check for updates automatically.
+
+### Saved passwords
+
+A password for a share is kept only while Remember my credentials is ticked when you sign in. It is kept in the keyring of your desktop.
+
+### Clear your history
+
+1. Click … in the command bar and choose Options.
+2. Under Privacy, click Clear.
+
+This forgets recent files, recent locations and the addresses you typed.
 
 ## Getting help
 
-- Report an issue (in this Help window and in About this build) opens the project's issue tracker in your browser. Please describe what you did, what you expected and what happened, and leave out private file names.
+### Report a problem
+
+Click Report an issue below. It opens the issue page of the project in your browser. Say what you did, what you expected and what happened, and leave out private file names.
+
+### Find your version
+
+Open Settings > About. The version is at the top. About this build has more.

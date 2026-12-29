@@ -329,3 +329,37 @@ window.ox ox-dialog-frame.message-box .delete-cross {
   background-color: @ox_on_critical;
   border-radius: 9999px;
 }
+
+/* ---- Help (src/window/help.rs): the topics at the left, the topic chosen
+   beside them in the app's normal text. A topic is a title, then short
+   sections: a bold heading over text, bullets or numbered steps. ---- */
+window.ox.ox-dialog .help-layout { border-spacing: 16px; }
+/* 208 px at the normal text size, and wider with larger text. */
+window.ox.ox-dialog .help-topics-scroller { border-right: 1px solid @ox_border; min-width: 16em; }
+window.ox.ox-dialog list.help-topics { background: none; padding: 0 8px 0 0; }
+window.ox.ox-dialog list.help-topics > row {
+  min-height: 24px;
+  padding: 2px 10px;
+  margin: 1px 0;
+  border-radius: 4px;
+  color: @ox_text;
+}
+window.ox.ox-dialog list.help-topics > row:hover { background-color: @ox_item_hover; }
+window.ox.ox-dialog list.help-topics > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+window.ox.ox-dialog list.help-topics > row:selected label { font-weight: 600; }
+window.ox.ox-dialog list.help-topics > row:focus-visible {
+  outline: 2px solid @ox_focus_outer;
+  outline-offset: -2px;
+}
+window.ox.ox-dialog .help-page-scroller.below-chooser { margin-top: 14px; }
+window.ox.ox-dialog .help-page-scroller:focus:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
+/* Room at the end for the scroll bar, so no text lies under it. */
+window.ox.ox-dialog .help-page { padding: 0 16px 8px 2px; }
+/* Relative to the text around it, so the title grows with the text size
+   chosen in Settings (20 px at 100 %, as a dialog's title). */
+window.ox.ox-dialog .help-title { font-size: 1.5em; font-weight: 600; color: @ox_text; margin-bottom: 2px; }
+window.ox.ox-dialog .help-heading { font-weight: 600; color: @ox_text; margin-top: 18px; margin-bottom: 2px; }
+window.ox.ox-dialog .help-text { color: @ox_text; margin-top: 6px; }
+window.ox.ox-dialog .help-list { margin-top: 2px; }
+window.ox.ox-dialog .help-item { border-spacing: 8px; }
+window.ox.ox-dialog .help-mark { color: @ox_muted; min-width: 16px; margin-top: 6px; }
