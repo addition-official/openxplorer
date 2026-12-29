@@ -1183,6 +1183,15 @@ impl TransferEngine {
             Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
                 Ok(ItemOutcome::NameTaken(name))
             }
+            // XFER-028: the destination holds no links, as an SMB share. A
+            // move only gets here refused by the copy the user agreed to.
+            Err(TransferError::NotSupported(_))
+                if selected.kind == NodeKind::Symlink
+                    && (placement.mode == TransferMode::Copy || self.move_by_copying.agreed())
+                    && self.unstorable.leaves_out_refused_link(&name, batch.cancel)? =>
+            {
+                Ok(ItemOutcome::Skipped)
+            }
             outcome => outcome,
         }
     }

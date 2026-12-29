@@ -194,6 +194,27 @@ impl Unstorable {
         Ok(true)
     }
 
+    /// The destination refused to store the link `name`: shares such as
+    /// SMB and WebDAV do not say beforehand whether they hold links. Asks
+    /// about it as [`Self::fix`] does about a drive known to hold none, and
+    /// returns true once it is left out; false when nobody can be asked.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::Cancelled`] when the user answered Cancel (the
+    /// whole run is cancelled).
+    pub(crate) fn leaves_out_refused_link(
+        &mut self,
+        name: &OsStr,
+        cancel: &Cancellation,
+    ) -> Result<bool, TransferError> {
+        if self.question.is_none() || !self.skips_link(name, cancel)? {
+            return Ok(false);
+        }
+        self.skipped += 1;
+        Ok(true)
+    }
+
     /// Asks the question; Cancel cancels the whole run.
     fn ask(
         &mut self,
