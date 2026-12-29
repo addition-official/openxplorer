@@ -365,6 +365,11 @@ impl ItemFailures {
         self.destination.explain(error)
     }
 
+    /// Whether the drive the run writes to went away.
+    pub(crate) fn destination_is_gone(&self) -> bool {
+        self.destination.is_gone()
+    }
+
     /// Whether an item that failed with `error` is asked about. A name
     /// conflict, a cancellation, a problem that needs recovery by hand and
     /// something the location cannot do at all (which has questions of its

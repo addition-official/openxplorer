@@ -204,6 +204,10 @@ struct RunState {
     /// Continue for all current items was answered in a Recycle Bin or
     /// delete run: every later item is deleted as administrator (OPS-047).
     elevated_removal: bool,
+    /// Staging that could not be removed before its item was tried again,
+    /// because the drive or server it is on was away: tried once more when
+    /// the run ends.
+    abandoned: Vec<ItemStaging>,
     /// The items of a permanent delete that a listing calls files.
     listed_files: ListedFiles,
 }
@@ -680,6 +684,11 @@ impl TransferEngine {
                 break;
             }
         }
+        // What an earlier attempt left on a drive or server that was away
+        // goes now; only what is still there is told.
+        for staging in std::mem::take(&mut state.abandoned) {
+            self.discard_leftover_stage(&batch, staging, &mut state.result);
+        }
         // XFER-025: MTP keeps resolving a moved item's OLD path to the
         // object until that folder is listed again.
         state.moved_from.refresh_all();
@@ -765,7 +774,7 @@ impl TransferEngine {
             };
             match answer {
                 Some(FailureAnswer::Retry) => {
-                    self.discard_leftover_stage(batch, std::mem::take(&mut staging), &mut state.result);
+                    self.discard_before_retry(batch, std::mem::take(&mut staging), state);
                     Accounting::roll_back(&self.byte_counts, checkpoint);
                     self.failures
                         .start_item(batch.mode(), self.display_name(uri), destination.clone());
@@ -1442,6 +1451,22 @@ impl TransferEngine {
             ..FailedItem::new(mode, self.display_name(uri), uri, None, error)
         };
         self.failures.tell(&item)
+    }
+
+    /// Removes the staging of an attempt that is about to be made again.
+    /// Staging on a server, or on a drive that is away, is kept for the end
+    /// of the run: the item is tried again because the server or drive is
+    /// back, or about to be, and nothing would remove or mention that
+    /// staging later.
+    fn discard_before_retry(&mut self, batch: &Batch, staging: ItemStaging, state: &mut RunState) {
+        let Some(stage) = &staging.stage else {
+            return;
+        };
+        if stage.root().is_on_server() || self.failures.destination_is_gone() {
+            state.abandoned.push(staging);
+        } else {
+            self.discard_leftover_stage(batch, staging, &mut state.result);
+        }
     }
 
     /// Removes the staging an item of a `mode` run left behind. XFER-003: a
