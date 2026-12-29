@@ -1,4 +1,42 @@
-STATUS: RUNNING
-1. night2-undo-after-zip-cut: READY, pushed. Head 8a5d138330ce5c2ff97d4f105fa29c7872baccc4, base test-combined-79 3c1f4f3d (it needs undo-honest and night1-undo-order together). Merges into test-combined-79 without conflict, as that is its base.
-2. night2-key-after-back: in work, from main 627e2230, which has the bug. It is more frequent than I first reported.
-3. night2-search-folder-name: no change. Matching the folder path is on purpose (parity SRCH-008). Description follows.
+STATUS: DONE
+
+Fixes for the three finds of night-2-deb-79.txt. 2026-12-29.
+
+BRANCHES, in the order to take them
+  night2-undo-after-zip-cut  8a5d138330ce5c2ff97d4f105fa29c7872baccc4  from test-combined-79 3c1f4f3d
+  night2-key-after-back      88748673ed56c3a3b9afa2260531422f30d41cc5  from upstream main 627e2230
+  night2-search-folder-name  not made: the behavior is on purpose, see 3
+Both merge into test-combined-79 without conflict, also one after the other (tried). No new or changed app texts in either; .pot unchanged.
+
+1. night2-undo-after-zip-cut
+   Why from test-combined-79: it changes how the journal treats copies and what the message of undo-honest names, and night1-undo-order changed the same journal. zip-menu-tabs alone does not have the message.
+   In plain words: When you cut a file out of a ZIP and paste it somewhere, Ctrl+Z can no longer take that file away. It says that it can't undo the change of the ZIP, and the next Ctrl+Z goes on with what you did before the cut and paste.
+   The message is the one already there, word for word: Undo can't take back the changes inside "{name}". (With an older step: Use Undo again to go on with the step before that: "{step}".)
+   Also:
+   - From one ZIP into another: one message, which names the ZIP you pasted into. Before, there were two.
+   - An item that stays in the ZIP keeps its Undo: skipped, not arrived whole, joined with a folder of the same name, or the ZIP could not be changed.
+   - If a pasted file replaced another one, that old file is not brought back by Undo, as its place is taken. If it went to the Recycle Bin, it stays there.
+   - If you press Undo while the app still checks the pasted files, the ZIP keeps its items.
+   - A plain copy out of a ZIP is undone as before.
+   Changed: ox-core/src/ops/journal.rs, ops/undo.rs, ox-app/src/window/zip_copies.rs, app_context/file_operations.rs, one sentence in parity ARC-030.
+   Tests: undo_never_takes_away_what_was_cut_out_of_a_zip and undo_speaks_once_of_a_move_from_one_zip_into_another fail without the fix ("Undo Copy" is offered; two messages) and pass with it. New besides: a_copy_out_of_a_zip_is_undone_as_any_copy and two tests of the journal. ZIP, Undo, clipboard, file operation, restore and drag tests: 188 passed, 0 failed. ox-core ops: 180 passed, 0 failed.
+   Real app (KWin, GTK 4.22.4, the user's settings): cut out, paste, Ctrl+Z twice: the file stays. With a taken name, both Skip and Replace: nothing lost.
+
+2. night2-key-after-back
+   Main 627e2230 has it. It is more frequent than I wrote in night-2-deb-79.txt: in Details, Down between 0.03 and 0.2 seconds after Back took the first file 16 of 16 times, on main and on 79, and at 0.05 seconds Up did too. From 0.5 seconds on it was right. My first test did not notice it in Details.
+   Cause: the files are listed a moment before the listing ends, and only then the app selects the item you left and scrolls back. A key in between selected the first file, and that replaced the remembered item.
+   In plain words: If you press an arrow key, Page Up, Page Down, Home, End, Space or Enter right after Back, Forward or Up, the app waits until the folder is back. The file you left stays selected, so Delete or F2 can't hit another one.
+   Such a key does nothing. Letters, Ctrl+A, Escape, Backspace and Alt keys work as before, and so does a click: what you click counts. On a slow network folder these keys do nothing until the folder is listed.
+   Changed: ox-app/src/window/input.rs, window/session.rs.
+   Tests: a_key_before_the_folder_is_back_does_not_select_its_first_file (Back and Up, three views, four keys) fails without the fix and passes with it, on GTK 4.22.4 and 4.14.5. History, listing, tabs, selection, keyboard, search, views and split view tests: 269 passed, 0 failed.
+   Real app: Down in Details and Extra large 40 of 40 right, Page Up in Medium 8 of 8.
+
+3. night2-search-folder-name: no change
+   That words also match the folder path is on purpose for plain words. parity SRCH-008 says: "Every word must occur as a substring of the name plus parent path, so words can match folder names in the path." The search code says the same (ox-core/src/search/query.rs, SearchQuery::text), and the field's tooltip in the parity list speaks of "filenames and paths". It came with the first version.
+   What looks odd is only this: the path of the folder you search in counts as well. In Pictures, "pict" therefore lists every file.
+   A possible later change, for the owner to decide: count only folder names below the folder being searched. "pict" in Pictures would then find only files with that name, and "holiday" would still find what is inside Pictures/Holiday.
+
+CHECKS for both branches: fmt, clippy (Rust 1.95.0), parity, i18n: pass. Commits by addition-official only, no trailers, no .po files.
+
+TOGETHER WITH 79: I built test-combined-79 with both branches merged and tried it in the real app (KWin, GTK 4.22.4, the user's settings). Details and Extra large, 12 steps each: no blank list. This PC, Back and at once End or Down: 24 rounds, no freeze. The ZIP steps as above: right. The project's tests were run on each branch alone, not on the merged build.
+NOT TESTED: a slow network folder with fix 2, the full test suite.
