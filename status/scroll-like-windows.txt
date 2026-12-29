@@ -1,9 +1,22 @@
 STATUS: DONE
-BOTH BRANCHES ARE FINISHED, with the three findings from deb 77 answered. New heads, one commit added on each, no force push:
-wheel-whole-rows  c9d0d7f74b7cae167a640d0c1d7c1edfa005af10
+BOTH BRANCHES ARE FINISHED, with the findings from deb 77 and deb 78 answered. Heads (only commits added, no force push; sidebar-arrows unchanged since deb 78):
+wheel-whole-rows  ff8306678fe125dd664fd896a0494dc1348978af
 sidebar-arrows    4bf1a4079776bc3f6858e0ee2385d608aaf4b5b1
 Both start at upstream main 0e6f9ca9. No pull request, nothing on GitHub upstream.
 QUESTIONS: none. (Answered: the author of c985f77d stays; hiding the arrows in Compact view is fine. The new commits have the right identity.)
+
+THE TWO FINDINGS FROM DEB 78 (both on wheel-whole-rows)
+1. accessibility, animations_stay_off_when_the_desktop_turns_them_off: row_wheel.rs is now in the check's list of exceptions. The reason, as written there: the rows wait for the next frame only to read where the last one put them, and then go there at once, in one step. It is no animation, so there is nothing for the desktop's setting to turn off. Avoiding the callback would bring wrong places back when notches come quickly.
+2. wheel, group_headings_are_rows_to_the_wheel in Compact Tiles: THE CODE WAS WRONG, the test was right.
+   Cause: GTK learns a row's height only when it makes the row. It took a group heading below the view for as tall as a tile (57); it is 31. When a notch down brought the heading in, the list moved by the difference: 57 - 31 = 26. So the 26 px are not the 30 px gap minus 4.
+   Why only with columns-and-rename-box: its column titles are 6 px shorter, so other rows lie just below the view. It could happen without that branch too, in any grouped view, at an unlucky height.
+   Fix: after that layout the row the notch went to is put at the edge again, in the same frame.
+   Proof on test-combined-78: with only the correction switched off the test fails with exactly -26, with it on it passes.
+   columns-and-rename-box needs no change.
+   The test now uses 99 files per letter, the same change as in test-combined-77, so it should merge cleanly.
+   Tests (wheel, the check above, command bar): 30 of 30 on the branch alone, 30 of 30 on test-combined-78 with this commit's changes. 188 neighbouring tests (lists, groups, selection, rubber band, Home, accessibility): all pass. clippy, fmt, parity, i18n: pass.
+   Real app, X11: whole rows as before in Details, Large icons and List, and in Compact Details and Tiles; 12 notches, no extra step seen. Not done: the unlucky case by hand in the real app; Wayland for this commit; a build with columns-and-rename-box alone.
+Upstream main 627e2230 not merged, as asked. No text of the app changed.
 
 THE THREE FINDINGS FROM DEB 77
 1. sidebar-arrows, settings export and import: A REAL BUG, FIXED IN THE CODE, not only the test. It hit people with Pure Windows mode on from a release that did not know the arrows setting yet: their own "hide the arrows" was kept at the first start and switched off at the second. Now it stays.
