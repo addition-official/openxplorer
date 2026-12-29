@@ -100,6 +100,7 @@ fn header(uri: &str, mount: &MountFacts, window: Option<&PropertiesWindow>) -> g
         .hexpand(true)
         .valign(gtk::Align::Center)
         .editable(renames.is_some())
+        .sensitive(renames.is_some())
         .input_hints(gtk::InputHints::NO_SPELLCHECK)
         .css_classes(["properties-name"])
         .build();
@@ -368,7 +369,10 @@ mod tests {
                 .into_iter()
                 .next()
                 .expect("the label box");
-            assert!(!label.is_editable(), "{kind:?} keeps its label");
+            assert!(
+                !label.is_editable() && !label.is_sensitive(),
+                "{kind:?} keeps its label"
+            );
             window.destroy();
         }
         window.destroy();

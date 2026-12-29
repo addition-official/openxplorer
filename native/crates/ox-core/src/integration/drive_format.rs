@@ -345,9 +345,9 @@ pub enum FormatError {
         crate::i18n::gettext("The drive is in use. Close the files and programs using it, then try again.")
     )]
     Busy,
-    /// Formatting failed for another reason, which UDisks names; the
-    /// user reads Windows' words, UDisks' go to the debug log.
-    #[error("{}", crate::i18n::gettext("OpenXplorer was unable to complete the format."))]
+    /// Formatting failed for another reason, which UDisks names and the
+    /// user reads after Windows' words.
+    #[error("{}", crate::i18n::format_message("OpenXplorer was unable to complete the format. {reason}", &[("reason", &as_sentence(.0))]))]
     Failed(String),
     /// Formatting failed as `error` says, and the drive it unmounted
     /// could not be mounted again, for the `reason` UDisks gave.
@@ -364,6 +364,22 @@ pub enum FormatError {
         /// Why mounting it again failed.
         reason: String,
     },
+}
+
+/// UDisks' `reason` as a sentence, since it starts and ends as UDisks
+/// pleases and stands between the app's own.
+fn as_sentence(reason: &str) -> String {
+    let reason = reason.trim();
+    let mut letters = reason.chars();
+    let Some(first) = letters.next() else {
+        return String::new();
+    };
+    let end = if reason.ends_with(['.', '!', '?', '。']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{}{}{end}", first.to_uppercase(), letters.as_str())
 }
 
 impl FormatError {
@@ -384,7 +400,11 @@ impl FormatError {
                 Self::Failed(error.message().to_owned())
             }
             None if name.starts_with("org.freedesktop.DBus.Error.") => Self::Unavailable(error),
-            None => Self::Failed(error.message().to_owned()),
+            None => {
+                let mut error = error;
+                gio::DBusError::strip_remote_error(&mut error);
+                Self::Failed(error.message().to_owned())
+            }
         }
     }
 }

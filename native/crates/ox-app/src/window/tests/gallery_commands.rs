@@ -225,13 +225,11 @@ fn gallery_locations_adds_and_removes_folders_and_ok_keeps_them() {
         .contains("will still be stored in their original locations"));
     assert_eq!(dialog.list_label(), "Gallery locations");
     let pictures = home.pictures().display().to_string();
-    assert_eq!(
-        dialog.rows(),
-        [(
-            "Pictures".to_owned(),
-            pictures.clone(),
-            "Default save location".to_owned()
-        )]
+    assert_eq!(dialog.rows(), [("Pictures".to_owned(), pictures.clone())]);
+    let [name_height, path_height] = dialog.first_row_text_heights();
+    assert!(
+        path_height < name_height,
+        "the path is smaller and close under the name: {path_height} px, the name {name_height} px"
     );
     dialog.select_row(0);
     assert!(!dialog.can_remove(), "Pictures cannot be removed");

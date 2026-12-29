@@ -61,6 +61,10 @@ impl BrowserWindow {
     /// saves it. Unlike choosing a view in the menu, zooming keeps the
     /// selected item in sight instead of going back to the top.
     pub(crate) fn zoom_view(&self, steps: i32) {
+        // Home has one layout.
+        if !self.is_action_enabled(WindowAction::View.name()) {
+            return;
+        }
         let pane = self.folder_pane();
         let view = pane.view();
         let zoomed = if pane.shows_gallery() {

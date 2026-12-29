@@ -799,7 +799,7 @@ impl GeneralEdits {
                 let Some(parent) = window.as_ref() else {
                     return Err(super::window::CANCELLED.to_owned());
                 };
-                super::attribute_confirm::ask_reach(parent, read_only, false)
+                super::attribute_confirm::ask_reach(parent, read_only, false, false)
                     .await
                     .ok_or_else(|| super::window::CANCELLED.to_owned())?
             } else {

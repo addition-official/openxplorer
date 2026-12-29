@@ -382,13 +382,14 @@ impl SelectionAttributes {
                 .map_err(|refusal| refusal.to_string())?;
         }
         let submitted = self.read_only.wanted.get();
+        let has_file = items.iter().any(|(_, is_folder)| !is_folder);
         // With a folder among the items, the change reaches inside it only
         // once the user said so, as Windows asks; Cancel makes no change.
         let reaches_inside = if self.has_folder {
             let Some(parent) = self.window.upgrade() else {
                 return Err(super::window::CANCELLED.to_owned());
             };
-            super::attribute_confirm::ask_reach(&parent, read_only, items.len() > 1)
+            super::attribute_confirm::ask_reach(&parent, read_only, items.len() > 1, has_file)
                 .await
                 .ok_or_else(|| super::window::CANCELLED.to_owned())?
         } else {

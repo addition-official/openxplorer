@@ -72,6 +72,18 @@ const RESET_QUESTION: &str = message_id("Do you want to reset all folders to the
 const PRIVACY_NEEDS_MORE_ITEMS: &str =
     message_id("These apply when “Show more items in the navigation pane” is on in Settings > Appearance.");
 
+/// Why Privacy's check boxes are grayed out while Settings lists no Hide
+/// for the navigation pane's rows, which is what they do.
+const PRIVACY_NEEDS_MENU_ITEMS: &str = message_id(
+    "These apply when “Show more items in the navigation pane menus” is on in Settings > Appearance.",
+);
+
+/// Why "Show recently used files" is grayed out while Settings leaves the
+/// row out.
+const PRIVACY_NEEDS_RECENT_FILES: &str = message_id(
+    "This applies when “Show Recent files in the navigation pane” is on in Settings > Appearance.",
+);
+
 /// One of Windows' options that the app has too: a check box, or a choice
 /// of two.
 struct Setting {
@@ -615,7 +627,7 @@ impl OptionsForm {
             clear_history,
             privacy: privacy_rows,
         });
-        form.follow_navigation_pane(preferences.more_navigation_pane_items);
+        form.follow_navigation_pane(preferences);
         for (button, tab) in [
             (restore_general, Tab::General),
             (restore_view, Tab::View),
@@ -631,13 +643,21 @@ impl OptionsForm {
     }
 
     /// Lets Privacy's check boxes be used while the navigation pane lists
-    /// the Recent rows they choose, `more_items` (Settings' "Show more
-    /// items in the navigation pane"), and grays them out, saying why,
+    /// the Recent rows they choose and hides those it is told to, which
+    /// three switches in Settings decide, and grays them out, saying why,
     /// while it does not (SIDE-034).
-    fn follow_navigation_pane(&self, more_items: bool) {
-        let reason = (!more_items).then(|| gettext_static(PRIVACY_NEEDS_MORE_ITEMS));
-        for shown in &self.settings[self.privacy.clone()] {
-            shown.gray_out(reason);
+    fn follow_navigation_pane(&self, preferences: &Preferences) {
+        let both = if !preferences.more_navigation_pane_items {
+            Some(PRIVACY_NEEDS_MORE_ITEMS)
+        } else if !preferences.more_navigation_pane_menu_items {
+            Some(PRIVACY_NEEDS_MENU_ITEMS)
+        } else {
+            None
+        };
+        let files = (!preferences.recent_files_in_navigation_pane).then_some(PRIVACY_NEEDS_RECENT_FILES);
+        // The files' check box comes first (`privacy_settings`).
+        for (shown, own) in self.settings[self.privacy.clone()].iter().zip([files, None]) {
+            shown.gray_out(both.or(own).map(gettext_static));
         }
     }
 
@@ -646,7 +666,7 @@ impl OptionsForm {
     /// every choice the user has not changed here; a choice changed here
     /// keeps the user's change, for OK or Apply to save.
     fn follow_preferences(&self, preferences: &Preferences) {
-        self.follow_navigation_pane(preferences.more_navigation_pane_items);
+        self.follow_navigation_pane(preferences);
         for shown in &self.settings {
             let now = (shown.setting.read)(preferences);
             if shown.value() == shown.saved.get() && now != shown.saved.get() {

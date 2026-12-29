@@ -41,7 +41,7 @@ pub struct Usershare {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UsershareError {
     /// Samba is missing or user shares are not permitted for this user.
-    #[error("{}", crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. {error}", &[("error", .0.as_str())]))]
+    #[error("{}", unavailable_text(sharing_group().as_deref(), .0))]
     Unavailable(String),
     /// Samba's `net` command is not installed.
     #[error(
@@ -67,6 +67,38 @@ pub enum UsershareError {
         crate::i18n::gettext("This share name is already used for another folder.")
     )]
     NameInUse,
+}
+
+/// Where Samba keeps the user shares: only the group that owns the folder
+/// may share folders.
+const USERSHARE_FOLDER: &str = "/var/lib/samba/usershares";
+
+/// The group whose members may share folders: `sambashare` on Debian and
+/// Ubuntu, `usershares` on Fedora; `None` when the system does not say.
+fn sharing_group() -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = std::fs::metadata(USERSHARE_FOLDER).ok()?;
+    let groups = std::fs::read_to_string("/etc/group").ok()?;
+    group_named(folder.gid(), &groups)
+}
+
+/// The name of the group `gid` in `groups`, the text of `/etc/group`;
+/// `None` for root's own, which users do not join.
+fn group_named(gid: u32, groups: &str) -> Option<String> {
+    let gid = (gid != 0).then(|| gid.to_string())?;
+    groups.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        (fields.nth(1) == Some(gid.as_str())).then(|| name.to_owned())
+    })
+}
+
+/// Why folders cannot be shared, `error`, naming the `group` that may.
+fn unavailable_text(group: Option<&str>, error: &str) -> String {
+    match group {
+        Some(group) => crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}", &[("group", group), ("error", error)]),
+        None => crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}", &[("error", error)]),
+    }
 }
 
 /// Why running `net` failed.
@@ -201,7 +233,7 @@ impl Usershares {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     RunError::Missing
                 } else {
-                    RunError::Said(error.to_string())
+                    RunError::Said(crate::system_error::describe_io(&error))
                 }
             })?;
         if output.status.success() {
@@ -335,6 +367,19 @@ mod tests {
             }),
             Err(UsershareError::InvalidName)
         );
+    }
+
+    /// The group that may share folders has the name the system gives it.
+    #[test]
+    fn the_sharing_group_is_named_as_the_system_names_it() {
+        let groups = "root:x:0:\nusers:x:100:ada\nusershares:x:978:\n";
+        assert_eq!(group_named(978, groups).as_deref(), Some("usershares"));
+        assert_eq!(group_named(0, groups), None);
+        assert_eq!(group_named(5, groups), None);
+        assert!(
+            unavailable_text(Some("usershares"), "Refused.").contains("in the usershares group. Refused.")
+        );
+        assert!(unavailable_text(None, "Refused.").contains("the group that may share folders. Refused."));
     }
 
     /// parity: NET-035

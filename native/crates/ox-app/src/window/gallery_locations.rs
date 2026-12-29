@@ -2,8 +2,8 @@
 //! The "Gallery Locations" dialog of Collection > Manage collection
 //! (HOME-025), laid out as Windows 11 File Explorer's: the blue heading
 //! "Choose which folders to see in Gallery", what the list is for, the
-//! "Gallery locations" list with each folder's name over its path (the
-//! Pictures folder marked "Default save location" at the right), Add… and
+//! "Gallery locations" list with each folder's name over its path (Windows'
+//! "Default save location" beside Pictures is left out: nothing saves there), Add… and
 //! Remove under it, and OK and Cancel. The Pictures folder cannot be
 //! removed. Add… asks for a local folder; nothing changes until OK, which
 //! saves the folders added as `galleryFolders` in settings.json; Cancel
@@ -32,15 +32,13 @@ const BODY: &str = crate::i18n::message_id(
 );
 /// The list's label.
 const LIST_LABEL: &str = crate::i18n::message_id("Gallery locations");
-/// What the Pictures folder's row says at its right.
-const DEFAULT_SAVE: &str = crate::i18n::message_id("Default save location");
 
 /// One folder of the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Location {
     name: String,
     uri: String,
-    /// The Pictures folder: the default save location, never removed.
+    /// The Pictures folder, which is never removed.
     is_default: bool,
 }
 
@@ -419,8 +417,7 @@ impl GalleryLocations {
     }
 }
 
-/// A folder's row: its glyph, its name over its path, and "Default save
-/// location" at the right for Pictures.
+/// A folder's row: its glyph, and its name over its path.
 fn location_row(location: &Location) -> gtk::ListBoxRow {
     let line = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -447,26 +444,8 @@ fn location_row(location: &Location) -> gtk::ListBoxRow {
     names.append(&name);
     names.append(&path);
     line.append(&names);
-    let note = gtk::Label::builder()
-        .label(if location.is_default {
-            ox_core::i18n::gettext_static(DEFAULT_SAVE)
-        } else {
-            ""
-        })
-        .css_classes(["gallery-location-note", "dim-label"])
-        .build();
-    line.append(&note);
     let row = gtk::ListBoxRow::builder().child(&line).build();
-    let label = if location.is_default {
-        format!(
-            "{}, {}, {}",
-            location.name,
-            location.path(),
-            ox_core::i18n::gettext_static(DEFAULT_SAVE)
-        )
-    } else {
-        format!("{}, {}", location.name, location.path())
-    };
+    let label = format!("{}, {}", location.name, location.path());
     row.update_property(&[gtk::accessible::Property::Label(&label)]);
     row
 }
@@ -495,7 +474,20 @@ impl GalleryLocations {
             .map(|label| label.text().to_string())
             .unwrap_or_default()
     }
-    pub(crate) fn rows(&self) -> Vec<(String, String, String)> {
+    /// The heights, margins included, of the first row's name and path.
+    pub(crate) fn first_row_text_heights(&self) -> [i32; 2] {
+        let row = crate::window::widget_tree::children(&self.list)
+            .next()
+            .expect("the Pictures folder's row");
+        ["gallery-location-name", "gallery-location-path"].map(|class| {
+            crate::window::widget_tree::descendants::<gtk::Label>(&row)
+                .into_iter()
+                .find(|label| label.has_css_class(class))
+                .map(|label| label.measure(gtk::Orientation::Vertical, -1).1)
+                .expect("the row's label")
+        })
+    }
+    pub(crate) fn rows(&self) -> Vec<(String, String)> {
         crate::window::widget_tree::children(&self.list)
             .map(|row| {
                 let text = |class: &str| {
@@ -505,11 +497,7 @@ impl GalleryLocations {
                         .map(|label| label.text().to_string())
                         .unwrap_or_default()
                 };
-                (
-                    text("gallery-location-name"),
-                    text("gallery-location-path"),
-                    text("gallery-location-note"),
-                )
+                (text("gallery-location-name"), text("gallery-location-path"))
             })
             .collect()
     }

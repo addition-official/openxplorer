@@ -135,6 +135,13 @@ pub(super) fn answer_attribute_changes(window: &PropertiesWindow, answer: &str, 
     let dialog = over_window().expect("wait_until returned once the dialog showed");
     assert_eq!(dialog.title(), Some("Confirm Attribute Changes".into()));
     let texts = dialog.texts();
+    if texts
+        .iter()
+        .any(|text| text == "Apply changes to this folder only")
+    {
+        let only = check(&dialog, "Apply changes to this folder only");
+        assert!(!only.is_sensitive(), "it would change nothing");
+    }
     if !answer.is_empty() {
         check(&dialog, answer).set_active(true);
     }
@@ -918,9 +925,9 @@ fn a_folders_read_only_reaches_the_files_inside_only() {
     assert!(!window.is_closed(), "Apply keeps the window open");
 }
 
-/// A folder's Read-only asks first, as Windows does: "this folder only"
-/// leaves every file and subfolder inside as it was, and Cancel changes
-/// nothing and keeps the change to apply.
+/// A folder's Read-only asks first, as Windows does: "this folder only",
+/// which would change nothing, is grayed, and Cancel changes nothing and
+/// keeps the change to apply.
 ///
 /// parity: PROP-003
 #[gtk::test]
@@ -956,9 +963,6 @@ fn a_folders_read_only_asks_before_it_reaches_inside() {
         "Cancel changes nothing"
     );
 
-    press(&window, "Apply");
-    answer_attribute_changes(&window, "Apply changes to this folder only", "OK");
-    wait_until("Apply to grey", || !window.apply_button().is_sensitive());
     assert_eq!(
         mode_of(&fixture.path("Album/photo.png")),
         0o644,
@@ -1492,7 +1496,11 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     assert!(shown.contains(&format!("{user} (Owner)")), "{shown:?}");
     assert!(shown.contains(&"Everyone else (Others)".to_owned()));
     assert!(shown.contains(&format!("Permissions for {user} (Owner)")));
-    for heading in ["Allow", "Deny", "To change permissions, click Edit."] {
+    assert!(
+        !shown.iter().any(|text| text == "Deny"),
+        "Linux has no deny entries"
+    );
+    for heading in ["Allow", "To change permissions, click Edit."] {
         assert!(shown.iter().any(|text| text == heading), "{heading}");
     }
     let allowed = descendants::<gtk::Image>(&security)
@@ -1523,11 +1531,79 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     });
     press(&security, "Advanced");
     let advanced = sub_dialog(&window, "Advanced Security Settings for Notes 2.txt");
-    assert!(texts(&advanced).iter().any(|text| text == "Permission entries:"));
+    let entries = texts(&advanced);
+    assert!(entries.iter().any(|text| text == "Permission entries:"));
+    assert!(
+        !entries.iter().any(|text| text == "Type" || text == "Allow"),
+        "{entries:?}"
+    );
     check(&advanced, "Set group ID").set_active(true);
     advanced.ok_button().emit_clicked();
     wait_until("the special bit", || mode_of(&path) == 0o2674);
     super::undo_cancelled::undo_stops_and_says(&test, super::undo_cancelled::PROPERTIES, None);
+}
+
+/// A link's Security tab shows the owner and the permissions of the item
+/// it leads to, and says so beside the grayed Edit...; a broken link's
+/// says that they are not known.
+///
+/// parity: PROP-006
+#[gtk::test]
+fn a_links_security_tab_shows_the_item_it_leads_to() {
+    let fixture = Fixture::standard();
+    let path = fixture.path("Notes 2.txt");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("a known mode");
+    std::os::unix::fs::symlink(&path, fixture.path("Good link.txt")).expect("a link");
+    std::os::unix::fs::symlink(fixture.path("Nowhere"), fixture.path("Broken link.txt")).expect("a link");
+    let folder = fixture.path("Linked folder");
+    fs::create_dir(&folder).expect("a folder");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).expect("a known mode");
+    std::os::unix::fs::symlink(&folder, fixture.path("Folder link")).expect("a link");
+    let test = TestWindow::open(&fixture.uri());
+    let security_of = |name: &str| {
+        test.select_named(name);
+        test.activate("properties", None);
+        let title = name.trim_end_matches(".txt");
+        let window = test.wait_for_properties(&format!("{title} Properties"));
+        window.select_tab("security");
+        let security = tab(&window, "security");
+        wait_until("the tab", || {
+            texts(&security)
+                .iter()
+                .any(|text| text.starts_with("Object name"))
+        });
+        security
+    };
+
+    let security = security_of("Good link.txt");
+    let shown = texts(&security);
+    assert!(shown.contains(&path.display().to_string()), "{shown:?}");
+    assert!(
+        shown.contains(&"These are the permissions of the item this link leads to.".to_owned()),
+        "{shown:?}"
+    );
+    assert!(!button(&security, "Edit...").is_sensitive());
+    let allowed = descendants::<gtk::Image>(&security)
+        .into_iter()
+        .filter(|image| image.has_css_class("properties-allowed") && image.opacity() > 0.5)
+        .count();
+    assert_eq!(allowed, 3, "the file's 644, not the link's 777");
+
+    let shown = texts(&security_of("Folder link"));
+    assert!(
+        shown.contains(&"List folder contents".to_owned()),
+        "a folder's permissions read as a folder's: {shown:?}"
+    );
+
+    let shown = texts(&security_of("Broken link.txt"));
+    assert!(
+        shown.contains(&"The permissions of this item are not known.".to_owned()),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.iter().any(|text| text == "Group or user names:"),
+        "{shown:?}"
+    );
 }
 
 /// An item in the Recycle Bin has Properties too, as in Windows 11: one

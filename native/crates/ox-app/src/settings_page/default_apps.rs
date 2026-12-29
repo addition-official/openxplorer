@@ -386,7 +386,12 @@ fn requests_group(page: &SettingsPage) -> SettingsGroup {
     ];
     for (text, binding) in bindings {
         let row = SettingRow::new(text);
-        row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+        let switch = page.preference_switch(binding);
+        // Only GNOME on Wayland leaves a choice.
+        if text.title == MODAL_DIALOGS_ON_GNOME.title {
+            switch.set_sensitive(crate::window::blocking_the_caller_is_a_choice());
+        }
+        row.add_control(&switch, ControlName::RowTitle);
         group.add_row(&row);
     }
     group
