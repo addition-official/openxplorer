@@ -565,3 +565,38 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// An archive whose last item is deleted is an empty archive: it still
+/// opens like a folder, and items can be put in again.
+///
+/// parity: ARC-030
+#[test]
+fn an_emptied_archive_opens_and_takes_items_again() {
+    for name in ["box.zip", "box.tar", "box.tar.gz", "box.7z"] {
+        let root = tempfile::tempdir().unwrap();
+        let path = archive(root.path(), name);
+        let uri = file_uri(&path);
+        let cancel = Cancellation::new();
+        let browser =
+            crate::archive::ArchiveBrowser::new(Arc::new(GioArchiveOpener), root.path().join("previews"));
+
+        let everything = ArchiveEdit::DeleteMembers {
+            members: vec!["Photos/".to_owned(), "notes.txt".to_owned()],
+        };
+        ArchiveEditor::new().edit(&uri, &everything, &cancel).unwrap();
+
+        let listing = browser.list(&uri, "", &cancel).expect(name);
+        assert!(listing.entries.is_empty(), "{name}");
+        let again = ArchiveEdit::AddItems {
+            uris: vec![file_uri(&root.path().join("items/notes.txt"))],
+            folder: String::new(),
+        };
+        let edited = ArchiveEditor::new().edit(&uri, &again, &cancel).expect(name);
+        assert_eq!(edited.changed, ["notes.txt"], "{name}");
+        assert_eq!(
+            browser.list(&uri, "", &cancel).unwrap().entries.len(),
+            1,
+            "{name}"
+        );
+    }
+}

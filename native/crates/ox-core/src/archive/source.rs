@@ -15,7 +15,7 @@ use rustix::fs::OFlags;
 
 use super::gio_reader::GioArchiveReader;
 use super::iso::{IsoArchive, IsoMemberReader};
-use super::member_names::{has_iso_name, has_rar_name, has_seven_zip_name, has_tar_name};
+use super::member_names::{has_iso_name, has_plain_tar_name, has_rar_name, has_seven_zip_name, has_tar_name};
 use super::rar::{RarArchive, RarMemberReader, SIGNATURE as RAR_SIGNATURE};
 use super::seven_zip::{
     SevenZipArchive, SevenZipBlock, SevenZipMemberReader, SIGNATURE as SEVEN_ZIP_SIGNATURE,
@@ -363,7 +363,16 @@ fn open_archive_keeping(
     if let Some(opened) = open_rar_or_iso(opener, uri, name, &start, &mut stream, cancel)? {
         return Ok(opened);
     }
-    if let Some(compression) = TarCompression::detect(&start) {
+    // A plain TAR without members is only the zeros that end every TAR, and
+    // has no signature: what is left once its last item is deleted.
+    let is_empty_tar =
+        has_plain_tar_name(name) && start.len() == TAR_SIGNATURE_END && start.iter().all(|&byte| byte == 0);
+    let compression = if is_empty_tar {
+        Some(TarCompression::None)
+    } else {
+        TarCompression::detect(&start)
+    };
+    if let Some(compression) = compression {
         let archive = TarArchive::open_keeping(stream, compression, MAX_MEMBERS, limit, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         return Ok(OpenedArchive::Tar(archive));

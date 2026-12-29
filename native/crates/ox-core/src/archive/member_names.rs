@@ -142,6 +142,11 @@ pub(crate) fn has_tar_name(name: &str) -> bool {
     })
 }
 
+/// True for the name of an uncompressed TAR (`.tar`).
+pub(crate) fn has_plain_tar_name(name: &str) -> bool {
+    has_ending(name, ".tar")
+}
+
 /// Whether `name` ends as a 7z does.
 pub(crate) fn has_seven_zip_name(name: &str) -> bool {
     has_ending(name, SEVEN_ZIP_EXTENSION)
