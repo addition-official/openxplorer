@@ -473,9 +473,11 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
+                let mark = mark_unfinished(Some(&folder));
                 let created = window
                     .compress_into_free_name(uris, &folder, (&first_name, ending), &cancel, password)
                     .await;
+                drop(mark);
                 window.finish_archive_operation();
                 match created {
                     Err(error) if error.is_cancelled() => {}

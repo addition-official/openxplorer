@@ -26,6 +26,7 @@ use crate::archive_view::{compressed_file_name, left_out_text, ZIP_ENDING};
 use crate::dialog::{check_row, DialogFrame, DialogWidth};
 
 use super::archive_password::{chosen_password, password_field, CONFIRM_LABEL};
+use super::file_ops::mark_unfinished;
 use super::transfer_panel::TransferKind;
 use super::{BrowserWindow, ButtonStyle};
 
@@ -274,7 +275,9 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
+                let mark = mark_unfinished(Some(&folder));
                 let created = compressor.compress_in_background(request, cancel).await;
+                drop(mark);
                 window.finish_archive_operation();
                 let frame = frame.upgrade();
                 match (created, frame) {

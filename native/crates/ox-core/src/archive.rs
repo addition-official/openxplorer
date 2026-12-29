@@ -31,8 +31,8 @@
 //!   name and replaces it in one atomic rename, only while it is still
 //!   the file the edit read; see `edit`.
 //! - ARC-023: compressing creates a new ZIP without replacing anything,
-//!   under its final name in local folders and privately staged elsewhere,
-//!   and removes it when it stops; links are never followed.
+//!   under a hidden staging name until it is whole, and removes it when it
+//!   stops; links are never followed.
 //!
 //! Every operation blocks on I/O; each has an `…_in_background` variant
 //! that runs it on a GIO worker thread for the main loop to await. All of
