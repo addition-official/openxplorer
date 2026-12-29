@@ -380,10 +380,9 @@ columnview.files checkbutton.select-all:indeterminate { opacity: 1; }
    above); its check box does not, so it lines up with the select-all box
    over it. */
 columnview.files .has-folder-expander checkbutton.item-check { margin-left: 16px; }
-/* On a tile, in its top left corner, 5px in from its edges as in
-   Explorer: the tile's padding is 12px above and 10px beside, less the
-   4px reach. */
-.files checkbutton.item-check.on-icon { margin: -11px -4px -4px -9px; }
+/* On a tile it goes 5px in from the top left corner, less the 4px reach;
+   its margins follow the tile's padding (tile_check_rule in
+   src/theme/fonts.rs). */
 
 /* ---- Icon view ---- */
 /* Tiles as renderRows places them: the first 10px in and 5px down, 4px
