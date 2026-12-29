@@ -1,30 +1,47 @@
-STATUS: RUNNING
+STATUS: DONE
 
 Night review 4: archives. 2026-12-29.
 Tested: test-combined-77 (c8171175) as a release build, by an ordinary user in a virtual X11 display (Openbox, GTK 4.14.5) with a throwaway home, plus a small command-line harness on the same core library for the large series. Rechecked on upstream main 25c3bc2e and 627e2230.
-test-combined-78 (89f71480) appeared late in the night. Its archive code is identical to 77 (compared file by file), so I did not build it.
+test-combined-78 (89f71480) appeared late in the first round. Its archive code is identical to 77 (compared file by file). In the second round it was built with all branches on top.
 627e2230 could be fetched through the fork. All fix branches start there.
 
 RESULT
 - No archive was damaged by Cancel, a killed app, a full disk, a read-only folder, a second window or another program. It was always the old one or the new one.
-- 8 bugs fixed on 7 branches. Two of them gave wrong files without a word: damaged .tar.gz / .tar.xz, and names from Linux ZIPs.
-- All 8 are also in upstream main 627e2230. None comes from our branches.
-- 9 more things are described, not fixed.
+- First round: 8 bugs fixed on 7 branches. Second round, after the answers: findings A, B, D, G, H and I fixed on 6 more branches (9 to 14 below).
+- All of them are also in upstream main 627e2230. None comes from our branches.
+- C, E, F, .tar.zst and the split ZIP stay as they are, as decided. They are described further down.
+- All 13 branches merged on top of test-combined-78 build, pass their tests and were tried in the real app. See MERGED ON TOP OF 78.
 
-QUESTIONS
-1. The app cannot unpack some archives it makes itself (findings A to C below). These are deliberate safety limits. Should they be loosened? My advice: yes for A, where it is safe on Linux drives.
-2. After a crash during Compress, an unfinished archive keeps its final name (finding D). Write it under a hidden name first, as is already done on network drives?
+THE BRANCHES (from 627e2230 unless noted, pushed, no pull request)
+  night4-damaged-tar            89bb129a
+  night4-archive-names          ccea431c  (2 commits)
+  night4-empty-tar              e0f7f469
+  night4-archive-tags           7100446e
+  night4-archive-leftovers      87f0c158
+  night4-cancel-preparing       f5657be2
+  night4-exact-times            7792e185
+ second round:
+  night4-names-by-case          715269e0
+  night4-small-ratio            821501dd
+  night4-compress-hidden-first  73aa13a2  (starts from night4-archive-leftovers 87f0c158)
+  night4-drop-on-itself         62010f43
+  night4-archive-by-link        65d28811
+  night4-drag-out-name          15767cd8
 
-THE BRANCHES (each from 627e2230, pushed, no pull request)
-  night4-damaged-tar         89bb129a
-  night4-archive-names       ccea431c  (2 commits)
-  night4-empty-tar           e0f7f469
-  night4-archive-tags        7100446e
-  night4-archive-leftovers   87f0c158
-  night4-cancel-preparing    f5657be2
-  night4-exact-times         7792e185
-Merging: four of them (archive-names, empty-tar, archive-tags, exact-times) add tests at the end of archive/edit/tests.rs and clash there; keep both sides, each test needs its closing brace. night4-archive-names and night4-exact-times also clash in archive/edit.rs: drop the function exact_modified, keep old_encoded_name. On test-combined-78, archive-tags (gio_node.rs) and archive-leftovers (archive_edit.rs, extract.rs) clash in import lines only.
-All seven merged together were built and tried in the real app.
+MERGED ON TOP OF 78
+test-combined-78 89f71480, then the 13 branches in the order above. The merge itself is not pushed.
+Conflicts, and how each was solved:
+- archive/edit/tests.rs, with empty-tar, archive-tags, exact-times and archive-by-link: each adds its tests at the end of the file. All tests kept, one after the other.
+- gio_node.rs, with archive-tags: one import line; it now names confirm_written, copy_extended_attributes and rename as rename_local.
+- window/archive_edit.rs, with archive-leftovers: two import lines; parent_location and FinalChange are both needed.
+- archive/extract.rs, with archive-leftovers and names-by-case: import lines; check_spelling, check_storable, is_private_folder_name and is_staging_name are all needed.
+- archive/extract.rs, with names-by-case: the check of names such as CON (78) and the check of capitals stand next to each other. Both kept, CON first.
+- archive/edit.rs, with exact-times: old_encoded_name (archive-names) kept, exact_modified dropped, because exact-times replaces it.
+- tests/archive_extract_checks.rs, with names-by-case and small-ratio, and tests/archive_tar.rs, with small-ratio: import lists joined.
+- window/zip_copies.rs, with drag-out-name: the code for Cut (78) and the list of where copies come from stand next to each other. Both kept.
+The other branches merge without a conflict. openxplorer.pot and the parity file merged by themselves and are current.
+Tests on the merge, all passed: windows 83 (archives 28, zip_folder 27, zip_menus 6, 7z 6, passwords 5 and 5, drop_on_zip 6), progress window 28, and all archive tests of the core.
+Real app, built from the merge: an item dropped on its own list, an item dragged out (the window says "from v.zip to Downloads"), a new folder made through a link, Compress killed (the next start names the hidden file, no half archive in the list) and Compress to the end. The harness built from the merge ran all checks of 9 to 11 and 13.
 
 =====================================================================
 FIXED, WORST FIRST
@@ -100,24 +117,60 @@ FIXED, WORST FIRST
    Fix, night4-exact-times 7792e185: dates are used as recorded; a missing date stays missing. ZIP is unchanged.
    New texts: none. Tests: 178 passed; the new one fails without the fix.
 
+9. (was A) An archive with README and readme was refused.
+   Happened: "The archive contains duplicate filenames." Also for folders the app packed itself. Every time.
+   Cause: archive/extract/plan.rs:453 compared all names as Windows does.
+   Fix, night4-names-by-case 715269e0: before unpacking, the app tries out in its hidden working folder whether two spellings can stand side by side. If so, everything is unpacked. If not, the job stops as before and nothing is written. Files are only ever created new, so nothing can be overwritten.
+   Checked on ext4 (all files right) and on a real drive that ignores case (NTFS mounted that way): refused, nothing left behind. Two files with exactly the same name are still refused, and so is a link next to a folder that differs only in capitals, on a drive that ignores case. An ext4 folder set to ignore case could not be tried: the kernel here does not support it. It takes the same path as the NTFS drive.
+   Still refused: network addresses such as smb://, and copying such items out of an archive, because the copies may go on to any drive.
+   New texts: none. Tests: 184 passed; the new one fails without the fix.
+
+10. (was B) Very compressible files were refused.
+   Happened: a 7z with 100 KB of zeros, or a 300 MB empty disk image in any format, was made by the app and then refused: "The archive exceeds the per-file decompression safety limit." Every time.
+   Cause: archive/extract/plan.rs:394.
+   Fix, night4-small-ratio 821501dd: the ratio counts only when the whole archive unpacks to more than 1 GB (1,073,741,824 bytes).
+   Checked: 300 MB of zeros as ZIP, 7z, .tar.gz and .tar.xz come out right. 1.2 GB of zeros in a 1.2 MB ZIP: refused at once. The same ZIP claiming tiny sizes: refused, nothing left. A drive that is too small: stops, nothing left. The limits of 8 GB per file, 20 GB in total and 100,000 items are unchanged.
+   Good to know: there is no check of free space before the start. The job stops when the drive is full and cleans up. That was so before.
+   One gap: opening or copying one single file that lies behind a very compressible one in the same packed block of a 7z from another program is still refused. That is a separate check, which I left alone.
+   New texts: none. Tests: 200 passed. The changed tests need the new limit, so they cannot be built without the fix.
+
+11. (was D) After a crash during Compress, half an archive looked finished.
+   Cause: archive/create.rs:335 wrote it under its final name from the start.
+   Fix, night4-compress-hidden-first 73aa13a2: the archive is written under a hidden name, saved to the disk, and only then gets its name. A file that appeared under that name meanwhile stays, and nothing is replaced. The message of night4-archive-leftovers names what a killed job left.
+   Checked: killed at a random moment as ZIP, .tar.gz and 7z: only the hidden file. Cancel: nothing. A file put under the final name meanwhile: kept.
+   Noticeable: while it runs, the new archive is not in the list yet. If its name is taken during the work, Compress to starts again under "name (2)"; the Create archive dialog says so and the work is lost. Rare.
+   New texts: none. Tests: 140 passed; three of them fail without the fix.
+
+12. (was G) Dropping an item of an archive back onto its own list showed an error.
+   Cause: window/file_drop.rs:563 did not look at where the item came from.
+   Fix, night4-drop-on-itself 62010f43: nothing happens, and nothing is unpacked for it. A folder dropped on itself is refused with the words an ordinary folder uses.
+   New texts: none. Tests: 28 passed (zip_folder); the new one fails without the fix. Seen in the real app.
+
+13. (was H) An archive opened through a link was offered for changes and then refused with a wrong reason.
+   Cause: archive/edit.rs, Fingerprint::at, took no links, while can_edit_archive did.
+   Fix, night4-archive-by-link 65d28811: it works. The real file is changed where it is, and the link stays a link. Seen in the real app. The app looks the link up once and then touches only that file. The protection of previous versions is asked about both places.
+   New texts: none. Tests: 107 passed; the new one fails without the fix.
+
+14. (was I) The progress window named an internal folder when items came out of an archive.
+   Cause: window/transfer_panel/action.rs took the folder of the copies as the source.
+   Fix, night4-drag-out-name 15767cd8: "Copying 1 item from v.zip to Downloads", and the name leads to the archive. The question about files that already exist names the archive too.
+   Copies made before a restart of the app still show the internal name.
+   New texts: none. Tests: 55 passed (zip_folder 27, progress window 28); the extended one fails without the fix. Seen in the real app.
+
 For every branch: fmt, parity and i18n clean; clippy (Rust 1.100) shows nothing in the changed lines. No .po file touched.
 Window tests on night4-archive-leftovers, the only branch that touches the app part: 71 passed (archives 28, ZIP as a folder 27, 7z as a folder 6, passwords 10). They were not run on the other six branches.
 
 =====================================================================
 FOUND, NOT FIXED
-A to C were tried on 627e2230 too, D to I on 77 only. The code named for D, F and H is the same in main.
+A, B, D, G, H and I are fixed now, see 9 to 14. C was tried on 627e2230 too, E and F on 77 only. The code named for F is the same in main.
 
-A. Two names that differ only in capitals: the app packs a folder with README and readme, but refuses to unpack it: "The archive contains duplicate filenames." The same goes for any TAR like that. Every time. Cause: archive/extract/plan.rs:453, on purpose for Windows shares. Proposal: check it only where the target drive cannot keep both, as is already done for names such as CON. A clash would still stop the job, never overwrite.
-B. Very compressible files: a 7z with 100 KB of zeros, or a 300 MB empty disk image in any format, is made by the app and then refused: "The archive exceeds the per-file decompression safety limit." Every time. Cause: plan.rs:394, protection against archives that unpack to a huge size, with a test that demands it. Proposal: apply it only above a total size, for example 1 GB.
 C. More than 100,000 items: the app packs them (101,102 tried) and then cannot open the archive. At the least, Compress should warn.
    Also: names with a line break are packed without a word and then refused; with a backslash too in TAR and 7z (that a ZIP makes a folder of them is known from archives-pass.txt).
-D. An app killed during Compress leaves an unfinished archive under its final name, for example an empty box.tar.gz. Cause: archive/create.rs:335, on purpose. Cancel removes it properly.
 E. An archive open in a second window, or changed by another program, keeps its old list until F5. Every time (2 of 2). No harm to the archive, but the messages confuse: "already holds an item named New folder" about a folder the list does not show. Cause: window/archive_edit.rs:296 reloads only its own window, and nothing watches the archive.
    Session 1 fixes the two windows with night1-zip-in-two-windows (not tested by me). A change by another program still needs F5.
 F. Changing a ZIP drops comments on single files and the exact times that zip writes next to the coarse ones. Contents, permissions and the comment of the whole archive stay. Cause: edit.rs:972.
-G. Dropping an item of an archive back onto the same list shows "The archive was not changed. This archive already holds an item named ...". An ordinary folder does nothing. 2 of 2.
-H. An archive opened through a link is offered for changes and then refused with "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC", which is not the reason. Tried with the harness only.
-I. When dragging out of an archive, the progress window names an internal folder: "Copying 1 item from copy-99a0...".
+
+J. New: after a longer Compress the new archive is not selected for renaming; after a quick one it is. Seen on 77 (once) and on the merge (once), so it is not from these branches. Cause not looked for.
 
 LIMITS THAT ARE ON PURPOSE, FOR INFORMATION
 - No Pause for archive jobs, only Cancel. Pausing works in the core (tried in all formats), there is just no button.
@@ -145,4 +198,4 @@ TESTED WITHOUT FINDING ANYTHING ELSE
 NOT TESTED
 - Wayland, a real GNOME or KDE desktop, network drives, USB sticks and FAT (this machine cannot mount it).
 - RAR and ISO beyond broken files. Cancel in the app for TAR (it finished too fast).
-- The .deb, and a build of test-combined-78.
+- The .deb.
