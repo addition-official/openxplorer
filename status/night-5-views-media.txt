@@ -1,5 +1,13 @@
 STATUS: RUNNING
 
 Night review 5: what the user sees in the file list and in the previews.
-Working on test-combined-77 (c8171175) until test-combined-78 is on the fork. Compared with upstream main 25c3bc2e.
-Nothing found yet: building both versions.
+Tested on test-combined-77 (c8171175), as test-combined-78 is not on the fork yet. Compared with upstream main, first 25c3bc2e, since the note from the manager 627e2230 (fetched through the fork by its full number, so that works).
+Debug builds, X11 (Openbox), GTK 4.14.5, unprivileged user, throwaway homes.
+
+FOUND SO FAR (details follow; fixes are being tested)
+1. Content view: in a narrow window with 125 % text or more every file name shrinks to "...", at 150 % it lies under the date. With pictures it starts at 100 %. Main too. Fix in work (night5-content-view-names).
+2. Gallery: a picture that cannot be drawn stays an empty tile for good, without icon or name. Main too. Fix in work.
+3. Gallery: the first press of End goes to the first photo instead of the last. Main too. Fix in work.
+4. Icon views write a warning to the log for every short name. Main too, harmless. Fix in work.
+
+ASKED ABOUT #704: the Details pane does not show an old picture after a file was changed or replaced, also not when size and date stay the same. 2 of 2 changes made while another file was selected showed at once.
