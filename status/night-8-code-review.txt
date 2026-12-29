@@ -1,4 +1,310 @@
-STATUS: RUNNING
-Night 8: strict reading of our own branches and their pull request texts.
-Upstream main is 627e2230. All 20 branches that git merges cleanly with it also compile there. The other ten, and three whose generated guide file clashes, are being brought up to date; heads follow once their tests are through.
-Pushed so far (review fixes): menu-missing-entries d897ac45, menu-details 339c7750, menu-text-14 68dfa318, blue-icon-parts 5ef3af09, window-bars-like-windows 3e3ee2a0.
+STATUS: DONE
+Night 8: strict reading of our 30 branches, and the pull requests made ready. Texts: status/night-8-pr-texts.txt.
+
+IN SHORT
+- All 30 branches are read and have a verdict: 29 ready, 1 waits for your answer (busy-across-windows).
+- 14 real faults of the branches are fixed, each with a test that fails without the fix. The two that touch files: Undo of a deleted link, and Cut from a ZIP onto a stick.
+- Upstream main moved on by 25 commits, to 627e2230. 14 branches have it merged in; every one of the 30 now merges with it without a conflict and compiles, and their tests ran on top of it.
+- Nothing was opened, commented or changed upstream. No force push. No .po file changed.
+
+QUESTIONS
+1. busy-across-windows: while one window copies into a folder, may another window still copy other files into the same folder, or delete an unrelated file there? As it is, it may not. A softer way: keep only the folder itself from being renamed, moved or deleted, and the names being written. That needs new work.
+2. tab-follows-parent and busy-across-windows as one pull request: your brief says not to join branches, the workflow session asked me to. I did not push it. Tried locally it is small: one conflict in file_ops/jobs.rs, where a job keeps its own items beside its places; 249 of 249 tests passed. Opened one after the other works too: the second one needs this same small change.
+3. Small visible things I only described: Home's gray date and location (hover-and-text-colors), "The file is read-only." (menu-missing-entries), #snapshot in the tip (true-texts), the edge of the address box in high contrast (window-bars-like-windows).
+4. Properties for several files keeps its Security tab, which Windows does not have there. Always, or a setting? The text asks the owner.
+
+HEADS (for test build 79: upstream main 627e2230 plus these)
+  blue-icon-parts           5ef3af09
+  busy-across-windows       b99b3b65
+  columns-and-rename-box    f8fcd44c
+  drop-on-zip               2216f47e
+  honest-controls           c2bbf8a4
+  hover-and-text-colors     12227b33
+  icon-view-blank           52c19424
+  icon-views-like-windows   c2c31121
+  light-properties          0c78cce5
+  menu-details              339c7750
+  menu-frames               e712e16a
+  menu-missing-entries      d897ac45
+  menu-text-14              68dfa318
+  narrow-window             b10753e0
+  new-items-at-end          425241ec
+  no-windows-error-codes    4ff51800
+  pages-like-windows        88de695f
+  pins-follow-rename        46b59d83
+  properties-several-files  7d9e0906
+  refused-rename            e4d05f03
+  row-height-28             5092f304
+  sidebar-arrows            6c9f1b5d
+  size-column-like-windows  56592d65
+  tab-follows-parent        6f3c4b7b
+  true-texts                9d881e86
+  undo-honest               7ed3ed93
+  unreadable-subfolder      04192ffe
+  wheel-whole-rows          74a74367
+  window-bars-like-windows  3e3ee2a0
+  zip-menu-tabs             f2f7e34e
+
+================ EACH BRANCH ================
+In the order for opening them. "FIXED" is on the branch, "Described" is not changed.
+
+1. undo-honest
+Read: cefe843d. Now: 7ed3ed93.
+VERDICT: FIXED, READY. Opens first; the riskiest one.
+- FIXED (files): Undo of a delete never brought back a relative or broken link. It said the link was no longer in the Recycle Bin, left it there and used the step up. On 25c3bc2e it worked. Cause: item_mark.rs (ItemMark::is_at) asked the drive about what the link leads to. Tests undo_of_a_delete_brings_back_links and a_link_that_leads_nowhere_is_still_the_same_link; the first fails without the fix.
+- FIXED (rule): "Undo stops and says so" differs from Windows without a setting; ui-spec 1.2 rule 2 now lists it with its reason.
+- Not proven: on a drive without file numbers (FAT, FUSE) two like items from one place are told apart by the order of the listing, not by date.
+- Merged upstream main 627e2230: 5 files. #689 (Undo off the main thread, quick for many files) and this branch's rest after a Cancel both stay: the whole reversal, its inverse and its rest are worked out on the worker. #684 (restore straight from the Trash folder) is used for the items this branch marked. #674 (one write per .hidden list) stays, and tells Undo once per change.
+- Real app after the merge, before the small fix for links (Xvfb, ordinary user, throwaway home): rename, Shift+Delete, copy, move, copy with Replace, Delete, Delete of a newer file of the same name. Undo of each, compared by checksum: every state came back exactly, both files of the same name as themselves. At the permanent delete the box came and nothing changed. Three Redo and three Undo after that: correct.
+
+2. refused-rename
+Read: e4d05f03. Now: e4d05f03. Unchanged.
+VERDICT: READY
+- No bug found.
+
+3. pins-follow-rename
+Read: 733e06e4. Now: 46b59d83.
+VERDICT: READY
+- FIXED (note): features.toml HOME-036 named a function this branch removed.
+- Described: settings/moves.rs, keep_followed: if a dead pin already stands at the new address, the one listed first wins; the comment says otherwise. Trivial.
+- Merged upstream main 627e2230: home_page.rs. The recently used list is changed off the main thread as #678 does; Favorites follow with the other saved places, as this branch does.
+
+4. icon-view-blank
+Read: 52c19424. Now: 52c19424. Unchanged.
+VERDICT: READY
+- No bug found. The fix meets the cause (read in GTK 4.14.5's source).
+- Untrue in the draft: "two new tests fail without the change every time". The one of Back fails in about half of the runs. Corrected in the text.
+
+5. true-texts
+Read: 4661afd9. Now: 9d881e86.
+VERDICT: FIXED, READY
+- FIXED (texts): the guide and two notes said "Clear OpenXplorer history and the desktop's recent files and the desktop's recent files"; five places still had old words.
+- FIXED: "the owner's decision, 2026-12-28" is gone from ui-spec; it gives the reason instead.
+- Described: the tip on Previous Versions leaves out #snapshot, which the app finds by itself on shares (versions/lookup.rs:43). One word to add, visible, so yours to say.
+- Merged upstream main 627e2230: only the generated guide file.
+
+6. drop-on-zip
+Read: cf683877. Now: 2216f47e.
+VERDICT: READY
+- No way found to lose the archive or the dropped files.
+- FIXED (note): features.toml DND-011 still said that an opened ZIP takes no drop.
+- Not proven: a link to an archive lights up, and is then refused with a message.
+- One run stopped with a memory error in the test process. Untouched main does the same, 3 of 40 runs (this branch 1 of 40): an old fault of main or its tests, near file_drop/launcher.rs.
+
+7. menu-missing-entries
+Read: 35f29f20. Now: d897ac45.
+VERDICT: FIXED, READY, with one text to decide
+- FIXED: adding 3,000 files to Favorites took 25 s (settings.rs, set_favorites). Test a_large_selection_joins_favorites_quickly fails without the fix.
+- FIXED: Clippy stopped at pictures.rs ("very complex type"). The fix that lived only in test-combined-77 is on the branch now.
+- Described, untrue text: "The file is read-only." also comes for a writable picture in a folder without write permission, and for a file of another user (photo_rotate.rs, From<io::Error>). Shown with a test.
+- Described: Favorites hold 500 files; the rest is dropped without a word.
+- RULE: Open is left out for files of different types without a setting. ui-spec 1.2 says never to remove an element to match Windows. The pull request text asks the owner.
+
+8. menu-text-14
+Read: dd941bf6. Now: 68dfa318.
+VERDICT: READY
+- FIXED (docs): ui-spec named two sizes for the same label.
+
+9. menu-frames
+Read: e712e16a. Now: e712e16a. Unchanged.
+VERDICT: READY
+- No bug found.
+
+10. blue-icon-parts
+Read: 1135ce15. Now: 5ef3af09.
+VERDICT: FIXED, READY
+- FIXED: in right-to-left languages the blue part stood beside its shape (icons/accent_clip.rs), by 4 px at Copy. Test the_accent_parts_stay_on_their_shapes_right_to_left fails without the fix.
+- FIXED (docs): SOURCES.md named the wrong version of the icon set. The checksum was compared with the published package.
+
+11. hover-and-text-colors
+Read: 12227b33. Now: 12227b33. Unchanged.
+VERDICT: READY, with one line to decide
+- Described, a real drawback: date and location in Home's Recent and Favorites rows keep their gray and drop to 3.6:1 (row under the mouse) and 3.5:1 (selected) in dark, from 5.9 and 4.7. One line cures it (landing.css:158, color: @ox_item_muted), but it makes these texts lighter all the time. The pull request text names the gap.
+
+12. size-column-like-windows
+Read: 7b6a2317. Now: 56592d65.
+VERDICT: READY
+- No bug found. Very large sizes, other languages and sorting were checked.
+- HIDDEN CLASH with the new main, found and solved: it merged and compiled, but two of main's newer tests (#679) expected the old text. Main is merged and the tests expect the new text.
+
+13. icon-views-like-windows
+Read: e1306770. Now: c2c31121.
+VERDICT: FIXED, READY
+- FIXED: in a grouped List the last row of every column was out of sight at about a third of all window heights (grid.rs, fit_lines). Test grouped_list_hides_no_row_at_any_window_height fails without the fix.
+- Described: a List wider than about 3,100 px with only very short names leaves an empty band at the right (GTK's limit of 30 lines).
+
+14. unreadable-subfolder
+Read: 04192ffe. Now: 04192ffe. Unchanged.
+VERDICT: READY, after refused-rename
+- No bug found.
+- Together with refused-rename its test a_rename_refused_by_an_unreadable_folder_inside_names_it must wait for the rename to end, not for the box to come back.
+
+15. honest-controls
+Read: 83bf7727. Now: c2bbf8a4.
+VERDICT: FIXED, READY
+- FIXED: the style of the paths in Gallery locations was broken by a deleted line (in-window-dialogs.css:179). Test fails without the fix.
+- FIXED: a link to a folder showed a file's permission names (item_window.rs). Test fails without the fix.
+- FIXED (texts): the guide still described the Deny column; "the owner's decision" is gone from ui-spec.
+- Extracting names only Windows forbids: about 30 hostile names tried; none left the folder.
+- Merged upstream main 627e2230: metadata.rs, security_tab.rs. #675 reads many files with one question; what only a single item's Properties show (what a link leads to, this PC or not, listed as hidden) is read for a single item only, so many files stay fast.
+
+16. row-height-28
+Read: 5092f304. Now: 5092f304. Unchanged.
+VERDICT: READY
+- No bug found. It replaces the owner's own value of 2026-11-06; the text says so and offers a setting.
+
+17. menu-details
+Read: 0a481368. Now: 339c7750.
+VERDICT: FIXED, READY
+- FIXED: Open of a ZIP that the app shows itself had the icon of a program that does not start (context_menu.rs). Test fails without the fix.
+- RULE: More and Group by inside the right-click Sort by, and Open on a drive's row, are gone with no setting that brings them back. The report behind the branch said otherwise. The pull request text names them.
+- Described: New is offered on read-only discs in the sidebar too (sidebar/menu.rs).
+
+18. pages-like-windows
+Read: e3cbb8fd. Now: 88de695f.
+VERDICT: FIXED, READY
+- FIXED: the results of a search from This PC were treated as drives: Copy copied the drive selected before the search, Sort offered a drive's choices, and changing the view overwrote This PC's own. Test results_from_this_pc_are_no_drives fails without the fix.
+- Not proven: with "/" in the search index, other disks may be left out; a disk bound at two places may be listed twice.
+
+19. no-windows-error-codes
+Read: 78c7bebf. Now: 4ff51800.
+VERDICT: READY
+- FIXED (rule): ui-spec 1.2 rule 2 now lists the difference with its reason.
+- Described: a server that does not answer reads "The semaphore timeout period has expired." until true-texts is in, which replaces the sentence.
+- Merged upstream main 627e2230: one table in a comment.
+
+20. properties-several-files
+Read: ad73aa69. Now: 7d9e0906.
+VERDICT: FIXED, READY
+- FIXED: the merged details stood in the wrong order, Description after File, even for two equal photos (details_rows.rs, shared_sections). Test several_photos_keep_the_order_of_one fails without the fix. The guide named the old title.
+- Not proven: if one of the files cannot be read, the Details tab stays empty without a word.
+- When honest-controls is merged too: with several files, "Computer" is not shown and a file hidden only by the Hidden box is not marked H, as #675 does not read that for many files.
+- Merged upstream main 627e2230: selection_view.rs. #675's single reading of all files fills the Details tab too.
+
+21. window-bars-like-windows
+Read: 72804ef1. Now: 3e3ee2a0.
+VERDICT: READY
+- FIXED (docs): the version of the icon set; ui-spec said both "bold" and "not adopted" of the front tab.
+- Described: in dark, also in high contrast, only the fill (1.19:1) tells the address and search boxes from their row. A border in high-contrast.css would cure it.
+- RULE: changes the title bar and the dark field of ui-spec 1.1, "Identity to keep exactly". The text asks the owner.
+
+22. zip-menu-tabs
+Read: c0913386. Now: f2f7e34e.
+VERDICT: FIXED, READY
+- FIXED (files): items cut from a ZIP and pasted onto another drive left the archive while the copies could still be in memory only, so a USB stick pulled out at once could lose them. They are written out first now, as a move by copying does, and stay in the archive if that fails (zip_copies.rs). Test cut_items_leave_the_zip_once_they_are_pasted fails without the fix. Not tried with a real stick.
+- FIXED (note): features.toml ARC-026 on Properties.
+- Described: a folder pasted with Replace onto one of its name stays in the ZIP, and the message gives a wrong reason. Nothing is lost.
+- Described: Cut is offered in archives that cannot be changed (password).
+- Merged upstream main 627e2230: one table in a comment.
+
+23. busy-across-windows
+Read: bf7375e3. Now: b99b3b65.
+VERDICT: WAIT for your answer to question 1. The code itself is sound.
+- Described, by design but not in the draft: while one window copies into a folder, no other window can copy anything else into it or delete an unrelated file in it. Shown with a test; on 25c3bc2e both work. A long copy to the top of a stick blocks the whole stick for the other windows. Within one window it was so already.
+- No case found in which the cleanup removes the only copy of a file.
+- Merged upstream main 627e2230: recycle_bin.rs. #684's quick restore stays, and keeps its places from the other windows.
+
+24. tab-follows-parent
+Read: 5fa714ac. Now: 6f3c4b7b.
+VERDICT: FIXED, READY alone. Together with busy-across-windows: see question 2.
+- FIXED: a tab stayed in a deleted folder while a copy ran into a folder above it (jobs.rs, may_be_moving). Test fails without the fix.
+- FIXED: a tab lost its selection when the renamed folder had brackets or an apostrophe in its name (history.rs, follow_location). Test fails without the fix.
+- FIXED (texts): only SMB mounts are left out, not all network mounts.
+- Described: the front tab of the window that renames loses its selection.
+- Merged upstream main 627e2230: watch.rs, loading.rs. #699's listing of a folder that keeps changing and this branch's notice of a moved folder stand side by side.
+
+25. narrow-window
+Read: b10753e0. Now: b10753e0. Unchanged.
+VERDICT: READY
+- No bug found.
+- RULE: replaces the 680 px step of ui-spec 1.1 and LOOK-022; both are updated and the text says so.
+
+26. sidebar-arrows
+Read: 4bf1a407. Now: 6c9f1b5d.
+VERDICT: READY
+- No bug found. The one-time correction, old exports and a second import were checked.
+- Its first commit c985f77d has another author name; you had accepted that.
+- Merged upstream main 627e2230: only the generated guide file.
+
+27. columns-and-rename-box
+Read: d8392f0a. Now: f8fcd44c.
+VERDICT: FIXED, READY
+- FIXED: F2 on an item out of sight opened a rename box of 32 px (rename.rs, shown_cell). Test the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name fails without the fix.
+- Untrue in the draft: Size does not get Windows' 80 px, and some type texts are cut now. Corrected in the text.
+
+28. wheel-whole-rows
+Read: c9d0d7f7, then ff830667 of another session. Now: 74a74367.
+VERDICT: READY
+- No bug found. ff830667 (rows at the edge when a heading comes in) was read too.
+- FIXED (test): the test of the notch after Back failed in about one of five runs; now 40 of 40 pass and 12 of 12 still fail without the change it guards. The test over group headings has enough files for every row height.
+- Described: that notch can end inside a row, by a few pixels; the next one is right again.
+- Merged upstream main 627e2230: only the generated guide file.
+
+29. light-properties
+Read: b92aba82. Now: 0c78cce5.
+VERDICT: READY
+- No bug found. Setting: off by default, in WINDOWS_SETTINGS, in export and import.
+- Merged upstream main 627e2230: theme/providers.rs, two additions side by side.
+
+30. new-items-at-end
+Read: e81e795e. Now: 425241ec.
+VERDICT: FIXED, READY
+- FIXED: an item already listed before its operation ended jumped to the end only at the next change (model.rs, put_at_end). Test a_new_item_listed_before_its_operation_ended_goes_to_the_end fails without the fix.
+- Merged upstream main 627e2230: home_page.rs. #678's recently used list off the main thread stays.
+
+================ ORDER ================
+Branches of one group do not clash with each other, so a whole group can be open at the same time and be merged in any order. After a group is merged, merge main into the branches of the next group first; "known" below says what to expect. The first group was merged together on 627e2230 and compiles.
+  Group 1: undo-honest, refused-rename, pins-follow-rename, icon-view-blank, true-texts, drop-on-zip, menu-missing-entries, menu-text-14, menu-frames, blue-icon-parts, hover-and-text-colors, size-column-like-windows, icon-views-like-windows
+  Group 2: unreadable-subfolder, honest-controls, row-height-28, menu-details, pages-like-windows
+  Group 3: no-windows-error-codes, properties-several-files, window-bars-like-windows, zip-menu-tabs
+  Group 4: busy-across-windows, tab-follows-parent, narrow-window, sidebar-arrows
+  Group 5: columns-and-rename-box, wheel-whole-rows
+  Group 6: light-properties
+  Group 7: new-items-at-end
+  If only a few may be open at once, take them from the top.
+
+KNOWN when merging a later group
+- unreadable-subfolder after refused-rename: window/tests/renaming.rs, keep both tests; the one named above waits for the rename to end.
+- honest-controls after true-texts: a long line in features.toml, take both changes; tests that say "Show frequently used folders" must say "Show recently visited folders".
+- row-height-28 after size-column-like-windows and icon-views-like-windows: features.toml VIEW-001 and theme/fonts.rs, take both.
+- menu-details after menu-missing-entries and menu-text-14, and zip-menu-tabs after those: context_menu/entries.rs, additions side by side; the ZIP's Extract entry only once.
+- zip-menu-tabs after size-column-like-windows, pages-like-windows, undo-honest, drop-on-zip: column_text.rs, column_choice.rs, features.toml, keep both.
+- narrow-window after window-bars-like-windows, zip-menu-tabs, pages-like-windows, icon-view-blank: breakpoints.rs and command-bar.css, leave out what either leaves out; details.rs keeps the ZIP columns.
+- columns-and-rename-box last of the looks: it clashes with 11 branches, mostly in ui-spec.md, expected values in tests and column_widths.rs.
+- new-items-at-end after pins-follow-rename: follow_renamed_item must take &self again.
+- All seven that change the guide (true-texts, honest-controls, properties-several-files, sidebar-arrows, wheel-whole-rows, light-properties, new-items-at-end) clash in a generated file: run tools/sync-docs.py again. After any change of texts run native/tools/i18n.py extract.
+
+THE OWNER'S PULL REQUESTS
+- #674 to #704 are in main, except #683 and #705, which are open.
+- #683 (thumbnails) clashes with none of ours.
+- #705 (restore puts the replaced file back) clashes with undo-honest in ops/resolved_transfer.rs. Whichever is second has to be merged with care, as both decide which file a restore brings back.
+
+FIXES THAT LIVED ONLY IN THE TEST BUILDS
+- 8a238eb1 (Clippy, pictures.rs): now on menu-missing-entries. Its second part, item_window.rs: not needed on a branch alone, Clippy is clean on each.
+- 57a80805: jobs.rs and busy_places.rs belong to tab-follows-parent or busy-across-windows, whichever is second (question 2; use the new form, as tab-follows-parent changed there). The part in home_page.rs and rename.rs belongs to new-items-at-end, once pins-follow-rename is in.
+- fe642b7a: belongs to honest-controls, once true-texts is in.
+- c8171175: the renaming test belongs to unreadable-subfolder, once refused-rename is in. The wheel test is now on wheel-whole-rows.
+- 0202fe6c: only mended a slip of that merge. Belongs to none.
+
+RULES OF THE REPOSITORY
+- Differences from Windows without a setting and without a line in ui-spec 1.2, rule 2: none left without a word, but two things removed without a setting need the owner's yes: Open for files of different types (menu-missing-entries); More and Group by in Sort by, and Open on a drive (menu-details).
+- Changes of what ui-spec 1.1 calls the app's identity: window-bars-like-windows, row-height-28, narrow-window. Each text says so.
+- Small own values that stand only in ui-spec's tables: List's 100 letters and Content's 15 px (icon-views-like-windows), the longer first notch (wheel-whole-rows).
+- Entries in the docs: the two new settings and the arrows are in docs.json, the guide and WINDOWS_SETTINGS.
+
+ON MAIN TOO, NOT FROM US
+- recycle_bin yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about, and context_menus the_compact_menu_has_the_strip... and a_pinned_folder_menu_is_windows_11..., fail in large groups of tests and pass alone.
+- Large groups stop now and then with "gdk_surface_get_device_position", and rarely with a memory error.
+All of this was run on untouched 627e2230.
+
+HOW IT WAS CHECKED
+- Five separate readers, each for one area, who had not written the branches; I read every fix before I pushed it.
+- Tests of the touched parts, as an ordinary user, each run with its own Xvfb, session bus and throwaway home, GTK 4.14.5. The old app's sources (tag v2.0.0) were there for most runs, so the comparisons with it ran too and passed.
+- fmt, Clippy (Rust 1.95.0, the documented flags), parity, i18n and sync-docs on every head: clean.
+- In the real app only undo-honest was tried this night.
+
+NOT DONE, NOT READ
+- The generated files (.pot, apps/web/public) were not read line by line. Other branches of the fork (gdrive-write, zip-comment, odd-names, night*) were not read.
+- The full suite, the deb, Wayland, GNOME, KDE, real shares, sticks, phones, a touchpad, a real Windows.
+- The groups after the first were checked with git only, not built.
+- No security hole found.

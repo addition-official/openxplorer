@@ -1,0 +1,811 @@
+STATUS: DONE
+Pull request texts for the 30 branches, in the order for opening them (see night-8-code-review.txt). They replace the drafts in the older reports.
+
+BEFORE YOU PASTE ONE
+- "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<". I do not know the model for each branch, so the line is left for you.
+- "CLA: I agree" accepts the project's contributor agreement (CLA.md) for this and all your later contributions, and cannot be withdrawn. It is your statement: keep the line only if you mean it.
+- "with main merged" means: tested on upstream main 627e2230 plus the branch.
+- After a later update from main, run the tests again and change the numbers.
+- busy-across-windows and tab-follows-parent: read the question in the report first.
+
+================================================================
+1. undo-honest   (head 7ed3ed93)
+================================================================
+Title: fix(undo): Never undo an older step in place of the one the user means
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Undo could pass over the step the user meant and reverse an older one elsewhere without a word.
+
+- After a change inside an archive, a permanent delete (also in the Recycle Bin or by emptying it), formatting a drive, changed properties or color tags, or rotated pictures, Ctrl+Z reversed the operation before it. Undo now stops there, says that it cannot take the change back, names the step before it and does nothing else. The next Undo goes on with that step. Redo is empty then, as after any new operation.
+- Cancel during an Undo or a Redo dropped what was not reversed yet. It stays the next step now, and what came back can be taken back with the other command.
+- For a copy that is no longer where it was put, Undo asked whether to delete it permanently. It only says now that the item could not be found.
+- Undo of a delete or a Replace took the newest item from the same place in the Recycle Bin, so it could bring back another file of that name. Each item is marked right before it goes, by file number and creation time, and only that very item comes back, links included. On a drive that keeps no file numbers (FAT, some network drives) size and date decide, and two items alike in both cannot be told apart there.
+- A previous version restored as a copy can be undone.
+
+Undo inside archives is not part of this. The stop is recorded in ui-spec 1.2, rule 2, with its reason, as it differs from Windows and has no setting.
+
+## Validation
+
+- `cargo test -p ox-core`: ops_undo_cancel 11, ops_undo 14, ops_name_conflicts 42, ops_restore_conflicts 20, ops_recycle_bin 23, ops_partial_failures 12, ops_organizer 3, and the unit tests of ops, transfer and the marks 240: pass. transfer 170: pass (`a_resumed_copy_leaves_out_the_items_that_ended` failed once in an earlier run and passed 13 of 13 times since).
+- `cargo test -p ox-app --lib`, the Undo, restore, rename, Recycle Bin, ZIP folder, file operation, Properties, color tag and rotate tests: 431 of 432 pass. The other one, `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about`, fails in the same way on main when it runs in a large group, and passes alone.
+- By hand in the app under Xvfb, with main merged and before the last fix for links: rename, permanent delete, copy, move, a copy that replaces a file, and two deletes of different files with one name, then all of it undone, partly redone and undone again. The files' checksums matched the earlier state after every step.
+- Not run: the full suite, Wayland, SMB, a FAT or NTFS drive, formatting.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Six new messages, which need translations. No change to saved data (Undo steps are never saved), desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+2. refused-rename   (head e4d05f03)
+================================================================
+Title: fix(rename): End a refused rename instead of asking again at every click
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+After a rename the system refused, Cancel gave the name box the keyboard back. Leaving it tried the same name again, so "File Access Denied" came back at every click, and only Escape ended it.
+
+Cancel now ends the rename with the old name. A name refused for another reason (taken, too long, not allowed, or Cancel at "Rename and hide?") still leaves the box open for another try, but leaving it with that same name ends the rename too. Enter tries it again, and another name typed there is still used when the box is left.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the rename tests, with main merged: 101 pass, as an ordinary user.
+- By hand under Xvfb, before and after the change: a rename in a read-only folder, Cancel, then clicks elsewhere; Try Again once the folder may be written.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+3. pins-follow-rename   (head 46b59d83)
+================================================================
+Title: fix(quick-access): Keep a pin on its folder when the app renames or moves it
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Renaming a folder pinned to Quick access left a dead pin with the old name.
+
+The pin now follows a rename, bulk rename or move made in the app, also of a folder further up, and Undo and Redo. It keeps its position, and takes the new name unless the user named it. Favorites, Gallery's folders, the startup folder and per-folder views follow in the same way. What another program renames is not followed, nor is a folder merged into another one of the same name.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for the settings and moved items: 196 pass.
+- `cargo test -p ox-app --lib` for the sidebar, Home, rename, Favorites, Gallery, Undo and Recent tests: 342 of 343 in the first run; the last one needs the sources of the 1.x app, which were missing then.
+- Pin, rename, Undo and Redo tried in the app under Xvfb, before main was merged.
+- Not run: the full suite, Wayland, pins on network shares.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+The format of settings.json is unchanged; addresses in it are updated after a rename or move, and the file is written only when one changed. The desktop's bookmarks follow the pins as before. No new text, dependency or license change. Test files have made-up names.
+
+================================================================
+4. icon-view-blank   (head 52c19424)
+================================================================
+Title: fix(views): Never leave a list blank after a jump or Back
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A file list could be scrolled down but show no files, and stay blank until it was scrolled again. Two causes:
+
+- GTK 4.14 divides by zero when a list takes the keyboard before its first layout, and then looks up the next jump at the top.
+- The app put a scroll position back, as after Back, while GTK was laying the list out and not listening.
+
+The list now has GTK find its place again after its first layout, and tells it of a restored position once the layout is done.
+
+## Validation
+
+- The test of the first layout fails without the change. The test of Back fails without it in about half of the runs, as the bug depends on timing. A third test jumps down in every view; it is a guard, as it also passes without the change.
+- `cargo test -p ox-app --lib`, the list, view, tab, history and wheel tests, with main merged: 234 pass.
+- Seen in the test window only; it could not be provoked by hand in the running app.
+- Not run: the full suite, a GTK other than 4.14.5.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No change to saved data, desktop integration, dependencies or license notices. No new text. Test files have made-up names.
+
+================================================================
+5. true-texts   (head 9d881e86)
+================================================================
+Title: fix(text): Correct texts that are untrue on Linux
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Some texts copied from Windows, or left from earlier versions, are untrue here. "Restore previous folder windows at logon" has nothing to do with logging in: it is the same switch as "Reopen my tabs when OpenXplorer starts" and has that name now. Folder Options also named a browser setting that is not read, desktop items the app does not draw, and "frequently used" folders that are the recently visited ones. The Sharing tab promised custom permissions and several shares, Extract said password-protected ZIPs need another program, and two messages sent people to an administrator.
+
+These, Map network drive's link, the network bar, Network Error's button, drive messages, several Folder Options and Settings lines and Help are corrected, and two texts that were never shown are removed. No control changes what it does; Network Error's button opens the network settings, as before. ui-spec 1.2, rule 2 records that Windows' words are not used where they are untrue here.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for the settings and system messages: 175 pass. `cargo test -p ox-app --lib` for Folder Options, network, drives, sharing, Settings, Extract and Properties: 420 of 421 pass; `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails in the same way on main in a large group and passes alone.
+- Checked in the app under Xvfb before main was merged: Folder Options, the Sharing and Customize tabs, Map network drive and the network bar.
+- Not run: the full suite, Wayland, other languages; the messages of rare errors were not seen on screen.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+The changed messages need new translations and show in English until then. The access key of the underline option is now U. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+6. drop-on-zip   (head 2216f47e)
+================================================================
+Title: feat(archives): Add items dropped on an archive in the file list to it
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Dropping a file on a ZIP in the file list did nothing and said nothing; the frame of the whole folder lit up. Windows adds it: "To add files or folders to a zipped folder you created earlier, drag them to the zipped folder" (support.microsoft.com, Zip and unzip files).
+
+A ZIP, TAR or 7z the app can change now takes the drop into its top folder, through the code that pastes into the opened archive, and its row lights up. Items are only ever copied into an archive, whatever keys are held, and the drag says so. A right-button drop offers Copy here and Cancel. A drag of another program that offers only a move is refused, as that program may delete what it is told was moved. An archive that may not be changed refuses the drop and says why.
+
+The description of "Open archives as folders" in Settings said that archives are read-only. It now says which can be changed.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the drop, drag, ZIP folder and Settings tests with a real pointer, with main merged: 126 pass in repeated runs. One earlier run stopped with a memory error in the test process, which main shows as often (3 of 40 runs there).
+- Drags within the app and from another GTK program tried under Xvfb.
+- Not run: the full suite, Wayland, SMB, Cancel in the middle of adding.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+One changed text, which needs a translation. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+7. menu-missing-entries   (head d897ac45)
+================================================================
+Title: feat(menus): Offer Rotate, desktop background and Favorites for files as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The right-click menu of pictures lacked Rotate and Set as desktop background, files could not be added to Favorites from every menu, and Open was offered for files of different types.
+
+The menu now has these entries where they work. Rotate shows for JPEG and PNG. A JPEG only gets a new orientation mark; a PNG is turned without loss and no longer loses color depth or metadata. A picture that cannot be turned safely (animated, or with parts a turn could make wrong) is refused. Set as desktop background uses the desktop's own dialog, or KDE Plasma directly, and is left out where neither exists. As in Windows, files of different types have no Open; Enter still opens them.
+
+Two things to decide: leaving Open out has no setting, and Favorites hold 500 files, so a larger selection is cut without a message.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for pictures and Favorites: 10 pass. A new test adds 3,000 files to Favorites at once and fails without the last commit.
+- `cargo test -p ox-app --lib`, the rotate, picture menu, Gallery, Home and context menu tests, with main merged: 112 pass.
+- Tried in the app under Xvfb.
+- Not run: the full suite, a real GNOME or KDE desktop, real photos.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Three new messages. No new dependency or stored setting. A rotated file keeps its permissions, access list, `user.*` attributes and owner; where the owner cannot be kept, the turn is refused. Test files have made-up names.
+
+================================================================
+8. menu-text-14   (head 68dfa318)
+================================================================
+Title: fix(menus): Draw menu text at Windows 11's 14 pixels
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Menu text is 12 px; Windows 11's (26200.9974) is 14. Measured by comparing the same words in its new menu and in "Show more options", which uses Windows' 12 px menu font: 100 to 86, 80 to 69 and 61 to 52 px wide, and capitals 10 px high.
+
+Right-click menus and the command bar's menus now draw 14 px text, and shortcuts 12 px (10 before), the target ui-spec already names. Rows stay 32 px apart and the file menu 326 px wide. "Show more options", the title bar's window menu and the Windows 10 look stay at 12.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the theme, menu, look, tab and address bar tests, with main merged: 177 pass. The new test checks the style rules at 100, 150 and 200 % text.
+- Seen in the app under Xvfb before and after: file, folder, empty space, View, "...", tab menu, submenus, long names, the screen's edge, a 720 x 520 window, 200 % text.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+9. menu-frames   (head e712e16a)
+================================================================
+Title: fix(menus): Draw the column titles' menu and the tab menu as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Windows 11 (26200.9974) opens its old menu on the column titles: rows 22 px apart, square corners, a light border, 216 px wide, and no "Size Column to Fit" right of the last column. Its tab menu is 220 px wide. Before it deletes a folder it shows a folder with a red cross.
+
+The app now draws the column titles' menu as it already draws the title bar's window menu, and the tab menu 220 px wide. The delete question shows the app's own folder with its own red cross; other questions keep the warning triangle. Entries, check marks and keys are unchanged, except that "Size Column to Fit" is left out where it was gray.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the theme, column, dialog and file operation tests, with main merged: 159 pass.
+- Seen in the app under Xvfb in both themes, with mouse and keyboard.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+10. blue-icon-parts   (head 5ef3af09)
+================================================================
+Title: feat(icons): Draw a part of the command icons in blue, as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Windows 11 draws a part of its command icons in blue. The app does so only with Windows' own symbol font.
+
+Now eleven of the app's Fluent icons get such a part: New's plus, Cut's rings, Copy's front sheet, Rename's text cursor, Share's arrow, Sort's down arrow, and Open with, Add to Favorites, Compress to (which Extract all shares), Copy as path and Show more options. No icon file is changed and nothing is drawn in code: the same icon is shown again in the accent color and clipped to the part, as the open Details button already does. The parts stay on their shapes right to left too, which they did not for the symbol font and the Details button. Disabled commands stay gray and high contrast has one color.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the icon, command bar, symbol font and theme tests, with main merged: 190 pass. New tests: the same commands have a blue part with and without the font, and the parts lie on their shapes right to left.
+- Seen in the app under Xvfb in dark, light and high contrast, at 1x and 2x, before the right-to-left change.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+One icon file from Fluent UI System Icons 1.1.343 (MIT), `add_circle_20_regular`, is added and listed in SOURCES.md with its checksum. No new text. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+11. hover-and-text-colors   (head 12227b33)
+================================================================
+Title: fix(theme): Draw dark hover, selection and list text as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+In the dark theme the row under the pointer is hard to see (#2d2d2d on #191919), and dates, types and sizes are darker than in Windows 11. ui-spec C17 and C19 call these values approximations, "observed, unverified". They have now been read by script from full-size pictures of Windows 11 (26200.9974, 100 %): hover #4d4d4d, selection #505050, selection while a menu or another window is in front #333333, names #ffffff, other columns and column titles #dedede.
+
+The dark theme now uses these values in the file list, the icon views and the navigation pane. Tiles' second and third line and Content's captions are as bright as the name. The selection stayed at #3d3d3d so that the gray text kept 4.5:1; with the lighter text it has 6.0:1. The Git column's colors and the pin get lighter dark shades for the same reason. The light theme was not measured and keeps every color.
+
+Known gap: the date and location in Home's Recent and Favorites rows keep their gray, which has 3.6:1 on the new hover and 3.5:1 on the new selection.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the look, theme, Home, This PC, sidebar, selection and Gallery tests, with main merged: 470 pass. A new test checks 4.5:1 for the text colors of the file list and its Git column on every fill with every accent; it does not cover Home's rows.
+- Each color read from pictures of the app under Xvfb, before and after.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+12. size-column-like-windows   (head 56592d65)
+================================================================
+Title: fix(details): Write the Size column as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The Size column writes whole kilobytes (2 KB, 2,356 KB), as Windows' column used to. Current Windows 11 (26200.9974) writes three significant digits: 1.17 KB, 36.0 KB, 2.29 MB, 0 bytes. The app's tooltip, Tiles, status bar and Properties already do.
+
+The column now uses the same text, cut off rather than rounded, as Windows showed 2.29 MB for a file of at least 2.2998 MB. A measured folder's size follows, so 1.3 KB becomes 1.25 KB. Inside an archive the column keeps whole kilobytes, as this Windows does in a ZIP. Sorting and filters still use the exact size.
+
+## Validation
+
+- `cargo test -p ox-core --lib format`: 51 pass, with the values above and the borders from 0 bytes to 1 TB.
+- `cargo test -p ox-app --lib`, the details view, column, folder size, archive, preview and screen reader tests, with main merged: 172 pass.
+- Seen in the app under Xvfb before and after, sorted by name and by size, and inside a ZIP.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+13. icon-views-like-windows   (head c2c31121)
+================================================================
+Title: fix(views): Space the icon views, List and Tiles as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Long names in the icon views are cut after two lines; Windows 11 (26200.9974) shows up to four and makes the row as tall as its longest name needs. Its rows are 117 px apart in Large icons with one-line names, 84 in Medium with two lines, 31 in Small icons, 33 in List and 56 in Tiles. A List column is as wide as its longest name, a folder's name stands at the top of its tile, and names in Content are larger than the other lines.
+
+The app now does the same. Two values are ours: List cuts a name after 100 letters, and Content's names are 15 px, as we saw that they are larger but did not measure by how much. Known limit: a list wider than about 3,100 px that holds only very short names leaves an empty band at its right.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the view, group, spacing, This PC and selection tests, with main merged: 218 pass. Three new tests: rows of one and of four lines, List's distance at every window height, and that a grouped List hides no row.
+- Seen in the app under Xvfb in all six views before and after, before the last commit.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+14. unreadable-subfolder   (head 04192ffe)
+================================================================
+Title: fix(file-ops): Name the unreadable folder that keeps a folder from being changed
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A folder that holds a folder the user may not read cannot be checked for protected locations, so moving, renaming and deleting it is refused. The question said "You need permission to perform this action" and showed only the outer folder, so the user could not know what to do.
+
+The question now names the folder in the way: "<path> is not accessible. Access is denied." The rule itself is unchanged. Both sentences existed. A delete that offers Continue as administrator goes on offering it.
+
+## Validation
+
+- `cargo test -p ox-core`: ops_partial_failures 13, transfer 170, and the unit tests of transfer, gio_node and ops 271: pass, as a user without root's rights.
+- `cargo test -p ox-app --lib`, the question, rename and delete tests, with main merged: 116 pass.
+- Delete, rename and move tried in the app under Xvfb.
+- Not run: the full suite, Wayland, SMB.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+15. honest-controls   (head c2bbf8a4)
+================================================================
+Title: fix(ui): Gray or drop controls that have no effect on Linux
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Several controls copied from Windows did nothing here or always showed the same. Properties > Security had an always empty Deny column and an always equal Type column, showed a link's own meaningless permissions, and drew unknown permissions as "nothing allowed". Details gave every file the attribute A and missed files hidden with the Hidden box. The system drive's name could be typed but never saved, Home's views changed nothing, and some choices worked only while another setting was on.
+
+These columns and values are gone, and controls without an effect are gray, with a reason where the window has room for one. A link shows the permissions of the item it leads to. Sharing names the group the system uses, and a failed format gives the system's reason.
+
+An archive with names only Windows forbids (CON, a colon, a dot at the end) can be extracted to a Linux file system (ext, Btrfs, XFS, F2FS, ZFS, tmpfs, overlay, bcachefs). Shares, Windows drives and unknown file systems refuse it as before, and so do paths that lead out of the folder or name a drive (C:/file). Copying single items out of an opened archive still refuses such names. ui-spec 1.2, rule 2 lists the controls left out, with the reason.
+
+## Validation
+
+- `cargo test -p ox-core`: the archive and permission unit tests 129, archive_extract_checks 21, archive_extract_rollback 13: pass.
+- `cargo test -p ox-app --lib`, the Properties, Folder Options, Home, Gallery, drive, archive and Settings tests: 550 pass.
+- Tried in the app under Xvfb before main was merged: Properties of links, files, folders and the system drive, Home, and extracting such an archive.
+- Not run: the full suite, Wayland, real shares and phones, a failed format, GNOME.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+New and changed messages need translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+16. row-height-28   (head 5092f304)
+================================================================
+Title: fix(details): Set rows 28 pixels apart, as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Details rows are 32 px apart. That was decided on 2026-11-06 as Windows 11's value, which ui-spec marks "observed, unverified". We have now been able to measure it on Windows 11 (26200.9974, 100 %, Compact view off): 28 px, in 106 of 106 row steps in four folders, and again after restarting Explorer. The wheel agrees: one notch moves 84 px, three rows of 28. The highlight is 24 px high. Compact view measures 21 in both, as the app already has it.
+
+If 32 was meant as the app's own choice rather than Windows' value, please say so, and we will offer it as a setting instead.
+
+Rows are now 28 px apart with a 24 px highlight and grow with the text size. The clear pixels between two highlights belong to the rows, so hover, clicks and drops leave no gap.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the spacing, theme, text size, rename, heading and look tests, with main merged: 252 pass. A new test counts the highlight's pixels and checks that no pixel between two rows is empty space.
+- Measured in the app under Xvfb before and after: 28 at 100 %, 35 at 125 %, 42 at 150 %, 56 at 200 % text; at 1.25x and 1.5x on sway and at 2x; Compact view still 21.
+- Not run: the full suite.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+17. menu-details   (head 339c7750)
+================================================================
+Title: feat(menus): Bring the menus' entries, keys and icons in line with Windows 11
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The menus differed from Windows 11 (26200.9974) in shortcut alignment, icons, order and entries. Now shortcut keys line up at the left, Open shows the icon of the program that opens the file (none for an archive the app shows itself), the New menu has colored icons, "Show more options" names no key, and the View, Sort by and sidebar menus have Windows' entries in Windows' order.
+
+Entries Windows lacks stay behind the existing "show more" settings, with these exceptions, which no setting brings back: More and Group by inside the right-click Sort by (both remain in the command bar's Sort menu), and Open on a drive's row in the sidebar, which offers Expand or Collapse instead. Please say if one of them should stay.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the menu, sidebar and grouping tests, with main merged: 231 of 232 pass; `the_compact_menu_has_the_strip_and_show_more_options_opens_the_classic_one` fails in the same way on main in a large group and passes alone.
+- Tried in the app under Xvfb before the last commit.
+- Not run: the full suite, Wayland, removable drives.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text or setting. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+18. pages-like-windows   (head 88de695f)
+================================================================
+Title: feat(pages): Search and go up from This PC, and order the Recycle Bin as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Search and Up did nothing on This PC, the Recycle Bin had its own column order, and Home fit fewer folders in a row than Windows.
+
+- Searching This PC covers this computer's folders and its other disks, not network drives, phones, snapshots or system mounts. The results are files as any search's: Copy, Sort and the view act on them, not on the drives.
+- Up from This PC opens the Desktop folder. That follows from Microsoft's documentation, which puts This PC right below the desktop; it was not measured.
+- The Recycle Bin shows Name, Original location, Date deleted, Size, Type, Date modified until someone changes the columns.
+- Home fits six folders in a row at 1920 px.
+
+## Validation
+
+- `cargo test -p ox-core --lib search::`: 189 pass.
+- `cargo test -p ox-app --lib`, the Home, This PC, Recycle Bin, column, search, sort, drive and command bar tests, with main merged: 606 pass, in groups of about 50 (one larger group stops with a Gdk error, on main too).
+- Tried in the app under Xvfb before the last commit.
+- Not run: the full suite, a computer with several physical disks, SMB, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. Columns a user changed are kept. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+19. no-windows-error-codes   (head 4ff51800)
+================================================================
+Title: fix(errors): Say what went wrong without Windows error codes
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A failed copy, move, delete or rename showed "An unexpected error is keeping you from ... you can use the error code to search for help with this problem." with a Windows code such as 0x8007048F, and an unreachable share or drive showed "Error code: 0x80070043". Searching for these codes leads to Windows help that does not apply on Linux.
+
+The window now says what could not be done ("The file could not be copied.") and the reason ("The device is not connected."). Buttons and behavior are unchanged. So that no information is lost, an error without a sentence of its own shows the system's message, which can be technical, instead of "Unspecified error". A server that refuses the connection or cannot be reached says so instead of "The network name cannot be found."; one that does not answer says that the time ran out, in Windows' words ("The semaphore timeout period has expired."; the pull request with the corrected texts changes that sentence). ui-spec 1.2, rule 2 records the difference with its reason.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for the errors, network, transfer and file operation tests: 379 pass. `cargo test -p ox-app --lib` for the error, network, rename, clipboard, phone and Undo tests: 331 pass.
+- Tried in the app under Xvfb before main was merged: a refused share and a file that cannot be read.
+- Not run: the full suite, Wayland, real SMB servers, phones and removable drives.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Ten messages leave the translation template, none is added. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+20. properties-several-files   (head 7d9e0906)
+================================================================
+Title: feat(properties): Show several files' shared details as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Properties for several files did not show what the files have in common. A Details tab now does, in the order of a single file's, with "(multiple values)" where they differ. Media details are read for up to 50 files of one kind.
+
+With three or more items the title names one, as in Windows; two items keep both names. The Contains row is left out when only files are selected, and a date within the last hour says how many minutes ago.
+
+Windows has no Security tab for several files. The app keeps its own, which changes all of them at once. Please say if Pure Windows mode should hide it.
+
+## Validation
+
+- `cargo test -p ox-core --lib format::`: 44 pass. `cargo test -p ox-app --lib` for Properties, details and media: 286 pass. A new test holds several photos to the order of one.
+- Tried in the app under Xvfb before main was merged.
+- Not run: the full suite, large selections of real media files.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Four new messages and one changed title. The several files are still read together, as #675 made it. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+21. window-bars-like-windows   (head 3e3ee2a0)
+================================================================
+Title: fix(chrome): Size and shade the bars at the top as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The bars at the top differ from Windows 11 in height and shade. Read by script from full-size pictures of Windows 11 (26200.9974, 100 %, dark): title bar 39 px, 32 maximized; tab 240 px wide, also in narrow windows, with a bold title in front; front tab and address row #2c2c2c; command bar #191919, as the file list; address and search box 32 px high, #383838, without an edge; command bar icons 48 px apart.
+
+The app now uses these values. New has a plus in a circle (Fluent's add_circle_20_regular). ui-spec 1.1 calls the 42 px title bar and the recessed dark field the app's own identity. As issue #464 makes Windows' look the default, we propose the measured values; if you would rather keep one of them, we will take it out or make it a setting.
+
+The light theme was not measured and keeps its colors. In dark the address and search boxes have no edge any more, in high contrast too, where only the fill (1.19:1) separates them from their row; an edge there would be a small addition.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the frame, tab, address bar, search, layout and theme tests, with main merged: 464 pass. The look test holds all bars together to 135 px.
+- Seen in the app under Xvfb: normal and maximized window (128 px), 12 tabs, focus on a tab, dragging the window, the system's title bar, light theme, 150 % text.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+One icon file from Fluent UI System Icons 1.1.343 (MIT) is added and listed in SOURCES.md. No new text. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+22. zip-menu-tabs   (head f2f7e34e)
+================================================================
+Title: feat(archives): Open a ZIP in a new tab and show Windows' columns, Cut and Properties inside it
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A ZIP could not be opened in a new tab or window, and its view lacked Cut, Properties and the columns Windows shows.
+
+- The menu of a ZIP offers Open in new tab and Open in new window.
+- Inside a .zip there are Compressed size, Password protected and Ratio, in Windows' order for people who never changed the columns. TAR and 7z store no size per item and keep the usual columns.
+- Cut leaves the archive alone until the paste. Then an item leaves it only if the archive did not change since, the pasted copy has its type, size and children, and the copy is written out to its drive. Otherwise it stays in the archive and a message says so. Undo takes the pasted copies back, but does not put them into the ZIP again.
+- Properties inside an archive has a General tab. What Windows lists there, and how it counts Ratio, was not measured.
+- Copy as path, Rename and Extract all inside a ZIP show only with "Show OpenXplorer's own commands in menus", as Windows has none of them there.
+
+Known limits: a folder pasted with Replace onto one of the same name also stays in the ZIP, and Cut is offered in archives that then cannot be changed, such as password-protected ones; the paste works and a message says that the archive was not changed.
+
+## Validation
+
+- `cargo test -p ox-core --lib`: the archive tests 111 and gio_node 42: pass.
+- `cargo test -p ox-app --lib`, the ZIP, archive, Properties, column, details, accessibility and menu tests: 668 of 671 pass, one is ignored, and two context menu tests (`a_pinned_folder_menu_is_windows_11...`, `the_compact_menu_has_the_strip...`) fail in the same way on main in a large group. The test that a pasted item is written out before it leaves the ZIP fails without that step.
+- Tried in the app under Xvfb before main was merged.
+- Not run: the full suite, SMB, a USB stick, another program taking the cut.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+New messages and column names need translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+23. busy-across-windows   (head b99b3b65)
+================================================================
+Title: fix(transfers): Keep a running operation's files from every window
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The check for overlapping jobs saw only the jobs of its own window. A second window could rename or delete the folder a copy was writing into. The copy then failed with a message that named the original, which was still there, and a hidden `.winspace-transfer-*.part` folder stayed behind and was reported under its old address.
+
+- The application keeps the places of every running operation, and each window asks before a copy, move, delete, rename, Undo, restore, duplicate, extraction, compression or archive change starts. While an operation runs, no window can start another one on its files, its destination folder or anything inside that folder, a copy of other files into the same folder included, as within one window before. The refusal is the existing "Wait for the operation using these files or folders to finish."
+- When another program takes the destination away, "Item Not Found" names the destination folder and where it was.
+- The staging folder is held open (`O_PATH`) while the item is copied, so it is found where it is now and removed there, only while device and inode are those of the folder the engine made. If it cannot be removed, the message gives its real place.
+
+While a question about a failed item is open, the held folder should keep its drive from being unmounted (not tried).
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 171 and the unit tests of ops, transfer and the held folder 240: pass.
+- `cargo test -p ox-app --lib`, the job, question, rename, extraction, archive, restore and Undo tests: 272 of 273 pass; `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails in the same way on main in a large group.
+- By hand under Xvfb before main was merged: rename of the destination in a second window and by another program during a copy, and a delete in the second window.
+- Not run: the full suite, Wayland, SMB, MTP, a removable drive.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+24. tab-follows-parent   (head 6f3c4b7b)
+================================================================
+Title: fix(tabs): Follow or leave a folder that moved with one further up
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+When a folder further up was renamed, a tab open inside it kept its old list and everything done there failed. The folder monitor hears nothing of such a rename.
+
+A tab now goes along with what the app renames or moves, also with Undo and Redo and across windows, keeping selection and history. Only the front tab of the window that did the rename loses its selection. When another program does it, the tab leaves for the nearest folder that exists with the existing message, or shows the folder that took the old address.
+
+The monitor thread also watches each local folder on the way with `IN_MOVE_SELF` and `IN_DELETE_SELF` only, so ordinary file changes send no event. One inotify instance and one sleeping thread serve all tabs. Folders on SMB mounts (cifs, smb3) are left out. GIO shares one watch for each path, so a monitor ends once its folder left, and the new one starts after that.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for path_watch and moved_items: 20 pass.
+- `cargo test -p ox-app --lib` for the moved folder, history, tab, job, watch and loading tests: 104 pass on the final code; a wider run with listing, network, unmounting and split view before the last two fixes 536 of 537, where the last one needs the 1.x sources. The two newest tests fail without their fixes.
+- 40 tabs in the running app, before main was merged: one more thread, no measurable processor time while idle or during 4,500 file changes.
+- Not run: the full suite, Wayland, real network mounts, a removable drive.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+25. narrow-window   (head b10753e0)
+================================================================
+Title: fix(window): Keep the columns and the search box in a narrow window
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+At 680 px and below the app hides the search box, two columns, Cut, Rename, Share and the Details button. Windows 11 (26200.9974) hides nothing: the search box gets shorter, the list scrolls sideways, and the commands that do not fit move into "...", View first, then Sort, then Delete.
+
+The app now does the same, with the overflow it already has. At its smallest window, still 670 x 470, View and Sort are in "...". This replaces the 680 px breakpoint of ui-spec 1.1 and LOOK-022.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the narrow window, command bar, search, share, details and split view tests, with main merged: 320 pass.
+- Seen in the app under Xvfb at 1000, 800 and 670 px.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+26. sidebar-arrows   (head 6c9f1b5d)
+================================================================
+Title: fix(navigation-pane): Show the expand arrows except in Compact view
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Pure Windows mode hid the navigation pane's expand arrows until the pointer was over the pane. Windows 11 (measured on 26200.9974) does that only in Compact view.
+
+The arrows beside This PC, the drives, Network and the folder tree now always show, and in Compact view they show only while the pointer is over the pane or keyboard focus is in it. "Hide expand arrows in the sidebar" still hides them in every view for whoever turns it on; Pure Windows mode now turns it off.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for the settings: 177 pass. `cargo test -p ox-app --lib` for the arrows, sidebar, Compact view, Pure Windows mode and Settings: 273 pass. The two tests of the arrows and of the corrected value fail without the change.
+- Checked in the app under Xvfb before main was merged.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Where Pure Windows mode was turned on by an earlier release, `hideExpandArrows` is set to false once at the next start; a mark among the mode's remembered values keeps this from happening again. Someone who had turned the setting off and on again by hand in that mode is corrected once too. In Compact view the arrows now hide by default. One settings description changed and needs translating. No change to dependencies or licenses. Test files have made-up names.
+
+================================================================
+27. columns-and-rename-box   (head f8fcd44c)
+================================================================
+Title: fix(details): Fit columns, titles and the rename box as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Measured on Windows 11 (26200.9974, 100 %, dark): Date modified 144 px, Type 120, Size 80; 4 px from icon to name; column titles 25 px high with a #636363 line after each, the last one too; the focused row's outline #c3c3c3; the navigation pane's icons 34 and names 55 px in; a rename box as wide as the name.
+
+The app now does the same, except for Size: it starts as wide as "9,999,999 KB" needs in the font, 92 px here, so that no size is cut. Only columns that nobody resized change. A type text between about 106 and 111 px, whole before, now ends in "...". The rename box grows and shrinks while the name is typed and stops at the end of the column, also on an item F2 had to scroll to.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the rename, new folder, column, details, folder tree, theme and spacing tests, with main merged: 326 pass. Two new tests of the rename box.
+- Measured in the app under Xvfb before and after; renaming with the keyboard, typing a long name.
+- Not run: the full suite, Wayland, input methods.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Saved column widths are kept. No new text. ui-spec and features.toml are updated. No change to dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+28. wheel-whole-rows   (head 74a74367)
+================================================================
+Title: feat(views): Scroll by whole rows with the mouse wheel
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+One notch of the mouse wheel scrolled a fixed distance that had nothing to do with the rows, so lists stopped in the middle of a row, and in List view the plain wheel did nothing.
+
+As in Windows 11 (measured on 26200.9974), one notch now moves three rows in Details, Large, Medium and Small icons, Tiles and Content, two in Extra large icons and one column sideways in List, at once, and a row then starts at the edge. Home, This PC and Network move by their rows too. Touchpads and wheels that report parts of a notch keep scrolling smoothly; Ctrl and Shift with the wheel work as before.
+
+Two differences remain, and ui-spec names them: the first notch from the very top is longer by the list's padding, and Gallery and the small lists in dialogs keep GTK's distance. A notch turned at the very moment Back restores the position can end inside a row; the next one meets the edge again.
+
+## Validation
+
+- `cargo test -p ox-app --lib` for the wheel, view and accessibility tests on the final code: 66 pass, one is ignored. Before the last commits a run with the folder view, spacing and Home tests: 262 of 263, where the last one, the notch after Back, was unstable (about one run in five). It passes 40 of 40 runs now and still fails every time without the change it guards.
+- The tests turn a real wheel on a private X display in every view, at 100 and 150 % text and in Compact view, at the end of the list, over group headings, in 10,000 files, on Home and right after Back.
+- Checked in the app on X11 (Xvfb) and Wayland (Weston) before the last commits.
+- Not run: the full suite, a physical touchpad or fine-step mouse, SMB, right to left.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+The guide has one new sentence. No new text in the app. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+29. light-properties   (head 0c78cce5)
+================================================================
+Title: feat(properties): Add a setting that keeps Properties light in the dark theme
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Windows 11 shows Properties light even in dark mode. "Always show Properties in light colors", in Settings > General, now does the same. It is off by default, and Pure Windows mode turns it on.
+
+It applies to windows opened after the switch, and does nothing in high contrast or with a GTK that lacks its built-in light theme file.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for the settings: 172 pass, with the default, export and import and the Pure Windows mode's line. `cargo test -p ox-app --lib` for the light copy, theme, Properties, Settings and look: 383 pass.
+- Tried in the app under Xvfb before main was merged.
+- Not run: the full suite, a GTK other than 4.14.5, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+One new setting, `lightProperties`, off by default and stored only when it is on. Three new texts, and the documentation is updated. No change to dependencies or license notices. Test files have made-up names.
+
+================================================================
+30. new-items-at-end   (head 425241ec)
+================================================================
+Title: feat(view): Add a setting that puts new items at the end of the list
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A new folder or file jumped to its sorted place at once. Windows 11 leaves it at the end of the list until the list is sorted or refreshed.
+
+"Put new items at the end of the list", in Settings > Files & folders, now does the same. It is off by default, and Pure Windows mode turns it on. In a grouped list the item stays at the end of its group. Pasted and extracted items go to their sorted places.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for the settings: 172 pass. `cargo test -p ox-app --lib` for the new items, folder view, new folder and Settings: 304 pass. A new test covers an item that was listed before its operation ended.
+- Tried in the app under Xvfb before main was merged.
+- Not run: the full suite, Wayland, SMB.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+One new setting, `newItemsAtEnd`, off by default and stored only when it is on. Three new texts, and the documentation is updated. No change to dependencies or license notices. Test files have made-up names.
