@@ -20,7 +20,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::SystemTime;
 
-use super::node::{Node, NodeKind};
+use super::node::{Node, NodeInfo, NodeKind};
 
 /// The file systems whose files may get other inode numbers while they are
 /// in use, by `statfs` type: FAT, exFAT, any through FUSE, and shares
@@ -77,21 +77,36 @@ pub struct ItemMark {
 impl ItemMark {
     /// The mark of the item at `node` now; `None` when it cannot be read.
     pub(crate) fn of(node: &dyn Node) -> Option<Self> {
-        let info = node.info(None).ok()?;
+        Some(Self::from_info(node, &node.info(None).ok()?))
+    }
+
+    /// The mark of the item at `node`, which `info` describes.
+    fn from_info(node: &dyn Node, info: &NodeInfo) -> Self {
         let since_epoch = |time: SystemTime| time.duration_since(SystemTime::UNIX_EPOCH).ok();
         let modified = info.modified.and_then(since_epoch);
-        Some(Self {
+        Self {
             kind: info.kind,
             file: local_path(&node.uri()).and_then(|path| FileNumber::of(&path)),
             size: info.size,
             modified: modified.map(|time| time.as_secs()),
-        })
+        }
     }
 
     /// [`Self::of`] for a local item, which costs next to nothing.
     pub(crate) fn of_local(node: &dyn Node) -> Option<Self> {
         local_path(&node.uri())?;
         Self::of(node)
+    }
+
+    /// [`Self::of_local`] for an item `info` was read of a moment ago, so
+    /// that deleting many files does not ask about each once more. A
+    /// listing's word for a file has no date, so that one is asked about.
+    pub(crate) fn of_read_local(node: &dyn Node, info: &NodeInfo) -> Option<Self> {
+        local_path(&node.uri())?;
+        if info.modified.is_none() {
+            return Self::of(node);
+        }
+        Some(Self::from_info(node, info))
     }
 
     /// Whether the item at `node` is still the one marked. A folder on a
@@ -158,6 +173,10 @@ mod tests {
         std::fs::write(&path, b"one").unwrap();
         let mark = ItemMark::of_local(&node).expect("a mark");
         assert!(mark.is_at(&node));
+        let read = node.info(None).unwrap();
+        assert_eq!(ItemMark::of_read_local(&node, &read), Some(mark.clone()));
+        let listed = NodeInfo::listed_file(3);
+        assert_eq!(ItemMark::of_read_local(&node, &listed), Some(mark.clone()));
         std::fs::write(&path, b"edited since").unwrap();
         assert!(mark.is_at(&node), "edited in place");
         std::fs::write(temp.path().join("other"), b"one").unwrap();

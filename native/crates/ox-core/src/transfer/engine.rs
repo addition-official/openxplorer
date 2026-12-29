@@ -1066,7 +1066,7 @@ impl TransferEngine {
             // back to a permanent delete.
             Removal::Trash => {
                 // Read before it goes: the item keeps its file number there.
-                let mark = ItemMark::of_local(source);
+                let mark = ItemMark::of_read_local(source, &selected.info);
                 source.trash(cancel)?;
                 result.trashed.push(Trashed {
                     uri: selected.uri.clone(),
