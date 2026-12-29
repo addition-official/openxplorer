@@ -1,3 +1,10 @@
 STATUS: RUNNING
 
-Night review, area 7: OpenXplorer and other programs (Open and Save windows, clipboard and drag and drop with other programs, opening files, FileManager1, keyboard). Started on test-combined-77 (c8171175), compared with upstream main 25c3bc2e.
+Night review, area 7: OpenXplorer and other programs (Open and Save windows, clipboard and drag and drop with other programs, opening files, FileManager1, keyboard).
+Tested: test-combined-77 (c8171175). Compared with upstream main 627e2230 (built from upstream, 25 commits after 25c3bc2e). test-combined-78 is not on the fork yet.
+Setup: real xdg-desktop-portal 1.18.4 in front of the app, real Firefox, Chromium, GNOME Text Editor (GTK 4), FeatherPad (Qt), ordinary user, throwaway homes, Xvfb and Openbox, GTK 4.14.5, real keys and mouse.
+
+FINDINGS SO FAR (being fixed; branches follow)
+1. CONFIRMED, main too. Open window: typing a file name exactly as the list shows it ("notes" for notes.txt, extensions hidden as by default) says it "was not found".
+2. CONFIRMED, main too. Save window: a file name that is too long is refused with "<folder> is not available. If it is on a network, make sure the share is still connected.", although the folder is fine.
+3. CONFIRMED, main too. Open and Save windows show two colons after a program's own list ("Character Encoding::" in GNOME Text Editor).
