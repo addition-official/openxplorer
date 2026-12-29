@@ -1,13 +1,15 @@
 STATUS: RUNNING
 
 Long everyday use, speed and memory. Session 6 of the night review.
-Started 2026-12-29 05:55 UTC on test-combined-77 c8171175 (test-combined-78 was not on the fork yet).
+Started 2026-12-29 05:55 UTC on test-combined-77 c8171175 ; since 06:55 on test-combined-78 89f71480.
 Speed is compared with upstream main 25c3bc2e, the base of our build. Before a fix, each bug is checked on the new upstream main 627e2230, and new fix branches start there. The fork serves that commit: git fetch origin 627e223043c3094a43acb539148726aacab29797 (a short number is refused).
 
 SO FAR
 - The long-use script works and noticed all four kinds of damage planted in short tries (a file removed, doubled, its date changed, its contents changed).
-- Short tries only (minutes, not hours). No crash, no freeze and no lost file yet.
+- Only short tries of the long run yet (minutes, not hours). No crash, no freeze and no lost file in them. The hours follow after the speed measurements, which need the machine alone.
+- Speed on 77 against 25c3bc2e, 5 runs each of start, opening folders, copying, deleting and undoing: one thing is clearly slower, see 2. The full table is being measured on 78.
 
 FOUND
-1. Typing the start of a name jumps to the wrong file when the name starts with a doubled letter or digit ("Aaron", "1105 gas"). On 25c3bc2e too, not only ours. Fix is written on night6-type-doubled-letter, not tested or pushed yet.
-2. The icon views write a GTK warning into the log over and over: "OxOverflowName ... reported min width -5, but sizes must be >= 0". On 25c3bc2e too; no visible effect seen. Fix is written on night6-name-width-warning, not tested or pushed yet.
+1. Typing the start of a name jumps to the wrong file when the name starts with a doubled letter or digit ("Aaron", "1105 gas"). On 25c3bc2e too; the code is the same in 627e2230. Fixed on night6-type-doubled-letter (from 627e2230); its tests pass, not pushed yet.
+2. Deleting many files is slower in our build: 5,000 files in 0.51 s instead of 0.44 s (77). Only ours, from undo-honest. Fixed on night6-delete-speed (from undo-honest); its tests pass, being measured, not pushed yet.
+3. The warnings "OxOverflowName ... reported min width" in the log: already fixed by night 5 (night5-icon-name-width), so not touched here.
