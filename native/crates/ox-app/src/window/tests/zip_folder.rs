@@ -203,6 +203,29 @@ fn deleting_inside_a_zip_asks_the_permanent_delete_question() {
     wait_until("the file to leave the ZIP", || test.names() == ["Docs"]);
 }
 
+/// A change inside a ZIP shows in every window that has the ZIP open, not
+/// only in the one that made it.
+///
+/// parity: ARC-030
+#[gtk::test]
+fn a_change_in_a_zip_shows_in_the_other_window_too() {
+    use super::file_ops_support::{open_dialog, select_names};
+
+    let fixture = fixture_with_zip();
+    let writable = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::set_permissions(fixture.path("Bundle.zip"), writable).expect("a ZIP that can be changed");
+    let test = opening_zips_as_folders(&fixture);
+    let inside = open_bundle(&test, &fixture);
+    let other = test.open_beside(&inside.uri());
+    assert_eq!(other.names(), ["Docs", "readme.txt"]);
+
+    select_names(&test, &["readme.txt"]);
+    test.activate("trash", None);
+    open_dialog(&test).press("Yes");
+    wait_until("the file to leave the ZIP", || test.names() == ["Docs"]);
+    wait_until("it to go from the other window", || other.names() == ["Docs"]);
+}
+
 /// Selecting a ZIP shows Extract all in the bar, as Explorer does, with
 /// either way of opening ZIPs; selecting anything else hides it.
 ///

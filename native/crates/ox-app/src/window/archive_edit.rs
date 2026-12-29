@@ -291,23 +291,32 @@ impl BrowserWindow {
     }
 
     /// Lists again every tab that shows a folder of the archive at
-    /// `archive_uri`, but the active one, which reloads with its
-    /// selection.
+    /// `archive_uri`, in every window, but this window's active one, which
+    /// reloads with its selection. Nothing watches the inside of an
+    /// archive, so no other window would hear of the change.
     fn reload_tabs_showing_archive(&self, archive_uri: &str) {
-        let active = self.imp().session.borrow().active_id();
-        let tabs: Vec<_> = {
-            let session = self.imp().session.borrow();
-            session
-                .panes()
-                .filter(|tab| {
-                    ArchiveLocation::from_uri(tab.uri()).is_some_and(|shown| shown.archive_uri == archive_uri)
-                })
-                .map(|tab| tab.id)
-                .filter(|id| Some(*id) != active)
-                .collect()
-        };
-        for id in tabs {
-            self.load_tab(id, super::loading::LoadMode::Reload);
+        for window in self.browser_windows() {
+            let is_this = window == *self;
+            let tabs: Vec<_> = {
+                let session = window.imp().session.borrow();
+                let active = session.active_id().filter(|_| is_this);
+                session
+                    .panes()
+                    .filter(|tab| {
+                        ArchiveLocation::from_uri(tab.uri())
+                            .is_some_and(|shown| shown.archive_uri == archive_uri)
+                    })
+                    .map(|tab| tab.id)
+                    .filter(|id| Some(*id) != active)
+                    .collect()
+            };
+            for id in tabs {
+                if is_this {
+                    window.load_tab(id, super::loading::LoadMode::Reload);
+                } else {
+                    window.folder_changed(id);
+                }
+            }
         }
     }
 }
