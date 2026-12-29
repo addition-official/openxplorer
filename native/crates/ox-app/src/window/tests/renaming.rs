@@ -1148,3 +1148,28 @@ fn the_rename_field_is_as_wide_as_the_name_while_it_is_typed() {
     );
     assert_eq!(width_with("Notes 2.txt"), short, "and shrinks again");
 }
+
+/// Renaming a selected item that was scrolled out of sight scrolls to it,
+/// and its field is as wide as the name too, though its row is only being
+/// made then.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name() {
+    let fixture = Fixture::with_files(300);
+    for (view, position) in [("details", 40), ("compact", 299)] {
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("view", Some(view));
+        wait_for_frames(&test.window, 5);
+        test.window.folder_model().select_only(position);
+        test.activate("rename", None);
+        let field = super::file_ops_support::name_editor(&test);
+        wait_for_frames(&test.window, 4);
+        let name = field.create_pango_layout(Some(&field.text())).pixel_size().0;
+        assert!(
+            (name..name + 40).contains(&field.width()),
+            "{view}: {} pixels for a name of {name}",
+            field.width()
+        );
+    }
+}

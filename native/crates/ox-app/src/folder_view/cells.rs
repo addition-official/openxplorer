@@ -1437,6 +1437,11 @@ impl FileCell {
             .unwrap_or_else(|| label.clone().upcast())
     }
 
+    /// Whether the name is laid out, so its place has a width.
+    pub(crate) fn has_room_for_name(&self) -> bool {
+        self.name_widget().width() > 0
+    }
+
     /// Puts `editor` in the name's place, to rename the item in place: on
     /// the name's own line in Tiles and Content.
     pub(crate) fn show_name_editor(&self, editor: &gtk::Entry) {
