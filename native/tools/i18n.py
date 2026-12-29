@@ -177,16 +177,30 @@ def template_messages_source() -> str:
 
 
 def manual_messages(text: str) -> Iterator[str]:
-    """Extract each visible offline-help heading and its complete body.
+    """Extract each piece of the offline help: titles, headings, paragraphs, bullets and steps.
 
-    English headings remain topic identifiers at runtime; only the chooser
-    label and displayed body are translated. Source URLs stay in the message.
+    The rules are those of crates/ox-app/src/manual.rs: "## " starts a topic,
+    "### " a section, "- " a bullet and a number, a dot and a space a step;
+    any other line is a paragraph, and lines before the first topic are the
+    file's comment. Each piece is one message, without its mark, so a change
+    to one sentence leaves the rest of a topic's translation alone. English
+    titles remain topic identifiers at runtime.
     """
-    for topic in text.split('\n## ')[1:]:
-        heading, _, body = topic.partition('\n')
-        yield heading.strip()
-        if body.strip():
-            yield body.strip()
+    in_topic = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('## '):
+            in_topic = True
+            yield line[3:].strip()
+        elif not in_topic or not line:
+            continue
+        elif line.startswith('### '):
+            yield line[4:].strip()
+        elif line.startswith('- '):
+            yield line[2:].strip()
+        else:
+            step = re.match(r'[0-9]+\. (.*)', line)
+            yield step.group(1).strip() if step else line
 
 
 def extract() -> list[Message]:

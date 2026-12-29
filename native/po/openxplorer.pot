@@ -10,51 +10,15 @@ msgstr ""
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
 #: crates/ox-app/resources/manual.md
-msgid "- Choose Configure service actions from a folder or item menu. Enable each installed action you trust, then Save. Matching enabled actions appear under Service actions; uncheck them to disable them. Changed definitions must be enabled again.\n- KDE service menus are read from kio/servicemenus and kservices5/ServiceMenus in XDG data folders. Executable Nautilus scripts are read from your XDG data folder’s nautilus/scripts directory. Installing or downloading scripts is your choice; OpenXplorer does neither automatically.\n- Selected paths are passed as separate arguments. Terminal launchers, interpreter commands and embedded field substitutions are unsupported. Scripts receive the selected paths and URIs and current-folder URI through Nautilus environment variables."
+msgid "A computer is missing from Network"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- Choose Open as administrator on a local folder’s menu, confirm, then retry the operation in that folder. You can also enter an admin:/// address explicitly. GVfs requests desktop authentication through polkit; OpenXplorer itself stays unprivileged. This requires your distribution’s GVfs administrator backend."
+msgid "A password for a share is kept only while Remember my credentials is ticked when you sign in. It is kept in the keyring of your desktop."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- Ctrl+F, Ctrl+E or F3 moves to the search box. Typing there filters the folder you are in.\n- Folders you choose can be cached for search: right-click a folder and choose Cache this folder for search, or use Cache this folder for search in Settings > Search for the folder you opened Settings from. Only names and paths are stored, on this computer; no file contents are read.\n- Open file location (on a result's menu) opens the folder that holds it, with the result selected.\n- A search is a step of the tab's history, as in Windows: the tab reads notes - Search Results in Documents and the address bar Search Results in Documents, Back returns to the folder and Forward to the results, and Back from a folder you opened from the results shows them again. Emptying the search box, Escape or Close search goes back to the folder too.\n- While a search shows, the words you searched for are marked in the names, and the command bar shows Search options and Close search, as in Windows 11. Search options chooses All subfolders or Current folder, a Date modified, Kind or Size, and File contents to look inside files too. On the results, ... > Pin to Quick access saves the search to the navigation pane. You can also type kind:, datemodified: or size: with your words, such as kind:picture or size:large.\n- Settings > Search > Show the search filter bar shows the earlier filter bar above the results instead of Search options."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- Deleted items go to the Recycle Bin of their drive. Restore puts them back where they were.\n- Empty Recycle Bin deletes everything in it permanently, after asking."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, \"New Text Document.txt\" (or \"New Text Document (2).txt\" when that name is taken), then renamed in place: type its name and press Enter.\n- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.\n- Rename with F2. Select several items to rename them together. As in Windows, \\ / : * ? \" < > | can’t be typed in a name, and a file given a name that is taken is offered the next free number, such as Report (2).txt.\n- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.\n- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.\n- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.\n- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.\n- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\\\server\\share or smb://server/share in the address bar.\n- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that network discovery is turned off, those services are missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.\n- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their \"…\" menu, connects a share such as \\\\server\\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Its link Connect to a Web site, and Add a network location in that menu, connect SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.\n- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.\n- Right-click a share or server and choose Sign out of server to disconnect and forget a session."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and never replaces the original."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- Properties opens in a window of its own, as in Windows 11, with OK, Cancel and Apply. Changes to the name, Read-only, Hidden and a folder's icon wait for OK or Apply; Cancel discards them."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- Report an issue (in this Help window and in About this build) opens the project's issue tracker in your browser. Please describe what you did, what you expected and what happened, and leave out private file names."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- This PC lists drives, USB sticks and connected phones. Click one to open it; it is mounted when needed.\n- Use Eject or Safely remove on a drive's menu before unplugging it.\n- Copy a drive and paste it into a folder, or drag it there, to make a shortcut to it, such as Local Disk - Shortcut. The drive's files are not copied."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- View switches between Details, Compact list and icon sizes; its slider and Ctrl+mouse wheel adjust the size.\n- View > Split view toggles two panes in one tab. Click the pane you want to work in; the address bar and commands follow it.\n- View can show a folder tree, enable previews and group items. Folder views can keep their own layout and sorting, or share the default selected in Settings.\n- Sort offers name, modified and created dates, type, extension, size and further metadata. In Details, click a column heading to sort; the heading menu chooses visible columns and has Size Column to Fit, Size All Columns to Fit and More..., which opens Choose Details to show, hide, order and size the columns, and headings can be reordered. Ctrl+plus on the number pad also sizes all columns to fit.\n- In Details, expand a folder to browse its contents in place. Preview settings control network files and the maximum file size.\n- Right-click empty space in a folder for View, Sort by, New, Paste and the folder's other commands.\n- Ctrl+H, or View > Show > Hidden items, shows or hides hidden files. Alt+Shift+P shows the details pane and Alt+P the preview pane, which take turns in one place; F9 shows the navigation pane.\n- As in Windows, the extensions of known file types are hidden: Notes.txt shows as Notes. View > Show > File name extensions shows them. Renaming keeps the extension.\n- F11 shows the window full screen; press it again to get the window back as it was.\n- Ctrl+plus, Ctrl+minus and Ctrl+0 on the main keyboard change the text size.\n- While the navigation pane is shown, Ctrl+Shift+E opens it down to the folder you are in and moves to it there. In the navigation pane, the keypad's plus (+) opens the selected folder, its minus (-) closes it and its asterisk (*) opens every folder below it.\n- Ctrl+F5 refreshes like F5. Ctrl+Insert copies and Shift+Insert pastes, like Ctrl+C and Ctrl+V."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files."
+msgid "Add your own commands to the right-click menu"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -62,7 +26,207 @@ msgid "Administrator access"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon and start it with: sudo systemctl enable --now avahi-daemon"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Back, Forward and Up are left of the address bar. Alt+Left, Alt+Right and Alt+Up do the same."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Browse the network"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Change a folder that needs administrator rights"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Change how items look"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Change its name or attributes"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Change many settings at once"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Change them on the General tab and click OK or Apply. Cancel leaves the item as it was."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Check the firewall"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose Eject."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose Folder, or a kind of file."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose Map network drive…"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose Pin to Quick access."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose a Drive, type the Folder, such as \\\\server\\share, and click Finish."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose light or dark"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose the columns of Details view"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Clear your history"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click Close search in the command bar. The Back button left of the address bar returns to the folder too."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click Configure… beside Service actions."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click Network in the navigation pane."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click New in the command bar."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click Report an issue below. It opens the issue page of the project in your browser. Say what you did, what you expected and what happened, and leave out private file names."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click Search options in the command bar. Choose Current folder, or a Date modified, Kind or Size. File contents looks inside files too."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click Sort in the command bar and choose Name, Date modified or Type. More lists further choices."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you connect. Double-click one to open it."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click View > Show > File name extensions. Until then a file such as Notes.txt shows as Notes."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click View > Show > Hidden items. Click it again to hide them."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click View > Show > Navigation pane."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click View in the command bar and choose a view, from Extra large icons to Details, Tiles and Content."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the empty part of the address bar, or press Ctrl+L."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the empty part of the address bar, type Recycle Bin and press Enter."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the empty part of the address bar."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the search box at the top right, or press Ctrl+F."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click … in the command bar and choose Options."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Confirm. Your desktop may ask for your password."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Connect to a shared folder"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Copy or move items"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Ctrl+N opens a new window."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Ctrl+Shift+N also makes a new folder."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Ctrl+T opens a tab. Ctrl+W closes it."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Ctrl+Tab shows the next tab."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Delete items"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Disconnect a share"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Drives and phones"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Empty the Recycle Bin"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Find a setting"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Find your version"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Find your way around"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "GVfs lists the network. Install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Get a deleted file back"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Get everything back"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -70,11 +234,267 @@ msgid "Getting help"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network says that network discovery is turned off, one of them is missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\\\server or \\\\server\\share, in the address bar."
+msgid "Give a share a drive letter"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "OpenXplorer shows your folders, drives, phones and network shares in one tabbed window.\n\n- The navigation pane on the left lists Quick access, This PC, Network and the Recycle Bin. Choose Pin to Quick access on a folder's menu to keep it there.\n- The address bar shows where you are. Click a part of the path to go there, or click the empty space beside it (or press Ctrl+L) to type an address such as a folder path or smb://server/share.\n- Back, Forward and Up are beside the address bar (Alt+Left, Alt+Right, Alt+Up). Press F5 to refresh.\n- Ctrl+T opens a tab, Ctrl+W closes it and Ctrl+Shift+T reopens the last closed tab. Ctrl+1 to Ctrl+9, or Alt+1 to Alt+9, show the tab of that number. Ctrl+N opens a new window. Drag a tab out of the tab strip to give it a window of its own.\n- Type the start of a name to select it in the folder.\n\nThe full list of keys is in Settings > About > Keyboard shortcuts (Ctrl+?)."
+msgid "Go to a folder by typing"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "If the server asks, type your user name and password."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "In Details view, click a column heading to sort by that column. Click it again to turn the order round."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "In the Recycle Bin, click Empty Recycle Bin in the command bar. OpenXplorer asks first, then deletes everything in it for good."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "In the Recycle Bin, click Restore all items in the command bar."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "It contacts the computers and shares you open, and looks for computers when you open Network."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Keep a folder in the navigation pane"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Leave the search"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Links such as Report an issue open in your browser, and only when you click them."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Look again"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Look at an earlier version"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Make OpenXplorer your file manager"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Make a new folder or file"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Make searches instant"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Narrow the results"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Network lists only computers that announce themselves. You can always type the address of a share instead. The topic Turning on network discovery says what Network needs."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Once a day, when it starts, OpenXplorer asks GitHub whether a newer release exists. Check for updates in Settings > About asks at once."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Network again, or press F5 there."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Settings > About and click Show keyboard shortcuts."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Settings > About and turn off Check for updates automatically."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Settings > About. The version is at the top. About this build has more."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Settings > Appearance and choose System, Light or Dark under Theme."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Settings > Default apps and click Make OpenXplorer default."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open Settings > Menus & shortcuts."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open a computer to see its shared folders."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open a drive"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open as administrator… is one of OpenXplorer's own commands. Turn on Settings > Menus & shortcuts > Show OpenXplorer's own commands in menus."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open the Previous Versions tab."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open the folder of a result"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open the folder they should go to and press Ctrl+V."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open the folder."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer asks before it replaces a file. Nothing is replaced without your answer."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer finds computers through the discovery services of your desktop. It never turns them on or changes them itself."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer sends nothing else. It collects no usage data."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer shows your folders, drives and network shares in one window with tabs."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Pack or unpack a ZIP file"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Ctrl and the comma key together."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Ctrl+C to copy them, or Ctrl+X to move them."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Delete to move the selected items to the Recycle Bin."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Enter."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press F11. Press it again to get the window back."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press F5 to refresh the folder."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Shift+Delete to delete them for good. OpenXplorer asks first."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Rename an item"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Report a problem"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click This PC in the navigation pane and choose Disconnect network drive."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click This PC in the navigation pane."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click a column heading and tick the columns you want. More... has every column."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click it and choose Properties, or select it and press Alt+Enter."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click the drive."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click the file and choose Restore."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click the folder and choose Open as administrator…"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click the folder."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click the item and choose Properties."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Right-click the result and choose Open file location."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Saved passwords"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Search a folder"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "See all keyboard shortcuts"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "See the details of an item"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Select a version and click Open."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Select it and press F2."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Select the items."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -82,11 +502,179 @@ msgid "Service menus and scripts"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Settings and privacy"
+msgid "Settings > General > Pure Windows mode sets many settings together. Each of them can still be changed on its own."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Show details or a preview of a file"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Show file name extensions"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Show or hide the navigation pane"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Sort > Group by puts the items in groups."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Sort items"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The address bar at the top shows where you are. Click a part of the path to go there."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The command is missing"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The file goes back to the folder it was deleted from. Right after deleting, Ctrl+Z brings it back too."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The folder then opens with administrator permissions. Changes there can affect every user of the computer."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The navigation pane at the left lists Home, your pinned folders, This PC and Network. Click one to open it."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The results come from that folder and its subfolders."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "The share then shows under This PC."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "This forgets recent files, recent locations and the addresses you typed."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Tick the programs and scripts you trust."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "To choose the folders, open Settings > Search and click Manage… beside Indexed folders."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "To open a folder in a tab of its own, right-click it and choose Open in new tab."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "To pack, select the items, right-click them and choose Compress to… > ZIP File."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "To take it out again, right-click it in the navigation pane and choose Unpin from Quick access."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "To unpack, select the ZIP file and click Extract all in the command bar."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Turn off the daily update check"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Type a name and press Enter."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Type a path such as /home, or a share such as \\\\server\\share."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Type part of a name."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Type the address of the share, such as \\\\server\\share."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Type the new name and press Enter."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Under Privacy, click Clear."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Undo a mistake"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Unplug a drive safely"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Unplug it once it is gone from This PC."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Use the whole screen"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Versions are listed only where your file system or server keeps snapshots."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "View > Details pane shows facts about the selected item. Alt+Shift+P does the same."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "View > Preview pane shows what is in it. Alt+P does the same."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Views and sorting"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "What goes online"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "What must be installed and running"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "When a name is already taken"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Where the commands come from"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "With Settings open, type in the search box at the top right."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Work with tabs"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "wsdd finds Windows PCs. Install the wsdd package."
 msgstr ""
 
 #: crates/ox-app/resources/ui/address-bar.ui
@@ -302,7 +890,7 @@ msgstr ""
 msgid "Create a separate OpenXplorer window"
 msgstr ""
 
-#: crates/ox-app/src/application/command_line.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/src/application/command_line.rs
 msgid "Open Settings"
 msgstr ""
 
@@ -2965,7 +3553,7 @@ msgstr ""
 msgid "Set custom permissions, create multiple shares, and set other advanced sharing options."
 msgstr ""
 
-#: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
+#: crates/ox-app/resources/manual.md crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
 msgid "Settings"
 msgstr ""
 
@@ -4911,7 +5499,7 @@ msgstr ""
 msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
 msgstr ""
 
@@ -8781,7 +9369,7 @@ msgstr ""
 msgid "Open each folder in the s_ame window"
 msgstr ""
 
-#: crates/ox-app/src/window/folder_options.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/folder_options.rs
 msgid "Privacy"
 msgstr ""
 
@@ -8961,6 +9549,14 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md crates/ox-app/src/window/help.rs
 msgid "Getting started"
+msgstr ""
+
+#: crates/ox-app/src/window/help.rs
+msgid "Help topic"
+msgstr ""
+
+#: crates/ox-app/src/window/help.rs
+msgid "Help topics"
 msgstr ""
 
 #: crates/ox-app/src/window/help.rs
@@ -10172,7 +10768,7 @@ msgstr ""
 msgid "Shift+right-click"
 msgstr ""
 
-#: crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/shortcuts_window.rs
 msgid "Show hidden files"
 msgstr ""
 

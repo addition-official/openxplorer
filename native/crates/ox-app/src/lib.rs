@@ -39,6 +39,7 @@ mod icons;
 mod integration;
 mod launcher_progress;
 mod locations;
+mod manual;
 mod media_details;
 mod media_player;
 mod modal;
