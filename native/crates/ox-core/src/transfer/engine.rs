@@ -531,6 +531,7 @@ impl TransferEngine {
             StorageRules::of(filesystem.kind.as_deref()),
             filesystem.id.clone(),
         );
+        self.unstorable.writes_to_share(folder.is_on_share());
         // Walking folders on a share can take a while: say so once, as
         // Dolphin shows its examining phase.
         let mut announced = false;

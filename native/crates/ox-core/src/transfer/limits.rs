@@ -156,7 +156,7 @@ impl StorageRules {
         if !self.restricts_names {
             return None;
         }
-        if name.as_bytes().iter().copied().any(is_forbidden) {
+        if has_forbidden_character(name) {
             return Some(UnstorableReason::InvalidCharacters);
         }
         let text = name.to_string_lossy();
@@ -169,6 +169,11 @@ impl StorageRules {
     pub(crate) fn forbids_name(&self, name: &OsStr) -> bool {
         self.name_problem(name).is_some()
     }
+}
+
+/// True when `name` has a character FAT, exFAT, NTFS and SMB forbid.
+pub(crate) fn has_forbidden_character(name: &OsStr) -> bool {
+    name.as_bytes().iter().copied().any(is_forbidden)
 }
 
 /// True for a byte FAT, exFAT and NTFS forbid in names. Every such byte is
