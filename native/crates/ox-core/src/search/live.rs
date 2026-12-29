@@ -144,8 +144,9 @@ struct PendingFolder {
 ///
 /// # Errors
 ///
-/// Why the searched folder could not be read, and
-/// [`SearchError::Cancelled`] once `cancellable` is cancelled.
+/// Why the searched folder could not be read, or why its server or drive
+/// went away before the walk was done, with what was found until then
+/// handed over; and [`SearchError::Cancelled`] once `cancellable` is cancelled.
 pub fn walk_search(
     search: &LiveSearch,
     cancellable: &gio::Cancellable,
@@ -179,6 +180,7 @@ fn walk_with_mounts(
             uri: folder,
             depth: 0,
         }]),
+        lost: None,
     };
     let may_share = walk.tree == SearchTree::Local;
     if walk.read_here(reader, may_share)? == Progress::Unfinished
@@ -186,7 +188,7 @@ fn walk_with_mounts(
     {
         walk.read_here(reader, false)?;
     }
-    Ok(walk.end())
+    walk.end()
 }
 
 /// How far a walk came.
@@ -211,6 +213,9 @@ struct Walk<'a> {
     matched: usize,
     /// The folders to read, the next one first.
     pending: VecDeque<PendingFolder>,
+    /// Why a subfolder could not be read when its server or drive had gone:
+    /// what is in it, and in the folders after it, was not searched.
+    lost: Option<SearchError>,
 }
 
 impl Walk<'_> {
@@ -282,6 +287,9 @@ impl Walk<'_> {
             }
             Err(error) if error.is_cancelled() => return Err(SearchError::Cancelled),
             Err(error) if depth == 0 => return Err(error),
+            // The search is incomplete, which its end says: "No items found
+            // in this folder" would be about files it never saw.
+            Err(error) if error.is_lost_connection() => self.lost = Some(error),
             // A subfolder that cannot be read is left out.
             Err(_) => {}
         }
@@ -325,10 +333,17 @@ impl Walk<'_> {
     }
 
     /// Hands the last matches over and says how the walk ended.
-    fn end(mut self) -> LiveSearchEnd {
+    ///
+    /// # Errors
+    ///
+    /// Why the server or drive went away during the walk, unless more
+    /// matched than the limit before.
+    fn end(mut self) -> Result<LiveSearchEnd, SearchError> {
         self.hand_over();
-        LiveSearchEnd {
-            is_truncated: self.matched > self.search.limit,
+        let is_truncated = self.matched > self.search.limit;
+        match self.lost {
+            Some(error) if !is_truncated => Err(error),
+            _ => Ok(LiveSearchEnd { is_truncated }),
         }
     }
 }
@@ -467,6 +482,51 @@ mod tests {
         .expect("the folder can be walked");
         names.sort();
         (names, end)
+    }
+
+    /// A server that goes away during a search leaves folders unsearched:
+    /// the search says so, not that nothing matched. A folder that may not
+    /// be read is left out, as before.
+    ///
+    /// parity: SRCH-035
+    #[test]
+    fn a_server_that_goes_away_during_a_search_fails_it() {
+        use crate::entry::EntryError;
+
+        let search = search_of(std::path::Path::new("/srv"), "report", 500);
+        let end_after = |error: EntryError| {
+            let mut found = |_: Vec<Entry>| {};
+            let mut walk = Walk {
+                search: &search,
+                scope: IndexScope::for_walk("file:///srv", &[]),
+                tree: SearchTree::Local,
+                found: &mut found,
+                batch: Vec::new(),
+                handed_over: Instant::now(),
+                matched: 0,
+                pending: VecDeque::new(),
+                lost: None,
+            };
+            walk.finish_folder(Err(error.into()), 1, Vec::new())
+                .expect("the walk goes on");
+            walk.end().map_err(|error| error.to_string())
+        };
+        let refused = crate::system_error::CONNECTION_REFUSED.message();
+
+        assert_eq!(
+            end_after(EntryError::Failed(refused.clone())),
+            Err(refused.clone())
+        );
+        assert_eq!(
+            end_after(EntryError::NotMounted("Gone.".into())),
+            Err("Gone.".to_owned())
+        );
+        for harmless in [
+            EntryError::PermissionDenied("Access is denied.".into()),
+            EntryError::Failed("The data is invalid.".into()),
+        ] {
+            assert_eq!(end_after(harmless), Ok(LiveSearchEnd { is_truncated: false }));
+        }
     }
 
     /// parity: SRCH-035
