@@ -565,3 +565,56 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// An archive opened through a link is changed where it is: the link stays
+/// a link, nothing is left in either folder, and the write guard is asked
+/// about the real file too.
+///
+/// parity: ARC-030, PROP-024
+#[test]
+fn an_archive_opened_through_a_link_is_changed_and_the_link_stays() {
+    for name in ["box.zip", "box.tar.gz", "box.7z"] {
+        let root = tempfile::tempdir().unwrap();
+        let real = archive(root.path(), name);
+        let desk = root.path().join("desk");
+        fs::create_dir(&desk).unwrap();
+        let link = desk.join(name);
+        std::os::unix::fs::symlink(Path::new("..").join(name), &link).unwrap();
+        let edit = ArchiveEdit::DeleteMembers {
+            members: vec!["notes.txt".to_owned()],
+        };
+        assert!(can_edit_archive(&file_uri(&link)));
+
+        let (guarded, before) = (file_uri(&real), fs::read(&real).unwrap());
+        let refused = ArchiveEditor::new()
+            .with_write_guard(move |uri| {
+                if uri == guarded {
+                    Err(TransferError::failed("protected"))
+                } else {
+                    Ok(())
+                }
+            })
+            .edit(&file_uri(&link), &edit, &Cancellation::new());
+        assert!(refused.is_err(), "{name}");
+        assert_eq!(fs::read(&real).unwrap(), before, "{name}");
+
+        let edited = ArchiveEditor::new()
+            .edit(&file_uri(&link), &edit, &Cancellation::new())
+            .unwrap();
+
+        assert_eq!(edited.uri, file_uri(&link));
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("..").join(name));
+        let opener: Arc<dyn ArchiveOpener> = Arc::new(GioArchiveOpener);
+        let changed = open_archive(&opener, &file_uri(&real), &Cancellation::new()).unwrap();
+        assert!(changed.members().iter().all(|member| member.name != "notes.txt"));
+        assert_eq!(fs::read_dir(&desk).unwrap().count(), 1, "{name}");
+        let hidden = fs::read_dir(root.path()).unwrap().flatten();
+        assert!(!hidden
+            .into_iter()
+            .any(|item| item.file_name().to_string_lossy().starts_with('.')));
+
+        // A link that leads nowhere is not offered for changes.
+        fs::remove_file(&real).unwrap();
+        assert!(!can_edit_archive(&file_uri(&link)));
+    }
+}
