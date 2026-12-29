@@ -88,6 +88,13 @@ fn sidebar_glyph(test: &TestWindow, tint_class: &str) -> gtk::Image {
 /// What `widget` looks like on its window, rendered by the window's own
 /// renderer.
 pub(super) fn painted(widget: &impl IsA<gtk::Widget>) -> gdk::Texture {
+    painted_if_laid_out(widget).expect("the widget paints something")
+}
+
+/// What `widget` looks like, as [`painted`] renders it, or `None` while it
+/// paints nothing: GTK draws no widget that waits for the next frame to lay
+/// it out, as a row does right after a change to it.
+pub(super) fn painted_if_laid_out(widget: &impl IsA<gtk::Widget>) -> Option<gdk::Texture> {
     let renderer = widget
         .native()
         .and_then(|native| native.renderer())
@@ -97,8 +104,8 @@ pub(super) fn painted(widget: &impl IsA<gtk::Widget>) -> gdk::Texture {
     let width = f64::from(paintable.intrinsic_width());
     let height = f64::from(paintable.intrinsic_height());
     paintable.snapshot(&snapshot, width, height);
-    let node = snapshot.to_node().expect("the widget paints something");
-    renderer.render_texture(&node, None::<&graphene::Rect>)
+    let node = snapshot.to_node()?;
+    Some(renderer.render_texture(&node, None::<&graphene::Rect>))
 }
 
 /// The pixels of `texture`, row by row from the top.

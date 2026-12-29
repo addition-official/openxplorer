@@ -478,10 +478,12 @@ fn details_rows_stand_as_far_apart_as_windows_without_dead_pixels() {
     test.select_named("Notes 2.txt");
     let row = row_of("Notes 2");
     let highlight = || {
-        let painted = super::icons::pixel_rows(&super::icons::painted(&row));
-        painted.iter().filter(|pixels| pixels[6][3] == u8::MAX).count()
+        let painted = super::icons::pixel_rows(&super::icons::painted_if_laid_out(&row)?);
+        Some(painted.iter().filter(|pixels| pixels[6][3] == u8::MAX).count())
     };
-    wait_until("the selection to be drawn 24 pixels tall", || highlight() == 24);
+    wait_until("the selection to be drawn 24 pixels tall", || {
+        highlight() == Some(24)
+    });
 
     test.activate("rename", None);
     let editor = name_editor(&test);
