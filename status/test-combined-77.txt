@@ -1,0 +1,296 @@
+STATUS: DONE
+Deb 77 is built by GitHub Actions and checked. All 23 branches are in, wheel-whole-rows last. Eight tests fail: seven fail on a branch head alone too, and one (mount assistant) fails on main too, so it comes from the environment. See TESTS.
+
+DEB
+- Branch: claude/test-combined-77-deb, commit 930cc3a4da7d1ad90f5ac257450fe14efebd6274
+- File: openxplorer_2.1.11+test77_all.deb (io.winspace.Development), version 2.1.11+test77
+- SHA256: 8539bfb1225d8ab184c353b98d7ced3d059c2994a15c32e77d0f053bd92d3f3e (checked here against the file on the branch)
+- Built from test-combined-77 c8171175b8d5ca58f577694c946b232b1cae5c21, run https://github.com/addition-official/openxplorer/actions/runs/52423970336
+- Contents checked: no Windows files; the only emails are third-party license notices, the same as in deb 76; native/packaging and postinst unchanged from main.
+
+FOR THE OWNERS OF THE BRANCHES (short)
+- true-texts: drive Properties' Customize tab no longer fits (scroll bar) since its new paragraph; its own test fails.
+- zip-menu-tabs: two of its own tests fail (ZIP column widths reported in an ordinary folder; the Size resizer in the accessibility test).
+- honest-controls: the format test still expects the message without UDisks' reason.
+- sidebar-arrows: the settings export test fails on its new "hideExpandArrowsCorrected" mark.
+- wheel-whole-rows: Compact Details with group headings stopped 4 px into a row once (from the top); the end-of-list test times out here.
+- row-height-28: the Compact rows test gets an empty snapshot under this Xvfb.
+
+BRANCH AND BASE
+- test-combined-77, on test-combined-76 b26fa3fa. Head c8171175.
+- Upstream main: 25c3bc2e as last fetched. This session can no longer reach the upstream repository (fetch and API refused), so I could not see whether main moved. The build stays on this base.
+- Version 2.1.11+test77 (from the branch name, as the workflow does).
+
+HEADS MERGED, IN THIS ORDER (exactly the given heads)
+  undo-honest              cefe843d
+  true-texts               25045652
+  row-height-28            128955fa
+  unreadable-subfolder     04192ffe
+  tab-follows-parent       0ff7bef3  (the branch has moved on to 5fa714ac, a small import fix; the given head was taken)
+  pins-follow-rename       35df415d  (moved on to 733e06e4, the same import fix; the given head was taken)
+  drop-on-zip              cf683877
+  honest-controls          d16cca49
+  sidebar-arrows           c985f77d  (as a squash, see IDENTITY)
+  menu-missing-entries     35f29f20
+  zip-menu-tabs            865d4d68
+  menu-details             0a481368
+  properties-several-files ad73aa69
+  pages-like-windows       e3cbb8fd
+  new-items-at-end         e81e795e
+  light-properties         b92aba82
+  window-bars-like-windows 72804ef1
+  columns-and-rename-box   d8392f0a
+  icon-views-like-windows  e1306770
+  narrow-window            b10753e0
+  menu-frames              e712e16a
+  blue-icon-parts          1135ce15
+  wheel-whole-rows         637a19d2  (status/scroll-like-windows.txt said DONE; taken as the last branch)
+Every head except c985f77d is an ancestor of the deb's commit.
+
+IDENTITY
+- c985f77d on sidebar-arrows has another author and committer name (the branch's own report says so). It was taken in as a squash commit by addition-official (c99b4d31), so that name is not in the deb branch's history. Its changes are all there.
+- Every commit in b26fa3fa..c8171175 is authored and committed by addition-official, with no trailers. Commit messages and added lines name no other person or email.
+- No .po edits, no pictures or binaries added, native/packaging identical to upstream main. Password-free updates are as in main (nothing in packaging or postinst changed; off stays off).
+
+CONFLICTS AND HOW EACH WAS RESOLVED
+Generated files (openxplorer.pot, apps/web/public/*) were regenerated after each merge with tools/sync-docs.py and native/tools/i18n.py extract.
+- features.toml NET-003 (true-texts with the error-code wording already in deb 76): merged clause by clause, so it keeps both: "See details / Hide details with the reason and no error code (... where Windows says 'The network name cannot be found.' for each), Network settings (opens them, where Windows has Diagnose; left out when none is installed) and Cancel".
+- features.toml OPS-047: the error-code text, then busy-across-windows' sentence, then unreadable-subfolder's sentence.
+- features.toml ARC-030 / ARC-031: zip-menu-tabs' text in front of undo-honest's line (Undo stops at a change inside a ZIP), then zip-menu-tabs' new ARC-031.
+- features.toml CMD-010: menu-details' sentence first, then menu-missing-entries'.
+- features.toml VIEW-077 (wheel-whole-rows): the merge had joined "[[feature]]" and the id line into one line. Fixed in its own commit 0202fe6c; the file parses and parity is clean.
+- window/tests/renaming.rs: both new tests kept.
+- app_context/file_operations.rs imports: both sides' (MovedItems from tab-follows-parent/pins-follow-rename, FinalChange from undo-honest).
+- folder_view/details/column_text.rs: both file_size_text and zipped_text kept. In a ZIP, Compressed size shows whole KB like Size there.
+- window/context_menu/entries.rs: both PictureFacts (menu-missing-entries) and ArchiveFolder (zip-menu-tabs) kept; the ZIP's Extract entry is added once, where zip-menu-tabs put it; both new tests kept.
+- folder_view/column_choice.rs: the ZIP column order (zip-menu-tabs) and the Recycle Bin order (pages-like-windows) both kept.
+- docs.json, docs/interface.md: the Pure Windows sentence names both new settings: "..., and Put new items at the end of the list, Always show Properties in light colors, F6 moves ...".
+- settings/preferences.rs and settings/backup.rs: both new settings (newItemsAtEnd, lightProperties) with their defaults, readers and tests.
+- columns-and-rename-box against the earlier looks branches: folder-views.css keeps the keyboard ring with @ox_item_outline (expected value in theme/stylesheets.rs updated with it); column_widths.rs Type 120, Size 80 minus the gutter, Extension and Ratio 90; compact_spacing.rs rows 28, heading 38, 30 above, column header 26; look.rs dark colors as columns-and-rename-box; ui-spec.md merged word by word.
+- icon-views-like-windows: fonts.rs and compact_spacing.rs line by line; Tiles 56/91 next to Details 28/38/30/26.
+- narrow-window: command-bar.css keeps both comments; details.rs is_column_shown takes narrow-window's form (no "roomy" columns) with the ZIP columns shown like Date deleted (each listing still has only its own columns); breakpoints.rs leaves out what either side removed.
+- wheel-whole-rows: docs.json resolved by the prose merge; features.toml as above.
+
+FIXES OF MY OWN (all addition-official)
+- 57a80805 fix: make tab-follows-parent and new-items-at-end fit. busy_places.rs gains BusyPlaces::holds; jobs.rs asks it (the field it used was renamed by busy-across-windows); home_page.rs follow_renamed_item takes &self again, because new-items-at-end needs the window there.
+- fe642b7a test: Folder Options label "Show recently visited folders" (true-texts renamed it).
+- 8a238eb1 style: clippy fixes (a type alias in a pictures test; then_some in item_window.rs).
+- 0202fe6c fix(parity): VIEW-077 on its own line.
+- c8171175 test: two test values that change through the merge:
+  * renaming a_rename_refused_by_an_unreadable_folder_inside_names_it: after Cancel at "Folder Access Denied" it waited for the name box to come back. fix-undo-copy finding 6 (the user's later wish, in deb 76 already) makes Cancel end the rename with the old name. The test now waits for the rename to end; the folder is still not renamed.
+  * wheel group_headings_are_rows_to_the_wheel: with the merged row heights 150 short names fit in List without scrolling; 99 files per letter instead of 50. Passes.
+
+COMBINATIONS CHECKED BY MEANING
+- Rotate from the right-click menu runs the same action as the command bar, which records a step Undo cannot take back. Real app: Ctrl+Z after Rotate right from the menu shows "Undo can't take back the rotation of pictures."; the picture stays rotated.
+- Drop on a ZIP and Cut inside a ZIP both go through the archive edit, which records a step Undo cannot take back. Real app: both messages appear (see d and e).
+- new-items-at-end only changes positions; Undo of a new folder is unchanged.
+- honest-controls with pages-like-windows, properties-several-files and light-properties: Properties of a file, several files, a folder and a drive work with light-properties on and off (g). No test fails only because of this combination.
+- columns-and-rename-box with zip-menu-tabs and the Recycle Bin order: ZIP shows Name, Type, Compressed size, Password protected, Size, Ratio, Date modified; the Recycle Bin shows Name, Original location, Date deleted, Size, Type, Date modified.
+- The menu branches with menu-frames, menu-text-14 and blue-icon-parts: every menu in (b) drew with its frame, 14 px text and the blue icon parts; nothing overlapped.
+- Every line that each of the 22 branches before wheel-whole-rows adds is in the result, or in the combined line named above.
+
+CHECKS (on c8171175 unless named)
+- cargo fmt --check: clean.
+- cargo clippy --workspace --all-targets -D warnings: clean at the default toolchain (1.97) and at 1.95.0 (the workflow's).
+- native/parity/check.py: 0. native/tools/i18n.py check: 0. tools/sync-docs.py --check: current.
+
+TESTS (touched parts only, not the full suite; GTK under Xvfb, throwaway homes, run without root's rights to read and write anywhere)
+- ox-core lib, the touched modules (archive, drive, entry, format, gio_node, integration, location, network, ops, path_watch, pictures, search, settings, system_error, transfer): 515 passed, 2 failed.
+- ox-core integration archive_browse, archive_extract_checks, ops_name_conflicts, ops_partial_failures, ops_undo, ops_undo_cancel: 124 passed, 0 failed.
+- ox-app lib, the touched window and view modules: 1473 passed, 5 failed (first run); then the wheel, views, Folder Options and renaming modules again on the final code: 114 passed, 5 failed.
+Each failure, checked on the branch heads alone:
+  * drive_format a_busy_drive_or_a_dismissed_prompt_stops_the_format: fails on honest-controls d16cca49 alone. Its message now adds UDisks' reason ("OpenXplorer was unable to complete the format. refused"); the test still expects the sentence alone. honest-controls' own failure, left as it is.
+  * settings::backup export_change_everything_import_and_everything_is_back: fails on sidebar-arrows c985f77d alone (its new "hideExpandArrowsCorrected" mark). sidebar-arrows' own failure.
+  * folder_view::details a_settled_resize_reports_the_widths_settings_save and accessibility the_file_list_its_items_and_every_icon_button_are_named: both fail on zip-menu-tabs 865d4d68 alone (its new ZIP columns are reported in an ordinary folder; the Size resizer test gets 100 there, 78 here). zip-menu-tabs' own failures.
+  * compact_spacing details_rows_stand_as_far_apart_as_windows_without_dead_pixels: fails on row-height-28 128955fa alone ("the widget paints something"; the snapshot is empty under this Xvfb). Its own failure here.
+  * properties::mount_assistant the_assistant_prepares_a_command_and_hands_over_the_linux_folder: fails on main 25c3bc2e and on every head. Environment.
+  * wheel the_wheel_leaves_the_end_of_the_list_by_whole_rows: fails on wheel-whole-rows 637a19d2 alone ("timed out waiting for a row on screen"). Its own failure here.
+  * properties_width no_tab_needs_an_outer_scroll_bar: fails on true-texts 25045652 alone too (389 of 378 there, 389 of 381 here), so it is true-texts' own failure; deb 76 had an older true-texts and passed. The Properties of another (non-system) drive: the Customize tab is 385 px tall and does not fit, so that tab gets a scroll bar. true-texts added the paragraph "Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options." to that tab. Not changed by me: it needs a choice between the text and the room. (It passed on honest-controls, properties-several-files and light-properties alone.)
+- The test fixes in c8171175: the renaming module (29 tests, the changed one with them) passed in the second run; the grouped wheel test passes on its own after the change.
+
+REAL START (a debug build of 05760263, the merge of wheel-whole-rows; the three commits after it change only tests and parity data; steps (a) to (f) and the first Properties pictures ran on a build of the same merge before wheel-whole-rows; Xvfb without a window manager; throwaway home with made-up files; Pure Windows mode on with its switch, then theme Dark; pictures of OpenXplorer only, kept locally)
+(a) Views and window
+- All eight views with long names: drawn, no overlaps. Compact view: 21 px rows.
+- Five tabs, seven tabs: fit; a 640 px narrow window: tab scroll arrows, crumbs folded into «, search box and Details kept, commands under "...", columns scroll sideways. 1440 px window fine.
+- Maximize: not possible without a window manager here (the button is there; the size stays). Title bar 39 px.
+- Light theme once: fine. 150 % text once: all text grows, icons keep their size, nothing cut except as below.
+What looked wrong or different:
+- Details: the Type column (120 px) cuts "Compressed (zipped) Folder" to "Compressed (zip...".
+- Details in Pure Windows mode does not stretch Name, so long names are cut there (as Windows does).
+- The sidebar highlights Local Disk as the nearest place for a folder in the throwaway home.
+- Content view writes "Date modified:" followed by two spaces before the date.
+(b) Right-click menus (all drawn with frames, 14 px text, blue icon parts; nothing cut)
+- File: Cut, Copy, Rename, Share, Delete | Open, Open with, Add to Favorites, Compress to..., Copy as path, Properties, Edit in Vim | Show more options.
+- Picture: Cut, Copy, Rename, Share, Delete | Open, Open with, Rotate right, Rotate left, Add to Favorites, Compress to..., Copy as path, Properties | Show more options. The command bar shows Set as background, Rotate left, Rotate right.
+- ZIP: Cut, Copy, Rename, Share, Delete | Open, Open with..., Open in new tab, Open in new window, Extract all..., Add to Favorites, Compress to..., Copy as path, Properties | Show more options.
+- Several files: Cut, Copy, Rename, Share, Delete | Open, Add to Favorites, Compress to..., Copy as path, Properties | Show more options.
+- Folder: Cut, Copy, Rename, Delete | Open, Open in new tab, Open in new window, Pin to Quick access, Compress to..., Copy as path, Properties | Open in Terminal | Show more options.
+- Empty space: View, Sort by, Group by | New, Properties | Open in Terminal | Show more options.
+- Sidebar Home: Open in new tab, Open in new window, Pin current folder to Quick access | Show more options. Sidebar Desktop (pinned): Copy | Open in new tab, Open in new window, Unpin from Quick access, Compress to..., Copy as path, New, Properties | Open in Terminal | Show more options.
+- Tab: Close tab (Ctrl+W), Close other tabs, Close tabs to the right (gray on the last tab), Duplicate tab.
+- Column title: Size Column to Fit, Size All Columns to Fit | Name (gray), Date modified, Type, Size, Date created | More...
+- New entries tried: Rotate right (works, see c), Add to Favorites (works), Open in new tab on a ZIP (works), Pin to Quick access (works). Extract all... is in the menu; not run.
+(c) Rotate, Favorites, background
+- Rotate right from the menu: the picture turns (EXIF orientation 6). Ctrl+Z: "Undo can't take back the rotation of pictures." with OK; the picture stays rotated.
+- Add to Favorites: the picture is saved in favorites.
+- Set as background: this display has no wallpaper service, so it says: "This desktop has no way for apps to set its background: its desktop portal has no wallpaper service. Set the background in the desktop's own settings." with OK. Nothing else could be checked here.
+(d) ZIP
+- Dropping Notes.txt on Box.zip: the ZIP row lights up, the drag says "Copy to Box.zip", and the file is added to it. Ctrl+Z: "Undo can't take back the changes inside "Box.zip"." (curly quotes in the app).
+- Open in new tab from the ZIP's menu: the ZIP opens in a new tab with Name, Type, Compressed size, Password protected, Size, Ratio, Date modified, and Extract all in the command bar.
+- Cut Inside.txt in the ZIP, paste into a folder: it is there with its text and gone from the ZIP. Ctrl+Z: "Undo can't take back the changes inside "Box.zip". Use Undo again to go on with the step before that: "Undo Copy"."; the next Ctrl+Z took the pasted copy back (to the Recycle Bin).
+- Properties of a file inside the ZIP: Type of file, Location (the ZIP), Size, Compressed size, Ratio, Password protected, Modified.
+(e) Delete and Undo
+- Deleted Draft.txt ("draft"), made a new Draft.txt ("new draft"), deleted it. Undo 1 brought back "new draft". Undo 2 asked "Replace or Skip Files" (the name is taken by the file just brought back); with Replace, the first "draft" is back. The right file each time.
+- Shift+Delete: "Are you sure you want to permanently delete this file?", Yes; Ctrl+Z: "Undo can't bring back what was permanently deleted."
+(f) Rename a folder with a tab inside it and a pin on it
+- Projects pinned, a tab open on Projects\Inner; renamed Projects to "Projects 2026": the tab now shows Home > Demo > Projects 2026 > Inner, and the pin in the sidebar reads Projects 2026 and points to the new path.
+(g) Properties
+- With light-properties on: file, several files ("3 Files, 0 Folders", "All of type Text Document", "All in ..."), folder and drive all light while the app is dark.
+- With it off: they follow the dark theme. The drive's pie chart is light blue on dark.
+- Looked different: the drive's name field is empty (the drive has no label). The several-files title is "Alpha.txt, ... Properties".
+(h) New folder
+- new-items-at-end on (Pure Windows mode's value): "New folder" appears at the end, after the files, and stays there after Enter until a refresh.
+- Off: "New folder (2)" goes to its sorted place at once; the earlier one stays at the end until F5, then both are in order.
+(i) Pages
+- Home: Quick access and Recent / Favorites drawn.
+- This PC search "Notes": results grouped by type, the found part marked; Up after closing the search went to Desktop, as Windows' This PC does (the throwaway home has no Desktop folder, so "This location is unavailable").
+- Recycle Bin: columns Name, Original location, Date deleted, Size, Type, Date modified; Empty Recycle Bin and Restore all items in the command bar.
+- Network: "Working on it..." then "No computers or devices were found on the network. Click for help..." (no network here).
+- Map network drive: opens (Drive Z:, Folder, "Save in the sidebar - reconnect when opened", "Connect using different credentials", "Add a network location").
+- Folder Options: opens. "Show recently used files" and "Show recently visited folders" are checked but grayed, with the reason in their tooltip (honest-controls: they apply only while the sidebar shows those items).
+(j) Wheel (one notch, measured from pictures; Pure Windows mode on, window 1320x990)
+  Normal view, one-line names: Details 84, Large icons 351, Extra large 554, Small icons 93, Tiles 168, Content 144: all as the Windows values in the request. Medium 207 with one-line names, 252 with two-line names (Windows' 252 is for two-line names).
+  Irregular names (rows of different height): every notch is whole rows (Extra large 569, Large 486, Medium 342, Details 84, Tiles 168, Content 144).
+  List: about one column sideways where the list is wider than the window; with short names that all fit, nothing moves.
+  Compact view: Details 63 (3 rows of 21), Small icons 81, Tiles 171, the others as in normal view; irregular names whole rows too.
+  Compact Details grouped by Type, from the top: 73 px, and the top row is cut by 4 px under the column titles. That is the one notch I saw that did not stop on a row edge. (wheel-whole-rows' parity note says Windows' first notch from the very top is shorter too, Details 73.)
+  150 % text, Compact: whole rows in every view (Details 93 = 3 rows of 31, Extra large one row of 285 because two tiles fit across).
+(k) Copy, move, rename, delete, restore, Settings
+- Restore all items: Notes.txt back where it was, Recycle Bin empty. Copy and paste, Cut and paste: correct. Rename with F2: works; with extensions hidden (Pure Windows mode) typing "Renamed copy.txt" made "Renamed copy.txt.txt", as in Windows. Ctrl+Z undid the rename.
+- Settings: Pure Windows mode, text size, theme, the two new switches and the search work. Turning on Compact view shows "Custom: 1 setting was changed since this was turned on."
+- No crash and no GTK criticals in the app log.
+
+EVERY VISIBLE CHANGE SINCE DEB 76, IN PLAIN WORDS
+- Undo brings back exactly the file you deleted, even if you deleted another one of the same name since. Undo stops at a step it cannot take back (a change inside a ZIP, a rotation, a permanent delete, changed properties, a format), says so, names the step before, and the next Ctrl+Z goes on with that step.
+- Texts that were untrue on Linux now say what really happens: network, drive and folder options.
+- A folder that cannot be moved, renamed or deleted because a folder inside it cannot be read: the message names that folder.
+- A tab inside a folder that the app moves goes along; one that another program moves is noticed within a moment.
+- A pinned folder keeps its pin when the app renames or moves it.
+- Dropping files on a ZIP in the list adds them to it; the ZIP lights up while you drag over it.
+- Controls that do nothing on Linux are grayed with the reason in their tooltip, or left out.
+- The expand arrows in the navigation pane always show, also in Pure Windows mode; only in Compact view do they hide until you point at the pane.
+- Files' menus have Rotate right / Rotate left for pictures, Set as background (command bar), and Add to Favorites.
+- A ZIP's menu has Open in new tab and Open in new window; a ZIP shows Windows' columns; Cut and Properties work inside it.
+- Menus' entries, keys and icons follow Windows 11 (for example Copy as path Ctrl+Shift+C, Properties Alt+Enter, Open Enter).
+- Properties of several files show what they share ("3 Files, 0 Folders", "All of type ...", "All in ...").
+- This PC can be searched and Up goes on from it; the Recycle Bin lists its columns in Windows' order.
+- New setting "Put new items at the end of the list" (Pure Windows mode: on).
+- New setting "Always show Properties in light colors" (Pure Windows mode: on).
+- The title bar and the bars at the top are sized and shaded as in Windows 11.
+- Details columns, their titles and the rename box are fitted as in Windows 11 (Type 120, Size 80, Extension and Ratio 90; keyboard ring in the outline color).
+- The icon views, List and Tiles are spaced as in Windows 11.
+- In a narrow window the columns and the search box stay (the columns scroll sideways).
+- The column titles' menu and the tab menu are drawn as in Windows 11.
+- Part of the command icons is blue, as in Windows 11.
+- The mouse wheel moves by whole rows (List: one column sideways).
+
+NEW TEXTS, WORD FOR WORD (every message new in openxplorer.pot since deb 76; "\n" is a line break)
+- New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, "New Text Document.txt" (or "New Text Document (2).txt" when that name is taken), then renamed in place: type its name and press Enter.\n- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.\n- Rename with F2. Select several items to rename them together. As in Windows, \ / : * ? " < > | can’t be typed in a name, unless you turn on Allow Linux file name characters when renaming in Settings, and a file given a name that is taken is offered the next free number, such as Report (2).txt.\n- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.\n- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.\n- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.\n- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.\n- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive.
+- Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\server\share or smb://server/share in the address bar.\n- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that no computers or devices were found, those services may be missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.\n- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their "…" menu, connects a share such as \\server\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Add a network location, a link there and a command in that menu, connects SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.\n- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.\n- Right-click a share or server and choose Sign out of server to disconnect and forget a session.
+- Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and does not replace the original, unless you turn on Restore over the original (Windows) in Settings.
+- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history and the desktop's recent files. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
+OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network finds no computers, one of them may be missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\server or \\server\share, in the address bar.
+Save any open files on this drive, and then close the files or programs using the files before trying again.
+WARNING: Formatting will erase ALL data on this drive.\nTo format the drive, click OK. To quit, click CANCEL.
+Compressed size
+Password protected
+Ratio
+The file is read-only.
+The file was changed by another program. Try again.
+This picture can't be rotated without losing part of it.
+Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options.
+(multiple values)
+Check this folder, then Apply. Existing files stay where they are unless you choose to move them afterwards.
+The permissions of this item are not known.
+These are the permissions of the item this link leads to.
+You can't change the permissions of this item.
+{first}, ... Properties
+People need a Samba user name and password on this computer to open shared folders, unless the share allows guests.
+Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For others, click Snapshot source...
+Lists Recent files in the navigation pane while it shows more items. Off, recent files show only on Home, while Open Quick access on Home is on.
+Text uses your desktop's interface font and size instead of OpenXplorer's own.
+The navigation pane's arrows (This PC, drives, Network and the folder tree) show only while you point at the pane or move through it with the keyboard. While this is off, they hide this way only in Compact view, as in Windows.
+Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer. Opened like a folder, ZIP, TAR and 7z archives on this PC can also be changed; .tar.zst, RAR and ISO are read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application.
+A new folder or file stays at the end while you name it and after that, until you sort or refresh the list, as in Windows 11. Off, it goes to its sorted place at once.
+Put new items at the end of the list
+Show hidden files and folders
+new folder file zip create bottom last end list sort order place position windows
+show hidden items hidden files folders and drives dot files dotfiles invisible ctrl+h folder options
+Always show Properties in light colors
+Properties windows stay light while OpenXplorer is dark, as in Windows 11. Off, they follow the theme.
+properties window light white bright theme colors appearance windows
+This drive can only be read.
+Use another drive.
+Undo can't bring back what was permanently deleted.
+Undo can't take back changes to the properties of files or folders.
+Undo can't take back the formatting of a drive.
+Undo can't take back the rotation of pictures.
+Use Undo again to go on with the step before that: “{step}”.
+Always search file names and contents on this PC (this might take several minutes)
+Clear OpenXplorer history and the desktop's recent files
+Don't show hidden files and folders
+These apply when “Show more items in the navigation pane menus” is on in Settings > Appearance.
+This applies when “Show Recent files in the navigation pane” is on in Settings > Appearance.
+Check the spelling of the name. Otherwise, there might be a problem with your network. To check your network connection, click Network settings.
+Network settings
+If you choose to continue, the drive is disconnected while its files are in use, which might cause data to be lost.
+No computers or devices were found on the network. Click for help...
+The items were copied. Some also stay in the archive, because it changed since the cut or not everything was pasted.
+{count} minute ago
+OpenXplorer was unable to complete the format. {reason}
+This share is already connected. Disconnect it, and then try again.
+Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}
+Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}
+OpenXplorer was not ready to do this.
+The file is no longer open.
+
+TEXTS REMOVED SINCE DEB 76 (no longer in openxplorer.pot, word for word)
+- New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, "New Text Document.txt" (or "New Text Document (2).txt" when that name is taken), then renamed in place: type its name and press Enter.\n- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.\n- Rename with F2. Select several items to rename them together. As in Windows, \ / : * ? " < > | can’t be typed in a name, and a file given a name that is taken is offered the next free number, such as Report (2).txt.\n- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.\n- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.\n- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.\n- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.\n- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive.
+- Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\server\share or smb://server/share in the address bar.\n- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that network discovery is turned off, those services are missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.\n- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their "…" menu, connects a share such as \\server\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Its link Connect to a Web site, and Add a network location in that menu, connect SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.\n- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.\n- Right-click a share or server and choose Sign out of server to disconnect and forget a session.
+- Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and never replaces the original.
+- … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
+OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network says that network discovery is turned off, one of them is missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\server or \\server\share, in the address bar.
+Save any open files on this disc, and then close the files or programs using the files before trying again.
+WARNING: Formatting will erase ALL data on this disk.\nTo format the disk, click OK. To quit, click CANCEL.
+Connect to a Web site that you can use to store your documents and pictures.
+Check this folder, then Apply. Existing files stay where they are.
+Deny
+Deny {permission}
+Linux permissions have no deny entries.
+{first}, {second}, ... Properties
+People must have a user account and password for this computer to access shared folders, unless the share allows guests.
+Snapshots must already exist and be readable through your NAS. Built-in layouts include .snapshot, #snapshot, .zfs/snapshot, and Snapper .snapshots/<id>/snapshot. Restore a copy never overwrites the live item. A cached search result is not a previous version.
+As in Windows, the navigation pane's arrows (This PC, Network and the folder tree) show only while you point at the pane or move through it with the keyboard.
+Lists Recent files in the navigation pane while it shows more items. Off, recent files are on Home only, as in Windows 11.
+Text uses your desktop's interface font and size instead of Segoe UI.
+Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application.
+Show hidden files, folders, and drives
+show hidden items hidden files dot files dotfiles invisible ctrl+h folder options
+Remove the write-protection or use another disk.
+The disk is write-protected.
+Use Undo again to go on with the step before them: “{step}”.
+Always search file names and contents (this might take several minutes)
+Clear OpenXplorer history
+Don't show hidden files, folders, or drives
+Default save location
+Check the spelling of the name. Otherwise, there might be a problem with your network. To try to identify and resolve network problems, click Diagnose.
+Diagnose
+If you choose to continue, the files will be closed, which might cause data to be lost.
+Network discovery is turned off. Network computers and devices are not visible. Click to change...
+Opened a read-only temporary copy. Changes are NOT saved back into the ZIP.
+OpenXplorer was unable to complete the format.
+Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed.
+Multiple connections to a server or shared resource by the same user, using more than one user name, are not allowed. Disconnect all previous connections to the server or shared resource and try again.
+Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. {error}
+Incorrect function.
+The handle is invalid.
