@@ -1,0 +1,94 @@
+STATUS: DONE
+Deb 78 is built by GitHub Actions and checked. All nine heads are in, icon-view-blank last. Seven of deb 77's eight failures now pass; mount_assistant still fails (environment). Two other tests fail, both looked into before building: one is wheel-whole-rows' own (since deb 77); the other fails only in the combination and does not show in the real app. See TESTS.
+
+DEB
+- Branch: claude/test-combined-78-deb, commit cfa7e8ba9f5cb0a5eae0039303961c73ca294211
+- File: openxplorer_2.1.11+test78_all.deb (io.winspace.Development), version 2.1.11+test78
+- SHA256: 28dcdf7c88ed5114d10b4b7725abbd59c778e1833b57600c879fc3be3cf482a5 (checked here against the file on the branch)
+- Built from test-combined-78 89f71480a4d03e964b948ffc80bae43a20c23920, run https://github.com/addition-official/openxplorer/actions/runs/52464959566
+- Contents checked: no Windows files; the same set of emails as deb 77 (third-party license notices only); native/packaging unchanged from main.
+
+FOR THE OWNERS OF THE BRANCHES (short)
+- wheel-whole-rows: accessibility animations_stay_off_when_the_desktop_turns_them_off fails on c9d0d7f7 alone (row_wheel.rs's add_tick_callback).
+- wheel-whole-rows with columns-and-rename-box: group_headings_are_rows_to_the_wheel fails in Compact Tiles in the merge only (a row 26 px above the edge); not seen in the real app.
+- Properties: a drive's name field is empty even when the drive has a label.
+
+BRANCH AND BASE
+- test-combined-78 on test-combined-77 c8171175. Head 89f71480. Incremental: only what changed since deb 77.
+- Upstream main: 25c3bc2e, as you last saw it. This session cannot refetch upstream (refused), so the build stays on that base.
+- Version 2.1.11+test78.
+
+HEADS (taken exactly), IN THIS ORDER
+  true-texts          4661afd95b4e03940a45d5a4da415a5609685374  merged cleanly
+  honest-controls     83bf772780ceb451a3bd2a87a4ecaee1f22858d2  merged cleanly
+  row-height-28       5092f304                                  merged cleanly
+  zip-menu-tabs       c0913386                                  merged cleanly
+  sidebar-arrows      4bf1a4079776bc3f6858e0ee2385d608aaf4b5b1  cherry-picked as 25ec1b8f (only its own change; c985f77d and its author name stay out of the history, checked)
+  tab-follows-parent  5fa714ac                                  one conflict, see below
+  pins-follow-rename  733e06e4                                  one conflict, see below
+  wheel-whole-rows    c9d0d7f74b7cae167a640d0c1d7c1edfa005af10  merged cleanly
+  icon-view-blank     52c19424dfa06ef53f8f2ed6d83574159ef76e57  last; one conflict, see below. Its own report status/icon-view-blank.txt still said STATUS: RUNNING when I merged; I took the given head as asked.
+
+CONFLICTS AND HOW EACH WAS RESOLVED
+- tab-follows-parent, app_context/file_operations.rs imports: its commit drops the MovedItems import (it now names the type by its path); deb 77 had added FinalChange there. Result: use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
+- pins-follow-rename, the same lines: its commit is the same change as tab-follows-parent's (identical diff), so the result above stays.
+- icon-view-blank, folder_view/details.rs imports: narrow-window had removed DetailsColumns there; icon-view-blank adds place_after_first_layout. Result: both (DetailsColumns stays out, the new import comes in).
+- Meaning: icon-view-blank and wheel-whole-rows touch folder_view.rs, grid.rs and details.rs, but not the same code: icon-view-blank tells GTK the scroll place after the first layout (first_layout.rs, folder_pane.rs); wheel-whole-rows changes row_wheel.rs. Both are in; see TESTS and REAL START for how they behave together.
+- No fixes of my own were needed in this deb.
+
+IDENTITY AND CONTENTS
+- All 34 commits in c8171175..89f71480 are authored and committed by addition-official, with no trailers; no other name or email in messages or added lines.
+- No .po edits, no pictures or binaries, native/packaging identical to upstream main (password-free updates stay as in main, off stays off).
+
+CHECKS (on 89f71480)
+- cargo fmt --check: clean. cargo clippy --workspace --all-targets -D warnings: clean at the default toolchain (1.97) and at 1.95.0.
+- native/parity/check.py: 0. native/tools/i18n.py check: 0. tools/sync-docs.py --check: current.
+
+TESTS (touched modules only, not the full suite; GTK under Xvfb, throwaway homes, without root's rights to read and write anywhere)
+- ox-core lib, integration::drive_format and settings: 202 passed, 0 failed.
+- ox-app lib, folder_view, properties and the window tests accessibility, compact_spacing, icons, listing, wheel, zip_menus, zip_folder, properties_width, moved_folder, tabs, sidebar, expand_arrows, renaming, views, tiles_and_content, group_by, history, landing_pages, settings: 575 passed, 3 failed.
+The eight that failed in deb 77:
+  drive_format a_busy_drive_or_a_dismissed_prompt_stops_the_format: passes
+  settings::backup export_change_everything_import_and_everything_is_back: passes
+  details a_settled_resize_reports_the_widths_settings_save: passes
+  accessibility the_file_list_its_items_and_every_icon_button_are_named: passes
+  compact_spacing details_rows_stand_as_far_apart_as_windows_without_dead_pixels: passes
+  properties_width no_tab_needs_an_outer_scroll_bar: passes
+  wheel the_wheel_leaves_the_end_of_the_list_by_whole_rows: passes
+  mount_assistant the_assistant_prepares_a_command_and_hands_over_the_linux_folder: still fails (environment; fails on main too)
+listing a_jump_down_a_long_list_draws_the_files_there and back_draws_the_files_where_the_list_was_left: pass.
+Two other failures, both checked before building:
+  * accessibility animations_stay_off_when_the_desktop_turns_them_off: the check lists row_wheel.rs as motion drawn frame by frame. row_wheel.rs uses add_tick_callback to make the jump on the next frame (no animation: whole rows at once). It is there since wheel-whole-rows 637a19d2 (deb 77) and fails on c9d0d7f7 alone too; deb 77's test selection did not include this test. wheel-whole-rows' own failure: the check needs row_wheel.rs in its list of exceptions, or the callback needs to read the animation setting. Left for the branch.
+  * wheel group_headings_are_rows_to_the_wheel: in Compact Tiles grouped by name, one notch stops with a row 26 px above the edge ("Tiles: Edge { off: -26.0, item: Some(155), items: 4, length: 57.0 }"). What I found:
+    - c9d0d7f7 alone passes it, with its own 50 files per letter and with 99.
+    - In the merge it fails every time, also with Compact Tiles as the only view in the test, so the order of views is not the cause.
+    - With 50 files it does not reach Tiles here: List (Compact view in the test's words) fits without scrolling with the merged row heights; that is why deb 77 raised the fixture to 99.
+    - 26 = the 30 px gap above a Compact group heading (columns-and-rename-box) minus the list's 4 px padding, so the gap above a heading is the likely cause, in the test window.
+    - The real app does NOT show it: the same 297 files grouped by name in Compact Tiles, 25 to 45 notches at 1320x990, 1000x700 and 800x520, with Pure Windows mode on and off: each notch leaves a whole row at the top, including after both headings (moves of 141 or 140 there, 171 elsewhere, a short last move into the end).
+    - So: a failure of the combination in the test, which I could not reproduce in the app. Not changed by me; for the owners of wheel-whole-rows and columns-and-rename-box.
+
+REAL START (debug build of 89f71480; Xvfb without a window manager; throwaway home with made-up files; Pure Windows mode turned on with its switch, theme Dark; pictures of OpenXplorer only, kept locally)
+- Back and jumps in Extra large icons (300 files): after 25 notches (half way, Item 250 at the top), going to another folder and Back shows the files at the same place; a quick Forward and Back too. After 75 notches (the end), Back shows the files. End from the top shows the last files (Item 397 to 399); Home brings back the first. Never a blank list.
+- Wheel, normal view (one notch from the top / the second notch): Details 88 / 84, Large icons 355 / 351, Tiles 172 / 168; Extra large 558, Medium 211, Small 97, Content 148, List 106 sideways from the top. The first notch from the very top is 4 px more than before: it also passes the list's 4 px top padding, so the next row then starts right at the edge. After that, Windows' values.
+- Wheel, Compact view: Details 77 from the top, then 63 (3 rows of 21).
+- Wheel, Compact grouped by Type: Details 77, then 63 each time; Tiles 144 from the top, then 171, and 141 where a heading comes in (the heading and two rows). In every picture the top of the list starts with a whole row or heading: no strip of the row above.
+- Customize tab of another drive: a small ext4 drive mounted for this test (OXDATA) shows in This PC; its Properties have two rows of tabs; the Customize tab fits, with no scroll bar, and its text reads: "Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings."
+- Hide expand arrows: with Pure Windows mode on, I turned on "Hide expand arrows in the sidebar" myself. It stayed on after two restarts (in the settings and in the pane: the arrows show only while the pointer is over it).
+- No crash and no GTK criticals in the app log.
+What looked wrong or different:
+- The drive's name field in Properties is empty although the drive is labelled OXDATA (also for Local Disk, which has no label). Windows shows the label there.
+- Turning Pure Windows mode off again restored "Hide expand arrows" to its value from before the mode (off), so the choice made while the mode was on is dropped. That is how the mode restores earlier values; not new in this deb.
+
+EVERY VISIBLE CHANGE SINCE DEB 77, IN PLAIN WORDS
+- Properties of another drive: the Customize tab fits the window again (no scroll bar); its explanation is shorter (new text below).
+- A failed format names UDisks' reason as a sentence, with a capital letter and a full stop, after "OpenXplorer was unable to complete the format."
+- With Pure Windows mode on, a "Hide expand arrows in the sidebar" you chose yourself stays on after restarts and after export and import of the settings.
+- The mouse wheel: after a notch the row stops right at the list's visible edge, also after the list's top padding and at group headings in Compact view. So the first notch from the very top is 4 px longer than in deb 77.
+- A list is never blank after a jump (End, a long scroll) or Back: GTK is told the place again once it has laid the list out.
+- No visible change from row-height-28, zip-menu-tabs, tab-follows-parent and pins-follow-rename in this deb (tests and an internal rename only).
+
+NEW TEXT, WORD FOR WORD
+- "Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings."
+TEXT REMOVED
+- "Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options."
+No other text changed.
