@@ -1536,6 +1536,20 @@ mod tests {
                 column: Column::Tags,
                 pixels: 110.0,
             },
+            // Saving replaces every width, so a ZIP's own columns are listed
+            // here too, as Folder path is: left out, they would be lost.
+            ColumnWidth {
+                column: Column::CompressedSize,
+                pixels: 130.0,
+            },
+            ColumnWidth {
+                column: Column::PasswordProtected,
+                pixels: 130.0,
+            },
+            ColumnWidth {
+                column: Column::Ratio,
+                pixels: 90.0,
+            },
         ];
         assert_eq!(
             reported.take().as_deref(),

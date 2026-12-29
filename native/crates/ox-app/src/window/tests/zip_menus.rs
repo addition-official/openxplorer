@@ -8,10 +8,12 @@ use std::fs;
 use gtk::prelude::*;
 use ox_core::clipboard::ClipboardMode;
 use ox_core::location::ArchiveLocation;
+use ox_core::settings::{Column, PreferencesUpdate};
 
 use super::archives::fixture_with_zip;
 use super::context_menus::position_of;
 use super::file_ops_support::{is_enabled, select_names};
+use crate::folder_view::column_widths;
 use crate::folder_view::details::DetailsListing;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
@@ -107,6 +109,61 @@ fn a_zip_shows_windows_columns_in_windows_order() {
             SortColumn::Type,
             SortColumn::Size
         ]
+    );
+}
+
+/// With one style for all folders, a width set inside a ZIP leaves the
+/// folders' columns as they were, and a resize in a folder afterwards
+/// keeps it, though a save replaces all the widths.
+///
+/// parity: ARC-031
+#[gtk::test]
+fn widths_in_a_zip_and_in_a_folder_do_not_change_each_other() {
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    // One style for all folders: with one for each, they share no widths.
+    test.context.update_preferences(
+        PreferencesUpdate {
+            per_folder_views: Some(false),
+            ..PreferencesUpdate::default()
+        },
+        |result| result.expect("one style for all folders"),
+    );
+    wait_until("one style for all folders", || {
+        !test.context.settings_data().preferences.per_folder_views
+    });
+    let details = test.window.folder_pane().details();
+    let saved = |column: Column| {
+        let widths = test.context.settings_data().preferences.column_widths;
+        widths.and_then(|widths| widths.get(column))
+    };
+    let folder_columns = || {
+        [SortColumn::Modified, SortColumn::Type, SortColumn::Size]
+            .map(|column| details.column(column).expect("a column").fixed_width())
+    };
+    let before = folder_columns();
+
+    details.set_column_width(SortColumn::Ratio, 150);
+    wait_until("the ZIP's width to be saved", || {
+        saved(Column::Ratio) == Some(150)
+    });
+    test.window.navigate(&fixture.uri()).expect("the folder");
+    wait_until("the folder", || details.listing() == DetailsListing::Folder);
+    assert_eq!(folder_columns(), before);
+
+    details.set_column_width(SortColumn::Type, 210);
+    wait_until("the folder's width to be saved", || {
+        saved(Column::Type) == Some(210)
+    });
+    assert_eq!(saved(Column::Ratio), Some(150));
+    test.window
+        .navigate(&ArchiveLocation::root(&fixture.uri_of("Bundle.zip")).uri())
+        .expect("the ZIP");
+    wait_until("the ZIP again", || details.listing() == DetailsListing::Zip);
+    let ratio = details.column(SortColumn::Ratio).expect("Ratio");
+    assert_eq!(
+        ratio.fixed_width(),
+        column_widths::fixed_width(SortColumn::Ratio, Some(150))
     );
 }
 
