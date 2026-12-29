@@ -1,0 +1,2 @@
+STATUS: RUNNING
+Three fixes for deb 79, in this order: night2-undo-after-zip-cut, night2-key-after-back, night2-search-folder-name. Reading the code.
