@@ -532,9 +532,16 @@ impl FolderModel {
 
     /// Keeps the item at `uri`, new in the folder, at the end of the list,
     /// or of its group, until the list is sorted another way or
-    /// [`Self::sort_new_items`] (VIEW-076). Called before it is listed.
+    /// [`Self::sort_new_items`] (VIEW-076). One listed already, as the
+    /// folder's watch was quicker than the operation that made it, goes
+    /// there at once.
     pub(crate) fn put_at_end(&self, uri: &str) {
-        self.rules.new_items.borrow_mut().add(canonical(uri));
+        let uri = canonical(uri);
+        let is_listed = self.with_shown_items(|items| items.iter().any(|item| item.canonical_uri() == uri));
+        self.rules.new_items.borrow_mut().add(uri);
+        if is_listed {
+            self.sort_model.sort();
+        }
     }
 
     /// The item at `from` was renamed to `to`: one kept at the end stays
