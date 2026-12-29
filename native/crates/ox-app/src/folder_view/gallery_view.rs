@@ -166,9 +166,13 @@ mod tile {
     use gtk::{gdk, glib, graphene, gsk};
 
     use crate::folder_view::cells::TileSlot;
+    use crate::icons::{Art, ArtImage};
+
+    /// The size of the icon of a photo that cannot be drawn: Medium icons'.
+    const ICON_SIZE: i32 = 48;
 
     mod imp {
-        use super::{gdk, glib, graphene, gsk, Cell, Rc, RefCell, TileSlot};
+        use super::{gdk, glib, graphene, gsk, ArtImage, Cell, Rc, RefCell, TileSlot};
         use gtk::prelude::*;
         use gtk::subclass::prelude::*;
 
@@ -245,6 +249,9 @@ mod tile {
         pub(crate) struct GalleryTile {
             pub(super) slot: Rc<TileSlot>,
             pub(super) picture: std::cell::OnceCell<super::GalleryPicture>,
+            /// The type's icon, shown over the empty picture of a photo
+            /// that cannot be drawn.
+            pub(super) icon: ArtImage,
             /// The preview being read for the item shown.
             pub(super) preview: RefCell<Option<glib::JoinHandle<()>>>,
             /// The item, version and size the preview was asked for.
@@ -279,6 +286,11 @@ mod tile {
                 picture.set_can_target(true);
                 picture.set_parent(&*self.obj());
                 self.picture.set(picture).expect("constructed runs once");
+                self.icon.set_halign(gtk::Align::Center);
+                self.icon.set_valign(gtk::Align::Center);
+                self.icon.set_can_target(false);
+                self.icon.set_visible(false);
+                self.icon.set_parent(&*self.obj());
                 self.obj().add_css_class("gallery-tile");
                 self.obj().set_overflow(gtk::Overflow::Hidden);
             }
@@ -290,6 +302,7 @@ mod tile {
                 if let Some(sharp) = self.sharp.take() {
                     sharp.abort();
                 }
+                self.icon.unparent();
                 if let Some(picture) = self.picture.get() {
                     picture.unparent();
                 }
@@ -311,6 +324,10 @@ mod tile {
         pub(crate) fn show(&self, texture: Option<gdk::Texture>) {
             self.imp().sharp.set(false);
             self.imp().texture.replace(texture);
+            // The tile's icon is over the picture.
+            if let Some(icon) = self.next_sibling() {
+                icon.set_visible(false);
+            }
             self.queue_draw();
         }
 
@@ -376,6 +393,16 @@ mod tile {
 
         pub(crate) fn picture(&self) -> &GalleryPicture {
             self.imp().picture.get().expect("constructed builds the picture")
+        }
+
+        /// Shows the icon `art` in the middle of the tile, as the other
+        /// views show a photo that cannot be drawn, unless a picture is
+        /// drawn; [`GalleryPicture::show`] hides it again.
+        pub(crate) fn show_icon(&self, art: Art) {
+            if self.picture().imp().texture.borrow().is_none() {
+                self.imp().icon.set_art(art, ICON_SIZE);
+                self.imp().icon.set_visible(true);
+            }
         }
 
         /// The preview task of the item shown, which a new item replaces.
@@ -1101,13 +1128,18 @@ impl GalleryCanvas {
         }
         let Some(request) = self.thumbnail_request(tile, entry) else {
             tile.set_preview(None);
+            tile.show_icon(item.art());
             return;
         };
+        let art = item.art();
         let picture = tile.picture().downgrade();
         let (canvas, weak_tile) = (self.downgrade(), tile.downgrade());
         let task = glib::spawn_future_local(async move {
             let texture = crate::thumbnails::preview(request).await;
             let Some((picture, texture)) = picture.upgrade().zip(texture) else {
+                if let Some(tile) = weak_tile.upgrade() {
+                    tile.show_icon(art);
+                }
                 return;
             };
             // A tile on screen whose sharp picture is cut from this very
