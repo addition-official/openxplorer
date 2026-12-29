@@ -14,6 +14,7 @@ use gtk::{gio, glib};
 use ox_core::transfer::TransferMode;
 
 use super::rate::grouped as grouped_number;
+use crate::window::zip_copies::copied_from_archive;
 
 /// What an action does to its items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +58,10 @@ impl Action {
         let source = if verb == Verb::Extracting {
             first.clone()
         } else {
-            gio::File::for_uri(first).parent()?.uri().to_string()
+            let folder = gio::File::for_uri(first).parent()?.uri().to_string();
+            // Items copied or dragged out of an archive come from it, not
+            // from the hidden folder their copies are made in.
+            copied_from_archive(first).unwrap_or(folder)
         };
         let count = (verb != Verb::Extracting).then(|| u64::try_from(uris.len()).unwrap_or(u64::MAX));
         Some(Self {
@@ -184,8 +188,10 @@ impl Verb {
 /// The name a location is shown by: its display name, or for a root
 /// such as a share or a server, the name its tab shows ("media" for
 /// `smb://nas/media/`, "nas" for `sftp://sam@nas/`), never its address.
+/// Copies taken out of an archive show the archive's name.
 pub(crate) fn location_name(uri: &str) -> String {
-    let file = gio::File::for_uri(uri);
+    let archive = copied_from_archive(uri);
+    let file = gio::File::for_uri(archive.as_deref().unwrap_or(uri));
     if file.has_uri_scheme("trash") && file.parent().is_none() {
         return ox_core::i18n::gettext("Recycle Bin");
     }
