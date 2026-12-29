@@ -1,2 +1,46 @@
-STATUS: RUNNING
-Deb 79 (openxplorer 2.1.11+test79) on Ubuntu 26.04, GTK 4.22.4, KWin on Wayland. Started 2026-12-29. Nothing found yet.
+STATUS: DONE
+OK to hand over
+
+Deb 79 on a system like the user's. 2026-12-29.
+Deb: openxplorer_2.1.11+test79_all.deb, SHA256 fef78e12b78b17fed0dbac42c7f507296754860acc76bea49f416f1df186ba8e (checked), code test-combined-79 3c1f4f3d.
+System: Ubuntu 26.04 with GTK 4.22.4 and KWin 6.6.7 on Wayland at 100 %, X11 (Openbox) for comparison. KWin ran on a virtual screen and drew in software.
+Settings: Pure Windows mode on (with its own switch), Compact view on, Windows 11 right-click menu. G_DEBUG=fatal-criticals was on in nearly all runs.
+
+RESULT
+No crash, no freeze, no blank list, no wrong file. Three small things, all in deb 78 as well, none of them a reason to wait.
+
+FOUND, WORST FIRST
+
+1. After cutting a file out of a ZIP, pressing Ctrl+Z twice puts the only remaining copy into the Recycle Bin.
+   Steps: Open box.zip, cut in1.txt, paste it into another folder. Ctrl+Z, OK, Ctrl+Z.
+   What happens: The first Ctrl+Z says "Undo can't take back the changes inside "box.zip". Use Undo again to go on with the step before that: "Undo Copy"." The second one moves in1.txt to the Recycle Bin. It is no longer in the ZIP either.
+   The file is not lost: it is in the Recycle Bin. The message does not say that this is the last copy.
+   How often: 1 of 1 in 79, 1 of 1 in 78.
+
+2. A key pressed at once after Back works from the first file, out of sight.
+   Steps: Folder with 501 files, End, click This PC, Alt+Left and within about 0.1 seconds Down.
+   What happens: The list is back at its end, but the first file is selected, at the top and not visible. Delete pressed right after that would take the first file; I did not try it.
+   How often: with 0.05 s between the keys 4 of 4, with 0.1 s 2 of 4, from 0.2 s on never seen (a few readings failed). 78: 4 of 4, 3 of 4, 0 of 8. Measured in Extra large icons; Details showed the same selection in one picture.
+
+3. Search also finds files because of their folder's name.
+   Steps: In Pictures, search "pict".
+   What happens: tall.jpg is listed too, without a highlighted match, because the word is in the folder path "/Pictures". Only once the folder is in the search index; before that only names count.
+   How often: every time in a profile whose index holds the folder (79: 7 of 7, 78: 2 of 2), never in one without (79: 0 of 8, 78: 0 of 4).
+
+CHECKED AND FINE
+- Installing over 2.1.11+test77: no error, all files intact. The record of password-free updates was "off" and stays "off", and no rule file is written. (On a system without a record the package turns them on, as main does.)
+- Start, opening folders, Home, Gallery, This PC, Search, Details and Preview pane. Network opened and was still "Working on it..." after 2 seconds; there is no network here.
+- Blank lists: 501 files, all eight views, each with 12 steps: far scroll with the wheel, another tab and back (three times), Back, Back with a key right after it, End, Back from the end, Home, dragging the scroll bar, clicking in it, F5. 96 pictures on Wayland, 24 on X11 (Extra large and Details): never blank, not even half.
+- One wheel notch: three single notches from the top and one up from the end, in all eight views: the top row is always whole.
+- This PC, Alt+Left, then End or Down after 0, 0.05, 0.12 and 0.25 seconds: 160 rounds, the app always answered (at most 118 ms) and was idle afterwards.
+- Check box of the top icon row: whole, in Extra large and Large icons.
+- Rename, copy, cut, delete, drag into a folder, one and three files, each with Undo, rename also with Redo: the folders were compared with what should be there after each step.
+- ZIP: open, drop a file on it (it is inside afterwards), cut a file out and paste it. The ZIP passes its own check after each step.
+- Properties of one file and of three files.
+- Rotate right from the menu (PNG) and from the bar (JPG): both turned. Undo says that it cannot take it back.
+- Random keys and clicks: 641 actions in three runs, one with Vulkan: no crash, no freeze.
+- Log: no new warnings. The "OxOverflowName ... min width" warnings of 77 and 78 are gone.
+
+NOT TESTED
+- A real Plasma desktop and a real graphics card, other scales than 100 % with this deb, dark theme, network drives, phones, playing sound or video, a system update from inside the app. The project's own tests were not run.
+- The letters whose top edge is cut at 150 % (night-2-new-gtk.txt, finding 3) are GTK's fault and not changed here. At 100 % the dots on the i are pale; "Sharp text" helps.
