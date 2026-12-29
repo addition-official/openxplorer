@@ -199,7 +199,7 @@ fn refusal_over(window: &PropertiesWindow) -> Dialog {
     find().expect("a message shows")
 }
 
-/// The Properties dialog (Edit..., Advanced, Advanced Sharing) over
+/// The Properties dialog (Edit..., Advanced, Share Folder) over
 /// `window`, titled `title`.
 pub(super) fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
     let find = || {

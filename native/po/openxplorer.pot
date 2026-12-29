@@ -2922,14 +2922,6 @@ msgid "{first}, {second}, ... Properties"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Advanced Sharing"
-msgstr ""
-
-#: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Advanced Sharing..."
-msgstr ""
-
-#: crates/ox-app/src/properties/sharing_panel.rs
 msgid "Allow guests (no account needed)"
 msgstr ""
 
@@ -2961,12 +2953,12 @@ msgstr ""
 msgid "People must have a user account and password for this computer to access shared folders, unless the share allows guests."
 msgstr ""
 
-#: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Set custom permissions, create multiple shares, and set other advanced sharing options."
-msgstr ""
-
 #: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
 msgid "Settings"
+msgstr ""
+
+#: crates/ox-app/src/properties/sharing_panel.rs
+msgid "Share Folder"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -2982,7 +2974,15 @@ msgid "Share..."
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
+msgid "Share... sets the share name, comments, guest access and whether others can only read."
+msgstr ""
+
+#: crates/ox-app/src/properties/sharing_panel.rs
 msgid "Shared"
+msgstr ""
+
+#: crates/ox-app/src/properties/sharing_panel.rs
+msgid "Sharing is not available"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -2990,7 +2990,7 @@ msgid "The check stopped."
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
-msgid "To change this setting, use Advanced Sharing."
+msgid "To allow guests, use Share..."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -12946,16 +12946,20 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/usershare.rs
-msgid "Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. {error}"
-msgstr ""
-
-#: crates/ox-core/src/network/usershare.rs
-msgid "Folder sharing needs Samba, and its net command is not installed."
+msgid "Samba could not change the share: {error}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/usershare.rs
-msgid "Samba could not change the share: {error}"
+msgid "Samba could not list the shared folders: {error}"
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "Samba is not set up for sharing folders yet. Install the samba package. If it is installed, user shares must be turned on in Samba."
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "Samba, which shares folders on the network, is not installed. Install the samba package, then open Properties again."
 msgstr ""
 
 #: crates/ox-core/src/network/usershare.rs
@@ -12964,6 +12968,19 @@ msgstr ""
 
 #: crates/ox-core/src/network/usershare.rs
 msgid "Use a share name of up to 80 characters without % < > * ? | / \\ + = ; : \" or ,."
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "User shares are turned off in Samba. To turn them on, set usershare max shares in smb.conf to a number above 0."
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "Your account is not allowed to share folders. Add it to the group that Samba lets share folders, then log out and back in."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/network/usershare.rs
+msgid "Your account is not allowed to share folders. Add it to the {group} group, then log out and back in."
 msgstr ""
 
 #: crates/ox-core/src/ops/batch_rename.rs
