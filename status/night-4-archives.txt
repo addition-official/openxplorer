@@ -23,7 +23,7 @@ THE BRANCHES (each from 627e2230, pushed, no pull request)
   night4-archive-leftovers   87f0c158
   night4-cancel-preparing    f5657be2
   night4-exact-times         7792e185
-Merging: five of them add tests at the end of archive/edit/tests.rs and clash there; keep both sides, each test needs its closing brace. night4-archive-names and night4-exact-times also clash in archive/edit.rs: drop the function exact_modified, keep old_encoded_name. On test-combined-78, archive-tags (gio_node.rs) and archive-leftovers (archive_edit.rs, extract.rs) clash in import lines only.
+Merging: four of them (archive-names, empty-tar, archive-tags, exact-times) add tests at the end of archive/edit/tests.rs and clash there; keep both sides, each test needs its closing brace. night4-archive-names and night4-exact-times also clash in archive/edit.rs: drop the function exact_modified, keep old_encoded_name. On test-combined-78, archive-tags (gio_node.rs) and archive-leftovers (archive_edit.rs, extract.rs) clash in import lines only.
 All seven merged together were built and tried in the real app.
 
 =====================================================================
