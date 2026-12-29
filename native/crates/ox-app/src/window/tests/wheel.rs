@@ -109,6 +109,11 @@ impl Wheel {
     fn row_at_the_edge(&self) -> Option<Edge> {
         let (area, pane) = (self.area(), self.test.window.folder_pane());
         let sideways = pane.view() == FolderView::Compact;
+        // GTK measures from inside the list's padding, where the end of the
+        // row before still shows.
+        #[expect(deprecated, reason = "GTK 4.14 offers no other way to read a CSS padding")]
+        let padding = area.style_context().padding();
+        let padding = f64::from(if sideways { padding.left() } else { padding.top() });
         let view = pane.view_widget();
         let mut rows: Vec<(f64, f64, gtk::Widget)> = Vec::new();
         let mut child = area.first_child();
@@ -127,7 +132,7 @@ impl Wheel {
             } else {
                 (bounds.y(), bounds.height(), margin.top(), margin.bottom())
             };
-            let start = f64::from(at) - f64::from(before);
+            let start = f64::from(at) - f64::from(before) + padding;
             let length = f64::from(length) + f64::from(before) + f64::from(after);
             rows.push((start, length, widget));
         }
@@ -151,7 +156,9 @@ impl Wheel {
 /// Asserts that a row starts right at the edge and that its first item is
 /// `item`.
 fn assert_at(edge: &Edge, item: u32, what: &str) {
-    assert!(edge.off.abs() < 0.5, "{what}: a row starts at the edge: {edge:?}");
+    // At the very top the list's padding comes first.
+    let starts = item == 0 || edge.off.abs() < 0.5;
+    assert!(starts, "{what}: a row starts at the edge: {edge:?}");
     assert_eq!(edge.item, Some(item), "{what}: {edge:?}");
 }
 
@@ -189,7 +196,9 @@ fn a_notch_moves_whole_rows_in_every_view() {
             wheel.adjustment().set_value(0.0);
             wait_for_frames(&wheel.test.window, 4);
             let what = format!("{view:?}, Compact view {compact}, text {text_size}%");
-            let Edge { items, length, .. } = wheel.edge();
+            let Edge {
+                items, length, off, ..
+            } = wheel.edge();
             // Never past what a low window shows.
             let page = wheel.adjustment().page_size();
             let rows = if f64::from(rows) * length > page { 1 } else { rows };
@@ -197,7 +206,7 @@ fn a_notch_moves_whole_rows_in_every_view() {
             assert_at(&wheel.edge(), rows * items, &what);
             let moved = wheel.adjustment().value();
             assert!(
-                (moved - f64::from(rows) * length).abs() < 0.5,
+                (moved - f64::from(rows) * length - off).abs() < 0.5,
                 "{what}: {moved} pixels"
             );
             wheel.turn(3);
@@ -222,6 +231,10 @@ fn the_wheel_leaves_the_end_of_the_list_by_whole_rows() {
     for (view, rows) in VIEWS {
         wheel.show(view);
         let adjustment = wheel.adjustment();
+        // GTK before 4.24 may lose its place at the first scroll of a view
+        // that had the keyboard before its first layout, and a jump then
+        // shows nothing; a notch is no jump.
+        wheel.turn(1);
         for _ in 0..3 {
             adjustment.set_value(adjustment.upper());
             wait_for_frames(&wheel.test.window, 4);
@@ -246,7 +259,8 @@ fn the_wheel_leaves_the_end_of_the_list_by_whole_rows() {
     }
 }
 
-/// A folder's group headings count as rows, though they are taller.
+/// A folder's group headings count as rows, though they are taller and, in
+/// Compact view, stand further from the row above.
 ///
 /// parity: VIEW-077
 #[gtk::test]
@@ -259,12 +273,19 @@ fn group_headings_are_rows_to_the_wheel() {
     }
     let mut wheel = Wheel::over(&fixture, FolderView::Details);
     wheel.test.activate("group-by", Some("name"));
-    for view in [
-        FolderView::Details,
-        FolderView::Icons(IconSize::LARGE),
-        FolderView::Icons(IconSize::SMALL),
-        FolderView::Compact,
-    ] {
+    let views = [
+        (FolderView::Details, false),
+        (FolderView::Icons(IconSize::LARGE), false),
+        (FolderView::Icons(IconSize::SMALL), false),
+        (FolderView::Compact, false),
+        (FolderView::Details, true),
+        (FolderView::Tiles, true),
+    ];
+    for (view, compact) in views {
+        wheel.test.change_preferences(&PreferencesUpdate {
+            compact_density: Some(compact),
+            ..PreferencesUpdate::default()
+        });
         wheel.show(view);
         let adjustment = wheel.adjustment();
         adjustment.set_value(0.0);
@@ -286,7 +307,8 @@ fn group_headings_are_rows_to_the_wheel() {
             let before = adjustment.value();
             wheel.turn(-1);
             let edge = wheel.edge();
-            assert!(edge.off.abs() < 0.5, "{view:?}: {edge:?}");
+            let at_the_top = adjustment.value() < 0.5;
+            assert!(edge.off.abs() < 0.5 || at_the_top, "{view:?}: {edge:?}");
             assert!(adjustment.value() < before, "{view:?}: the wheel goes back");
         }
     }
@@ -312,7 +334,8 @@ fn the_wheel_goes_up_by_rows_in_a_very_long_list() {
             wheel.pointer.press(Button::WheelUp);
             wheel.pointer.release(Button::WheelUp);
             wait_until("the notch", || {
-                wheel.edge().item == Some(left * rows * items) && wheel.edge().off.abs() < 0.5
+                let edge = wheel.edge();
+                edge.item == Some(left * rows * items) && (left == 0 || edge.off.abs() < 0.5)
             });
         }
     }

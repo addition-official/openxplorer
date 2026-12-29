@@ -44,7 +44,8 @@ const SLACK: f64 = 0.5;
 /// A line of a view: a row, a heading, a row of tiles or a column of List.
 #[derive(Debug, Clone)]
 pub(crate) struct Line {
-    /// Where it starts and ends along the scroll, from the view's edge.
+    /// Where it starts and ends along the scroll, from the view's visible
+    /// edge.
     pub(crate) start: f64,
     pub(crate) end: f64,
     /// How many items it holds, and the widget of its first.
@@ -182,7 +183,7 @@ fn target(places: &[(f64, f64)], page: f64, notches: f64, per_notch: u32) -> Tar
 fn lines_of(view: &impl WheelView, area: &gtk::Widget, page: f64) -> Vec<Line> {
     let sideways = view.is_sideways();
     let flipped = is_flipped(view, area);
-    let mut margin = None;
+    let padding = padding_of(area, sideways, flipped);
     let mut places: Vec<Line> = Vec::new();
     for item in view.items() {
         // GTK hides a list's rows outside the view and lays them out no
@@ -194,11 +195,11 @@ fn lines_of(view: &impl WheelView, area: &gtk::Widget, page: f64) -> Vec<Line> {
             continue;
         };
         // GTK's place for an item includes its margin, its bounds do not.
-        let margin = *margin.get_or_insert_with(|| margin_of(&item));
-        let (start, end) = extent(&bounds, margin, sideways, flipped, page);
+        // A group's heading has another one than a row.
+        let (start, end) = extent(&bounds, margin_of(&item), sideways, flipped, page);
         places.push(Line {
-            start,
-            end,
+            start: start + padding,
+            end: end + padding,
             items: 1,
             first: item,
         });
@@ -216,6 +217,18 @@ fn lines_of(view: &impl WheelView, area: &gtk::Widget, page: f64) -> Vec<Line> {
         }
     }
     lines
+}
+
+/// The CSS padding of `area` before its first line. GTK measures from
+/// inside it, but the end of the line before still shows there.
+fn padding_of(area: &gtk::Widget, sideways: bool, flipped: bool) -> f64 {
+    #[expect(deprecated, reason = "GTK 4.14 offers no other way to read a CSS padding")]
+    let padding = area.style_context().padding();
+    f64::from(match (sideways, flipped) {
+        (false, _) => padding.top(),
+        (true, false) => padding.left(),
+        (true, true) => padding.right(),
+    })
 }
 
 /// The CSS margin of `item`.
@@ -364,8 +377,51 @@ impl<V: WheelView> RowWheel<V> {
         });
     }
 
+    /// GTK scrolls up until a line starts inside the padding: once it has
+    /// laid that out, the line goes on to the edge, still in this frame, as
+    /// GDK then lays it out again before it draws.
+    fn meet_the_edge_once_laid_out(self: &Rc<Self>, area: &gtk::Widget) {
+        let Some(clock) = area.frame_clock() else {
+            return;
+        };
+        let row_wheel = Rc::downgrade(self);
+        let area = area.downgrade();
+        let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let own = Rc::clone(&handler);
+        let id = clock.connect_closure(
+            "layout",
+            true,
+            glib::closure_local!(move |clock: gdk::FrameClock| {
+                if let Some(id) = own.take() {
+                    clock.disconnect(id);
+                }
+                if let (Some(row_wheel), Some(area)) = (row_wheel.upgrade(), area.upgrade()) {
+                    row_wheel.meet_the_edge(&area);
+                }
+            }),
+        );
+        handler.set(Some(id));
+    }
+
+    /// Moves the line that starts inside the padding to the edge.
+    fn meet_the_edge(&self, area: &gtk::Widget) {
+        let Some(adjustment) = self.view.adjustment() else {
+            return;
+        };
+        let flipped = is_flipped(&self.view, area);
+        let padding = padding_of(area, self.view.is_sideways(), flipped);
+        let lines = lines_of(&self.view, area, adjustment.page_size());
+        if lines
+            .iter()
+            .any(|line| padding > 0.0 && (line.start - padding).abs() <= SLACK)
+        {
+            let (offset, _) = offset_of(&adjustment, flipped);
+            go_to(&adjustment, flipped, offset + padding);
+        }
+    }
+
     /// Moves the view by the notches turned and the lines still owed.
-    fn move_now(&self, area: &gtk::Widget) {
+    fn move_now(self: &Rc<Self>, area: &gtk::Widget) {
         let notches = self.notches.take();
         let owed = self.owed.take();
         let Some(adjustment) = self.view.adjustment().filter(|_| area.is_mapped()) else {
@@ -418,6 +474,7 @@ impl<V: WheelView> RowWheel<V> {
             Some(before) if line < 0 => {
                 let line = u32::try_from(before + line).unwrap_or(0);
                 self.view.scroll_up_to(line, &lines);
+                self.meet_the_edge_once_laid_out(area);
             }
             Some(_) => go_to(&adjustment, flipped, offset + first.start),
             // Only headings on screen, all alike.
