@@ -31,16 +31,23 @@
 //! each report costs is measured ([`Watch::work`]), and the folder then
 //! rests several times as long, so a huge folder or a slow drive is listed
 //! less often, never without a pause.
+//!
+//! The monitor hears nothing when a folder further up is renamed, moved or
+//! deleted. The monitor thread therefore also watches the way to a local
+//! folder ([`PathWatch`]) and reports that apart ([`Watch::when_moved`]):
+//! the monitor itself would stay with the folder that left.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use ox_core::path_watch::PathWatch;
 use ox_core::LOG_DOMAIN;
 
 /// Quiet time before a burst of change notifications triggers a refresh.
@@ -102,6 +109,22 @@ struct Subscriber {
     fallback_timer: Option<glib::SourceId>,
     /// Told once the folder's drive or share was unmounted.
     on_gone: Option<Rc<dyn Fn()>>,
+    /// Told once the folder may no longer be where it was, and its timer:
+    /// one rename can move several folders on the way.
+    on_moved: Option<Rc<dyn Fn(FolderMove)>>,
+    moved_timer: Option<glib::SourceId>,
+    /// Set once the monitor thread watches the folder.
+    #[cfg(test)]
+    is_watching: bool,
+}
+
+/// How a watch learnt that its folder is no longer where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FolderMove {
+    /// The folder, or one further up, was renamed, moved or deleted.
+    Seen,
+    /// Nothing was at the address once the watch had started.
+    MissingAtStart,
 }
 
 impl Subscriber {
@@ -249,6 +272,29 @@ fn folder_gone(id: WatchId) {
     });
     if let Some(on_gone) = on_gone {
         on_gone();
+    }
+}
+
+/// On the main thread: the folder of watch `id`, or one further up, was
+/// renamed, moved or deleted. Its owner is told once that settled.
+fn folder_moved(id: WatchId, how: FolderMove) {
+    let previous = SUBSCRIBERS.with_borrow_mut(|subscribers| {
+        let subscriber = subscribers.get_mut(&id)?;
+        subscriber
+            .moved_timer
+            .replace(glib::timeout_add_local_once(FIRST_CHANGE_DEBOUNCE, move || {
+                let on_moved = SUBSCRIBERS.with_borrow_mut(|subscribers| {
+                    let subscriber = subscribers.get_mut(&id)?;
+                    subscriber.moved_timer = None;
+                    subscriber.on_moved.clone()
+                });
+                if let Some(on_moved) = on_moved {
+                    on_moved(how);
+                }
+            }))
+    });
+    if let Some(previous) = previous {
+        previous.remove();
     }
 }
 
@@ -473,11 +519,32 @@ impl Watch {
         });
     }
 
+    /// Calls `on_moved` when the folder, or one further up, was renamed,
+    /// moved or deleted: another folder, or none, may be at its address
+    /// now, so this watch no longer tells of what is there.
+    pub(crate) fn when_moved(&self, on_moved: impl Fn(FolderMove) + 'static) {
+        SUBSCRIBERS.with_borrow_mut(|subscribers| {
+            if let Some(subscriber) = subscribers.get_mut(&self.id) {
+                subscriber.on_moved = Some(Rc::new(on_moved));
+            }
+        });
+    }
+
     /// Counts work that showing the folder's changes takes, until the
     /// returned value is dropped: the longer it takes, the longer a folder
     /// that keeps changing rests after it.
     pub(crate) fn work(&self, task: Task) -> Work {
         Work::begin(self.id, task)
+    }
+
+    /// Whether the folder is watched by now, for tests that change it.
+    #[cfg(test)]
+    pub(crate) fn is_watching(&self) -> bool {
+        SUBSCRIBERS.with_borrow(|subscribers| {
+            subscribers
+                .get(&self.id)
+                .is_some_and(|subscriber| subscriber.is_watching)
+        })
     }
 
     /// Tells watches apart, for tests that a watch was kept.
@@ -494,10 +561,99 @@ impl Drop for Watch {
         self.stop.cancel();
         self.monitor_context.wakeup();
         let subscriber = SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.remove(&self.id));
-        let timers = subscriber.map(|subscriber| [subscriber.debounce_timer, subscriber.fallback_timer]);
+        let timers = subscriber.map(|subscriber| {
+            [
+                subscriber.debounce_timer,
+                subscriber.fallback_timer,
+                subscriber.moved_timer,
+            ]
+        });
         for timer in timers.into_iter().flatten().flatten() {
             timer.remove();
         }
+    }
+}
+
+/// The GIO monitors running now, by the address of their folder, and the
+/// ones among them whose folder has left that address.
+///
+/// GIO keeps one inotify watch for each path, which every monitor of the
+/// path shares: a monitor of the folder that took the address would hear of
+/// the one that left for as long as another monitor of it lives, such as
+/// another tab's. So a monitor ends as soon as its folder left, and a new
+/// one of that address starts only after those have ended.
+#[derive(Default)]
+struct Leases {
+    /// Whether the folder left, for each monitor of the address.
+    by_uri: Mutex<HashMap<String, HashMap<WatchId, bool>>>,
+    ended: Condvar,
+}
+
+impl Leases {
+    fn shared() -> &'static Self {
+        static LEASES: LazyLock<Leases> = LazyLock::new(Leases::default);
+        &LEASES
+    }
+
+    fn table(&self) -> MutexGuard<'_, HashMap<String, HashMap<WatchId, bool>>> {
+        self.by_uri.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits, on a monitor thread, until no monitor of a folder that left
+    /// `uri` runs, then counts watch `id` in.
+    fn take(&'static self, uri: &str, id: WatchId) -> Lease {
+        let mut table = self.table();
+        while table
+            .get(uri)
+            .is_some_and(|leases| leases.values().any(|left| *left))
+        {
+            table = self.ended.wait(table).unwrap_or_else(PoisonError::into_inner);
+        }
+        table.entry(uri.to_owned()).or_default().insert(id, false);
+        Lease {
+            leases: self,
+            uri: uri.to_owned(),
+            id,
+        }
+    }
+
+    /// The folder of watch `id` left `uri`.
+    fn folder_left(&self, uri: &str, id: WatchId) {
+        if let Some(left) = self.table().get_mut(uri).and_then(|leases| leases.get_mut(&id)) {
+            *left = true;
+        }
+    }
+}
+
+/// One monitor's entry in [`Leases`], until it is dropped.
+struct Lease {
+    leases: &'static Leases,
+    uri: String,
+    id: WatchId,
+}
+
+impl Lease {
+    /// Whether the folder left its address, so the monitor has to end.
+    fn has_left(&self) -> bool {
+        let table = self.leases.table();
+        let leases = table.get(&self.uri);
+        leases
+            .and_then(|leases| leases.get(&self.id))
+            .copied()
+            .unwrap_or(true)
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let mut table = self.leases.table();
+        if let Some(leases) = table.get_mut(&self.uri) {
+            leases.remove(&self.id);
+            if leases.is_empty() {
+                table.remove(&self.uri);
+            }
+        }
+        self.leases.ended.notify_all();
     }
 }
 
@@ -533,6 +689,26 @@ impl MonitorThread {
         let folder = gio::File::for_uri(&self.uri);
         let flags = gio::FileMonitorFlags::WATCH_MOVES;
         let id = self.id;
+        let main_context = self.main_context.clone();
+        // Counted in before the way is watched, so the monitor hears of
+        // every move, and out only once the monitor below is gone.
+        let lease = Leases::shared().take(&self.uri, id);
+        // Set up and dropped on this thread, never on the GTK thread.
+        let path = folder.path().filter(|_| self.uri.starts_with("file:"));
+        let _way = path.and_then(|path| {
+            let on_moved = main_context.clone();
+            let (uri, monitor_context) = (self.uri.clone(), self.monitor_context.clone());
+            let way = PathWatch::new(&path, move || {
+                Leases::shared().folder_left(&uri, id);
+                monitor_context.wakeup();
+                on_moved.invoke(move || folder_moved(id, FolderMove::Seen));
+            })?;
+            // Gone before the watch started: nothing will report it.
+            if matches!(path.try_exists(), Ok(false)) {
+                main_context.invoke(move || folder_moved(id, FolderMove::MissingAtStart));
+            }
+            Some(way)
+        });
         let Ok(monitor) = folder.monitor_directory(flags, Some(&self.stop)) else {
             if !self.stop.is_cancelled() {
                 self.main_context.invoke(move || monitor_failed(id));
@@ -547,7 +723,15 @@ impl MonitorThread {
                 main_context.invoke(move || folder_changed(id));
             }
         });
-        while !self.stop.is_cancelled() {
+        #[cfg(test)]
+        self.main_context.invoke(move || {
+            SUBSCRIBERS.with_borrow_mut(|subscribers| {
+                if let Some(subscriber) = subscribers.get_mut(&id) {
+                    subscriber.is_watching = true;
+                }
+            });
+        });
+        while !self.stop.is_cancelled() && !lease.has_left() {
             self.monitor_context.iteration(true);
         }
         monitor.cancel();
@@ -573,6 +757,10 @@ pub(crate) fn watch_folder(uri: &str, on_change: impl Fn() + 'static) -> Watch {
         fallback: None,
         fallback_timer: None,
         on_gone: None,
+        on_moved: None,
+        moved_timer: None,
+        #[cfg(test)]
+        is_watching: false,
     };
     SUBSCRIBERS.with_borrow_mut(|subscribers| subscribers.insert(id, subscriber));
     let watch = Watch {

@@ -149,6 +149,12 @@ pub fn drive_of(path: &Path, follow: bool) -> Option<Drive> {
     })
 }
 
+/// Whether the mount table places `path`, by its name alone, on a network
+/// mount. The path itself is not read.
+pub(crate) fn is_on_network_mount(path: &Path) -> bool {
+    std::fs::read_to_string(MOUNT_INFO).is_ok_and(|table| is_below_network_mount(&table, path))
+}
+
 /// True when `path` lies, by its name alone, on a network mount of the
 /// mount table `table`, so nothing needs to read it: reading a path on a
 /// share that stopped answering can block for long.

@@ -308,6 +308,29 @@ impl Tab {
         self.revealed_item = None;
     }
 
+    /// Has the tab follow the `moved` items: its history, what it selected
+    /// and where its view was. Returns whether the folder it shows moved,
+    /// which ends the watch of the old address: the caller lists it again.
+    pub(super) fn follow(&mut self, moved: &ox_core::location::MovedItems) -> bool {
+        self.left_views.follow(moved);
+        let items = self
+            .selected
+            .iter_mut()
+            .chain(&mut self.focused)
+            .chain(&mut self.revealed_item)
+            .chain(&mut self.expand_after_listing);
+        for uri in items {
+            if let Some(to) = crate::history::follow_location(uri, moved) {
+                *uri = to;
+            }
+        }
+        let folder_moved = self.history.follow(moved);
+        if folder_moved {
+            self.watch = None;
+        }
+        folder_moved
+    }
+
     /// Stops the tab's listing and folder watch, as Sign out cancels the
     /// loads and the refreshes on its server; the rows stay.
     pub(super) fn stop_reading(&mut self) {

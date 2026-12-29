@@ -25,6 +25,10 @@ pub(super) struct Job {
     pub(super) panel: TransferPanel,
     /// The files and folders it uses, kept from every window's operations.
     _places: BusyPlaces,
+    /// The job's items, then the folder they go to.
+    locations: Vec<String>,
+    /// How many of `locations` are its items.
+    item_count: usize,
 }
 
 /// The files a transfer of `uris` into `destination` in `mode` may change:
@@ -105,10 +109,25 @@ impl BrowserWindow {
             cancel: context.cancel.clone(),
             panel,
             _places: places,
+            locations,
+            item_count: uris.len(),
         });
         drop(operations);
         self.update_file_commands();
         Some(context)
+    }
+
+    /// Whether an operation of this window may be moving or deleting the
+    /// folder at `uri` right now: one of its items is that folder or holds
+    /// it. The folder the items go to does not count, as it stays.
+    pub(in crate::window) fn may_be_moving(&self, uri: &str) -> bool {
+        let folder = gio::File::for_uri(uri);
+        self.imp().file_operations.borrow().jobs.iter().any(|job| {
+            job.locations.iter().take(job.item_count).any(|item| {
+                let item = gio::File::for_uri(item);
+                folder == item || folder.has_prefix(&item)
+            })
+        })
     }
 
     pub(super) fn panel_for_operation(&self, cancel: &Cancellation) -> TransferPanel {
@@ -188,7 +207,7 @@ impl BrowserWindow {
 #[cfg(test)]
 mod tests {
     use super::changed_locations;
-    use crate::test_support::harness::TestWindow;
+    use crate::test_support::harness::{wait_until, Fixture, TestWindow};
     use ox_core::transfer::TransferMode;
 
     #[test]
@@ -329,5 +348,30 @@ mod tests {
             .is_none());
         assert_eq!(first.window.shown_message(), REFUSED);
         second.window.end_operation();
+    }
+
+    /// While a transfer runs, a tab waits in a folder that is gone only
+    /// when one of the transfer's items was that folder or held it: one
+    /// that only writes into a folder further up does not hold it there.
+    ///
+    /// parity: NAV-039
+    #[gtk::test]
+    fn a_running_copy_into_a_folder_further_up_keeps_no_tab_in_a_deleted_one() {
+        let fixture = Fixture::standard();
+        std::fs::create_dir_all(fixture.path("P/Q")).expect("fixture folders");
+        let test = TestWindow::open(&fixture.uri_of("P/Q"));
+        let sources = [fixture.uri_of("Documents")];
+        let copying = test
+            .window
+            .begin_transfer("Copying", &sources, Some(&fixture.uri_of("P")));
+        let copying = copying.expect("the copy starts");
+        assert!(test.window.may_be_moving(&fixture.uri_of("Documents/Inside")));
+
+        std::fs::remove_dir_all(fixture.path("P/Q")).expect("deleted by another program");
+
+        wait_until("the nearest existing folder", || {
+            test.window.current_uri() == Some(fixture.uri_of("P"))
+        });
+        test.window.end_transfer(&copying.cancel);
     }
 }

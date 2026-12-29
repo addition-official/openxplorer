@@ -27,7 +27,8 @@
 //!   (`crate::network::discover_computers`), and records whether
 //!   discovery could run, for Network's info bar.
 //! - A folder that disappears while shown gives way to the nearest
-//!   existing folder above it (NAV-039).
+//!   existing folder above it (NAV-039), also when a folder further up
+//!   disappears. Folders the app itself moves take their tabs along.
 //! - A folder whose drive or share goes away drops its rows and says the
 //!   drive or share was disconnected.
 
@@ -35,6 +36,7 @@ mod denied_folder;
 mod disconnected;
 pub(super) use disconnected::disconnected_message;
 mod mount_retry;
+mod moved_folder;
 mod network_error;
 mod removed_folder;
 
@@ -372,6 +374,11 @@ impl BrowserWindow {
             #[upgrade_or]
             false,
             move || window.imp().session.borrow().is_on_screen(id)
+        ));
+        watch.when_moved(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |how| window.folder_moved(id, how)
         ));
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.watch = Some(watch);

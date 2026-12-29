@@ -26,6 +26,8 @@ pub(super) struct ExternalHandlers {
     pub(super) skin: Vec<glib::SignalHandlerId>,
     /// On the application's `places-changed` signal.
     pub(super) places: Option<glib::SignalHandlerId>,
+    /// On the application's `items-moved` signal, which tabs follow.
+    pub(super) moved: Option<glib::SignalHandlerId>,
     /// On the application's `layout-reset` signal.
     pub(super) layout: Option<glib::SignalHandlerId>,
     /// On the application's `folder-views-changed` signal.
@@ -83,6 +85,7 @@ impl BrowserWindow {
         }
         for handler in [
             handlers.places,
+            handlers.moved,
             handlers.layout,
             handlers.folder_views,
             handlers.journal,

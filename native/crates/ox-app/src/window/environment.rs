@@ -63,7 +63,14 @@ impl BrowserWindow {
             self,
             move || window.places_changed()
         ));
-        self.imp().handlers.borrow_mut().places = Some(places);
+        let moved = self.context().connect_items_moved(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |moved| window.follow_moved_items(moved)
+        ));
+        let mut handlers = self.imp().handlers.borrow_mut();
+        handlers.places = Some(places);
+        handlers.moved = Some(moved);
     }
 
     /// Follows the volume monitor's signals, and shows the drives and
