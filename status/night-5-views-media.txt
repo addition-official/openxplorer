@@ -1,20 +1,22 @@
-STATUS: RUNNING (second round: file type of names that are not UTF-8, what was not reached, an optimized build)
+STATUS: DONE
 
 Night review 5: what the user sees in the file list and in the previews.
 2026-12-29. Tested on test-combined-77 (c8171175), then the main checks again on test-combined-78 (89f71480). Compared with upstream main 627e2230 (fetched through the fork by its full number), at first 25c3bc2e.
 Real app under X11 (Openbox, GTK 4.14.5), unprivileged user, throwaway homes, made-up files, debug builds. Every result was looked at in pictures, file actions were compared with the disk.
 
 RESULT
-- 4 bugs, all in upstream main too, all fixed. None comes from builds 77 or 78.
+- 6 bugs, all in upstream main too, all fixed: 4 in the first round, 2 in the second. None comes from builds 77 or 78.
 - No crash, no hang and no "Bail out" in any run.
 - No new or changed texts in the app.
 
 BRANCHES, each from main 627e2230, pushed, no pull request
-  night5-content-view-names    e517c5f1
-  night5-gallery-undrawn-photo ae5368d6
-  night5-gallery-first-end     d463ed91
-  night5-icon-name-width       448de9a0
-They go together without conflict. Into build 78 the first three merge cleanly. night5-icon-name-width conflicts there in ox-app/src/theme/fonts.rs (tile_rule): keep both sides, that is 78's "line" and "below" and this branch's "least". I only tried the merges, I did not build 78 with them.
+  night5-content-view-names     e517c5f1
+  night5-thumbnail-service-gaps d7e14600  (new)
+  night5-gallery-undrawn-photo  ae5368d6
+  night5-gallery-first-end      d463ed91
+  night5-invalid-name-type      ead31739  (new)
+  night5-icon-name-width        448de9a0
+CORRECTION for build 78: take over the single commit of each branch (cherry-pick). I wrote before that they merge cleanly; that is true only for the single commits. A real merge also brings the 25 new commits of main, and those conflict with build 78 in many files. Five commits go in without conflict. night5-icon-name-width conflicts in ox-app/src/theme/fonts.rs (tile_rule): keep 78's "line" and "below" and add this branch's "least". I built 78 with all six this way as an optimized build and tested it, see SECOND ROUND.
 
 BUGS, WORST FIRST
 
@@ -53,6 +55,24 @@ BUGS, WORST FIRST
    In plain words: Nothing to see; real problems are easier to find in the log.
    Tests: new test fails without the fix and passes with it. view_styles 22, fonts 10, views 25 passed.
 
+5. FIXED, second round. A few pictures of a folder keep the plain picture icon although nothing is wrong with them.
+   Steps: tumbler (the thumbnail service, 4.18.1 here) is installed. Open a folder with 500 new pictures in Large icons and wait.
+   What happened: 3 to 6 of the 63 pictures on screen stay without their picture. F5 brings some of them, not always all.
+   What should happen: Every healthy picture shows.
+   How often: 5 of 6 starts without the fix (main, 77, and 78 with the first four fixes), 0 of 5 with it. Only on computers with tumbler; I do not know whether the user's has it ("which tumblerd" or a running tumblerd tells).
+   Cause: tumbler, asked for many files at once, reports some as finished without having made the picture and without an error. ox-app/src/thumbnails.rs, look_up_or_make: the app then finds nothing in the cache and gives up.
+   Fix: Such a picture is made by the app itself, as on a computer without the service.
+   In plain words: In a folder full of photos no photo is left with only a plain icon.
+   Tests: new test fails without the fix and passes with it. thumbnails 68, gallery 27, views 25 passed.
+
+6. FIXED, second round. A file whose name is not valid UTF-8 has a strange type.
+   Steps: A file named with an old encoding, for example from an old ZIP: caf + byte E9 + .jpg.
+   What happened: Type "JPG (INVALID ENCODING) File", the extension stays visible, and a plain rename asks "If you change a file name extension, the file might become unusable."
+   Cause: ox-core/src/entry/info.rs, display_name: the system adds " (invalid encoding)" to the name, in the user's language, and the app took it for the end of the extension.
+   Fix: The name is made without these words. The type is "JPG File", the extension is hidden like all others, a rename keeps it without a question. The letter that cannot be shown stays marked, so the file is still recognizable. The words no longer appear in the file list at all.
+   In plain words: Files with a broken letter in their name are treated like all others.
+   Tests: new tests, the one in ox-core fails without the fix and passes with it. entry 87, file_name_extensions 7, renaming 45, recycle_bin 39, search 69 passed. Checked in the real app: list, Details pane, rename, undo, Recycle Bin, search.
+
 On every branch: fmt, parity and i18n check pass. Clippy (Rust 1.100.1): no warning from the changes; this newer version complains about older lines in files I did not change, and one older line in window/tests/address_input.rs. Rust 1.92 or 1.95 was not tried. In one earlier run a_tiny_picture_keeps_its_type_icon timed out while the computer was busy; it passed in all later runs.
 
 ASKED BY THE MANAGER, on main 627e2230
@@ -64,10 +84,18 @@ ASKED BY THE MANAGER, on main 627e2230
 - #702 (Git status): 3,000 files, half of them changed; a change shows within 2 seconds.
 
 SEEN, NOT CHANGED
-- Arabic and Hebrew names stand at the right edge of their column in Small icons, Tiles and Details, in Small icons right beside the next file's icon. Main too. Readable, but easy to take for the neighbor's name. I have no source for what Windows does.
-- A file whose name is not valid UTF-8 has the type "JPG (INVALID ENCODING) File", and its extension stays visible although extensions are hidden. Main too. The added words are taken for part of the extension.
+- Left as it is, as answered: Arabic and Hebrew names stand at the right edge of their column in Small icons, Tiles and Details, in Small icons right beside the next file's icon. Main too. Readable, but easy to take for the neighbor's name. I have no source for what Windows does.
 - Copying into the same folder is refused for names with a control character, a backslash, a line break or bytes that are not UTF-8. The app says so and asks to rename first. Copying to another folder works.
 - A cut-off PNG has a half gray thumbnail in the list, but "No preview available." in the Preview pane.
+
+SECOND ROUND
+- Optimized build of 78 with all six fixes. 3,000 pictures whose color holds their number, so a program could read from the screen which picture is on which tile. Extra large, Large and Medium icons and Tiles: 60 wheel steps, End, 150 wheel steps back, Page down. Every tile was filled, every picture was on the right file. Pictures complete 0.5 to 1.8 seconds after a jump, up to 3.7 seconds the first time a folder is opened with nothing in the cache.
+- The same for Gallery with 3,000 photos (wheel, End, Home, date bar, four quick size changes), two tabs changed 31 times in a row, eight view changes in about half a second, and up and back 12 times: right pictures, no blank tile, no jump.
+- The app used 450 to 860 MB of memory after these runs. I did not look into it further.
+- Check boxes on build 78, switched on in Settings (kept after a restart): in all eight views with mouse and keyboard, checked by deleting the ticked files. In Details also the box in the title that selects all, sorting and F5. At 150 % and in groups with the keyboard. Box selection with the mouse in all eight views, normal and Compact.
+- CORRECTION, Compact view: in the first round I wrote the setting under a wrong name, so those pictures were in normal spacing. Repeated now with Compact view really on: all eight views with the odd names (100 % and 150 %, wide and narrow, light and dark), pictures at 125 % in a narrow window, Home, Gallery, This PC, Recycle Bin, ZIP and search. Nothing found; the Content fix works there too.
+- Choose Details: column added, moved up, hidden, dragged; all kept after a restart.
+- WebP with a decoder installed: still, animated (first frame) and cut-off pictures in the list, both panes and Gallery.
 
 TESTED WITHOUT FINDING ANYTHING ELSE
 - All eight views with 34 odd names (120 to 255 letters, no spaces, emoji, Arabic, Hebrew, Thai, Japanese, line break, control characters, not UTF-8): light and dark, normal and Compact, Pure Windows settings, 700 and 1280 pixels, 100 and 150 %. Not every combination.
@@ -80,10 +108,10 @@ TESTED WITHOUT FINDING ANYTHING ELSE
 - Thumbnails: renewed after overwriting and replacing, icon for a damaged file, picture again after repair. Returning to a folder made none again for tiles already done.
 
 NOT TESTED
-- PDF pages and office documents in the previews: this machine cannot run the PDF tool inside the app's sandbox, and LibreOffice is missing. PDF thumbnails worked.
-- Speed: only debug builds. 3,000 pictures felt slow while other programs were being compiled; that says nothing about the real app.
-- Check boxes: my setting did not turn them on. Real sound (no sound card). Dragging to other programs. Wayland, screen scaling, touch, other languages.
-- WebP pictures (no decoder here). Changing the chosen details in the dialog. The full test suite.
+- PDF pages and office documents in the previews. CORRECTION: LibreOffice is on this machine, that is not the reason. This cloud machine replaces the PDF tool with its own guard, which refuses to run inside the app's sandbox, and office documents need the same tool. Going around that guard or weakening the app's sandbox were the only ways, so I did neither. It needs a normal Ubuntu computer. PDF thumbnails worked.
+- Speed compared with other versions. The times above are from this cloud machine without a graphics card.
+- Real sound (no sound card). Dragging to other programs. Wayland, screen scaling, touch, other languages.
+- The full test suite.
 
 QUESTIONS
 - None. Arabic and Hebrew names stay as they are (answered).
