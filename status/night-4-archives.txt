@@ -1,4 +1,4 @@
-STATUS: RUNNING
+STATUS: DONE
 
 Night review 4: archives. 2026-12-29.
 Tested: test-combined-77 (c8171175) as a release build, by an ordinary user in a virtual X11 display (Openbox, GTK 4.14.5) with a throwaway home, plus a small command-line harness on the same core library for the large series. Rechecked on upstream main 25c3bc2e and 627e2230.
@@ -37,7 +37,7 @@ FIXED, WORST FIRST
    Cause: archive/tar.rs:453. Reading stops at the end of the TAR, before the checksum that follows.
    Fix, night4-damaged-tar 89bb129a: a damaged archive is refused before anything is written, opened or changed. Listing it still works.
    New texts: none. It says "This archive is damaged or is not a TAR archive. Use an archive manager."
-   Tests: archive_tar 6 passed; the new one fails without the fix.
+   Tests: archive_tar 6 passed; the new one for damage fails without the fix. Seen in the real app.
    NOT FIXED: .tar.zst has the same bug when unpacking (it cannot be changed from inside). The library in use checks these checksums only with one more dependency.
 
 2. Names with umlauts or other scripts come out wrong from ZIPs made with "zip" on Linux.
@@ -46,7 +46,7 @@ FIXED, WORST FIRST
    How often: every time (zip 3.0; UTF-8 and C locale), on 77 and 627e2230.
    Cause: archive/zip/names.rs:43. zip does not mark its names as UTF-8, and the app then takes them for old MS-DOS names.
    Fix, night4-archive-names ccea431c: a name from Unix or macOS that is valid UTF-8 is read as that. ZIPs from Windows and MS-DOS programs are read as before.
-   New texts: none.
+   New texts: none. Seen in the real app.
 
 3. Changing an archive destroys names in an old encoding.
    Steps: A TAR or ZIP with a Latin-1 or Japanese name from an old program. Change anything else in it.
@@ -101,7 +101,7 @@ FIXED, WORST FIRST
    New texts: none. Tests: 178 passed; the new one fails without the fix.
 
 For every branch: fmt, parity and i18n clean; clippy (Rust 1.100) shows nothing in the changed lines. No .po file touched.
-WINDOWTESTS
+Window tests on night4-archive-leftovers, the only branch that touches the app part: 71 passed (archives 28, ZIP as a folder 27, 7z as a folder 6, passwords 10). They were not run on the other six branches.
 
 =====================================================================
 FOUND, NOT FIXED
@@ -113,6 +113,7 @@ C. More than 100,000 items: the app packs them (101,102 tried) and then cannot o
    Also: names with a line break are packed without a word and then refused; with a backslash too in TAR and 7z (that a ZIP makes a folder of them is known from archives-pass.txt).
 D. An app killed during Compress leaves an unfinished archive under its final name, for example an empty box.tar.gz. Cause: archive/create.rs:335, on purpose. Cancel removes it properly.
 E. An archive open in a second window, or changed by another program, keeps its old list until F5. Every time (2 of 2). No harm to the archive, but the messages confuse: "already holds an item named New folder" about a folder the list does not show. Cause: window/archive_edit.rs:296 reloads only its own window, and nothing watches the archive.
+   Session 1 fixes the two windows with night1-zip-in-two-windows (not tested by me). A change by another program still needs F5.
 F. Changing a ZIP drops comments on single files and the exact times that zip writes next to the coarse ones. Contents, permissions and the comment of the whole archive stay. Cause: edit.rs:972.
 G. Dropping an item of an archive back onto the same list shows "The archive was not changed. This archive already holds an item named ...". An ordinary folder does nothing. 2 of 2.
 H. An archive opened through a link is offered for changes and then refused with "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC", which is not the reason. Tried with the harness only.
@@ -124,12 +125,13 @@ LIMITS THAT ARE ON PURPOSE, FOR INFORMATION
 - The search box is off inside an archive.
 - ZIPs do not keep "executable". Unpacking never restores permissions.
 - A TAR with a hard link cannot be unpacked at all.
+- Changing a TAR or 7z compresses all of it again. For a large 7z even a new folder takes minutes (see below); a ZIP copies its contents.
 - A split ZIP lists its contents but says it is invalid when unpacked. Better words would help.
 
 =====================================================================
 TESTED WITHOUT FINDING ANYTHING ELSE
 - Compress and extract: ZIP, TAR, .tar.gz, .tar.bz2, .tar.xz, 7z, ZIP and 7z with password. Small set (empty folders, many scripts, emoji, names of 254 and 255 bytes, deep folders), 6,000 files, links. Checked with unzip -t, 7z t, tar and by checksum.
-- One file of 4.5 GB: ZIP and TAR, compressed, changed, extracted, same checksum.BIG7
+- One file of 4.5 GB: ZIP, TAR and 7z, compressed, changed, extracted, same checksum. 7z on this 4-core machine: 6 minutes to make, 8 minutes to add one new folder.
 - Cancel: 24 moments per format in six formats with the harness; in the app compressing to ZIP and 7z (6) and extracting (4). Never a leftover, archive always unchanged.
 - Kill at 12 moments per format while changing ZIP, .tar.gz and 7z: always the old or the new archive.
 - Full disk while changing, compressing and extracting (separate small ext4 drive): refused, archive unchanged, nothing left behind.
