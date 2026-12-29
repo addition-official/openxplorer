@@ -1,4 +1,4 @@
-STATUS: RUNNING (finding 4 and the space at the end of a name are being fixed)
+STATUS: DONE
 
 Night review, area 7: OpenXplorer and other programs. 2026-12-29.
 Tested in depth: test-combined-77 (c8171175). Repeated on test-combined-78 (89f71480) after it appeared: programs that ask, crash and quit cases, two windows, the vanished folder, drops on a ZIP, dark and Compact view.
@@ -7,8 +7,8 @@ Setup: release builds, ordinary user, throwaway homes, private session buses, Xv
 
 RESULT
 - No crash, no hang and no lost file. Every program got the right answer or a clean cancel.
-- 3 small bugs found and fixed. All 3 are on upstream main too; none comes from our branches.
-- 3 things described but not changed.
+- 5 bugs found and fixed, one branch each. All 5 are on upstream main too. Our branch tab-follows-parent made one of them (4) happen in more cases.
+- 2 things described but not changed.
 - No security hole found.
 
 FIXED
@@ -44,32 +44,52 @@ FIXED
    In plain words: No more double colon.
    New texts: none.
 
+4. CONFIRMED. When the folder shown in an Open or Save window vanishes, the program can get a folder the user did not choose.
+   Steps: a program asks for a folder or a place to save, the window shows W/P/Q, and P is deleted or renamed outside. Then Save or Select folder.
+   What happened: the window moved up to the nearest folder that exists and said "Current location changed, <path> is no longer accessible." for a moment. Save or Select folder then answered with that folder, in one setup the whole Home folder. On main, Select folder after a rename answered with a folder that does not exist any more.
+   Correction: the first version of this report said the window moves "with no message". That was wrong: the message is there, my script could not read it.
+   What should happen: the window stays, says that the folder is gone, and waits until the user opens another place.
+   How often, without the fix: delete, 5 of 5 on main and 5 of 5 on 78. Rename outside: on 78 always (5 of 5) the folder above; on main Save was refused (3 of 3), and Select folder answered with the vanished folder once and with Home once.
+   Why 78 differs from main: tab-follows-parent. It notices that a folder further up was renamed; main does not, stays on the old list, and Save then refuses. Shown by comparing the two builds and by its code (window/loading/moved_folder.rs), not by building that branch alone.
+   Cause: native/crates/ox-app/src/window/loading/removed_folder.rs, leave_removed_folder, used the main window's rule in these windows too; and picker.rs, work_out_choice, never checked that a chosen folder exists.
+   Branch: night7-dialog-folder-gone, 30de36ea, from 627e2230.
+   In plain words: If the folder in an Open or Save window disappears, the window says so and waits. It never picks another folder for you.
+   Texts shown, all existing ones: "This location is unavailable", "This folder can't be found. It may have been moved or deleted." in the list, and after Save or Select folder "The folder “<path>” does not exist." With several files to save it is "“<folder>” is not available. If it is on a network, make sure the share is still connected."
+   The buttons stay enabled and say why nothing happens.
+   The main window keeps its behavior. A folder renamed inside OpenXplorer is followed on 78 (the program got W/PP/Q); on main, without that branch, the window waits for a new choice.
+   Limit: a file that was selected in the list and vanished in the same moment is still answered, as before.
+
+5. CONFIRMED. A space typed after a file name's extension adds the extension twice.
+   Steps: Save, type "a.txt " with a space at the end over a suggested .txt name, Enter.
+   What happened: the program saves "a.txt .txt".
+   What should happen: "a.txt".
+   How often: 1 try in the app on 77; the new test fails on 627e2230 with extensions shown.
+   Cause: native/crates/ox-app/src/window/picker.rs, chosen_save, named and saved_name do not recognise ".txt " as an extension.
+   Branch: night7-name-end-space, 7f9455b0, from 627e2230.
+   In plain words: A space typed by accident after the file type no longer spoils the name.
+   New texts: none.
+   Limit: only spaces after a known file type go. "summary " without one still becomes "summary .txt". A name that a program itself suggests with a space after the file type loses the space too.
+
 TESTS FOR THE FIXES
-- One new test per fix. All 3 fail on 627e2230 for the stated reason and pass with the fixes.
-- One existing check was changed: probe.rs used a name of 300 letters as its example of "the system cannot answer" and now expects "name too long".
-- All 114 tests of the Open and Save windows, run with the 3 fixes together: 112 pass. The 2 that fail (the_sort_menu_of_a_save_dialog_holds_no_grab, the_sort_menu_of_an_open_dialog_holds_no_grab) fail the same here without the fixes ("timed out waiting for Group by"). 7 others failed at first because my parallel sessions had used up the file-watch limit; they pass after closing those.
-- Each branch alone: compiles with its tests, rustfmt and i18n check pass. Parity check passes on the 3 together.
-- Clippy (Rust 1.100, newer than the project's 1.92) on ox-app with the 3 together: no finding on a line of the fixes. It reports about 150 newer-Rust notes on existing lines, so "-D warnings" was not run. Not checked with Rust 1.92.
-- In the real app, with the 3 together: all 3 confirmed fixed.
-- Do not merge these branches into test-combined-78 as they are: they start at 627e2230, and upstream main itself conflicts with 78 in 16 files (none of them a file of these fixes). Cherry-picking the 3 commits onto 78 shows whether they fit: see the next line.
-- Cherry-picked onto 78 (89f71480), all 3 fit without a conflict, compile and pass the i18n check. Tests were not run on that. (A first version of this report said here that the branches merge cleanly. That was wrong.)
+- New tests: one each for 1, 2, 3 and 5, two for 4. All 6 fail on 627e2230 for the stated reason and pass with the fixes.
+- One existing check was changed (2): probe.rs used a name of 300 letters as its example of "the system cannot answer" and now expects "name too long".
+- All 138 tests of the Open and Save windows and of folder listings, run with the 5 fixes together on 627e2230: 136 pass. The 2 that fail (the_sort_menu_of_a_save_dialog_holds_no_grab, the_sort_menu_of_an_open_dialog_holds_no_grab) fail the same here without the fixes ("timed out waiting for Group by").
+- The 5 commits cherry-picked together onto test-combined-78 (89f71480): no conflict; the 6 new tests, tab-follows-parent's own tests and the main window's test for a deleted folder pass (14 of 14).
+- Each branch alone: compiles with its tests, rustfmt, i18n and parity checks pass (parity for 1 to 3 was run on the 3 together).
+- Clippy (Rust 1.100, newer than the project's 1.92) with the 5 together: no finding on a line of the fixes. It reports about 150 newer-Rust notes on existing lines, so "-D warnings" was not run. Not checked with Rust 1.92.
+- In the real app: 1, 2 and 3 on main with the fixes. 4 on main and on 78, each with and without the fix: Save and Select folder, renamed outside, deleted, renamed inside. 5 only by its test.
+
+HOW TO TAKE THEM INTO 78
+- Cherry-pick the 5 commits; do not merge the branches. They start at 627e2230, and upstream main itself conflicts with 78 in 16 files, none of them a file of these fixes.
 
 NOT CHANGED
 
-4. The folder shown in an Open or Save window vanishes. CONFIRMED, main too.
-   Steps: a program asks for a folder or a place to save, the window shows P/Q, and P is deleted or renamed outside.
-   What happens: the window moves up to the nearest folder that exists, here Home, with no message. If the user presses Save or Select folder without looking, the program gets a file in Home, or the whole Home folder.
-   Difference: with Save and a renamed parent, one run on main stayed on Q and refused, while 78 moved to Home and saved there. This probably comes from tab-follows-parent (read from the merge list, not traced). For the other cases both do the same.
-   How often: 1 run of each of 6 cases on 78 and on 627e2230.
-   Suggestion: in these windows, say that the folder is gone and wait for a new choice. Not built, because it changes a rule that the main window shares.
+6. If xdg-desktop-portal itself ends while a window is open, the window stays although nobody waits for its answer. It closes normally. 2 runs (77). Harmless.
 
-5. If xdg-desktop-portal itself ends while a window is open, the window stays although nobody waits for its answer. It closes normally. 2 runs (77). Harmless.
-
-6. On X11 the Open or Save window is not tied to the program that asked, so a click on the program can hide it. Seen once with Chromium. Already known (native/BACKLOG.md line 146, caller_window.rs).
+7. On X11 the Open or Save window is not tied to the program that asked, so a click on the program can hide it. Seen once with Chromium. Already known (native/BACKLOG.md line 146, caller_window.rs).
 
 LISTED, NOT BUILT (taste or new features)
 - In "Save as type", the Down key moves to the next control instead of changing the type. F4, Space and Enter open the list.
-- "a.txt" typed with a space at its end, over a suggested .txt name, is saved as "a.txt .txt".
 - "Show in folder" with the app closed opens a Home tab in front of the folder's tab.
 - Pictures and links dragged from a browser onto the file list are not saved. Firefox pictures get the message "Drop files or folders, rather than links or text."; Chromium's get none. Known since dnd-pass.
 - A paste of a list that mixes files and web addresses does nothing.
@@ -100,4 +120,4 @@ NOT TESTED
 - The full test suite.
 
 QUESTIONS
-- Finding 4: should the Open and Save windows stop and say that the folder is gone?
+- None.
