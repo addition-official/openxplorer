@@ -81,10 +81,6 @@ and does not "improve" them away.
      icons, and the project's own colour icons in their style for Desktop,
      Downloads, Music and Network, which Fluent has no colour design of,
      in place of Explorer's shell icons (issue #526).
-   - Undo stops at a change nothing can take back (a permanent delete, a
-     change inside an archive, formatting, properties, rotated pictures)
-     and says so, in Pure Windows mode as well: going on to the step before
-     it would change files the user did not mean. The next Undo goes on.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
@@ -115,6 +111,10 @@ and does not "improve" them away.
      copy one file at a time as before. The copy, its questions, its
      progress and its result are those of a copy made one file at a time
      (`native/crates/ox-core/src/transfer/parallel.rs`).
+   - Undo stops at a change nothing can take back (a permanent delete, a
+     change inside an archive, formatting, properties, rotated pictures)
+     and says so, in Pure Windows mode as well: going on to the step before
+     it would change files the user did not mean. The next Undo goes on.
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows
      forgets a copy or move that stopped with the app, but OpenXplorer keeps
