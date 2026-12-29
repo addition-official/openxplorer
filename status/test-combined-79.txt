@@ -1,2 +1,149 @@
-STATUS: RUNNING
-Test deb 79 is being built: upstream main 627e2230, the 30 branches of status/night-8-code-review.txt, then the night fixes. This file will be replaced with the full report.
+STATUS: DONE
+Test deb 79 is built by GitHub Actions from upstream main 627e2230, our 30 branches and the 43 night fixes, and the three late fixes of Night 8. Tests of the touched parts and of the joins ran; the failures left are named below with where they come from. One real start of the installed deb as an ordinary user. One visible problem is left that comes from two of our branches together: see LEFT AS IT IS.
+
+DEB
+- Branch claude/test-combined-79-deb, commit f55856e5797ca21d7d27d35f66e0464ebd03deb7
+- openxplorer_2.1.11+test79_all.deb (io.winspace.Development), version 2.1.11+test79 (main still carries 2.1.11)
+- SHA256: fef78e12b78b17fed0dbac42c7f507296754860acc76bea49f416f1df186ba8e (checked here against the file)
+- Built from test-combined-79 3c1f4f3d1bf4887374f669c16281141e953420cf, run https://github.com/addition-official/openxplorer/actions/runs/52512575431. The root file test-combined-79.txt describes this same deb.
+- Contents: 710 files, no Windows files; the only emails are third-party license notices, the same set as in debs 77 and 78. native/packaging and the maintainer scripts are those of main, unchanged.
+- Password-free updates: the install script is main's, unchanged. Tried here: a fresh install writes "on" (main's own behavior: on by default unless the user turned it off); a record of "off" stays off through a reinstall, and no rule is written then. Left "off".
+- An earlier build of this branch (40a8a268, deb SHA256 2ea9a26a...face) came before the three late fixes; it is superseded.
+
+BASE AND BRANCH
+- test-combined-79, new from 627e223043c3094a43acb539148726aacab29797. 229 commits on top of main.
+- All commits by addition-official with its noreply address, no trailers. c985f77d (author "Claude") is not in the history: sidebar-arrows was taken in as a squash. No .po file changed. No pull request, nothing upstream.
+- The fork's deb workflow (.github/workflows/fork-test-deb.yml) was added as on test-combined-78, since main does not have it.
+
+HEADS USED
+Group 1: undo-honest 7ed3ed93, refused-rename e4d05f03, pins-follow-rename 46b59d83, icon-view-blank 52c19424, true-texts 9d881e86 then 86131bd4, drop-on-zip 2216f47e, menu-missing-entries d897ac45 then 18ee0b2a, menu-text-14 68dfa318, menu-frames e712e16a, blue-icon-parts 5ef3af09, hover-and-text-colors 12227b33, size-column-like-windows 56592d65, icon-views-like-windows c2c31121
+Group 2: unreadable-subfolder 04192ffe, honest-controls c2bbf8a4, row-height-28 5092f304, menu-details 339c7750, pages-like-windows 88de695f
+Group 3: no-windows-error-codes 4ff51800, properties-several-files 7d9e0906, window-bars-like-windows 3e3ee2a0 then ebd9dc8e, zip-menu-tabs f2f7e34e
+Group 4: narrow-window b10753e0, sidebar-arrows 6c9f1b5d (squash)
+Group 5: columns-and-rename-box f8fcd44c, wheel-whole-rows 74a74367
+Group 6: light-properties 0c78cce5
+Group 7: new-items-at-end 425241ec
+Last of the 30: busy-across-windows b99b3b65, then its newer head 97e7b876 (the softer version: other files in the folder stay usable) once it came; tab-follows-parent 6f3c4b7b (fetched again before the merge and at the end: unchanged).
+Night 1: night1-rename-keeps-name 0f27d7bd, night1-undo-order 8454f484, night1-zip-in-two-windows 4df8a221, night1-zip-to-zip-move 15122f94, night1-rotate-messages 653c4f6d
+Night 2: night2-blank-tab 12c4815a, night2-check-box-cut 437d7540
+Night 3, in the given order: 094d2f59, 58b68a7e, 794d901a, 7931b860, fb9bdc77, 9f03d356, 07ce5270, 8194e40d, 1e326597 (night3-all-on-test-78 not merged; used only to compare)
+Night 4, in the given order: 89bb129a, ccea431c, e0f7f469, 7100446e, 87f0c158, f5657be2, 7792e185, 715269e0, 821501dd, 73aa13a2, 62010f43, 65d28811, 15767cd8
+Night 5: e517c5f1, d7e14600, ae5368d6, d463ed91, ead31739, 448de9a0
+Night 6: 81399313, 06f1dc09, c315b3bc
+Night 7: 7bba726e, de930e5f, c22213ab, 30de36ea merged; 7f9455b0 cherry-picked (d0aa1b29)
+Every head given is in the deb (checked), except sidebar-arrows' commits themselves, whose changes are in the squash.
+
+CONFLICTS AND HOW EACH WAS SOLVED
+Generated files (openxplorer.pot, apps/web/public/*) were regenerated after each merge; sync-docs and i18n extract ran once more at the end.
+- unreadable-subfolder after refused-rename (renaming.rs): both tests kept; a_rename_refused_by_an_unreadable_folder_inside_names_it now waits for the rename to end (c8171175's form).
+- honest-controls after true-texts: features.toml by sentence; the Folder Options test now names "Show recently visited folders" (own commit 4cbfd501, fe642b7a's form).
+- row-height-28 (fonts.rs test): line by line, 24px row with icon-views-like-windows' comment.
+- menu-details (entries.rs): both tests kept; ui-spec.md and features.toml by sentence and word.
+- zip-menu-tabs: column_choice.rs keeps the ZIP order and the Recycle Bin order; column_text.rs keeps both functions, Compressed size in whole KB like Size in a ZIP; entries.rs keeps both structs, Open only where the files can be opened, the Extract entry once per menu (compact and classic, as on the branch), all three tests.
+- narrow-window: command-bar.css keeps both comments; breakpoints.rs leaves out what either side removed; details.rs takes narrow-window's is_column_shown with the ZIP columns shown like Date deleted (each listing still shows only its own) and icon-view-blank's import without DetailsColumns.
+- columns-and-rename-box: folder-views.css keeps the box-shadow ring with @ox_item_outline (expected line in stylesheets.rs follows); column_widths.rs Type 120, Size 80 minus the gutter, Extension and Ratio 90; fonts.rs and compact_spacing.rs line by line (rows 28, heading 38 and 30, column header 26); look.rs the dark colors with the #c3c3c3 outline; renaming.rs all tests kept.
+- new-items-at-end: preferences.rs and backup.rs keep both new settings; the Pure Windows sentence in docs/interface.md and docs.json names both ("... and Put new items at the end of the list, Always show Properties in light colors, F6 moves ..."); home_page.rs follow_renamed_item takes &self again and rename.rs calls it on self (57a80805's home_page part).
+- tab-follows-parent after busy-across-windows (jobs.rs): a job keeps busy-across-windows' places and tab-follows-parent's own items (locations and item_count) for may_be_moving; both new tests kept. When busy-across-windows 97e7b876 came (merged without a conflict) it no longer built that list, so own commit 4f087963 puts tab-follows-parent's line back. This is 57a80805's jobs part in its new form.
+- night1-rename-keeps-name: renaming.rs both tests kept; by hand, where no conflict showed, leave_name() in inline_rename.rs now reads "if cell.hide_name_editor() { self.list_active_folder_again(); }", as its report asks.
+- night1-undo-order (journal.rs): only the comment clashed; both sentences kept, this branch's put_back code.
+- night1-zip-to-zip-move: archive.rs exports both names, edit.rs keeps is_editable_archive_name and archive_holds; zip_copies.rs takes this branch's structure and keeps zip-menu-tabs' "&& written_out(target)" in the filter, so items cut from a ZIP still leave it only once their copies are written out (f2f7e34e survives, checked line by line); ARC-030 carries this branch's sentence.
+- night2-blank-tab: holds icon-view-blank once more; first_layout.rs is identical, the details.rs import as above.
+- night3-cancel-silent-server (engine.rs): the server check first, then "let mut root" as the moved-folder code needs, as night3-all-on-test-78 joins them; failure_dialog.rs keeps both functions. night3-retry-reconnects (failure_dialog.rs): RenameAnswer and PROBE_WAIT side by side. Every line that night3-all-on-test-78 adds to engine.rs and failure_dialog.rs is in the result.
+- Night 4: edit.rs imports (open_archive_checked and open_archive_to_extract; open_archive is no longer used); edit/tests.rs all tests kept one after another (archive-names, empty-tar, archive-tags, exact-times, archive-by-link); archive_edit.rs and extract.rs imports line by line; exact-times: old_encoded_name kept, exact_modified dropped as exact-times replaces it; names-by-case: the CON check and then the case check; the test files' import lists joined; drag-out-name (zip_copies.rs): the Cut code and the list of where copies come from side by side.
+- night5-icon-name-width (fonts.rs tile_rule): ours' line and below, this branch's least.
+- menu-missing-entries 18ee0b2a against night1-rotate-messages (photo_rotate.rs, features.toml): A CONTRADICTION, solved by the user's later wish. For a picture in a folder this user may not write, night1-rotate-messages said "This folder is read-only.", while Night 8's second round (after the user's answers) says that case and another user's picture get "Access is denied.", and "read-only" only a file that is. Kept: 18ee0b2a's rule and text; night1-rotate-messages' list of several pictures and its full-disk text stay. Its folder case and its helper is_folder_read_only are gone; its test now expects "Access is denied." for the folder.
+- window-bars-like-windows ebd9dc8e (high-contrast.css): its two new rules for the address and search boxes, then the row rule as the merged code has it.
+- Mended slips of the merges (own commits): features.toml had "[[feature]]" and the id of VIEW-076 on one line (04344c12, as in deb 77); ui-spec.md had three table rows joined into one line (471909bc; "Columns inside a ZIP" now says Type 120, the width columns-and-rename-box gives every listing).
+- Clippy after the merges (01918f30): ask_about_failure came to 103 lines with refused-rename and Night 3 together; the joined question text moved into question_text. Also then_some in item_window.rs (8a238eb1's second part) and Duration::from_mins in a Night 3 test, which newer Clippy asks for.
+
+WHERE FIXES MEET (read line by line, then tested)
+- Undo and delete: undo-honest's link fix (item_mark.rs, is_at asks a link's drive by its folder) is unchanged; night6-delete-speed only adds of_read_local. undo_of_a_delete_brings_back_links, a_link_that_leads_nowhere_is_still_the_same_link, the night1-undo-order test and the rest of ops_undo and ops_undo_cancel pass. #684's restore and #689's undo off the main thread are in; the real start brought back a deleted file by Undo with the same checksum.
+- archive/edit.rs and zip_copies.rs: see above. night1-zip-to-zip-move with Night 4 had not been tried before; it compiles, and every archive test I ran passes (archive_browse, archive_extract, archive_extract_checks, archive_extract_rollback, archive_tar, archive_tar_links, archive_seven_zip, archive_progress, archive_error_names, archive_compress_sources and the core's archive module).
+- transfer/engine.rs and failure_dialog.rs: see above; the transfer tests (180) pass. Not changed, but worth a look: needs_administrator_to_delete asks a file: folder without a time limit; a share mounted under a local path is file: too.
+- Every branch's own new tests are in the tree: 244 test functions across the 73 heads, none missing. Every line each branch adds is in the result or in one of the combined lines named above.
+
+CHECKS (on 3c1f4f3d)
+- cargo fmt --check: clean. cargo clippy --workspace --all-targets -D warnings: clean with Rust 1.95.0 (the build's) and with 1.97.
+- parity: 0. i18n check: 0. sync-docs --check: current.
+
+TESTS (touched parts and the joins; not the full suite; GTK under Xvfb, throwaway homes, without root's rights to read and write anywhere)
+- ox-core: the whole library (1726: 1725 passed, 1 failed) and the integration tests named above plus gio_node, ops_name_conflicts, ops_partial_failures, ops_rename, ops_recycle_bin, ops_restore_conflicts, ops_tab_transfer, ops_transfer, ops_undo, ops_undo_cancel, ops_odd_names, ops_duplicate, search_live, transfer: all passed but one. The two failures also fail on untouched main 627e2230 and on undo-honest alone, in this environment:
+    admin_delete a_tree_another_account_owns_is_deleted_and_nothing_outside ("Permission denied": the run has no root rights to read)
+    ops_restore_conflicts restore_never_moves_another_item_that_took_the_name_of_the_one_chosen (the item never shows in the Recycle Bin within 30 s here)
+- ox-app (folder_view, properties, photo_rotate, app_context, file_ops, zip_copies, archives and 55 window test modules: renaming, ZIP, archives, drop on ZIP, Undo, file operations, two windows, questions, moved folders, tabs, looks, spacing, icons, Folder Options, accessibility, menus, pictures, wheel, listing, Home, Recycle Bin, name conflicts, slow places, network, devices, settings, arrows, sidebar, narrow windows, columns, Properties, the two new settings, views, Gallery and more): 1248 tests, 1245 passed, 3 failed:
+    properties::mount_assistant: fails on main too (environment).
+    landing_pages results_from_this_pc_are_no_drives: fails on pages-like-windows 88de695f alone too: the search of the whole computer does not find the file in this environment.
+    renaming the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name: FROM THE COMBINATION, see LEFT AS IT IS. It passes on columns-and-rename-box alone and already fails with only the 30 branches merged.
+- After the three late fixes: photo_rotate, picture menus, Gallery commands, theme, looks, chrome, address bar and versions tests: 138 passed. The 55 rename tests: 54 passed, the one above failed.
+
+REAL START (the installed deb, as an ordinary user, Xvfb without a window manager, throwaway home with made-up files, the app's default settings with a dark theme; files compared by checksum)
+On the first build and again, shorter, on the final deb:
+- Folders open by double-click and by the address bar.
+- Copy and paste of Draft.txt into another folder: same checksum.
+- Delete of Budget.txt (into the Recycle Bin), Ctrl+Z: back, same checksum, Recycle Bin empty.
+- Rename with F2 and Ctrl+Z: back to the old name (known extensions are hidden by default, so a typed ".txt" became part of the name, as in Windows).
+- ZIP: opened in the window with its columns; Notes.txt pasted into it (the ZIP reads back whole, 4 members); a member copied out of it and pasted (same text).
+- Properties of a file and of a file inside the ZIP: correct.
+- This PC, then Alt+Left and a key right after (Down, and End): back in the ZIP's folder, and the key moved the selection there (status bar "1 item selected" on the right file).
+- Final deb only: rotating a picture in a folder without write permission says "Could not rotate Sunset.jpg: Access is denied." and leaves the picture unchanged.
+- No crash and no GTK criticals in the app's log.
+What looked wrong:
+- In List, the rename box is narrower than the name and cuts its first letters while it is open ("le 0000" for "file 0000"), for every item, also one in sight. Typing and renaming work. See LEFT AS IT IS.
+- After Alt+Left, a row the pointer had been on stayed gray (hover) until the pointer moved; the selection itself was right.
+
+LEFT AS IT IS
+- Nothing was left out: every branch and fix is in.
+- The List rename box (above). It comes from columns-and-rename-box together with icon-views-like-windows: the field gets the room of the name's label (56 px for "file 0299", the List minimum of eight letters) but is drawn 42 px wide. The exact cause in the List cell is not found; I did not guess a fix. For the owners of those two branches.
+- landing_pages results_from_this_pc_are_no_drives fails on its own branch here; the two ox-core tests and mount_assistant fail on main here.
+
+EVERY VISIBLE CHANGE SINCE DEB 78, IN PLAIN WORDS
+From upstream main (25 commits, #674 to #704):
+- Many things are quicker and no longer freeze the window: Undo of a move or rename of many files, hiding or showing many files, Properties of many files on a share, restoring many files from the Recycle Bin, renumbering or changing the case of many names, Git status in large repositories, folders that keep changing, a typed address, search in a folder, folder sizes, thumbnails, the details pane's photos, encrypted 7z, the recently used list, and minified files in Quick preview. A folder's files are freed when its window closes.
+- Split view: each pane's caption has a "Close this pane" button, and a ZIP can open in the other pane ("In split view", the new third choice of how ZIPs open).
+Our branches, changes since deb 78:
+- Undo of a deleted link brings the link back (it said it was not in the Recycle Bin).
+- Undo always takes back the newest action first, also after a Cancel and with two windows (night1-undo-order).
+- Undo stops at what it cannot take back and says so, as in 78; ui-spec now records why it differs from Windows.
+- Adding thousands of files to Favorites takes a moment, not half a minute.
+- Rotate: "The file is read-only." only for a picture that is; another user's picture, or one in a folder without write permission, says "Access is denied."; several refused pictures are listed with the reason in a window ("These pictures could not be rotated"), up to ten and then how many more; a full disk says "There is not enough space on the disk."
+- In right-to-left languages the blue part of a command icon stays on its shape.
+- A grouped List no longer hides the last row of a column at some window heights.
+- A folder link's Properties show a folder's permission names; the paths in Gallery locations are styled again.
+- Open of a ZIP that the app shows itself has no program icon.
+- Results of a search from This PC are files: Copy copies them, Sort offers the folders' choices, and This PC keeps its own view.
+- Properties of several photos list the details in the same order as for one.
+- In high contrast the address and search boxes have an edge.
+- Items cut from a ZIP and pasted onto another drive are written out first and leave the ZIP only then.
+- Items cut in an archive can be pasted into another folder of the same archive (one rewrite) or into another archive (they leave theirs only once the other is written and read back).
+- A ZIP shown in two windows: every window that shows it updates.
+- F2 on an item out of sight gives a rename box as wide as the name in Details (in List see above).
+- A wheel notch that brings in a group heading keeps the rows at the edge.
+- A new item already listed before its operation ended moves to the end at once (with "Put new items at the end of the list" on).
+- A tab leaves a deleted folder while a copy runs into a folder further up, and keeps its selection in a moved folder with brackets or an apostrophe in its name.
+- While one window copies into a folder, other windows can use other files in it and copy into it too; only the folder itself, the copied items and the names being written are held.
+- While you type a new name, the box no longer disappears when the file changes, for example during a download; the new size shows once you are done.
+- Network: a link to a share opens it; shares keep their names; Cancel works with a server that does not answer, and its leftover is removed later ("The server does not answer, so the unfinished copy at ... could not be removed yet ..."); Try Again reconnects first; a declined move, a search on a lost server and a dropped connection say what happened, naming the server.
+- Archives: damaged and empty TAR files are told apart; names in an old encoding keep their bytes; tags and exact times are kept; leftovers of a killed archive change are named at the next start ("OpenXplorer stopped before it finished working on an archive. ..."); Cancel while preparing works; names that differ only in case are a clash only where the destination cannot keep both; a tiny ratio shows; Compress lists hidden files first; dropping an archive on itself is refused; an archive reached through a link can be changed; a file dragged out of a ZIP says where it comes from.
+- Views and media: in a small window with large text the file names in Content view can be read again; broken photos in Gallery show a picture icon instead of an empty box; End in Gallery jumps to the last photo right away; in a folder full of photos no photo is left with only a plain icon; files with a broken letter in their name are treated like all others; when you go back to a tab, your files are there instead of an empty window; the check box on the icons in the top row is no longer cut off. (The thumbnail-service change has nothing to see; it writes real problems to the log.)
+- Pressing a key right after going back to This PC no longer freezes the app; typing "aar" now finds Aaron.
+- Deleting many files is as fast as before, and Undo still finds the right file.
+- Open and Save windows: you can type a file's name the way the window shows it; the Save window says that a name is too long instead of blaming the folder; no more double colon; if the folder disappears the window says so and waits, and never picks another folder for you; a space typed by accident after the file type no longer spoils the name.
+- Settings: "Hide expand arrows in the sidebar" chosen by the user stays with Pure Windows mode (in 78 already); the Previous Versions tip names #snapshot.
+
+NEW TEXT SINCE DEB 78, WORD FOR WORD ("\n" is a line break)
+- Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper), and in #snapshot on network shares, are found by themselves. For others, click Snapshot source...
+- In split view
+- Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. In split view opens it like a folder in the other pane, splitting the tab if it isn't, so you can drag files across to the folder it is in.
+- open zip files zip open folder window pop-up compressed explorer browse double click split
+- These pictures could not be rotated
+- Close this pane
+- The items were copied, but they also stay in the archive they were cut from.
+- The operation could not be started.
+- OpenXplorer stopped before it finished working on an archive. It left these temporary items:\n\n{items}\n\nYou can delete them. The archives and files they were made from are still in place.
+- The server does not answer, so the unfinished copy at {uri} could not be removed yet. OpenXplorer keeps trying for ten minutes while it is open. If it is still there afterwards, you can delete it.
+
+TEXT REMOVED SINCE DEB 78, WORD FOR WORD
+- Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For others, click Snapshot source...
+- Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab.
+- open zip files zip open folder window pop-up compressed explorer browse double click
+- Could not remove from Recent: {error}
