@@ -46,6 +46,7 @@
 //! | `names` | File names, "Keep both" names and sidebar labels |
 //! | `display` | Titles, address bar text, breadcrumbs and Up |
 //! | `classify` | Writable, snapshot and network folders, SMB share roots |
+//! | `moved_items` | Where renamed and moved items went |
 //! | `cloud_names` | The names of Google Drive folders, whose addresses hold IDs |
 //! | `typed` | Quotes and environment variables in typed addresses |
 
@@ -55,6 +56,7 @@ mod cloud_names;
 mod device_uri;
 mod display;
 mod drive_letters;
+mod moved_items;
 mod names;
 mod normalise;
 mod parts;
@@ -72,6 +74,7 @@ pub use classify::{is_network_filesystem, is_smb_share_root, smb_share_of};
 pub use cloud_names::{names_items_by_id, remember_cloud_name, unnamed_cloud_folders};
 pub use display::{crumb_divider, device_root, parent_location, same_location, DeviceLabel, LocationContext};
 pub use drive_letters::{mapped_drive_location, without_drive_letter};
+pub use moved_items::MovedItems;
 pub use names::{
     ends_like_windows_drops, fitted_name, has_windows_forbidden_character, is_reserved_device_name,
     kept_both_name, name_with_copy_marker, new_copy_name, safe_label, validate_name, ItemKind,

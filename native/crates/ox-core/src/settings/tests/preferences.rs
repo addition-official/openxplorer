@@ -944,15 +944,25 @@ fn a_renamed_favorite_keeps_its_place_under_its_new_name() {
         store.set_favorite(favorite, true).expect("added");
     }
 
-    store
-        .move_favorites(notes, "file:///home/ana/Notes%20(final).txt")
-        .expect("renamed");
-    store
-        .move_favorites("file:///home/ana/Work", "file:///home/ana/Projects")
-        .expect("folder renamed");
-    store
-        .move_favorites("file:///home/ana/Unrelated.txt", "file:///home/ana/Other.txt")
-        .expect("nothing to follow");
+    let follow = |store: &mut Settings, from: &str, to: &str| {
+        store
+            .follow_moves(&crate::location::MovedItems::new(&[(
+                from.to_owned(),
+                to.to_owned(),
+            )]))
+            .expect("followed")
+    };
+    assert!(follow(&mut store, notes, "file:///home/ana/Notes%20(final).txt"));
+    assert!(follow(
+        &mut store,
+        "file:///home/ana/Work",
+        "file:///home/ana/Projects"
+    ));
+    assert!(!follow(
+        &mut store,
+        "file:///home/ana/Unrelated.txt",
+        "file:///home/ana/Other.txt"
+    ));
 
     let preferences = Settings::open(root.path()).snapshot().preferences;
     assert_eq!(

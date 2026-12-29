@@ -1292,3 +1292,70 @@ fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() 
     menu.popdown();
     assert!(labels.contains(&"Disconnect".to_owned()), "{labels:?}");
 }
+
+/// The pins the user made, as the navigation pane shows them: where each
+/// goes and what it is called.
+fn own_pins(test: &TestWindow) -> Vec<(String, String)> {
+    let pins = test.context.settings_data().pins;
+    pins.into_iter().map(|pin| (pin.uri, pin.label)).collect()
+}
+
+/// Renames the item at `uri` to `name` in the Rename dialog.
+fn rename_in_dialog(test: &TestWindow, uri: &str, name: &str) {
+    test.activate("rename-folder", Some(uri));
+    let dialog = open_dialog(test);
+    super::file_ops_support::text_field(&dialog).set_text(name);
+    dialog.press("Save");
+    wait_for_no_dialog(test);
+}
+
+/// A pin follows its folder when the app renames it, when a folder above
+/// it is renamed, when it is moved, and back again with Undo and Redo.
+///
+/// parity: SIDE-036
+#[gtk::test]
+fn a_pin_follows_a_renamed_or_moved_folder_and_undo_and_redo() {
+    let fixture = Fixture::standard();
+    fs::create_dir_all(fixture.path("Work/Plans")).expect("fixture folders");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("pin-location", Some(&fixture.uri_of("Work/Plans")));
+    wait_for_row(&test, "Plans");
+    let pinned_as = |place: &str, label: &str| {
+        let pin = vec![(fixture.uri_of(place), label.to_owned())];
+        wait_until(place, || {
+            own_pins(&test) == pin && test.window.sidebar().labels().iter().any(|shown| shown == label)
+        });
+    };
+
+    rename_in_dialog(&test, &fixture.uri_of("Work/Plans"), "Drafts");
+    pinned_as("Work/Drafts", "Drafts");
+    let labels = test.window.sidebar().labels();
+    assert!(!labels.iter().any(|label| label == "Plans"), "{labels:?}");
+    test.activate("undo", None);
+    pinned_as("Work/Plans", "Plans");
+    wait_until("Redo", || is_enabled(&test, "redo"));
+    test.activate("redo", None);
+    pinned_as("Work/Drafts", "Drafts");
+
+    wait_until("the last step to end", || is_enabled(&test, "undo"));
+    rename_in_dialog(&test, &fixture.uri_of("Work"), "Job");
+    pinned_as("Job/Drafts", "Drafts");
+    test.activate("undo", None);
+    pinned_as("Work/Drafts", "Drafts");
+    wait_until("Redo", || is_enabled(&test, "redo"));
+
+    test.window.navigate(&fixture.uri_of("Work")).expect("the folder");
+    test.wait_for_listing("the folder above the pinned one");
+    super::file_ops_support::select_names(&test, &["Drafts"]);
+    test.activate("cut", None);
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("the destination");
+    test.wait_for_listing("the destination");
+    wait_until("Paste", || is_enabled(&test, "paste"));
+    test.activate("paste", None);
+    pinned_as("Documents/Drafts", "Drafts");
+    wait_until("Undo of the move", || is_enabled(&test, "undo"));
+    test.activate("undo", None);
+    pinned_as("Work/Drafts", "Drafts");
+}

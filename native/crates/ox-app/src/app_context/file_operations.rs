@@ -13,7 +13,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
 
-use super::{AppContext, JOURNAL_CHANGED};
+use super::{AppContext, ITEMS_MOVED, JOURNAL_CHANGED};
 
 impl AppContext {
     /// The label of the Undo or Redo command, such as `Undo Rename`;
@@ -24,7 +24,7 @@ impl AppContext {
 
     /// Remembers a finished operation for Undo.
     pub(crate) fn record_operation(&self, record: UndoRecord) {
-        crate::thumbnails::follow_moves(record.moved_items());
+        self.notify_items_moved(record.moved_items());
         self.imp().undo_journal.borrow_mut().record(record);
         self.notify_journal_changed();
     }
@@ -80,7 +80,7 @@ impl AppContext {
     ) {
         // What the reversal did is what its inverse would undo.
         if let Some(inverse) = &inverse {
-            crate::thumbnails::follow_moves(inverse.moved_items());
+            self.notify_items_moved(inverse.moved_items());
         }
         let mut journal = self.imp().undo_journal.borrow_mut();
         journal.record_reversal(direction, operation, inverse);
@@ -96,6 +96,30 @@ impl AppContext {
     pub(crate) fn connect_journal_changed(&self, callback: impl Fn() + 'static) -> glib::SignalHandlerId {
         self.connect_local(JOURNAL_CHANGED, false, move |_| {
             callback();
+            None
+        })
+    }
+
+    /// Has what keeps an item's address follow the `moved` items: their
+    /// thumbnails, and whatever listens to [`Self::connect_items_moved`].
+    fn notify_items_moved(&self, moved: Vec<(String, String)>) {
+        let items = ox_core::location::MovedItems::new(&moved);
+        crate::thumbnails::follow_moves(moved);
+        if !items.is_empty() {
+            self.emit_by_name::<()>(ITEMS_MOVED, &[&glib::BoxedAnyObject::new(items)]);
+        }
+    }
+
+    /// Calls `callback` with the items an operation, an Undo or a Redo
+    /// renamed or moved, once it is done.
+    pub(crate) fn connect_items_moved(
+        &self,
+        callback: impl Fn(&ox_core::location::MovedItems) + 'static,
+    ) -> glib::SignalHandlerId {
+        self.connect_local(ITEMS_MOVED, false, move |values| {
+            if let Ok(items) = values[1].get::<glib::BoxedAnyObject>() {
+                callback(&items.borrow::<ox_core::location::MovedItems>());
+            }
             None
         })
     }
