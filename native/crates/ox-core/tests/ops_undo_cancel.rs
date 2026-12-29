@@ -555,6 +555,38 @@ fn undo_of_a_delete_brings_back_the_very_file() {
     }
 }
 
+/// Undo of a delete brings back links too, also a relative one, which leads
+/// nowhere from inside the Recycle Bin, and one whose target is gone. What
+/// they lead to stays where it is.
+///
+/// parity: OPS-029, OPS-031
+#[test]
+fn undo_of_a_delete_brings_back_links() {
+    require_private_trash();
+    let mut files = Files::new();
+    files.write("to/real.txt", "real");
+    let links = [
+        ("relative", "../to/real.txt"),
+        ("broken", "gone.txt"),
+        ("folder", ".."),
+    ];
+    for (name, target) in links {
+        std::os::unix::fs::symlink(target, files.path("from").join(name)).unwrap();
+    }
+    files.transfer(TransferMode::Trash, &links.map(|(name, _)| name));
+
+    for _ in 0..2 {
+        assert_eq!(fs::read_dir(files.path("from")).unwrap().count(), 0);
+        files.walk_fully(JournalDirection::Undo);
+        for (name, target) in links {
+            let link = files.path("from").join(name);
+            assert_eq!(fs::read_link(link).unwrap(), Path::new(target), "{name}");
+        }
+        files.walk_fully(JournalDirection::Redo);
+    }
+    assert_eq!(fs::read_to_string(files.path("to/real.txt")).unwrap(), "real");
+}
+
 /// A deleted file that is no longer in the Recycle Bin is said to be gone:
 /// another one from its place stays there, and the other files of the delete
 /// come back.
