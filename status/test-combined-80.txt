@@ -1,0 +1,301 @@
+STATUS: DONE
+Test deb 80 is built by GitHub Actions: test-combined-79 (2829f6b5) plus the six branches, nothing else. All six merged; the conflicts are solved as the branches' own reports say. Tests of the touched parts pass but two (one from the environment, one from deb 79's last fix, both explained below). The installed deb was tried as an ordinary user with Pure Windows mode on. GTK 4.22 with KWin on Wayland was not possible here (see REAL START).
+
+DEB
+- Branch claude/test-combined-80-deb, commit 4b4bbe13ee12ed387db1f7e7bdac2af328912a5e
+- openxplorer_2.1.11+test80_all.deb (io.winspace.Development), version 2.1.11+test80
+- SHA256: f51624a1f8dc63296c43c07e0c78bd8d3714b2426fa2aed1ddfce190ae949b18 (checked here against the file)
+- Built from test-combined-80 63c2047f1d124477cc88ff9669e9b075a1199278, run https://github.com/addition-official/openxplorer/actions/runs/52595947347. The root file test-combined-80.txt describes this same deb.
+- Contents: 710 files, no Windows files; the only emails are third-party license notices, the same set as in deb 79. native/packaging and the maintainer scripts unchanged (identical to main).
+- Password-free updates: the record was "off" before the install and is "off" after it; no rule was written.
+
+BRANCH
+- test-combined-80, from test-combined-79 2829f6b558292334998d5c462b739263605c3005. Head 63c2047f.
+- 26 new commits, all addition-official with its noreply address, no trailers. No .po file changed. Nothing upstream, no pull request. The owner's open pull requests (#705 to #733) are not in. Upstream main stays 627e2230.
+
+HEADS (each checked before merging; all six are the branch tips on the fork)
+  1. undo-inside-zip        9853d7b79db97c9b7256f136b3886e1f0fdd2101  merged cleanly (95111299)
+  2. address-line-stuck     5c4b4491                                  95111299 -> 26ab03f7
+  3. eject-button-hidden    de007be2                                  0e0abb82
+  4. wheel-smooth-setting   f5fabcfd1f1abebfb3382f46f1e33f66a6a63682  24256b79
+  5. one-share-button       00382a344d4ba75db32a4479f0c0b85ca874196e  69f76428
+  6. help-readable          faccc4fb7a3eba3b7a7890109864c7c33344fdf3  63c2047f
+
+CONFLICTS AND HOW EACH WAS SOLVED (following status/address-line-and-eject.txt, status/wheel-smooth-setting.txt, one-share-button.txt, help-readable.txt)
+- address-line-stuck: ui-spec.md and features.toml LOOK-012, by sentence and word; both changes kept.
+- eject-button-hidden: docs.json and docs/interface.md (the "View > Folder tree" paragraph) and features.toml by sentence; window/tests/sidebar.rs: 79's test and the branch's new test both kept at the end of the file.
+- wheel-smooth-setting: windows_mode.rs: both sides' new tests kept; docs.json by sentence; features.toml VIEW-078 beside VIEW-076. The merge had joined "[[feature]]" and the id of VIEW-078 into one line (the same slip as in 77 and 79); split again in the merge commit, the file parses and parity is clean.
+- one-share-button: sharing_panel.rs: the Advanced Sharing box goes, as the branch does; 79's sentence "People need a Samba user name and password on this computer to open shared folders, unless the share allows guests." stays (checked in the code and in the real app). usershare.rs: the branch's version: its exact errors (Samba not installed, not set up, user shares turned off, account not allowed) replace 79's one "Folder sharing needs Samba ..." error; 79's group lookup is in the branch too, and its text not_allowed_text names the group as 79's unavailable_text did (tested). 79's unavailable_text and its test are therefore gone, replaced. features.toml (the Sharing feature): the branch's sentence, which carries 79's ("the group that owns Samba's usershare folder").
+- help-readable: manual.md taken whole from the branch (identical to it, checked); dialogs.css: both sides' rules kept at the end; ui-spec.md dialogs table by sentence.
+- Generated files (apps/web/public, openxplorer.pot) regenerated after each merge; sync-docs and i18n check are current at the end.
+
+NOTHING LOST
+- Every function and test that any of the six adds is in the result.
+- Every line each branch adds is in the result, or in a prose line merged by sentence; for address-line-stuck and eject-button-hidden every new sentence was checked inside those lines.
+- 79's functions that are gone, each removed by its branch on purpose: undo-inside-zip removes a_move_between_two_archives_is_one_step, changed_inside, join_archive_changes, said_and_older_step_kept, undo_never_takes_away_what_was_cut_out_of_a_zip, undo_stops_at_a_change_inside_a_zip_and_says_so (its own tests replace them); eject-button-hidden removes can_unmount_mount; one-share-button removes open_advanced_sharing and the_tab_shows_the_share_and_advanced_sharing_changes_it; unavailable_text goes in my usershare.rs resolution above.
+
+CHECKS (on 63c2047f)
+- cargo fmt --check clean; cargo clippy --workspace --all-targets -D warnings clean with Rust 1.95.0; parity 0; i18n 0; sync-docs current.
+
+TESTS (only what the six touch and where they meet; GTK 4.14.5 under Xvfb, throwaway homes, without root's rights to read and write anywhere)
+- ox-core: library tests of archive, ops, settings, network::usershare, undo and journal, and ops_undo, ops_undo_cancel, archive_browse, archive_extract: 564 passed, 0 failed.
+- ox-app: undo in archives, Undo cancelled and without a Recycle Bin, ZIP menus, ZIP folder, archives, drop on ZIP, zip_copies, file operations, app_context; address bar, looks, chrome, focus; navigation pane, its menus, place menus, folder tree, sections, page menus, context menus, devices, network; wheel, wheel glide, row_wheel, accessibility; Settings page and settings; Properties (Sharing included), sharing, network shares, item dialogs; Help (manual and help window): 775 tests, 773 passed, 2 failed:
+    properties::mount_assistant: fails on main too (environment), as in 77 to 79.
+    accessibility animations_stay_off_when_the_desktop_turns_them_off: lists window/file_ops/inline_rename.rs. That file's tick callback came with columns-and-rename-box d9c7d94f in deb 79's final rebuild: it runs once, two frames later, to scroll the List rename box into view; it is no animation, but the check counts every tick callback. Not from these six merges. I did not run this module in 79's last round, so it shows only now. For the owner of columns-and-rename-box: add inline_rename.rs to the check's exceptions with a reason, or scroll without a tick callback. (row_wheel.rs is in the exceptions now, so the glide passes the check.)
+- Wheel and glide with the setting on and off: wheel_glide and wheel modules pass (they turn the setting both ways).
+
+HELP TEXT CHECKED AGAINST THE OTHER FIVE
+- Undo ("Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again."): still true, but no longer complete: undo-inside-zip now also undoes an add, a rename, a new folder and a cut out of a ZIP. Suggestion, not changed: add "and most changes inside a ZIP file".
+- Disconnect a share ("Right-click This PC in the navigation pane and choose Disconnect network drive."): true; tried: with a share connected This PC's menu has Disconnect network drive with the share in it. eject-button-hidden adds a shorter way, Disconnect in the share's own menu; Help does not mention it. Suggestion, not changed: "Or right-click the share itself and choose Disconnect."
+- Unplug a drive safely (right-click the drive, Eject): true, also with the button hidden.
+- Sharing: Help does not describe the Sharing tab or Advanced Sharing, so nothing there is wrong now.
+- Smooth scrolling: Help does not mention scrolling; nothing wrong.
+- Address bar ("Click a part of the path to go there."): true.
+No sentence is wrong, so I changed nothing in Help.
+
+REAL START (the installed deb 2.1.11+test80, ordinary user, Xvfb without a window manager, GTK 4.14.5 on X11, throwaway home, made-up names, Pure Windows mode turned on with its switch, theme set back to Dark)
+- Drop on a ZIP: Notes.txt dragged onto Box.zip: added, the ZIP reads back whole, the file stays in the folder. Ctrl+Z: taken out of the ZIP (no message, as it is not the only copy). Ctrl+Y: in the ZIP again. The ZIP whole each time.
+- Crumb: a click on "Demo" in the path opens it; the address has no blue line afterwards.
+- Connected share: a local Samba share (made for this test, guest access) opened by typing \\127.0.0.1\Projects and "Connect as guest". In the navigation pane under Network > 127.0.0.1 > Projects, no Eject button on any row. Its right-click menu: Open, Open in new tab, Open in new window, Open in Terminal, Disconnect, Properties, Show more options. Disconnect asks "Disconnect this mount?" (\\127.0.0.1\projects; "Close files using this mount first. This disconnects the session mount for other applications too.") and disconnects. This PC's menu has Disconnect network drive (gray with nothing connected, with the share in its submenu while connected).
+- Smooth scrolling: Settings search "smooth" finds "Smooth scrolling with the mouse wheel" under Appearance > Window and layout. Turned on: Pure Windows mode stays on and reads "Custom: 2 settings were changed since this was turned on." (theme and this). Filmed at 60 frames a second: one notch in Details moves over 8 to 9 frames (about 0.15 s) and ends where the jump ends. After a restart the setting is still on (stored smoothWheelScrolling: true, mode still on) and the next notch glides again.
+- F1 in a folder: Help opens at "Getting started" (topics at the left, headings, bullets and steps). F1 in Settings: Help opens at "Settings".
+- Sharing tab (Properties of a folder): Network File and Folder Sharing with "Not Shared", Network Path, the text "Share... sets the share name, comments, guest access and whether others can only read.", one Share... button; Password Protection with 79's sentence and "To allow guests, use Share...". No Advanced Sharing. Share... opens "Share Folder"; Share this folder + OK: Samba lists the share, the tab says "Shared", Network Path \\vm\Work (this machine's name). Removed again afterwards.
+- No crash, no GTK criticals.
+- Not possible here: GTK 4.22 and KWin on Wayland. This machine has GTK 4.14.5 and no KWin; the branch reports measured on GTK 4.22 with KWin themselves.
+What looked different: nothing new beyond the above. The Share Folder and Properties windows are light in the dark theme, as Pure Windows mode sets "Always show Properties in light colors".
+
+QUESTIONS (from the branches, not decided here)
+- help-readable: should Help be a window you can keep open beside the app? Should "Service menus and scripts" be renamed "Your own commands in the right-click menu"?
+- Help text: add the two suggestions above?
+
+EVERY VISIBLE CHANGE SINCE DEB 79, IN PLAIN WORDS
+- Undo and Redo take back changes inside a ZIP or other archive the app can change: an add (a drop on the ZIP included), a rename, a new folder and a cut out into a folder, as long as the archive is as the app left it. An added item that is the only copy leaves the archive only after the permanent-delete question. Where Undo still cannot do it, the message says why.
+- The blue line under the address shows only while you type in it; it no longer stays after a click on a part of the path.
+- In Pure Windows mode no drive or network share has an Eject button in the navigation pane (the name takes its room); right-click it for Eject or Disconnect. A connected Windows (SMB) share's menu now has Disconnect, also with the button shown.
+- New setting "Smooth scrolling with the mouse wheel" (Settings > Appearance > Window and layout), off by default and off in Pure Windows mode: the list glides to its new rows in about 0.15 s instead of jumping, unless the desktop turns animations off.
+- Properties > Sharing has one button, Share...; the Advanced Sharing box is gone. The window it opens is called "Share Folder". When folders cannot be shared, the line under the name says "Sharing is not available" and one sentence says what is missing (Samba not installed, not set up, user shares turned off, or the account not allowed).
+- Help is readable: topics in a list at the left (a "Topic" drop-down in a narrow window), each topic with headings, text, bullets and numbered steps, in the normal text color and size; keyboard and screen-reader friendly; rewritten text. F1 opens the topic for where you are (a folder: Getting started; Settings: Settings).
+
+NEW TEXT SINCE DEB 79, WORD FOR WORD (every new message in openxplorer.pot; most are Help's new pieces; "\n" is a line break)
+- A computer is missing from Network
+- A password for a share is kept only while Remember my credentials is ticked when you sign in. It is kept in the keyring of your desktop.
+- Add your own commands to the right-click menu
+- Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon and start it with: sudo systemctl enable --now avahi-daemon
+- Back, Forward and Up are left of the address bar. Alt+Left, Alt+Right and Alt+Up do the same.
+- Browse the network
+- Change a folder that needs administrator rights
+- Change how items look
+- Change its name or attributes
+- Change many settings at once
+- Change them on the General tab and click OK or Apply. Cancel leaves the item as it was.
+- Check the firewall
+- Choose Eject.
+- Choose Folder, or a kind of file.
+- Choose Map network drive…
+- Choose Pin to Quick access.
+- Choose a Drive, type the Folder, such as \\server\share, and click Finish.
+- Choose light or dark
+- Choose the columns of Details view
+- Clear your history
+- Click Close search in the command bar. The Back button left of the address bar returns to the folder too.
+- Click Configure… beside Service actions.
+- Click Network in the navigation pane.
+- Click New in the command bar.
+- Click Report an issue below. It opens the issue page of the project in your browser. Say what you did, what you expected and what happened, and leave out private file names.
+- Click Search options in the command bar. Choose Current folder, or a Date modified, Kind or Size. File contents looks inside files too.
+- Click Sort in the command bar and choose Name, Date modified or Type. More lists further choices.
+- Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you connect. Double-click one to open it.
+- Click View > Show > File name extensions. Until then a file such as Notes.txt shows as Notes.
+- Click View > Show > Hidden items. Click it again to hide them.
+- Click View > Show > Navigation pane.
+- Click View in the command bar and choose a view, from Extra large icons to Details, Tiles and Content.
+- Click the empty part of the address bar, or press Ctrl+L.
+- Click the empty part of the address bar, type Recycle Bin and press Enter.
+- Click the empty part of the address bar.
+- Click the search box at the top right, or press Ctrl+F.
+- Click … in the command bar and choose Options.
+- Confirm. Your desktop may ask for your password.
+- Connect to a shared folder
+- Copy or move items
+- Ctrl+N opens a new window.
+- Ctrl+Shift+N also makes a new folder.
+- Ctrl+T opens a tab. Ctrl+W closes it.
+- Ctrl+Tab shows the next tab.
+- Delete items
+- Disconnect a share
+- Empty the Recycle Bin
+- Find a setting
+- Find your version
+- Find your way around
+- GVfs lists the network. Install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
+- Get a deleted file back
+- Get everything back
+- Give a share a drive letter
+- Go to a folder by typing
+- If the server asks, type your user name and password.
+- In Details view, click a column heading to sort by that column. Click it again to turn the order round.
+- In the Recycle Bin, click Empty Recycle Bin in the command bar. OpenXplorer asks first, then deletes everything in it for good.
+- In the Recycle Bin, click Restore all items in the command bar.
+- It contacts the computers and shares you open, and looks for computers when you open Network.
+- Keep a folder in the navigation pane
+- Leave the search
+- Links such as Report an issue open in your browser, and only when you click them.
+- Look again
+- Look at an earlier version
+- Make OpenXplorer your file manager
+- Make a new folder or file
+- Make searches instant
+- Narrow the results
+- Network lists only computers that announce themselves. You can always type the address of a share instead. The topic Turning on network discovery says what Network needs.
+- Once a day, when it starts, OpenXplorer asks GitHub whether a newer release exists. Check for updates in Settings > About asks at once.
+- Open Network again, or press F5 there.
+- Open Settings > About and click Show keyboard shortcuts.
+- Open Settings > About and turn off Check for updates automatically.
+- Open Settings > About. The version is at the top. About this build has more.
+- Open Settings > Appearance and choose System, Light or Dark under Theme.
+- Open Settings > Default apps and click Make OpenXplorer default.
+- Open Settings > Menus & shortcuts.
+- Open a computer to see its shared folders.
+- Open a drive
+- Open as administrator… is one of OpenXplorer's own commands. Turn on Settings > Menus & shortcuts > Show OpenXplorer's own commands in menus.
+- Open the Previous Versions tab.
+- Open the folder of a result
+- Open the folder they should go to and press Ctrl+V.
+- Open the folder.
+- OpenXplorer asks before it replaces a file. Nothing is replaced without your answer.
+- OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer.
+- OpenXplorer finds computers through the discovery services of your desktop. It never turns them on or changes them itself.
+- OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself.
+- OpenXplorer sends nothing else. It collects no usage data.
+- OpenXplorer shows your folders, drives and network shares in one window with tabs.
+- Pack or unpack a ZIP file
+- Press Ctrl and the comma key together.
+- Press Ctrl+C to copy them, or Ctrl+X to move them.
+- Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again.
+- Press Delete to move the selected items to the Recycle Bin.
+- Press Enter.
+- Press F11. Press it again to get the window back.
+- Press F5 to refresh the folder.
+- Press Shift+Delete to delete them for good. OpenXplorer asks first.
+- Rename an item
+- Report a problem
+- Right-click This PC in the navigation pane and choose Disconnect network drive.
+- Right-click This PC in the navigation pane.
+- Right-click a column heading and tick the columns you want. More... has every column.
+- Right-click it and choose Properties, or select it and press Alt+Enter.
+- Right-click the drive.
+- Right-click the file and choose Restore.
+- Right-click the folder and choose Open as administrator…
+- Right-click the folder.
+- Right-click the item and choose Properties.
+- Right-click the result and choose Open file location.
+- Saved passwords
+- Search a folder
+- See all keyboard shortcuts
+- See the details of an item
+- Select a version and click Open.
+- Select it and press F2.
+- Select the items.
+- Settings > General > Pure Windows mode sets many settings together. Each of them can still be changed on its own.
+- Show details or a preview of a file
+- Show file name extensions
+- Show or hide the navigation pane
+- Sort > Group by puts the items in groups.
+- Sort items
+- The address bar at the top shows where you are. Click a part of the path to go there.
+- The command is missing
+- The file goes back to the folder it was deleted from. Right after deleting, Ctrl+Z brings it back too.
+- The firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.
+- The folder then opens with administrator permissions. Changes there can affect every user of the computer.
+- The navigation pane at the left lists Home, your pinned folders, This PC and Network. Click one to open it.
+- The results come from that folder and its subfolders.
+- The share then shows under This PC.
+- This forgets recent files, recent locations and the addresses you typed.
+- Tick the programs and scripts you trust.
+- To choose the folders, open Settings > Search and click Manage… beside Indexed folders.
+- To open a folder in a tab of its own, right-click it and choose Open in new tab.
+- To pack, select the items, right-click them and choose Compress to… > ZIP File.
+- To take it out again, right-click it in the navigation pane and choose Unpin from Quick access.
+- To unpack, select the ZIP file and click Extract all in the command bar.
+- Turn off the daily update check
+- Type a name and press Enter.
+- Type a path such as /home, or a share such as \\server\share.
+- Type part of a name.
+- Type the address of the share, such as \\server\share.
+- Type the new name and press Enter.
+- Under Privacy, click Clear.
+- Undo a mistake
+- Unplug a drive safely
+- Unplug it once it is gone from This PC.
+- Use the whole screen
+- Versions are listed only where your file system or server keeps snapshots.
+- View > Details pane shows facts about the selected item. Alt+Shift+P does the same.
+- View > Preview pane shows what is in it. Alt+P does the same.
+- What goes online
+- What must be installed and running
+- When a name is already taken
+- Where the commands come from
+- Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good.
+- With Settings open, type in the search box at the top right.
+- Work with tabs
+- wsdd finds Windows PCs. Install the wsdd package.
+- Share Folder
+- Share... sets the share name, comments, guest access and whether others can only read.
+- Sharing is not available
+- To allow guests, use Share...
+- Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, a bar under each drive that shows how full it is, and an Eject button on drives and network locations you can disconnect. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders.
+- Lists glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off.
+- Smooth scrolling with the mouse wheel
+- navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar eject button disconnect extra more rows saved searches pin quick access drop windows
+- smooth scrolling scroll wheel mouse glide animation motion rows jump windows
+- The items are in “{name}” again. Their copies stay too, because they could not be compared.
+- “{name}” was changed or moved in the meantime, so Redo can't add it to the archive again.
+- “{name}” was changed or moved in the meantime, so Redo left it as it is.
+- “{name}” was changed or moved in the meantime, so Undo can't put it back into the archive.
+- “{name}” was changed or moved in the meantime, so Undo left it as it is.
+- Formatting erased everything on the drive, so there is nothing to bring back.
+- Permanently deleted items are gone for good, so they can't come back.
+- The old properties were not saved, so Undo can't bring them back. You can change them again in Properties.
+- Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead.
+- What you deleted from “{name}” is gone for good, because an archive has no Recycle Bin.
+- What you moved out of “{name}” is now only in its new place, so Undo leaves it there.
+- Help topic
+- Help topics
+- The original files changed meanwhile. Nothing was done. Try again.
+- Samba could not list the shared folders: {error}
+- Samba is not set up for sharing folders yet. Install the samba package. If it is installed, user shares must be turned on in Samba.
+- Samba, which shares folders on the network, is not installed. Install the samba package, then open Properties again.
+- User shares are turned off in Samba. To turn them on, set usershare max shares in smb.conf to a number above 0.
+- Your account is not allowed to share folders. Add it to the group that Samba lets share folders, then log out and back in.
+- Your account is not allowed to share folders. Add it to the {group} group, then log out and back in.
+
+TEXT REMOVED SINCE DEB 79, WORD FOR WORD
+- - Choose Configure service actions from a folder or item menu. Enable each installed action you trust, then Save. Matching enabled actions appear under Service actions; uncheck them to disable them. Changed definitions must be enabled again.\n- KDE service menus are read from kio/servicemenus and kservices5/ServiceMenus in XDG data folders. Executable Nautilus scripts are read from your XDG data folder’s nautilus/scripts directory. Installing or downloading scripts is your choice; OpenXplorer does neither automatically.\n- Selected paths are passed as separate arguments. Terminal launchers, interpreter commands and embedded field substitutions are unsupported. Scripts receive the selected paths and URIs and current-folder URI through Nautilus environment variables.
+- - Choose Open as administrator on a local folder’s menu, confirm, then retry the operation in that folder. You can also enter an admin:/// address explicitly. GVfs requests desktop authentication through polkit; OpenXplorer itself stays unprivileged. This requires your distribution’s GVfs administrator backend.
+- - Ctrl+F, Ctrl+E or F3 moves to the search box. Typing there filters the folder you are in.\n- Folders you choose can be cached for search: right-click a folder and choose Cache this folder for search, or use Cache this folder for search in Settings > Search for the folder you opened Settings from. Only names and paths are stored, on this computer; no file contents are read.\n- Open file location (on a result's menu) opens the folder that holds it, with the result selected.\n- A search is a step of the tab's history, as in Windows: the tab reads notes - Search Results in Documents and the address bar Search Results in Documents, Back returns to the folder and Forward to the results, and Back from a folder you opened from the results shows them again. Emptying the search box, Escape or Close search goes back to the folder too.\n- While a search shows, the words you searched for are marked in the names, and the command bar shows Search options and Close search, as in Windows 11. Search options chooses All subfolders or Current folder, a Date modified, Kind or Size, and File contents to look inside files too. On the results, ... > Pin to Quick access saves the search to the navigation pane. You can also type kind:, datemodified: or size: with your words, such as kind:picture or size:large.\n- Settings > Search > Show the search filter bar shows the earlier filter bar above the results instead of Search options.
+- - Deleted items go to the Recycle Bin of their drive. Restore puts them back where they were.\n- Empty Recycle Bin deletes everything in it permanently, after asking.
+- - New in the command bar lists what Windows 11 lists: Folder, Shortcut, Bitmap image, Text Document and Compressed (zipped) Folder, with Rich Text Document while an app opens RTF files and OpenDocument Presentation, Spreadsheet and Text while an office suite such as LibreOffice is installed, then the files in your Templates folder. A new item is made at once as, for example, "New Text Document.txt" (or "New Text Document (2).txt" when that name is taken), then renamed in place: type its name and press Enter.\n- Cut, Copy and Paste work with other file managers. Paste on one selected folder pastes into that folder.\n- Rename with F2. Select several items to rename them together. As in Windows, \ / : * ? " < > | can’t be typed in a name, unless you turn on Allow Linux file name characters when renaming in Settings, and a file given a name that is taken is offered the next free number, such as Report (2).txt.\n- Delete or Ctrl+D moves items to the Recycle Bin; Shift+Delete deletes them permanently after asking. Locations without a Recycle Bin offer a confirmed permanent delete.\n- When a name is already taken, OpenXplorer asks whether to replace, skip or keep both. Nothing is replaced without your answer.\n- Undo (Ctrl+Z) and Redo (Ctrl+Y) reverse the last operations.\n- Copies and moves show processed bytes and speed; a total and estimated time remaining appear when the total is known. Pause, Resume and Cancel apply to each job; finished items stay finished.\n- Up to four copy, move or delete jobs can run while you browse. Wait for a job using overlapping source or destination folders to finish before starting another. Archive operations, renaming, restore and Undo remain exclusive.
+- - Open Network in the navigation pane to see the computers and devices on your network, one row per device, as in Windows; open one to see its shared folders, and its other services (SFTP, FTP, WebDAV) as rows of their own. Shares whose names end in $ are hidden until Show hidden files is on. Refresh (F5) looks again. In the navigation pane, Network expands to the same computers, and each computer to its shares. Or type an address such as \\server\share or smb://server/share in the address bar.\n- Network finds only devices that advertise themselves, through the desktop's GVfs network services (DNS-SD through Avahi, Windows computers through WS-Discovery); firewalls and separate networks can hide them. If Network says that no computers or devices were found, those services may be missing or stopped: click the bar and choose How to turn on network discovery, or type the server's address instead.\n- Map network drive, on the right-click menu of This PC and Network in the navigation pane or in their "…" menu, connects a share such as \\server\share under a drive letter, as in Windows, offering only the letters still free; it is listed under This PC. Type the letter in the address bar, such as Z: or Z:\Plans, to open the share or a folder in it. Save in the sidebar · reconnect when opened (Windows has Reconnect at sign-in) keeps it after OpenXplorer quits. Add a network location, a link there and a command in that menu, connects SFTP, FTP, WebDAV and NFS folders too. Disconnect network drive there disconnects a connected share and ends its mapping.\n- OpenXplorer asks for your user name and password in Enter network credentials when a server needs them, and can keep the password in your desktop's keyring. Connect using different credentials in Map network drive asks even when it knows an account.\n- Right-click a share or server and choose Sign out of server to disconnect and forget a session.
+- - Properties > Previous Versions lists snapshots that your file system or server already exposes. Select one: Open shows it read-only in a new tab; Restore writes a separate copy and does not replace the original, unless you turn on Restore over the original (Windows) in Settings.
+- - Properties opens in a window of its own, as in Windows 11, with OK, Cancel and Apply. Changes to the name, Read-only, Hidden and a folder's icon wait for OK or Apply; Cancel discards them.
+- - Report an issue (in this Help window and in About this build) opens the project's issue tracker in your browser. Please describe what you did, what you expected and what happened, and leave out private file names.
+- - This PC lists drives, USB sticks and connected phones. Click one to open it; it is mounted when needed.\n- Use Eject or Safely remove on a drive's menu before unplugging it.\n- Copy a drive and paste it into a folder, or drag it there, to make a shortcut to it, such as Local Disk - Shortcut. The drive's files are not copied.
+- - View switches between Details, Compact list and icon sizes; its slider and Ctrl+mouse wheel adjust the size.\n- View > Split view toggles two panes in one tab. Click the pane you want to work in; the address bar and commands follow it.\n- View can show a folder tree, enable previews and group items. Folder views can keep their own layout and sorting, or share the default selected in Settings.\n- Sort offers name, modified and created dates, type, extension, size and further metadata. In Details, click a column heading to sort; the heading menu chooses visible columns and has Size Column to Fit, Size All Columns to Fit and More..., which opens Choose Details to show, hide, order and size the columns, and headings can be reordered. Ctrl+plus on the number pad also sizes all columns to fit.\n- In Details, expand a folder to browse its contents in place. Preview settings control network files and the maximum file size.\n- Right-click empty space in a folder for View, Sort by, New, Paste and the folder's other commands.\n- Ctrl+H, or View > Show > Hidden items, shows or hides hidden files. Alt+Shift+P shows the details pane and Alt+P the preview pane, which take turns in one place; F9 shows the navigation pane.\n- As in Windows, the extensions of known file types are hidden: Notes.txt shows as Notes. View > Show > File name extensions shows them. Renaming keeps the extension.\n- F11 shows the window full screen; press it again to get the window back as it was.\n- Ctrl+plus, Ctrl+minus and Ctrl+0 on the main keyboard change the text size.\n- While the navigation pane is shown, Ctrl+Shift+E opens it down to the folder you are in and moves to it there. In the navigation pane, the keypad's plus (+) opens the selected folder, its minus (-) closes it and its asterisk (*) opens every folder below it.\n- Ctrl+F5 refreshes like F5. Ctrl+Insert copies and Shift+Insert pastes, like Ctrl+C and Ctrl+V.
+- - … > Options opens Folder Options, as in Windows 11. General: where new windows open, whether each folder you open from the file list opens in its own window, whether the navigation pane shows Recent files and Recent locations, and Clear OpenXplorer history and the desktop's recent files. View: Apply to Folders, Reset Folders and the Advanced settings, such as hidden files, file name extensions, the status bar, pop-up descriptions and typing into the search box. Search: Always search file names and contents. OK or Apply saves the choices; Clear acts at once.\n- Ctrl+, or the gear in the command bar opens Settings, which has its own search box. Settings > Appearance chooses Light, Dark or the system appearance, Settings > Default apps makes OpenXplorer the default file explorer when you ask it to, and Settings > About has the keyboard shortcuts, this manual, the license and About this build.\n- OpenXplorer uses the network only for locations you open, server discovery you start and update checks: the one you ask for in Settings › About, and one a day when the app starts, which Check for updates automatically turns off. It has no telemetry.\n- When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.\n- Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
+- OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network finds no computers, one of them may be missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\server or \\server\share, in the address bar.
+- OpenXplorer shows your folders, drives, phones and network shares in one tabbed window.\n\n- The navigation pane on the left lists Quick access, This PC, Network and the Recycle Bin. Choose Pin to Quick access on a folder's menu to keep it there.\n- The address bar shows where you are. Click a part of the path to go there, or click the empty space beside it (or press Ctrl+L) to type an address such as a folder path or smb://server/share.\n- Back, Forward and Up are beside the address bar (Alt+Left, Alt+Right, Alt+Up). Press F5 to refresh.\n- Ctrl+T opens a tab, Ctrl+W closes it and Ctrl+Shift+T reopens the last closed tab. Ctrl+1 to Ctrl+9, or Alt+1 to Alt+9, show the tab of that number. Ctrl+N opens a new window. Drag a tab out of the tab strip to give it a window of its own.\n- Type the start of a name to select it in the folder.\n\nThe full list of keys is in Settings > About > Keyboard shortcuts (Ctrl+?).
+- Settings and privacy
+- Advanced Sharing
+- Advanced Sharing...
+- Set the share name, comments, guest access and whether others can only read.
+- To change this setting, use Advanced Sharing.
+- Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders.
+- navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows saved searches pin quick access drop windows
+- Undo can't bring back what was permanently deleted.
+- Undo can't take back changes to the properties of files or folders.
+- Undo can't take back the changes inside “{name}”.
+- Undo can't take back the formatting of a drive.
+- Undo can't take back the rotation of pictures.
+- Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}
+- Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}
+- Folder sharing needs Samba, and its net command is not installed.
