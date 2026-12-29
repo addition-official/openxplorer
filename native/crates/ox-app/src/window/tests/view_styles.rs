@@ -1257,3 +1257,26 @@ fn navigating_from_recent_to_a_folder_restores_normal_sort() {
         .view_in(&fixture.uri(), None);
     assert_eq!((normal.sort.as_str(), normal.descending), ("name", false));
 }
+
+/// The icon views ask GTK for sizes it can use: a name narrower than the
+/// room GTK keeps free around it used to ask for a width below zero, and
+/// each such tile wrote a warning to the log.
+///
+/// parity: VIEW-022
+#[gtk::test]
+fn short_names_in_the_icon_views_log_no_warnings() {
+    let fixture = Fixture::with_files(12);
+    fixture.write("i.txt");
+    let test = TestWindow::open(&fixture.uri());
+    let log = crate::test_support::gtk_log::LogRecorder::start();
+    for view in ["extra-large", "large", "medium", "small"] {
+        test.activate("view", Some(view));
+        wait_for_frames(&test.window, 6);
+    }
+    let sizes: Vec<String> = log
+        .warnings()
+        .into_iter()
+        .filter(|warning| warning.contains("reported min width"))
+        .collect();
+    assert_eq!(sizes, Vec::<String>::new());
+}
