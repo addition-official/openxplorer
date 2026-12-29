@@ -12098,7 +12098,7 @@ msgstr ""
 msgid "The folder {path} could not be opened for deletion. {error}"
 msgstr ""
 
-#: crates/ox-core/src/gio_node/move_item.rs
+#: crates/ox-core/src/gio_node/move_item.rs crates/ox-core/src/transfer/engine.rs
 msgid "A native move is not supported here. Cross-filesystem/cross-share moves are deliberately disabled. Copy, verify, then trash the source separately."
 msgstr ""
 
