@@ -5287,6 +5287,10 @@ msgid "After the current tab"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Always show Properties in light colors"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "At the end of the tab bar"
 msgstr ""
 
@@ -5403,6 +5407,10 @@ msgid "Opens another window (Ctrl+N)."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
+msgid "Properties windows stay light while OpenXplorer is dark, as in Windows 11. Off, they follow the theme."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
 msgid "Return to the previous folder when disconnecting a mount"
 msgstr ""
 
@@ -5484,6 +5492,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "open new tabs new tab position after current end tab bar order middle click"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "properties window light white bright theme colors appearance windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs

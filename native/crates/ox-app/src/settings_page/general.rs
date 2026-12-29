@@ -89,6 +89,13 @@ const FIXED_PROPERTIES: RowText = RowText {
     keywords: "properties window size fixed resize resizable larger same size dialog windows 380 520",
 };
 
+const LIGHT_PROPERTIES: RowText = RowText {
+    title: "Always show Properties in light colors",
+    description: "Properties windows stay light while OpenXplorer is dark, as in Windows 11. Off, they \
+                  follow the theme.",
+    keywords: "properties window light white bright theme colors appearance windows",
+};
+
 const RETURN_BEFORE_MOUNT: RowText = RowText {
     title: "Return to the previous folder when disconnecting a mount",
     description: "When a mount is disconnected or ejected, tabs on it return to the folder shown \
@@ -258,6 +265,16 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
     };
     fixed.add_control(&page.preference_switch(keep_fixed), ControlName::RowTitle);
     group.add_row(&fixed);
+    let light = SettingRow::new(LIGHT_PROPERTIES);
+    let stays_light = PreferenceBinding {
+        read: |preferences| preferences.light_properties,
+        write: |on| PreferencesUpdate {
+            light_properties: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    light.add_control(&page.preference_switch(stays_light), ControlName::RowTitle);
+    group.add_row(&light);
     let external = SettingRow::new(EXTERNAL_FOLDERS);
     let in_new_window = PreferenceBinding {
         read: |preferences| preferences.external_folders_in_new_window,
