@@ -57,6 +57,9 @@
 //! [`TransferPanel::ask_about_space`]: crate::window::transfer_panel::TransferPanel::ask_about_space
 //! [`TransferPanel::ask_about_failure`]: crate::window::transfer_panel::TransferPanel::ask_about_failure
 
+use std::future::Future;
+use std::time::Duration;
+
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
@@ -457,33 +460,38 @@ async fn read_entry(uri: &str) -> Option<Entry> {
         return None;
     }
     let file = gio::File::for_uri(uri);
-    let info = file
-        .query_info_future(
-            ATTRIBUTES,
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            glib::Priority::DEFAULT,
-        )
-        .await
-        .ok()?;
+    let asked = file.query_info_future(
+        ATTRIBUTES,
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        glib::Priority::DEFAULT,
+    );
+    let info = in_time(asked).await?.ok()?;
     Some(entry_from_info(&file, &info))
 }
 
 /// Whether the folder at `uri` may be written to; true when that cannot be
 /// read, so an unknown answer never blames the destination.
 async fn can_write(uri: &str) -> bool {
-    let info = gio::File::for_uri(uri)
-        .query_info_future(
-            gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE,
-            gio::FileQueryInfoFlags::NONE,
-            glib::Priority::DEFAULT,
-        )
-        .await;
-    match info {
-        Ok(info) if info.has_attribute(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE) => {
+    let asked = gio::File::for_uri(uri).query_info_future(
+        gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE,
+        gio::FileQueryInfoFlags::NONE,
+        glib::Priority::DEFAULT,
+    );
+    match in_time(asked).await {
+        Some(Ok(info)) if info.has_attribute(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE) => {
             info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE)
         }
         _ => true,
     }
+}
+
+/// How long a question waits for what a server says about its item. One
+/// that hangs must not keep the question itself from showing.
+const FACTS_WAIT: Duration = Duration::from_secs(2);
+
+/// What `asked` finds within [`FACTS_WAIT`]; `None` without an answer.
+async fn in_time<T>(asked: impl Future<Output = Result<T, glib::Error>>) -> Option<Result<T, glib::Error>> {
+    glib::future_with_timeout(FACTS_WAIT, asked).await.ok()
 }
 
 /// The drive that holds `uri`, as the question names it: its mount's name,
@@ -511,17 +519,15 @@ async fn drive_of(uri: &str) -> (String, Option<(u64, u64)>) {
         None if uri.starts_with("file://") => gettext("Local Disk"),
         None => location_name(uri),
     };
-    let space = file
-        .query_filesystem_info_future(
-            &format!(
-                "{},{}",
-                gio::FILE_ATTRIBUTE_FILESYSTEM_FREE,
-                gio::FILE_ATTRIBUTE_FILESYSTEM_SIZE
-            ),
-            glib::Priority::DEFAULT,
-        )
+    let attributes = format!(
+        "{},{}",
+        gio::FILE_ATTRIBUTE_FILESYSTEM_FREE,
+        gio::FILE_ATTRIBUTE_FILESYSTEM_SIZE
+    );
+    let asked = file.query_filesystem_info_future(&attributes, glib::Priority::DEFAULT);
+    let space = in_time(asked)
         .await
-        .ok()
+        .and_then(Result::ok)
         .filter(|info| {
             info.has_attribute(gio::FILE_ATTRIBUTE_FILESYSTEM_FREE)
                 && info.has_attribute(gio::FILE_ATTRIBUTE_FILESYSTEM_SIZE)

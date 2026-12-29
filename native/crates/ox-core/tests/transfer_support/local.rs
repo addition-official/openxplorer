@@ -333,6 +333,10 @@ impl Node for LocalNode {
         self.provider.native_copy_keeps_name(self, target_folder)
     }
 
+    fn is_on_server(&self) -> bool {
+        self.provider.is_on_server()
+    }
+
     fn refresh_listing(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         self.provider.refresh_listing(self, cancel)
     }

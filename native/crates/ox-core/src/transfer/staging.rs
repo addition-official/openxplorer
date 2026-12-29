@@ -76,7 +76,7 @@ impl StagingPlace {
 
 /// XFER-003: the message for staging that could not be removed, with its
 /// exact location, as `v2.0.0:desktop/operations.py` reports it.
-pub(crate) fn leftover_report(stage: &dyn Node, place: StagingPlace, problem: &TransferError) -> String {
+pub(crate) fn leftover_report(uri: &str, place: StagingPlace, problem: &TransferError) -> String {
     let message = match place {
         StagingPlace::LocalOrNetwork => crate::i18n::message_id(
             "Incomplete staging folder left at {uri}. Inspect it before removing it. {problem}",
@@ -85,10 +85,7 @@ pub(crate) fn leftover_report(stage: &dyn Node, place: StagingPlace, problem: &T
             "Incomplete staging item left at {uri}. Inspect it before removing it. {problem}",
         ),
     };
-    crate::i18n::format_message(
-        message,
-        &[("uri", &stage.uri()), ("problem", &problem.to_string())],
-    )
+    crate::i18n::format_message(message, &[("uri", uri), ("problem", &problem.to_string())])
 }
 
 /// Recursively removes a staging tree the engine exclusively created, by

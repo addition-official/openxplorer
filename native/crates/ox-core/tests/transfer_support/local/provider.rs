@@ -45,6 +45,11 @@ pub trait Provider: Send + Sync + 'static {
             .is_some_and(|base| base.native_copy_keeps_name(node, target_folder))
     }
 
+    /// [`Node::is_on_server`]: `false` by default.
+    fn is_on_server(&self) -> bool {
+        self.base().is_some_and(Provider::is_on_server)
+    }
+
     /// [`Node::refresh_listing`]: nothing to refresh by default.
     fn refresh_listing(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         match self.base() {

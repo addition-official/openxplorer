@@ -25,6 +25,7 @@
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
 //! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
+//! | `silent_server` | Cancel while the server a copy goes to does not answer |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
 //! | `parallel` | A folder's small files copied several at a time, the same as one at a time |
 
@@ -70,6 +71,8 @@ mod parallel;
 mod replace;
 #[path = "transfer_cases/same_device.rs"]
 mod same_device;
+#[path = "transfer_cases/silent_server.rs"]
+mod silent_server;
 #[path = "transfer_cases/skipped_moves.rs"]
 mod skipped_moves;
 #[path = "transfer_cases/snapshots.rs"]
