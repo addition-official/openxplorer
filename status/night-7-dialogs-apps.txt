@@ -1,10 +1,102 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Night review, area 7: OpenXplorer and other programs (Open and Save windows, clipboard and drag and drop with other programs, opening files, FileManager1, keyboard).
-Tested: test-combined-77 (c8171175). Compared with upstream main 627e2230 (built from upstream, 25 commits after 25c3bc2e). test-combined-78 is not on the fork yet.
-Setup: real xdg-desktop-portal 1.18.4 in front of the app, real Firefox, Chromium, GNOME Text Editor (GTK 4), FeatherPad (Qt), ordinary user, throwaway homes, Xvfb and Openbox, GTK 4.14.5, real keys and mouse.
+Night review, area 7: OpenXplorer and other programs. 2026-12-29.
+Tested in depth: test-combined-77 (c8171175). Repeated on test-combined-78 (89f71480) after it appeared: programs that ask, crash and quit cases, two windows, the vanished folder, drops on a ZIP, dark and Compact view.
+Compared with upstream main 627e2230, fetched from the public repository and built. All fix branches start there. An early check also used 25c3bc2e.
+Setup: release builds, ordinary user, throwaway homes, private session buses, Xvfb with Openbox (X11), GTK 4.14.5, real keys and mouse, real xdg-desktop-portal 1.18.4. Programs: Firefox (current release), Chromium 159, GNOME Text Editor (GTK 4), FeatherPad (Qt), Thunar, PCManFM-Qt.
 
-FINDINGS SO FAR (being fixed; branches follow)
-1. CONFIRMED, main too. Open window: typing a file name exactly as the list shows it ("notes" for notes.txt, extensions hidden as by default) says it "was not found".
-2. CONFIRMED, main too. Save window: a file name that is too long is refused with "<folder> is not available. If it is on a network, make sure the share is still connected.", although the folder is fine.
-3. CONFIRMED, main too. Open and Save windows show two colons after a program's own list ("Character Encoding::" in GNOME Text Editor).
+RESULT
+- No crash, no hang and no lost file. Every program got the right answer or a clean cancel.
+- 3 small bugs found and fixed. All 3 are on upstream main too; none comes from our branches.
+- 3 things described but not changed.
+- No security hole found.
+
+FIXED
+
+1. CONFIRMED. The Open window does not find a file by the name it shows.
+   Steps: In any program choose Open. Extensions are hidden (the default), so notes.txt is listed as "notes". Type notes, Enter.
+   What happened: "notes" was not found. Check the file name and try again.
+   What should happen: notes.txt opens.
+   How often: 5 of 5 tries (77: 1, main 25c3bc2e: 2, main 627e2230: 2), with and without a file type list.
+   Cause: native/crates/ox-app/src/window/picker.rs:1464 (627e2230), typed_choice looks only for a file with exactly the typed name.
+   Branch: night7-typed-name-without-extension, 7bba726e.
+   In plain words: You can type a file's name the way the window shows it.
+   New texts: none.
+   Limits: if two listed files show the same name (plan.txt and plan.md), the message still comes; the app does not guess. A list of several names in quotes still needs the full names.
+
+2. CONFIRMED. A file name that is too long gets a wrong message in the Save window.
+   Steps: Save, type a name of more than 255 bytes, Enter.
+   What happened: "<folder>" is not available. If it is on a network, make sure the share is still connected. The folder is fine.
+   What should happen: it says that the name is too long.
+   How often: 5 of 5 (77: 3, also with 140 times "ü"; main 627e2230: 2). The window stays open and nothing is saved.
+   Cause: native/crates/ox-app/src/window/picker/probe.rs:145, every unknown error counts as a missing folder.
+   Branch: night7-name-too-long, de930e5f.
+   In plain words: The Save window now says that the name is too long, instead of blaming the folder.
+   Text shown: "The filename or extension is too long." It is already in the app's text list; only the .pot file's source notes changed, no .po file.
+
+3. CONFIRMED. Two colons after a program's own list.
+   Steps: GNOME Text Editor, Save as or Open.
+   What happened: the window shows "Character Encoding::" and "Line Ending::".
+   What should happen: one colon.
+   How often: every time (77, 78; the new test fails on 627e2230).
+   Cause: native/crates/ox-app/src/window/picker.rs, choice_controls always adds a colon.
+   Branch: night7-choice-colon, c22213ab.
+   In plain words: No more double colon.
+   New texts: none.
+
+TESTS FOR THE FIXES
+- One new test per fix. All 3 fail on 627e2230 for the stated reason and pass with the fixes.
+- One existing check was changed: probe.rs used a name of 300 letters as its example of "the system cannot answer" and now expects "name too long".
+- All 114 tests of the Open and Save windows, run with the 3 fixes together: 112 pass. The 2 that fail (the_sort_menu_of_a_save_dialog_holds_no_grab, the_sort_menu_of_an_open_dialog_holds_no_grab) fail the same here without the fixes ("timed out waiting for Group by"). 7 others failed at first because my parallel sessions had used up the file-watch limit; they pass after closing those.
+- Each branch alone: compiles with its tests, rustfmt and i18n check pass. Parity check passes on the 3 together.
+- Clippy (Rust 1.100, newer than the project's 1.92) on ox-app with the 3 together: no finding on a line of the fixes. It reports about 150 newer-Rust notes on existing lines, so "-D warnings" was not run. Not checked with Rust 1.92.
+- In the real app, with the 3 together: all 3 confirmed fixed.
+- All 3 merge into test-combined-78 without a conflict. That merge was not built.
+
+NOT CHANGED
+
+4. The folder shown in an Open or Save window vanishes. CONFIRMED, main too.
+   Steps: a program asks for a folder or a place to save, the window shows P/Q, and P is deleted or renamed outside.
+   What happens: the window moves up to the nearest folder that exists, here Home, with no message. If the user presses Save or Select folder without looking, the program gets a file in Home, or the whole Home folder.
+   Difference: with Save and a renamed parent, one run on main stayed on Q and refused, while 78 moved to Home and saved there. This probably comes from tab-follows-parent (read from the merge list, not traced). For the other cases both do the same.
+   How often: 1 run of each of 6 cases on 78 and on 627e2230.
+   Suggestion: in these windows, say that the folder is gone and wait for a new choice. Not built, because it changes a rule that the main window shares.
+
+5. If xdg-desktop-portal itself ends while a window is open, the window stays although nobody waits for its answer. It closes normally. 2 runs (77). Harmless.
+
+6. On X11 the Open or Save window is not tied to the program that asked, so a click on the program can hide it. Seen once with Chromium. Already known (native/BACKLOG.md line 146, caller_window.rs).
+
+LISTED, NOT BUILT (taste or new features)
+- In "Save as type", the Down key moves to the next control instead of changing the type. F4, Space and Enter open the list.
+- "a.txt" typed with a space at its end, over a suggested .txt name, is saved as "a.txt .txt".
+- "Show in folder" with the app closed opens a Home tab in front of the folder's tab.
+- Pictures and links dragged from a browser onto the file list are not saved. Firefox pictures get the message "Drop files or folders, rather than links or text."; Chromium's get none. Known since dnd-pass.
+- A paste of a list that mixes files and web addresses does nothing.
+
+EXTRA CHECKS ON UPSTREAM MAIN 627e2230
+- #678, recently used list: a file opened and followed at once (0, 0.05 and 0.2 seconds) by Alt+F4, Ctrl+Q, Ctrl+W or --quit is always listed: 12 of 12. If the process is ended by a TERM signal within 0.2 seconds it is not listed, 3 of 3, the same as on 77.
+- #701, typed addresses: in the Open and Save windows a typed folder, a wrong folder, a file, and an address followed by Save at once all work. The next window starts in the folder used last, 3 of 3 in a row.
+- #685, tabs: selection, scroll position and keyboard stay right after switching between 4 tabs, closing and reopening one, deleting, and after files changed in a hidden tab. No fault.
+
+TESTED WITHOUT FINDING ANYTHING ELSE
+- Firefox and Chromium: upload one file, several and a folder, cancel, download with a new name (Firefox), save page, Chromium's save and folder pickers. Folder uploads were followed up to the browsers' own "Upload?" question, not to the end.
+- GNOME Text Editor and FeatherPad: save over a file (asks, No keeps, Yes replaces), new name with a percent sign, folder without write permission, Esc, close, Cancel, open several files.
+- Calls through the portal: about 45 names and paths (quotes, percent signs, leading dash, 200 letters, "..", "~", file:, smb:), file types, check boxes and lists, several files to one folder, full disk, unreadable folder.
+- The caller ends, asks to close, the app crashes, is ended or quits: always answered within about a second. Two windows and five at once. Main window opened, closed and used beside a dialog.
+- Look: all views, narrow size, hidden files, 200-letter names, dark, Compact view with dark.
+- Clipboard: OpenXplorer to Firefox and Chromium, paste after the window was closed, pictures, text, links, broken lists. A cut from another program onto a full disk: the originals stay.
+- Drag and drop: OpenXplorer to both browsers; PCManFM-Qt into a folder, the list and a ZIP, the source always stays.
+- Opening files: 18 odd names, a default program that is missing (the next one opens the file), Open in Terminal in folders with quotes, $ and a leading dash.
+- Command line: relative and missing paths, several paths, --select, --split, wrong options. FileManager1: 11 calls, and Chromium's downloads list with the app open and closed.
+- Tab key through the main, Open and Save windows: every part is reached and the picture changes at every stop. No button or field without a name for a screen reader in the main window, its menus, details pane and pages on 77. In Settings only the first page was scanned.
+
+NOT TESTED
+- Wayland, KDE and GNOME sessions, touch, scaling, other languages, a screen reader speaking.
+- The packaged .deb and the stable application ID: the preview ID was used, with a stand-in for /usr/bin/winspace.
+- Sandboxed programs (Flatpak, Snap), LibreOffice, GTK 3 programs through the portal (Mousepad draws its own window), Kate.
+- A file cut in OpenXplorer and pasted in another program that then fails; Thunar as a source for drags; a program that fails after it started (nothing is shown).
+- A disk that fills up in the middle of a copy: only the check beforehand was seen.
+- The full test suite.
+
+QUESTIONS
+- Finding 4: should the Open and Save windows stop and say that the folder is gone?
