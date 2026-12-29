@@ -151,6 +151,9 @@ impl BrowserWindow {
             }
         }
         self.show_search_state();
+        if was_searching {
+            self.show_this_pc_style();
+        }
         if was_searching && !self.is_searching() && !self.is_clearing_search_box() {
             self.leave_search_step();
         }
@@ -622,10 +625,14 @@ impl BrowserWindow {
     /// Ends the search as leaving the folder does: empties the box and
     /// forgets the scope.
     pub(super) fn end_search(&self) {
+        let was_searching = self.is_searching();
         self.imp().search.borrow_mut().end();
         self.clear_search_box_quietly();
         self.show_searched_items();
         self.show_search_state();
+        if was_searching {
+            self.show_this_pc_style();
+        }
     }
 
     /// What the details view lists, for its columns: search results, the

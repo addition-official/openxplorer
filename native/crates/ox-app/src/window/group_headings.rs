@@ -28,6 +28,7 @@ use super::BrowserWindow;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::grid::GroupSlot;
 use crate::icons::Icon;
+use crate::locations::Page;
 
 /// The group heading `widget` shows or is inside: the heading cell, the
 /// row or tile around it, which holds the keyboard, or another cell of a
@@ -476,13 +477,12 @@ impl BrowserWindow {
         self.imp().this_pc_menu_group.replace(Some(header_class));
     }
 
-    /// Whether the active pane shows This PC, whose group headings the
-    /// heading menu's commands then act on.
-    fn shows_this_pc(&self) -> bool {
-        self.current_uri()
-            .as_deref()
-            .and_then(crate::locations::Page::from_uri)
-            == Some(crate::locations::Page::ThisPc)
+    /// Whether the active pane shows This PC, whose drives and group
+    /// headings the commands then act on; not while it shows the results
+    /// of a search from there, which are files as any other's.
+    pub(super) fn shows_this_pc(&self) -> bool {
+        let page = self.current_uri().as_deref().and_then(Page::from_uri);
+        page == Some(Page::ThisPc) && !self.is_searching()
     }
 
     /// Collapses the menu's group, or expands it with `collapsed` false:

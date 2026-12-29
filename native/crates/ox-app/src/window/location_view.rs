@@ -444,9 +444,6 @@ impl BrowserWindow {
         self.update_more_menu();
         let tab = self.imp().session.borrow().active_id();
         self.command_bar().follow_shown_location(tab, uri);
-        // This PC sorts and groups its drives by Windows' choices there.
-        self.command_bar()
-            .show_this_pc_menus(Page::from_uri(uri) == Some(Page::ThisPc));
         self.update_cache_folder_action();
         self.render_tabs();
         self.show_pane_captions();
@@ -547,6 +544,9 @@ impl BrowserWindow {
             disk_usage: place == MorePlace::Folder && self.offers_disk_usage(&uri),
         };
         self.command_bar().show_more_menu(state);
+        // This PC sorts and groups its drives by Windows' choices there,
+        // the results of a search from it as any folder.
+        self.command_bar().show_this_pc_menus(self.shows_this_pc());
         // Filter shows on Home's own page, not on a search from it, and
         // Sort is grayed there.
         self.command_bar().show_home_commands(

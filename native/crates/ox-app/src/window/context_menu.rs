@@ -384,7 +384,7 @@ impl BrowserWindow {
     fn background_submenus(&self) -> BackgroundSubmenus {
         self.refresh_template_menu();
         // This PC sorts and groups its drives by Windows' choices there.
-        let on_this_pc = self.page_shown() == Some(Page::ThisPc);
+        let on_this_pc = self.shows_this_pc();
         BackgroundSubmenus {
             view: self.background_view_menu(),
             sort: if on_this_pc {

@@ -1301,3 +1301,53 @@ fn this_pc_icon_views_follow_icon_spacing() {
     assert_eq!(reset_width, win_width);
     assert_eq!(reset_row_spacing, 0);
 }
+
+/// The results of a search from This PC are files as any search's: Copy
+/// copies the file selected, not the drive selected before the search;
+/// Sort has the folders' choices; and their view and sort are not saved as
+/// This PC's own.
+///
+/// parity: HOME-041
+#[gtk::test]
+fn results_from_this_pc_are_no_drives() {
+    let fixture = Fixture::standard();
+    let test = this_pc_with_drives(&fixture);
+    let sort_choices = || {
+        descendants::<gtk::MenuButton>(&test.window)
+            .into_iter()
+            .find(|button| button.has_css_class("sort-command"))
+            .and_then(|button| button.popover())
+            .and_downcast::<MenuPopover>()
+            .expect("the Sort menu")
+            .items_labels()
+    };
+    let own_style = || {
+        let preferences = test.context.view_preferences();
+        preferences.view_in(Page::ThisPc.uri(), None)
+    };
+    let (style, choices) = (own_style(), sort_choices());
+    let (drives, backup) = drive_tile(&test, "Backup");
+    drives.select_child(&backup);
+    let name = "qzx-only-here-7391.txt";
+    let file = gtk::glib::home_dir().join(name);
+    std::fs::write(&file, "x").expect("a file");
+
+    test.window.search_box().entry().set_text(name);
+    wait_until("the result", || test.names() == [name]);
+    assert_ne!(sort_choices(), choices, "Total Size is for drives");
+    test.window.folder_pane().model().select_all();
+    test.activate("copy", None);
+    let read = test.window.clipboard().read_text_future();
+    let copied = gtk::glib::MainContext::default().block_on(read);
+    let copied = copied.expect("a clipboard").expect("the file's path");
+    assert_eq!(copied, file.display().to_string());
+    test.activate("view", Some("details"));
+    test.activate("sort", Some("modified"));
+    assert_eq!(own_style(), style, "This PC keeps its own view");
+
+    test.activate("close-search", None);
+    wait_until("This PC again", || !tile_names(&test).is_empty());
+    assert_eq!(test.action_state("view").as_deref(), Some("tiles"));
+    assert_eq!(sort_choices(), choices);
+    std::fs::remove_file(file).expect("the file goes");
+}
