@@ -84,6 +84,11 @@ impl BrowserWindow {
         {
             return None;
         }
+        let locations: Vec<String> = uris
+            .iter()
+            .cloned()
+            .chain(destination.map(str::to_owned))
+            .collect();
         let uses = Uses::transfer(uris, destination);
         let Some(places) = self.context().use_places(&uses) else {
             drop(operations);
