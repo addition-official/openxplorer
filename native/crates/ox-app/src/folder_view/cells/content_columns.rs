@@ -19,6 +19,11 @@
 //! the row's width through these two measures. A name is cut with "..."
 //! 15 pixels before the next column, and the date column never runs past
 //! the row's end.
+//!
+//! Where the row is too narrow for them all, as in a narrow window or with
+//! large text, the name comes first: a column whose captions no longer fit
+//! is left out, the picture's before the date's, so an item is never shown
+//! without a name to tell it by.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -30,6 +35,19 @@ const INK_OFFSET: i32 = 1;
 /// The room left between a cut name's box and the next column, so the
 /// "..." ends about 16 pixels before it, as in Windows.
 const NAME_GAP: i32 = 8;
+
+/// The least of a name shown beside another column, in characters; with
+/// less room than that the column is left out.
+const LEAST_NAME_CHARS: i32 = 10;
+
+/// The width of [`LEAST_NAME_CHARS`] in `widget`'s font, in pixels.
+fn least_name_width(widget: &impl IsA<gtk::Widget>) -> i32 {
+    let char_width = widget
+        .pango_context()
+        .metrics(None, None)
+        .approximate_char_width();
+    LEAST_NAME_CHARS * char_width / gtk::pango::SCALE
+}
 
 /// Where text starting `at_775` pixels into a 775-pixel row and `at_1745`
 /// into a 1745-pixel one starts in a `row`-pixel row, on the line through
@@ -79,12 +97,14 @@ mod imp {
             let Some(columns) = self.columns.borrow().clone() else {
                 return (0, 0, -1, -1);
             };
+            let least_name = columns[0].measure(orientation, -1).0;
             let sizes = columns
                 .iter()
                 .filter(|column| column.is_visible())
                 .map(|column| column.measure(orientation, -1));
             let (minimum, natural) = if orientation == gtk::Orientation::Horizontal {
-                sizes.fold((0, 0), |(min, nat), size| (min + size.0, nat + size.1))
+                // Every column but the name gives way in a narrow row.
+                (least_name, sizes.fold(0, |natural, size| natural + size.1))
             } else {
                 sizes.fold((0, 0), |(min, nat), size| (min.max(size.0), nat.max(size.1)))
             };
@@ -102,18 +122,28 @@ mod imp {
                 let at = gsk_offset(x);
                 column.allocate(column_width.max(0), height, -1, Some(at));
             };
+            let mut name_end = width + super::NAME_GAP;
+            let least_name = super::least_name_width(&*self.obj());
             // The date column keeps its whole width inside the row.
             let date_width = natural(&properties);
-            let date_x = (super::column_start(row, 498.0, 674.0) - start - super::INK_OFFSET)
-                .min(width - date_width)
-                .max(0);
-            place(&properties, date_x, date_width);
-            let mut name_end = date_x;
+            let date_x =
+                (super::column_start(row, 498.0, 674.0) - start - super::INK_OFFSET).min(width - date_width);
+            let date_fits = date_x - super::NAME_GAP >= least_name;
+            properties.set_child_visible(date_fits);
+            if date_fits {
+                place(&properties, date_x, date_width);
+                name_end = date_x;
+            }
             if pictures.is_visible() {
-                let type_x =
-                    (super::column_start(row, 368.0, 374.0) - start - super::INK_OFFSET).min(name_end);
-                place(&pictures, type_x, natural(&pictures).min(name_end - type_x));
-                name_end = type_x;
+                let (least, wanted, _, _) = pictures.measure(gtk::Orientation::Horizontal, -1);
+                let type_x = super::column_start(row, 368.0, 374.0) - start - super::INK_OFFSET;
+                let room = name_end - type_x;
+                let type_fits = date_fits && room >= least && type_x - super::NAME_GAP >= least_name;
+                pictures.set_child_visible(type_fits);
+                if type_fits {
+                    place(&pictures, type_x, wanted.min(room));
+                    name_end = type_x;
+                }
             }
             let least = lines.measure(gtk::Orientation::Horizontal, -1).0;
             place(&lines, 0, (name_end - super::NAME_GAP).max(least));
@@ -177,5 +207,27 @@ impl ContentColumns {
         }
         columns.imp().columns.replace(Some(children));
         columns
+    }
+
+    /// Whether the row has room for the date and size, for tests.
+    #[cfg(test)]
+    pub(crate) fn date_is_shown(&self) -> bool {
+        let columns = self.imp().columns.borrow();
+        columns
+            .as_ref()
+            .is_some_and(|columns| columns[2].is_child_visible())
+    }
+
+    /// Where each column shown starts and ends, from the left, for tests.
+    #[cfg(test)]
+    pub(crate) fn shown_spans(&self) -> Vec<(f32, f32)> {
+        let columns = self.imp().columns.borrow();
+        columns
+            .iter()
+            .flatten()
+            .filter(|column| column.is_visible() && column.is_child_visible())
+            .filter_map(|column| column.compute_bounds(self))
+            .map(|bounds| (bounds.x(), bounds.x() + bounds.width()))
+            .collect()
     }
 }

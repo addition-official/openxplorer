@@ -6,7 +6,7 @@
 use gtk::prelude::*;
 
 use super::file_ops_support::{name_editor, select_names};
-use crate::folder_view::cells::{FileCell, ItemLines};
+use crate::folder_view::cells::{ContentColumns, FileCell, ItemLines};
 use crate::test_support::harness::{
     application, descendants, wait_for_frames, wait_until, Fixture, TestWindow,
 };
@@ -753,6 +753,64 @@ fn content_shows_a_pictures_dimensions_read_off_the_main_thread() {
     let other = cell_named(&test, "Not a photo");
     crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
     assert_eq!(other.shown_picture_dimensions(), "", "no dimensions");
+}
+
+/// In a narrow window with large text, Content keeps the start of each
+/// name readable: the columns beside it give way, instead of leaving
+/// "..." for every name or being drawn over each other, and come back
+/// once there is room for them.
+///
+/// parity: VIEW-071
+#[gtk::test]
+fn a_narrow_content_view_keeps_its_names_readable() {
+    let fixture = Fixture::empty();
+    let picture =
+        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 64, 48).expect("a picture");
+    picture
+        .savev(fixture.path("Harbor at dawn.png"), "png", &[])
+        .expect("png");
+    std::fs::write(fixture.path("Meeting notes.txt"), "fictional text").expect("fixture file");
+    let test = TestWindow::open(&fixture.uri());
+    show(&test, FolderView::Content);
+    let harbor = cell_named(&test, "Harbor at dawn");
+    wait_until("the picture's dimensions", || {
+        harbor.shown_picture_dimensions() == "64 x 48"
+    });
+    let skin = crate::test_support::harness::skin();
+    let before = skin.text_size();
+    let cells = || ["Harbor at dawn", "Meeting notes"].map(|name| cell_named(&test, name));
+    let check = |percent: u32, date_shown: bool| {
+        skin.set_text_size(crate::text_size::TextSize::from_percent(percent));
+        test.window.set_default_size(700, 600);
+        wait_for_frames(&test.window, 6);
+        for cell in cells() {
+            let name = cell.name();
+            let columns = descendants::<ContentColumns>(&cell).remove(0);
+            let label = cell.name_label();
+            let shown: String = label.layout().text().chars().take(6).collect();
+            let cut = label.layout().is_ellipsized() && label.width() < 60;
+            assert!(
+                !cut,
+                "{percent}%: {name} shows only {} pixels of {shown}",
+                label.width()
+            );
+            assert_eq!(
+                columns.date_is_shown(),
+                date_shown,
+                "{percent}%: the date of {name}"
+            );
+            let spans = columns.shown_spans();
+            for pair in spans.windows(2) {
+                assert!(
+                    pair[0].1 <= pair[1].0,
+                    "{percent}%: {name}'s columns overlap: {spans:?}"
+                );
+            }
+        }
+    };
+    check(150, false);
+    check(100, true);
+    skin.set_text_size(before);
 }
 
 /// Grouped List's groups stand side by side as columns, which do not

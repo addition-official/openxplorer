@@ -14,7 +14,7 @@ mod cell_owners;
 mod content_columns;
 mod overflow_name;
 mod tile_lines;
-use content_columns::ContentColumns;
+pub(crate) use content_columns::ContentColumns;
 use overflow_name::OverflowName;
 use tile_lines::TileLines;
 mod custom_icon;
@@ -1290,6 +1290,12 @@ impl FileCell {
         if let Some(line) = imp.line_widgets().picture_dimensions.parent() {
             line.set_visible(!text.is_empty());
         }
+    }
+
+    /// The label of the item's name, for tests.
+    #[cfg(test)]
+    pub(crate) fn name_label(&self) -> gtk::Label {
+        self.imp().label.clone()
     }
 
     /// The dimensions Content's row shows, for tests.
