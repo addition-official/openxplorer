@@ -610,7 +610,7 @@ where it differs; ✓ means the target equals the current app.
 | Row | **48** (62) including a 1 px bottom border `@ox_border`; padding `6 16 4 13` around a 37 px content box (room for GTK 4.14, which measures it 35), the 34 px fields 7 px down; group gap 14; background `@ox_chrome`. Children are **vertically centred**, not stretched (D-N08). | Explorer's address row is about 48 (observed, unverified) | Applied (owner decision 2026-11-06). |
 | Back, Forward, Up, Refresh | 34 × 34, radius 4, 5 apart, glyph 16; disabled `@ox_text_disabled` | AppBarButton hover and pressed (ABB#L77–79) | safe |
 | Address box | **32** high; radius **4** (5); background `@ox_address_box` (`#383838` in dark) without a visible edge in dark (measured on Windows 11 build 26200.9974, 1x, 2026-12-28: 32 high, lighter than its row, no border; it was 34 high, darker, with an edge); light keeps its white field and edge, not measured; padding `0 8 0 11`; gap 10; location icon **16** (17) | TextBox: min height 32 (GX#L96), padding `10,5,6,6` (CC#L26), strong bottom stroke (TB#L155–162) | safe |
-| Address focus or edit | bottom edge 2 px `@ox_accent`, drawn as `border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent` (no height change) | Focused border `1,1,1,2` with an accent bottom (CC#L25; TB#L164–171) | Keep. |
+| Address while typed in (`.address.typing`) | bottom edge 2 px `@ox_accent`, only while the keyboard is in the text field; a crumb or button the keyboard is on draws its own ring instead, drawn as `border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent` (no height change) | Focused border `1,1,1,2` with an accent bottom (CC#L25; TB#L164–171) | Keep. |
 | Crumb | 28 high, padding `0 9`, radius 4, 12 px, `border: 1px solid transparent`; hover `@ox_hover` with a `@ox_border` edge; keyboard focus is the focus ring (§4.13) | BreadcrumbBar: normal weight, hover and pressed change only the text colour (BB#L39–42). Explorer shows a hover backplate (observed, unverified). | Keep. |
 | Crumb divider | chevron glyph 11 in `@ox_text_tertiary`, 1 px padding each side | E974 at 12 px, padding `2,0` (BB#L36–38, BB#L64) | safe (colour) |
 | First chevron | the divider's chevron, 20 wide, right after the location icon and before the first crumb; it lists Home, This PC, Network and the Recycle Bin, the place the crumbs start at in bold; it takes the keyboard as a crumb does (the first stop for Tab and Left; Down, Enter or Space opens its menu) | Explorer's address bar starts with a chevron that lists the top-level places (observed, unverified) | Applied. |
@@ -1121,7 +1121,7 @@ window.ox:backdrop .ox-titlebar button.caption { color: @ox_text_tertiary; }
   border: 1px solid @ox_border; border-bottom-color: @ox_field_bottom;
   background-color: @ox_field_bg;
 }
-.address.editing, entry.search:focus-within {
+.address.typing, entry.search:focus-within {
   border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent;
 }
 entry > text > selection { background-color: @ox_text_selection_bg; color: @ox_text_selection_fg; }

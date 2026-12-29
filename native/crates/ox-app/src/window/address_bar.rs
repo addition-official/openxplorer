@@ -55,6 +55,10 @@ const CLEAR_GLYPH: i32 = 12;
 /// The CSS class of the crumb a drop would go into (DND-011).
 const CRUMB_DROP_CLASS: &str = "file-drop-active";
 
+/// The CSS class of the bar while the keyboard is in the entry, which
+/// draws the accent line under it (`skin/navigation.css`).
+const TYPING_CLASS: &str = "typing";
+
 /// What the address bar shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AddressMode {
@@ -306,13 +310,20 @@ impl AddressBar {
     }
 
     /// Leaving the entry, for another widget or another window, returns to
-    /// the breadcrumbs (`blur` → `finishAddress`).
+    /// the breadcrumbs (`blur` → `finishAddress`). The bar has its accent
+    /// line only in between.
     fn show_crumbs_when_focus_leaves(&self) {
         let focus = gtk::EventControllerFocus::new();
+        focus.connect_enter(glib::clone!(
+            #[weak(rename_to = bar)]
+            self,
+            move |_| bar.add_css_class(TYPING_CLASS)
+        ));
         focus.connect_leave(glib::clone!(
             #[weak(rename_to = bar)]
             self,
             move |_| {
+                bar.remove_css_class(TYPING_CLASS);
                 // Hiding the entry makes it lose focus again; do nothing then.
                 if bar.mode() == AddressMode::Entry && !bar.is_always_editable() {
                     bar.imp().stack.set_visible_child_name(AddressMode::Crumbs.name());
@@ -379,6 +390,15 @@ impl AddressBar {
     /// location (`aria-current` in app.js).
     fn show_crumb_buttons(&self, crumbs: &[CrumbButton]) {
         let crumb_box = &*self.imp().crumbs;
+        // A clicked crumb has the keyboard, and is destroyed here. GTK tells
+        // the widgets around a destroyed one nothing, so the bar would stay
+        // `:focus-within` with the keyboard elsewhere: the crumb gives the
+        // keyboard up first.
+        if let Some(root) = self.root() {
+            if root.focus().is_some_and(|focus| focus.is_ancestor(crumb_box)) {
+                root.set_focus(None::<&gtk::Widget>);
+            }
+        }
         crumb_box.clear();
         let last = crumbs.len().saturating_sub(1);
         for (index, crumb) in crumbs.iter().enumerate() {
