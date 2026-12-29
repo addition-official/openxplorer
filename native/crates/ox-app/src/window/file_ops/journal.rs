@@ -269,7 +269,8 @@ impl BrowserWindow {
         // Each is restored only while its address still holds the item
         // found, as Undo of a delete onto a free name checks too.
         let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
-        let restored = match self.restore_asking(&uris, None, items.clone(), context).await {
+        let items = items.iter().cloned().map(Into::into).collect();
+        let restored = match self.restore_asking(&uris, None, items, context).await {
             // Cancelled before the first one came back; the items above did.
             Err(error) if error.is_cancelled() => TransferOutcome {
                 result: TransferResult {
