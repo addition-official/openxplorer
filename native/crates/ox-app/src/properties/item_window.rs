@@ -447,7 +447,7 @@ impl ItemPages {
             mode: shown.mode.map(|mode| mode & 0o7777),
             mode_text: shown.mode_text(),
             is_link,
-            is_folder: properties.entry.is_dir,
+            is_folder: properties.entry.is_dir || properties.links_to_folder,
             can_edit,
         };
         fill_security(&self.security, &facts, &security_context);

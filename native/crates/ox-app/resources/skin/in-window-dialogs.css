@@ -175,8 +175,8 @@ ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list {
   background-color: @ox_field_bg;
 }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-location { padding: 6px 8px; }
-ox-dialog-layer .ox-dialog.gallery-locations .gallery-location-path,
-ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selected .gallery-location-path,
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-location-path { color: @ox_muted; font-size: smaller; }
+ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-list > row:selected .gallery-location-path { color: inherit; }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons { margin-top: 10px; }
 ox-dialog-layer .ox-dialog.gallery-locations .gallery-locations-buttons > button { min-height: 30px; min-width: 90px; padding: 0 16px; }
 
