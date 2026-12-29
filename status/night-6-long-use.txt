@@ -1,15 +1,97 @@
-STATUS: RUNNING
+STATUS: RUNNING (the long run goes on; its hours and steps follow at the end)
 
 Long everyday use, speed and memory. Session 6 of the night review.
-Started 2026-12-29 05:55 UTC on test-combined-77 c8171175 ; since 06:55 on test-combined-78 89f71480.
-Speed is compared with upstream main 25c3bc2e, the base of our build. Before a fix, each bug is checked on the new upstream main 627e2230, and new fix branches start there. The fork serves that commit: git fetch origin 627e223043c3094a43acb539148726aacab29797 (a short number is refused).
+Tested: test-combined-77 c8171175 at first, then test-combined-78 89f71480.
+"Base" is upstream main 25c3bc2e, which our build stands on; speed is compared with it. "New main" is upstream main 627e2230, fetched from the fork with its full number (git fetch origin 627e223043c3094a43acb539148726aacab29797); every bug was also checked there before it was fixed.
+How: optimized builds of my own, used with real keys and clicks as an ordinary user on virtual X11 screens (Openbox, GTK 4.14.5, no graphics card), a throwaway home for each run, made-up files.
 
-SO FAR
-- The long-use script works and noticed all four kinds of damage planted in short tries (a file removed, doubled, its date changed, its contents changed).
-- Only short tries of the long run yet (minutes, not hours). No crash, no freeze and no lost file in them. The hours follow after the speed measurements, which need the machine alone.
-- Speed on 77 against 25c3bc2e, 5 runs each of start, opening folders, copying, deleting and undoing: one thing is clearly slower, see 2. The full table is being measured on 78.
+BRANCHES
+  night6-page-keys-freeze     81399313  from 627e2230
+  night6-type-doubled-letter  06f1dc09  from 627e2230
+  night6-delete-speed         c315b3bc  from undo-honest cefe843d
+All three also go onto test-combined-78 without a conflict (tried).
+Checks on each: fmt, clippy (1.95.0), parity and i18n are clean.
 
-FOUND
-1. Typing the start of a name jumps to the wrong file when the name starts with a doubled letter or digit ("Aaron", "1105 gas"). On 25c3bc2e too; the code is the same in 627e2230. Fixed on night6-type-doubled-letter (from 627e2230); its tests pass, not pushed yet.
-2. Deleting many files is slower in our build: 5,000 files in 0.51 s instead of 0.44 s (77). Only ours, from undo-honest. Fixed on night6-delete-speed (from undo-honest); its tests pass, being measured, not pushed yet.
-3. The warnings "OxOverflowName ... reported min width" in the log: already fixed by night 5 (night5-icon-name-width), so not touched here.
+BUGS, WORST FIRST
+
+1. FIXED. The app freezes for good when a key is pressed the moment This PC opens.
+   Steps: Open This PC, go to another folder, then Alt+Left (Back) and right after it End, Page Down or Down, within about 20 ms. A busy or slow computer gives you longer.
+   What happened: The window never answers again and uses a full processor. Only ending the program helps.
+   What should happen: The page opens and the key moves on it, or does nothing.
+   How often: found by the long run on 78 (seed 304, step 274, "someone in a hurry"). By itself 3 of 3 starts on 78, on the base and on the new main. So an old bug, not ours.
+   Cause: GTK's tile grid (GtkFlowBox) does not know how many tiles a row has until it is drawn once, counts with 0 and never gets anywhere (seen in the machine code of GTK 4.14.5). This PC puts the keyboard on its first tile before that: ox-app/src/window/landing.rs, tile_group. Home and four smaller grids are built the same way.
+   Fix: night6-page-keys-freeze. Until such a grid is drawn, those keys are ignored.
+   In plain words: pressing a key right after going back to This PC no longer freezes the app.
+   Tests: the new one freezes without the fix and passes with it. landing_pages 25 of 25; home_page 30 of 31, the one that fails measures pixels and fails here without the fix too. Real app: 60 quick tries, no freeze.
+
+2. ALREADY FIXED IN OUR BUILD, still in the new main: another freeze for good, when a folder is shown at its old scroll position while its files are still coming in.
+   What happened: One part of the app puts the list at the top, another back at the old position, without end.
+   How often: once in the long run on the new main (seed 303, step 353, going back and forward).
+   Cause: ox-app/src/folder_view/keep_top.rs:114 against ox-app/src/window/folder_pane.rs:694.
+   icon-view-blank (in 78) already has the cure. Keep it when the build moves to the new main, and it is worth sending to upstream.
+
+3. Memory is not given back when a window is closed. In 78 and on the base; FIXED IN THE NEW MAIN.
+   Steps: Ctrl+N, open a folder with 10,000 files, close the window, again and again.
+   What happened: About 15 MB stay in use for each closed window: after 18 windows 334 MB instead of 63 MB. For someone who keeps the app open for days it adds up.
+   On the new main it stays at 62 MB: its commit 40a0b284 (#677) is the cure. So nothing was built here; our build gets it by moving to the new main. Taken alone onto 78 it has one conflict (properties/security_tab.rs).
+
+4. FIXED. Typing the start of a name jumps to the wrong file when the name starts with a doubled letter or digit.
+   Steps: In a folder with "Aaron letters" and "Abacus" type aar. Or type 1105 where there are "1105 gas" and "1050 rent".
+   What happened: "Abacus" and "1050 rent" are selected. Delete or F2 would then hit that file.
+   How often: every time, on 78, the base and the new main. Not ours.
+   Cause: ox-app/src/typeahead.rs, change_for: the second equal letter only steps to the next match and is then forgotten.
+   Fix: night6-type-doubled-letter. Repeating one letter still steps through the names that start with it.
+   In plain words: typing "aar" now finds Aaron.
+   Tests: two new ones, 29 of 29 in that part pass. Real app: right with the fix, wrong without.
+
+5. FIXED. Deleting many files is slower than on the base. ONLY OURS, from undo-honest.
+   How much: 5,000 files 0.47 s on the base, 0.53 s on 78 (12 %), 0.49 s with the fix (medians of 4 starts with 6 deletes each).
+   Cause: ox-core/src/transfer/engine.rs, remove: so that Undo brings back the right file, the details of each file were read once more just before it went to the Recycle Bin.
+   Fix: night6-delete-speed. The details read a moment earlier are used.
+   In plain words: deleting many files is as fast as before, and Undo still finds the right file.
+   Tests: the new one fails without the fix and passes with it. transfer 171, ops_undo 14, ops_undo_cancel 10, the transfer unit tests 70: all pass. ops unit tests 166 of 167; the one left needs a setting only the project's own test program makes.
+
+6. SEEN, ALREADY FIXED BY OTHERS TONIGHT
+   - After New > Text Document or New folder the typed name is lost, the default name stays, and Enter opens another item instead. Several times in the long run, on 78 and on the new main. It looks like night 1's finding 1 (night1-rename-keeps-name); I did not try their fix.
+   - "OxOverflowName reported min width -5" in the log: night5-icon-name-width.
+
+SEEN, NOT EXPLAINED (nothing was damaged)
+   - Ctrl+Z pressed in the very moment a copy or an Undo is still finishing does nothing and says nothing. From about 0.05 s later on it always works.
+   - Twice (Pure Windows mode, busy machine) the New menu was not there when Enter came, so Enter opened a file. By itself it worked 24 of 24 times.
+   - Once (Pure Windows mode) a copied file was no longer on the clipboard and Paste was gray. It has not come back since.
+
+SPEED: 78 AGAINST ITS BASE (medians, nothing else running)
+  milliseconds                                    base     78
+  Start, until the list is drawn                   317    323
+  First start in a new home                        373    388
+  Open a folder with 100 files                     434    430
+  Open a folder with 10,000 files                  588    581
+  Open a folder with 100,000 files                1118   1157
+  Copy 5,000 small files                          2192   2374   (runs from 1962 to 3308 on both, so no clear difference)
+  Copy one file of 1.5 GB                         1074   1075
+  Delete 5,000 files                               473    532   slower, see 5; 485 with the fix
+  Undo that delete                                1067   1145   (7 %)
+  Longest wait for an answer, 100,000 files:
+    sort by type / size / date / name      146/160/152/174   164/155/150/169
+    select all                                     192    204
+    scroll 40 pages                                 48     52
+    change to List view                            795    552   faster
+    change to Large icons                          232    214
+  Processor time, search among 100,000 files       510    495
+Nothing else is slower by more than 10 % beyond the noise. 5 runs each (views, scrolling and search 4, sorting 7 or 8).
+
+MEMORY AND IDLE USE (MB of memory the system counts for the app; threads / open files)
+                                                 base            78              new main
+  One window at Home                      169  27/30      169  28/31      169  25/31
+  Folder with 100,000 files               367  27/30      373  28/31      374  25/31
+  400 photos, thumbnails done             373  27/30      379  28/31      382  25/31
+  20 tabs                                 378  43/46      383  46/49      387  44/50
+  19 of them closed                       378  27/30      383  28/31      386  25/31
+  6 windows, 5 with 10,000 files          485  37/45      496  38/46      482  35/46
+  5 of them closed                        485  27/30      495  28/31      482  25/31
+Processor use when nobody touches it: 0.1 to 0.2 % of one processor in every case, also minimized, with 20 tabs and with 100,000 files, the same on all three. Threads, open files and folder watches come back after closing.
+Why the memory does not go down after closing: most of it is already free inside the app, but the system library keeps it for the next use. Truly in use:
+  - A folder with 100,000 files opened and left 8 times: 61 MB after each time. No leak.
+  - Groups of 8 tabs with 10,000 files opened and closed: 70 MB after each time. No leak.
+  - Windows: a leak in 78, see 3.
+  - Pictures (night 5's question): 105 MB after 3,000 pictures in Gallery, 113 MB after the third time, 126 to 129 MB after three rounds through 6 folders with 6,000 pictures. So there is a limit; kept previews are capped at 64 MB. The system counts up to about 440 MB for the app. New main the same. No fix needed.
