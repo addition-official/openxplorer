@@ -145,6 +145,7 @@ mod imp {
 
     use super::{GridLayout, IconSize, IconSpacing, SharedGrouping, TileRegistries};
     use crate::folder_view::details::GroupTitle;
+    use crate::folder_view::first_layout::place_after_first_layout;
     use crate::text_size::TextSize;
 
     /// Private state of [`super::IconView`].
@@ -246,6 +247,9 @@ mod imp {
             super::cells::label_view(self.grid.upcast_ref());
             self.scroller.set_child(Some(&self.grid));
             self.scroller.set_parent(&*self.obj());
+            // Before the scroll guard, whose waiting scrolls come after.
+            let view = self.obj().downgrade();
+            place_after_first_layout(&self.grid, move || Some(view.upgrade()?.scroll_adjustment()));
             self.scroll_guard.watch(&self.grid);
             self.obj().fit_lines_to_size();
         }
