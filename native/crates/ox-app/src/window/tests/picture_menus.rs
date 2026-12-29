@@ -77,6 +77,27 @@ fn a_picture_in_the_file_list_rotates_and_a_text_file_does_not() {
         test.window.shown_message().contains("The file is read-only.")
     });
     assert_eq!(fs::read(&harbour).expect("the picture"), before);
+
+    // One in a folder that takes no new file is not read-only itself. Root
+    // may write there all the same.
+    fs::set_permissions(&harbour, fs::Permissions::from_mode(0o644)).expect("writable");
+    let folder = fixture.path("");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).expect("no new files");
+    let may_write = fs::write(folder.join("probe"), "").is_ok();
+    if !may_write {
+        test.window.show_message("");
+        select_names(&test, &["Harbour.png"]);
+        test.activate("rotate-left", None);
+        wait_until("the other reason", || !test.window.shown_message().is_empty());
+    }
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).expect("as before");
+    if !may_write {
+        assert_eq!(
+            test.window.shown_message(),
+            "Could not rotate Harbour.png: Access is denied."
+        );
+    }
+    assert_eq!(fs::read(&harbour).expect("the picture"), before);
 }
 
 /// On KDE Plasma, whose portal may have no Wallpaper interface, the entry

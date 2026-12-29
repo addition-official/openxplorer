@@ -30,9 +30,9 @@ pub(crate) enum RotateError {
     /// The file, or the disk it is on, is read-only.
     #[error("{}", ox_core::i18n::gettext("The file is read-only."))]
     ReadOnly,
-    /// The folder is read-only, though the file is not.
-    #[error("{}", ox_core::i18n::gettext("This folder is read-only."))]
-    FolderReadOnly,
+    /// This user may not change the file, or its folder takes no new one.
+    #[error("{}", ox_core::i18n::gettext("Access is denied."))]
+    Denied,
     /// Another program changed the file since it was read.
     #[error(
         "{}",
@@ -51,6 +51,8 @@ impl From<std::io::Error> for RotateError {
     fn from(error: std::io::Error) -> Self {
         if is_read_only(&error) {
             RotateError::ReadOnly
+        } else if error.kind() == std::io::ErrorKind::PermissionDenied {
+            RotateError::Denied
         } else if error.kind() == std::io::ErrorKind::ResourceBusy {
             RotateError::Changed
         } else {
@@ -103,13 +105,8 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
         }
         Rotatable::Png => turn_png(bytes, clockwise).ok_or(RotateError::Unsupported)?,
     };
-    replace_picture(&picture, &turned).map_err(|error| {
-        if is_read_only(&error) && picture.is_folder_read_only() {
-            RotateError::FolderReadOnly
-        } else {
-            error.into()
-        }
-    })
+    replace_picture(&picture, &turned)?;
+    Ok(())
 }
 
 /// EXIF orientation as (quarter turns clockwise, mirrored first).
@@ -395,9 +392,9 @@ mod tests {
         assert!(turn_jpeg(b"\xff\xd8\xff\xe1\x00\x10Exif\0\0XX*\0", 1).is_none());
     }
 
-    /// A photo in a folder that may not be written says that it is the
-    /// folder, and a photo that may not be written that it is the file; both
-    /// stay as they were.
+    /// A photo in a folder that may not be written says that access is
+    /// denied, and a photo that is read-only says so; both stay as they
+    /// were.
     ///
     /// parity: HOME-032
     #[gtk::test]
@@ -420,8 +417,8 @@ mod tests {
         // Root may write anywhere.
         if !may_write {
             let error = rotate_file(&path, true).expect_err("not turned");
-            assert!(matches!(error, RotateError::FolderReadOnly), "{error:?}");
-            assert_eq!(error.to_string(), "This folder is read-only.");
+            assert!(matches!(error, RotateError::Denied), "{error:?}");
+            assert_eq!(error.to_string(), "Access is denied.");
         }
         set_mode(folder.path(), 0o755);
         if !may_write {

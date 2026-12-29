@@ -1760,16 +1760,16 @@ msgstr ""
 msgid "The GVfs network browser is not installed."
 msgstr ""
 
+#: crates/ox-app/src/photo_rotate.rs crates/ox-app/src/window/empty_page.rs crates/ox-core/src/system_error.rs
+msgid "Access is denied."
+msgstr ""
+
 #: crates/ox-app/src/photo_rotate.rs
 msgid "The file is read-only."
 msgstr ""
 
 #: crates/ox-app/src/photo_rotate.rs
 msgid "The file was changed by another program. Try again."
-msgstr ""
-
-#: crates/ox-app/src/photo_rotate.rs crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
-msgid "This folder is read-only."
 msgstr ""
 
 #: crates/ox-app/src/photo_rotate.rs
@@ -6727,6 +6727,10 @@ msgstr ""
 msgid "Select the items to compress."
 msgstr ""
 
+#: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
+msgid "This folder is read-only."
+msgstr ""
+
 #: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
 msgid "Wait for the running file operation to finish."
 msgstr ""
@@ -7774,10 +7778,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/disk_usage.rs
 msgid "Show in folder"
-msgstr ""
-
-#: crates/ox-app/src/window/empty_page.rs crates/ox-core/src/system_error.rs
-msgid "Access is denied."
 msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs
