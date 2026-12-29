@@ -1,0 +1,60 @@
+STATUS: DONE
+HEADS: address-line-stuck 5c4b4491 | eject-button-hidden de007be2
+Both from main 627e2230, pushed to the fork, no pull request. eject-button-hidden is the branch first called eject-button-setting: no new setting, as asked in the correction.
+
+================ 1. address-line-stuck ================
+What the user notices: the blue line under the address shows only while the address is typed in.
+
+THE CAUSE (reproduced, it is what the screenshot shows)
+A click on a breadcrumb gives that crumb the keyboard. Opening its folder draws the crumbs anew and so destroys the crumb that has the keyboard. GTK tells the widgets around a destroyed one nothing, so the address keeps ":focus-within", and the line, while the keyboard is already in the file list. Your guess (focus-within stays set) was right; the crumb is what triggers it.
+STEPS: open any folder, click a crumb of its path. The line stays, also after Back, Forward, a new tab and switching tabs, until the address is edited once (Ctrl+L, Escape). The same with Tab or arrows to a crumb and Enter.
+Seen on: GTK 4.14.5 on X11; GTK 4.22.2 on X11; GTK 4.22.2 with KWin 6.6.4 on Wayland, maximized, Pure Windows mode, two tabs: the same picture as the screenshot (line under the breadcrumbs, frame on the first folder). The user's GTK is 4.22.4; I had 4.22.2 (Ubuntu 26.04). KWin ran nested in a virtual display, with real mouse and keyboard events. Compact view was not on.
+
+Tried without finding a stuck line: typing a path and Enter, a wrong path, Ctrl+L then Escape, Ctrl+L then a click in the list, Ctrl+L then a new or another tab, F4, F6, Back and Forward, and a local Samba share with sign-in (typing, connecting, signing in, new tab and back).
+Not tried: a location that takes many seconds with tab switches in between. Leaving the window was covered only by dialogs taking the keyboard, not by another program's window.
+
+THE FIX, two parts
+- The crumb gives the keyboard up before it is destroyed. This is the cause itself.
+- The line follows the text field (new class "typing" on the address) and no longer anything inside the bar. A crumb the keyboard is on has its own ring, as before, without the line. With "Type addresses instead of breadcrumbs" the line also shows only while the keyboard is in the field.
+Search box: same rule, but not the same fault. It holds nothing but its text field, which is never destroyed. It never got stuck, so I left it.
+
+Seen on the way, not changed: Ctrl+L and then Ctrl+Tab leaves the keyboard on a button of the address bar, not in the list of the new tab.
+
+Tests: new the_address_has_its_line_only_while_it_is_typed_in (looks at the painted edge; click on a crumb, Enter on a crumb, keyboard on a crumb, typing, Escape). Without the fix it fails ("a crumb has its own ring"). Final code: address_bar 23 of 23; look, theme, chrome 84 of 84. Before that address, focus, search, tab order, theme: 378, of which only my new test failed, as it read the wrong pixel (corrected).
+Real app after the fix: line only while typing in all three setups above.
+New text: none.
+
+================ 2. eject-button-hidden ================
+What the user notices: in Pure Windows mode no drive or network share has an eject button in the navigation pane; the right-click menu has Eject or Disconnect.
+
+Does main have the condition? Yes, 627e2230 already hides the button on network rows when "Show more items in the navigation pane" is off.
+Why were drives left out? The drives' button is from 2.0.0 (DEV-007, taken over from Dolphin and GNOME). #556 (f9e2bd9e, 2026-12-12) gave network rows the button and in the same change hid "extra network controls in Windows mode". It was about its own new buttons; the older one of the drives was not mentioned. I found no reason for keeping it.
+
+Now: setting off, no row has the button and the name takes its room. Setting on: the button is as before.
+
+MENUS: ONE WAS MISSING
+- Drives (USB, disc, card, phone): Eject and/or Disconnect were in the menu in every case.
+- SFTP, FTP, WebDAV, NFS shares and fstab mounts: Disconnect was there.
+- Connected SMB shares (the usual Windows shares): NOT there. With the button hidden, as Windows mode does already in main, the row had no way to disconnect. Now the menu asks the same rule as the button, so both always offer the same.
+  This item also shows with the setting on, next to "Sign out of server...": the menu does not depend on this setting.
+Checked for every case in the compact and the classic menu, by pointer and by keyboard, with and without the app's own commands.
+
+New text, word for word:
+- Description of "Show more items in the navigation pane" (Settings > Appearance): "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, a bar under each drive that shows how full it is, and an Eject button on drives and network locations you can disconnect. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders."
+- Its search words (not visible): "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar eject button disconnect extra more rows saved searches pin quick access drop windows"
+- docs/interface.md: "This PC with its drives (each with a bar that shows how full it is, and an Eject button on those you can remove)" and "without the bars, the Eject buttons (right-click the drive or share for Eject or Disconnect), the dashed row and those three rows"
+- "Disconnect" in the menu is an existing word. openxplorer.pot regenerated, no .po file touched: the changed description shows in English until it is translated.
+WINDOWS_SETTINGS needs no change, as the setting is in it already.
+
+Tests: new no_row_has_an_eject_button_in_windows_pane_and_every_menu_can_remove_it (USB stick, card, SMB, SFTP). Without the fix it fails ("timed out waiting for the buttons to go"). Final code: 308 tests of the navigation pane, its menus, network, settings and This PC: 303 passed. Four compare with the old Python app, whose tag is not on the fork; one reads the source folder and passes as a user who may. (After that run only line breaks inside one text in the source changed.)
+Real app (GTK 4.22, X11, local Samba share with password): button and Disconnect with the setting on; no button and Disconnect with it off; opened with F6 and Shift+F10, "c" for Disconnect, confirmed with Enter: the share was disconnected.
+Not tested: a real USB drive (there is none here; the test uses a made-up one).
+
+================ BOTH ================
+fmt, parity, i18n extract and sync-docs clean. clippy: exit 0 on both, no kind of warning that main does not have.
+Merging the two with each other: no conflict in code.
+Into test-combined-79 (2829f6b5), in this order, git stops at:
+- address-line-stuck: native/docs/ui-spec.md and native/parity/features.toml (LOOK-012), neighboring words changed by window-bars-like-windows. Keep both changes.
+- eject-button-hidden: docs.json and docs/interface.md (the paragraph "View > Folder tree"), native/parity/features.toml, and window/tests/sidebar.rs (two new tests at the end of the file). Keep both. apps/web/public is generated: run tools/sync-docs.py.
+Merged word by word, nothing needs a decision. Tests on that merged state: compiles; navigation pane, address bar and place menus with both new tests 65 of 65. This merge was only local, not pushed.
+Questions: none.
