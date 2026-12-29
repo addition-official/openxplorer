@@ -15831,7 +15831,7 @@ native_note = "resources/ui/window.ui sets 1320 x 810 and a 670 x 470 minimum; n
 id = "LOOK-012"
 area = "LOOK"
 title = "Navigation bar, address and search box styling"
-behaviour = "The navigation bar is 48 px, as Windows 11's (owner decision 2026-11-06; 62 px in the Python app). Address and search boxes are 34 px tall with a 1 px border, darker bottom border and 5 px radius; the focused box gets a 2 px accent bottom border. The search box is 235 px with the icon on the right."
+behaviour = "The navigation bar is 48 px, as Windows 11's (owner decision 2026-11-06; 62 px in the Python app). Address and search boxes are 34 px tall with a 1 px border, darker bottom border and 5 px radius; the box that is typed in gets a 2 px accent bottom border, which the address has only while the keyboard is in its text field, not while it is on a crumb. The search box is 235 px with the icon on the right."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -15839,7 +15839,7 @@ sources = ["v2.0.0:desktop/ui/style.css:6"]
 python_tests = []
 bridge = []
 native = "done"
-native_note = "window/tests/chrome.rs (the_address_and_search_boxes_are_34_pixels_tall...: 34 px fields, 235 px search box); native/crates/ox-app/src/window/tests/look.rs (the_bars_and_panes_stack...: 48 px row; the_search_icon_sits_at_the_right_and_focus_draws_the_accent_line). Corners are 4 px (WinUI refinement of the web 5 px)."
+native_note = "window/tests/chrome.rs (the_address_and_search_boxes_are_34_pixels_tall...: 34 px fields, 235 px search box); native/crates/ox-app/src/window/tests/look.rs (the_bars_and_panes_stack...: 48 px row; the_search_icon_sits_at_the_right_and_focus_draws_the_accent_line); native/crates/ox-app/src/window/tests/address_bar.rs (the_address_has_its_line_only_while_it_is_typed_in). Corners are 4 px (WinUI refinement of the web 5 px)."
 
 [[feature]]
 id = "LOOK-013"

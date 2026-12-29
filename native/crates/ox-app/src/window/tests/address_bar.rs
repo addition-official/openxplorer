@@ -13,7 +13,9 @@ use gtk::{gdk, glib};
 use ox_core::settings::{PreferencesUpdate, Settings};
 
 use crate::locations::location_context;
-use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    descendants, drawn_window, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
 use crate::window::address_bar::AddressMode;
@@ -884,5 +886,79 @@ fn a_long_path_keeps_blank_space_after_the_last_crumb_to_click() {
                 "{width}: {room} pixels of blank space after the last crumb"
             );
         }
+    }
+}
+
+/// The accent line under the address shows only while the address is typed
+/// in. A crumb that was clicked, or opened with Enter, is drawn anew as its
+/// folder opens and takes no line with it, and a crumb the keyboard is on
+/// has its own ring.
+///
+/// parity: NAV-017, LOOK-012
+#[gtk::test]
+fn the_address_has_its_line_only_while_it_is_typed_in() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let bar = test.window.address_bar().clone();
+    let is_within = || bar.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
+    // A pixel of the bar's bottom edge, which the line paints in the accent
+    // color.
+    let line = || {
+        wait_for_frames(&test.window, 3);
+        let size = |paintable: &gtk::WidgetPaintable| {
+            let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
+            (f64::from(width), f64::from(height))
+        };
+        let node = drawn_window(&bar, size);
+        let renderer = test.window.renderer().expect("a drawn window");
+        let texture = renderer.render_texture(&node, None::<&gtk::graphene::Rect>);
+        let rows = super::icons::pixel_rows(&texture);
+        let edge = rows.last().expect("the bar has a height");
+        edge[edge.len() * 7 / 10]
+    };
+    let has_keyboard = || {
+        let focus = GtkWindowExt::focus(&test.window);
+        focus.is_some_and(|focus| focus.is_ancestor(&bar))
+    };
+    wait_until("the list to have the keyboard", || !has_keyboard());
+    let plain = line();
+
+    test.activate("location", None);
+    wait_until("the address to be typed in", || bar.mode() == AddressMode::Entry);
+    let typing = line();
+    assert_ne!(typing, plain, "a line while the address is typed in");
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("the crumbs", || bar.mode() == AddressMode::Crumbs);
+    assert_eq!(line(), plain, "no line after Escape");
+
+    let parent = || {
+        let crumbs = bar.crumb_buttons();
+        crumbs[crumbs.len() - 2].clone()
+    };
+    assert!(parent().grab_focus());
+    assert!(has_keyboard(), "the keyboard is on a crumb");
+    assert_eq!(line(), plain, "a crumb has its own ring");
+
+    for way in ["a click", "Enter"] {
+        test.window
+            .navigate(&fixture.uri_of("Documents"))
+            .expect("the folder opens");
+        test.wait_for_listing("the folder");
+        wait_for_frames(&test.window, 3);
+        let crumb = parent();
+        if way == "a click" {
+            let middle = (f64::from(crumb.width()) / 2.0, f64::from(crumb.height()) / 2.0);
+            let (x, y) = screen_point(&mut pointer, &crumb, middle, (720, 60));
+            pointer.move_to(x, y);
+            pointer.tap(Button::Primary);
+        } else {
+            assert!(crumb.grab_focus());
+            crumb.emit_clicked();
+        }
+        wait_until(way, || test.window.current_uri() == Some(fixture.uri()));
+        wait_until("the keyboard to leave the address", || !has_keyboard());
+        assert!(!is_within(), "{way}: the address has the keyboard no more");
+        assert_eq!(line(), plain, "{way}: no line under the crumbs");
     }
 }
