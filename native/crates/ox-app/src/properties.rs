@@ -20,6 +20,7 @@
 //! | `window` | [`PropertiesWindow`]: the window, its tabs and OK, Cancel and Apply |
 //! | `item_window` | The Properties window of one item |
 //! | `selection_view` | Properties of several items |
+//! | `selection_read` | Reading several items' properties and space on disk |
 //! | `archived_view` | Properties of items inside an archive |
 //! | `selection_attributes` | Read-only and Hidden of several items |
 //! | `attribute_confirm` | Confirm Attribute Changes: whether Read-only reaches into folders |
@@ -70,6 +71,7 @@ mod restore;
 mod security_model;
 mod security_tab;
 mod selection_attributes;
+mod selection_read;
 mod selection_view;
 mod sharing_panel;
 mod shortcut_tab;

@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
+use ox_core::grouping::GroupBy;
 
 use crate::folder_view::groups::{self, Group, GroupClocks, Grouping};
 use crate::folder_view::item::FileItem;
@@ -183,7 +184,7 @@ pub(super) struct SortRules {
 impl SortRules {
     /// The keys the items are sorted by, first to last, before their
     /// names.
-    fn keys(&self) -> Vec<(SortBy, SortDirection)> {
+    pub(super) fn keys(&self) -> Vec<(SortBy, SortDirection)> {
         if let Some((role, direction)) = self.options.get().role {
             return vec![(SortBy::Role(role), direction)];
         }
@@ -192,6 +193,16 @@ impl SortRules {
             .iter()
             .map(|(column, direction)| (SortBy::Column(*column), *direction))
             .collect()
+    }
+
+    /// Whether the items are sorted by `column`, first or to break ties,
+    /// or grouped by it.
+    pub(super) fn use_column(&self, column: SortColumn) -> bool {
+        let by_column = SortBy::Column(column);
+        let grouping = self.options.get().grouping;
+        let groups = grouping
+            .is_some_and(|(grouping, _)| grouping.by == GroupBy::SortKey && grouping.sort.by == by_column);
+        groups || self.keys().iter().any(|(by, _)| *by == by_column)
     }
 }
 
@@ -439,6 +450,7 @@ fn directed(order: Ordering, direction: SortDirection) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder_view::sort_roles::SortState;
     use crate::test_support::file_entry;
 
     /// A shortcut to a folder sorts among the files, as in Windows 11; a
@@ -645,6 +657,37 @@ mod tests {
                 });
                 check(by.as_str());
             }
+        }
+    }
+
+    /// The items must be put in order again when what a column says of
+    /// them changes and they are sorted by it, also to break the ties of
+    /// a header clicked later, or grouped by it.
+    #[test]
+    fn a_column_decides_the_order_while_sorted_or_grouped_by_it() {
+        let git = SortColumn::GitStatus;
+        let ascending = SortDirection::Ascending;
+        let rules = SortRules::default();
+        rules.columns.replace(vec![(SortColumn::Name, ascending)]);
+        assert!(!rules.use_column(git));
+
+        rules
+            .columns
+            .replace(vec![(SortColumn::Type, ascending), (git, ascending)]);
+        assert!(rules.use_column(git), "it breaks ties");
+        let mut options = rules.options.get();
+        options.role = Some((SortRole::Accessed, ascending));
+        rules.options.set(options);
+        assert!(!rules.use_column(git), "a further sort key replaces the columns");
+
+        let state = SortState {
+            by: SortBy::Column(git),
+            direction: ascending,
+        };
+        for (by, decides) in [(GroupBy::SortKey, true), (GroupBy::Type, false)] {
+            options.grouping = Grouping::of(by, state).zip(GroupClocks::now());
+            rules.options.set(options);
+            assert_eq!(rules.use_column(git), decides, "grouped by {by:?}");
         }
     }
 }
