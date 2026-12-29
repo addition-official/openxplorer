@@ -6,16 +6,16 @@
 //! rules mirror the extractor's:
 //!
 //! - The new ZIP never replaces anything: a taken name stops before
-//!   anything is written, and the file is created only where no item has
-//!   the name, so one another program created meanwhile keeps it.
-//! - In a local folder it is created under its final name at once and
-//!   grows there, as Explorer writes it; a failure or cancellation removes
-//!   it, but only while the name still leads to the file it created (its
-//!   device and inode), so another program's item is never removed.
-//! - On shares and devices, whose items have no identity to check, it is
-//!   written under a hidden, random staging name instead, removed on any
-//!   failure or cancellation and published by a rename that never
-//!   replaces anything ([`Node::publish`]).
+//!   anything is written, and one another program takes meanwhile stops
+//!   the rename at the end, so that item keeps it.
+//! - It is written under a hidden, random staging name and gets its own by
+//!   a rename that never replaces anything ([`Node::publish`]), only once
+//!   it is whole and, in a local folder, on the disk. What looks finished
+//!   is finished, also after a crash. Explorer writes it under its final
+//!   name instead, which leaves half an archive there.
+//! - A failure or cancellation removes the staging file, in a local folder
+//!   only while its name still leads to the file created (its device and
+//!   inode), so another program's item is never removed.
 //! - Progress is reported in bytes, files and the file's name, as a copy
 //!   reports it, so the progress window moves through one large file.
 //! - A link is stored as what it points to, under the link's name, as
@@ -302,11 +302,7 @@ impl ZipCompressor {
             0.0,
         );
         let mut plan = plan(&request.uris, cancel)?;
-        if is_local(destination.archive.as_ref()) {
-            self.compress_in_place(&plan, destination.archive.as_ref(), &name, cancel)?;
-        } else {
-            self.compress_staged(&plan, &destination, &name, cancel)?;
-        }
+        self.compress_staged(&plan, &destination, &name, cancel)?;
         let finished = JobProgress {
             files_total: plan.file_count(),
             ..JobProgress::default()
@@ -323,39 +319,9 @@ impl ZipCompressor {
         })
     }
 
-    /// Writes the new archive under its final name, as Explorer does: it
-    /// is created there at once, never over an existing item, and grows
-    /// until it is finished. A failure or cancellation removes it again,
-    /// unless another item has taken its name meanwhile, which is left
-    /// alone. Only for local folders, where the created file's identity
-    /// confirms that the name still leads to it before it is removed.
-    fn compress_in_place(
-        &mut self,
-        plan: &CompressionPlan,
-        archive: &dyn Node,
-        name: &str,
-        cancel: &Cancellation,
-    ) -> Result<(), ArchiveError> {
-        // Safety rule ARC-023: created new, so an item another program
-        // created under the name since the check keeps it.
-        let output = match gio::File::for_uri(&archive.uri())
-            .create(gio::FileCreateFlags::NONE, Some(cancel.cancellable()))
-        {
-            Ok(output) => output,
-            Err(error) if error.matches(gio::IOErrorEnum::Exists) => return Err(ArchiveError::ArchiveExists),
-            Err(error) => return Err(ArchiveError::from(error).unless_cancelled(cancel)),
-        };
-        let created = created_identity(&output);
-        if let Err(error) = self.write_archive(plan, &output, ArchiveFormat::for_name(name), cancel) {
-            return Err(discard_created(archive, created, error.unless_cancelled(cancel)));
-        }
-        still_named(archive, created)
-    }
-
     /// Writes the new archive under a hidden, random staging name and
-    /// publishes it by a rename that never replaces anything. For shares
-    /// and devices, whose items have no identity to check before a partial
-    /// archive under its final name is removed.
+    /// publishes it by a rename that never replaces anything, so an archive
+    /// under its final name is always a whole one, also after a crash.
     fn compress_staged(
         &mut self,
         plan: &CompressionPlan,
@@ -367,15 +333,33 @@ impl ZipCompressor {
         // An error names the new archive, never its staging.
         let staged = StagedName::new(&stage_name, &[], name);
         let staging = destination.folder.child(OsStr::new(&stage_name));
-        let written = gio::File::for_uri(&staging.uri())
+        let staging = staging.as_ref();
+        let output = gio::File::for_uri(&staging.uri())
             .create(gio::FileCreateFlags::NONE, Some(cancel.cancellable()))
-            .map_err(ArchiveError::from)
-            .and_then(|output| self.write_archive(plan, &output, ArchiveFormat::for_name(name), cancel));
+            .map_err(|error| ArchiveError::from(error).naming(&staged).unless_cancelled(cancel))?;
+        // A local file is told apart from another program's by what it is;
+        // one on a share or a device only by its random name.
+        let is_local = is_local(staging);
+        let created = if is_local { created_identity(&output) } else { None };
+        let discard = |cause: ArchiveError| {
+            if is_local {
+                discard_created(staging, created, cause)
+            } else {
+                discard(staging, cause)
+            }
+        };
+        let written = self
+            .write_archive(plan, &output, ArchiveFormat::for_name(name), cancel)
+            .and_then(|()| {
+                if is_local {
+                    write_out(staging, created)
+                } else {
+                    Ok(())
+                }
+            })
+            .and_then(|()| Ok(cancel.check()?));
         if let Err(error) = written {
-            return Err(discard(
-                staging.as_ref(),
-                error.naming(&staged).unless_cancelled(cancel),
-            ));
+            return Err(discard(error.naming(&staged).unless_cancelled(cancel)));
         }
         // Safety rule ARC-023: the rename never replaces an item another
         // program created under the name meanwhile.
@@ -384,7 +368,7 @@ impl ZipCompressor {
                 TransferError::Exists(_) => ArchiveError::ArchiveExists,
                 other => ArchiveError::from(other).naming(&staged).unless_cancelled(cancel),
             };
-            return Err(discard(staging.as_ref(), cause));
+            return Err(discard(cause));
         }
         Ok(())
     }
@@ -899,7 +883,7 @@ fn discard(staging: &dyn Node, cause: ArchiveError) -> ArchiveError {
     }
 }
 
-/// Whether `archive` is in a local folder, where it is written in place.
+/// Whether `archive` is in a local folder.
 fn is_local(archive: &dyn Node) -> bool {
     gio::File::for_uri(&archive.uri()).has_uri_scheme("file") && archive.path().is_some()
 }
@@ -916,8 +900,8 @@ fn created_identity(output: &gio::FileOutputStream) -> Option<ItemIdentity> {
     })
 }
 
-/// Removes the partial archive this compression created under its final
-/// name after `cause` stopped it, and returns the error to report:
+/// Removes the partial archive this compression created at `archive` in a
+/// local folder after `cause` stopped it, and returns the error to report:
 /// `cause`, or [`ArchiveError::ArchiveLeftBehind`] with its location when
 /// it could not be removed. An item that has taken the name since, which
 /// is not the file `created` describes, is never removed.
@@ -944,6 +928,21 @@ fn discard_created(archive: &dyn Node, created: Option<ItemIdentity>, cause: Arc
         Err(cleanup) if already_removed(archive, &cleanup) => cause,
         Err(cleanup) => left_behind(archive, cause, cleanup),
     }
+}
+
+/// Writes the finished local archive at `staging` to the disk before it
+/// gets its name, so that not even a power cut leaves an incomplete one
+/// under it, and confirms that it is still the file this compression made.
+fn write_out(staging: &dyn Node, created: Option<ItemIdentity>) -> Result<(), ArchiveError> {
+    still_named(staging, created)?;
+    if let Some(path) = staging.path() {
+        OpenOptions::new()
+            .read(true)
+            .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
+            .open(path)?
+            .sync_all()?;
+    }
+    Ok(())
 }
 
 /// Confirms that the finished archive is still the file `created`

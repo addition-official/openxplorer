@@ -159,13 +159,13 @@ fn extracting_one_large_file_reports_rising_bytes_name_and_items() {
     );
 }
 
-/// Explorer creates the ZIP under its final name at once and it grows
-/// there; a cancelled compression removes it, and never anything another
-/// program put under that name.
+/// The ZIP is written under a hidden name and gets its own only when it is
+/// whole, so nothing unfinished ever looks finished, not even after a
+/// crash; a cancelled compression removes it.
 ///
 /// parity: ARC-023
 #[test]
-fn the_zip_grows_under_its_final_name_and_a_cancel_removes_it() {
+fn the_zip_is_hidden_until_it_is_whole_and_a_cancel_removes_it() {
     let root = tempfile::tempdir().unwrap();
     let uris = vec![large_file(root.path())];
     let cancel = Cancellation::new();
@@ -189,13 +189,22 @@ fn the_zip_grows_under_its_final_name_and_a_cancel_removes_it() {
         .clone()
         .expect("reports while the file was written");
     while_writing.sort();
-    assert_eq!(
-        while_writing,
-        ["harbour-survey.iso", "harbour-survey.zip"],
-        "only the final name, no hidden temporary file"
+    assert_eq!(while_writing.len(), 2, "{while_writing:?}");
+    assert!(
+        while_writing[0].starts_with(".openxplorer-compress-"),
+        "{while_writing:?}"
     );
+    assert_eq!(while_writing[1], FILE_NAME);
     assert_eq!(stopped, Err(ArchiveError::Cancelled));
     assert_eq!(names_in(root.path()), [FILE_NAME], "the partial ZIP is removed");
+}
+
+/// The hidden name of the archive being written in `folder`.
+fn staging_in(folder: &Path) -> String {
+    names_in(folder)
+        .into_iter()
+        .find(|name| name.starts_with(".openxplorer-compress-"))
+        .expect("the archive being written")
 }
 
 /// A name another program takes after the check is never replaced, and a
@@ -258,8 +267,9 @@ fn a_zip_moved_and_replaced_while_written_is_not_reported_as_created() {
             .bytes
             .is_some_and(|bytes| bytes.file_written >= u64::try_from(FILE_SIZE / 2).unwrap());
         if halfway && !std::mem::replace(&mut *once.lock().unwrap(), true) {
-            fs::rename(folder.join("harbour-survey.zip"), folder.join("moved-away.zip")).unwrap();
-            fs::write(folder.join("harbour-survey.zip"), b"another program's file").unwrap();
+            let staging = folder.join(staging_in(&folder));
+            fs::rename(&staging, folder.join("moved-away.zip")).unwrap();
+            fs::write(&staging, b"another program's file").unwrap();
         }
     });
 
@@ -274,10 +284,11 @@ fn a_zip_moved_and_replaced_while_written_is_not_reported_as_created() {
     );
     assert!(result.is_err(), "{result:?}");
     assert_eq!(
-        fs::read(root.path().join("harbour-survey.zip")).unwrap(),
+        fs::read(root.path().join(staging_in(root.path()))).unwrap(),
         b"another program's file"
     );
     assert!(root.path().join("moved-away.zip").exists());
+    assert!(!root.path().join("harbour-survey.zip").exists());
 }
 
 /// When a stopped compression cannot even look up its partial ZIP, it
@@ -326,8 +337,8 @@ fn a_partial_zip_that_cannot_be_looked_up_is_reported_where_it_is() {
         matches!(stopped, ArchiveError::ArchiveLeftBehind { .. }),
         "{stopped:?}"
     );
-    assert!(stopped.to_string().contains("harbour-survey.zip"), "{stopped}");
-    assert!(destination.join("harbour-survey.zip").exists());
+    let staging = staging_in(&destination);
+    assert!(stopped.to_string().contains(&staging), "{stopped}");
 }
 
 /// A ZIP of empty files moves the progress window file by file rather
