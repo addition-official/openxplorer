@@ -564,6 +564,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Compact view",
             "Icon grid spacing",
             "Animate menus when they open",
+            "Smooth scrolling with the mouse wheel",
             "Show the Settings button in the command bar",
             "Show more in the status bar",
             "Mark tabs that show a previous version",
@@ -883,6 +884,27 @@ fn the_f6_like_windows_switch_is_off_and_saves_the_choice() {
     switch.set_active(false);
     wait_until("the choice to be saved off", || {
         !settings.saved_preferences().f6_like_windows
+    });
+}
+
+/// "Smooth scrolling with the mouse wheel" is off by default and saves the
+/// choice, which open windows follow.
+///
+/// parity: VIEW-078
+#[gtk::test]
+fn the_smooth_scrolling_switch_saves_the_choice() {
+    let settings = SettingsTest::open();
+    let switch = switch_of(&settings.row("Smooth scrolling with the mouse wheel"));
+    assert!(!switch.is_active());
+    switch.set_active(true);
+    wait_until("the choice to be saved", || {
+        settings.saved_preferences().smooth_wheel_scrolling
+            && settings
+                .test
+                .context
+                .settings_data()
+                .preferences
+                .smooth_wheel_scrolling
     });
 }
 

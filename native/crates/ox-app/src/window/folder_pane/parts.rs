@@ -83,7 +83,7 @@ impl PaneParts {
                 top_keeper.let_go();
             }
         ));
-        super::wheel::scroll_views_by_rows(&details, &icon_view, &owners, &landing_scroll, &let_go);
+        super::wheel::scroll_views_by_rows(&details, &icon_view, &owners, &landing_scroll, &let_go, &scrolls);
         let (stack, empty_area) = page_stack(&views, &empty, &landing_scroll);
         Self {
             stack,

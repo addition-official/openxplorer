@@ -4891,6 +4891,23 @@ native = "done"
 native_note = "native/crates/ox-app/src/folder_view/row_wheel.rs (scroll_by_rows, turn_of, target) and native/crates/ox-app/src/window/folder_pane/wheel.rs, which gives it Details, the icon view and the landing pages; every folder, search results, the Recycle Bin, archives and the Open and Save dialogs show their items in the first two. A notch is a scroll event for which GDK names a direction (a mouse's, not a touchpad's) and whose distance is whole notches. The number of rows is Windows' default of three: GTK and GNOME have no lines-per-notch setting to follow. Tested with real wheel events in native/crates/ox-app/src/window/tests/wheel.rs (every view at 100% and 150% text and in Compact view, the end of the list, group headings, 10,000 files, Home, Shift, and right after Back, whose restored position a notch lets go of); touchpads only in row_wheel.rs, by what their events say. Gallery and the lists of dialogs and panes keep GTK's distance."
 
 [[feature]]
+id = "VIEW-078"
+area = "VIEW"
+title = "Smooth scrolling with the mouse wheel"
+behaviour = "Settings › Appearance › Window and layout › 'Smooth scrolling with the mouse wheel', off by default and in Pure Windows mode, lets a notch of the mouse wheel glide to the row the jump of VIEW-077 goes to, in every view and on Home, This PC and Network: 150 ms, fast at first and then slowing. Notches on the way add up from where the list is, the other way turns it round at once, and the list never falls further behind the wheel than one glide. A click, a key, the scroll bar, Back, another tab or another folder ends the glide where it is, and nothing moves the list afterwards; a click takes what is under the pointer. It counts at once in open windows. While the desktop turns animations off, the list jumps. Touchpads, wheels that report parts of a notch, Ctrl and Shift with the wheel stay as they are."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "The user's request after testing the jump of three rows (2026-12-29)",
+  "Windows 11 26200.9974 jumps: 12 of 12 filmed notches (2026-12-28), so the setting is off by default and in Pure Windows mode",
+]
+python_tests = []
+bridge = ["preferences"]
+native = "done"
+native_note = "native/crates/ox-app/src/folder_view/row_wheel/glide.rs: the glide knows the line it goes to, not a distance, and goes a part of the way left at every frame, so it ends where the jump does also when GTK measures rows only on the way. Tested with real wheel events in native/crates/ox-app/src/window/tests/wheel_glide.rs (the same places as the jump in every view, also grouped and in Compact view, and on Home; notches on the way; turning back; what ends it; files that come on the way; the setting and the desktop's animations changed while the window is open); native/crates/ox-app/src/settings_page/tests.rs (the_smooth_scrolling_switch_saves_the_choice); native/crates/ox-core/src/settings/windows_mode.rs (smooth_scrolling_turned_on_by_hand_stays_with_the_mode_on). Saved as smoothWheelScrolling."
+
+[[feature]]
 id = "SEL-001"
 area = "SEL"
 title = "Mouse selection: click, Ctrl+click, Shift+click"

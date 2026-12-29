@@ -17,16 +17,16 @@ use crate::window::folder_pane::FolderView;
 use crate::window::session::Direction;
 
 /// A folder's list under the pointer.
-struct Wheel {
-    test: TestWindow,
-    pointer: Pointer,
+pub(super) struct Wheel {
+    pub(super) test: TestWindow,
+    pub(super) pointer: Pointer,
 }
 
 /// What stands at the edge a list starts at.
 #[derive(Debug, Clone, PartialEq)]
-struct Edge {
+pub(super) struct Edge {
     /// Pixels between the edge and the start of the row across it.
-    off: f64,
+    pub(super) off: f64,
     /// The item that row starts with, unless it is a heading.
     item: Option<u32>,
     /// How many items the row holds.
@@ -37,7 +37,7 @@ struct Edge {
 
 impl Wheel {
     /// `fixture`'s folder shown as `view`, the pointer over its list.
-    fn over(fixture: &Fixture, view: FolderView) -> Self {
+    pub(super) fn over(fixture: &Fixture, view: FolderView) -> Self {
         let test = TestWindow::open(&fixture.uri());
         let mut wheel = Self {
             test,
@@ -47,7 +47,7 @@ impl Wheel {
         wheel
     }
 
-    fn show(&mut self, view: FolderView) {
+    pub(super) fn show(&mut self, view: FolderView) {
         self.test.window.show_view(view);
         // The list is as long as all the items make it only a few frames
         // after its first rows are drawn.
@@ -66,7 +66,7 @@ impl Wheel {
     }
 
     /// The widget whose children are the rows.
-    fn area(&self) -> gtk::Widget {
+    pub(super) fn area(&self) -> gtk::Widget {
         let pane = self.test.window.folder_pane();
         if pane.view() == FolderView::Details {
             let lists = descendants::<gtk::ListView>(pane.details().column_view());
@@ -76,7 +76,7 @@ impl Wheel {
         }
     }
 
-    fn adjustment(&self) -> gtk::Adjustment {
+    pub(super) fn adjustment(&self) -> gtk::Adjustment {
         let pane = self.test.window.folder_pane();
         if pane.view() == FolderView::Details {
             pane.details().vadjustment()
@@ -86,7 +86,7 @@ impl Wheel {
     }
 
     /// Turns the wheel by `notches`, up when negative, all at once.
-    fn turn(&mut self, notches: i32) {
+    pub(super) fn turn(&mut self, notches: i32) {
         let button = if notches < 0 {
             Button::WheelUp
         } else {
@@ -101,7 +101,7 @@ impl Wheel {
     }
 
     /// The row across the list's edge, once the list has laid out its rows.
-    fn edge(&self) -> Edge {
+    pub(super) fn edge(&self) -> Edge {
         wait_until("a row on screen", || self.row_at_the_edge().is_some());
         self.row_at_the_edge().expect("a row is on screen")
     }
@@ -162,7 +162,7 @@ fn assert_at(edge: &Edge, item: u32, what: &str) {
     assert_eq!(edge.item, Some(item), "{what}: {edge:?}");
 }
 
-const VIEWS: [(FolderView, u32); 8] = [
+pub(super) const VIEWS: [(FolderView, u32); 8] = [
     (FolderView::Details, 3),
     (FolderView::Icons(IconSize::EXTRA_LARGE), 2),
     (FolderView::Icons(IconSize::LARGE), 3),
