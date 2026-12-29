@@ -5,9 +5,9 @@
 //! Object name, then the group or user names (the owner, the group and
 //! everyone else, which is all a Linux item has), "To change permissions,
 //! click Edit." with Edit..., the permissions of the name selected with
-//! Allow and Deny columns, and Advanced. The names are Windows' read from
-//! the permission bits ([`super::security_model`]); Deny stays empty, as
-//! Linux has no deny entries.
+//! an Allow column, and Advanced. The names are Windows' read from the
+//! permission bits ([`super::security_model`]); Windows' Deny column is
+//! left out, as Linux has no deny entries.
 //!
 //! Edit... ([`edit`]) changes the bits, and Advanced ([`advanced`]) the
 //! owner (for the superuser), the group, the special bits and whether a

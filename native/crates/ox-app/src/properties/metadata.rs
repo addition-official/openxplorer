@@ -262,8 +262,8 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
         .then(|| ItemPermissions::behind_link(&file))
         .flatten();
     let is_on_this_pc = is_on_this_pc(&file, &file.uri());
-    let is_hidden = properties.is_hidden
-        || hidden_list_for(&entry.uri).is_some_and(|list| is_listed(&list, &entry.name));
+    let is_hidden =
+        properties.is_hidden || hidden_list_for(&entry.uri).is_some_and(|list| is_listed(&list, &entry.name));
     Ok(ItemProperties {
         linked_item,
         is_on_this_pc,

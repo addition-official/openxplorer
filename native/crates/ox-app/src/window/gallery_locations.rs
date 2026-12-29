@@ -474,6 +474,19 @@ impl GalleryLocations {
             .map(|label| label.text().to_string())
             .unwrap_or_default()
     }
+    /// The heights, margins included, of the first row's name and path.
+    pub(crate) fn first_row_text_heights(&self) -> [i32; 2] {
+        let row = crate::window::widget_tree::children(&self.list)
+            .next()
+            .expect("the Pictures folder's row");
+        ["gallery-location-name", "gallery-location-path"].map(|class| {
+            crate::window::widget_tree::descendants::<gtk::Label>(&row)
+                .into_iter()
+                .find(|label| label.has_css_class(class))
+                .map(|label| label.measure(gtk::Orientation::Vertical, -1).1)
+                .expect("the row's label")
+        })
+    }
     pub(crate) fn rows(&self) -> Vec<(String, String)> {
         crate::window::widget_tree::children(&self.list)
             .map(|row| {

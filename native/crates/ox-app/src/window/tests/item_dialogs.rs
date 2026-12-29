@@ -1552,11 +1552,16 @@ fn a_links_security_tab_shows_the_item_it_leads_to() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("a known mode");
     std::os::unix::fs::symlink(&path, fixture.path("Good link.txt")).expect("a link");
     std::os::unix::fs::symlink(fixture.path("Nowhere"), fixture.path("Broken link.txt")).expect("a link");
+    let folder = fixture.path("Linked folder");
+    fs::create_dir(&folder).expect("a folder");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).expect("a known mode");
+    std::os::unix::fs::symlink(&folder, fixture.path("Folder link")).expect("a link");
     let test = TestWindow::open(&fixture.uri());
     let security_of = |name: &str| {
-        test.select_named(&format!("{name}.txt"));
+        test.select_named(name);
         test.activate("properties", None);
-        let window = test.wait_for_properties(&format!("{name} Properties"));
+        let title = name.trim_end_matches(".txt");
+        let window = test.wait_for_properties(&format!("{title} Properties"));
         window.select_tab("security");
         let security = tab(&window, "security");
         wait_until("the tab", || {
@@ -1567,7 +1572,7 @@ fn a_links_security_tab_shows_the_item_it_leads_to() {
         security
     };
 
-    let security = security_of("Good link");
+    let security = security_of("Good link.txt");
     let shown = texts(&security);
     assert!(shown.contains(&path.display().to_string()), "{shown:?}");
     assert!(
@@ -1581,7 +1586,13 @@ fn a_links_security_tab_shows_the_item_it_leads_to() {
         .count();
     assert_eq!(allowed, 3, "the file's 644, not the link's 777");
 
-    let shown = texts(&security_of("Broken link"));
+    let shown = texts(&security_of("Folder link"));
+    assert!(
+        shown.contains(&"List folder contents".to_owned()),
+        "a folder's permissions read as a folder's: {shown:?}"
+    );
+
+    let shown = texts(&security_of("Broken link.txt"));
     assert!(
         shown.contains(&"The permissions of this item are not known.".to_owned()),
         "{shown:?}"

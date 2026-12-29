@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Edit...: Windows' "Permissions for <item>" dialog over the item's
 //! permission bits. Object name, the names, and the selected name's
-//! permissions with Allow check boxes; Deny boxes are shown, greyed, as
+//! permissions with Allow check boxes; Windows' Deny boxes are left out, as
 //! Linux has no deny entries. OK or Apply turns on and off only the bits
 //! the user changed, on the mode the item has then, so a change made since
 //! the dialog opened (Read-only on General) stays; the special bits stay as
