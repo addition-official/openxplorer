@@ -767,3 +767,59 @@ fn a_destination_that_went_away_is_said_to_be_unavailable() {
     worker.join().expect("the worker finishes");
     test.window.end_operation();
 }
+
+/// Try Again on a server whose connection went away connects it first, as
+/// opening its folder does: an SFTP server that was away takes its mount
+/// with it. Closing the sign-in asks the question again, and a local item
+/// connects nothing. `example.invalid` never resolves, so `GVfs` reports
+/// it not mounted without reaching a network.
+///
+/// parity: OPS-047, NET-004
+#[gtk::test]
+fn try_again_connects_a_server_whose_connection_is_gone() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use ox_core::network::NetworkError;
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let cancel = start_operation(&test);
+    let mounts = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&mounts);
+    test.window.network().answer_mounts_with(move || {
+        counted.set(counted.get() + 1);
+        if counted.get() == 1 {
+            Err(NetworkError::Cancelled)
+        } else {
+            Ok(())
+        }
+    });
+    let away = FailedItem::new(
+        TransferMode::Copy,
+        "plan.pdf".into(),
+        &format!("{}/plan.pdf", fixture.uri()),
+        Some("smb://example.invalid/share"),
+        &ox_core::transfer::TransferError::NotMounted("The device is not ready.".into()),
+    );
+
+    let (worker, panel) = ask_in_action(&test, &cancel, &away);
+    panel.press_failure("Try Again");
+    wait_until("the closed sign-in to ask again", || {
+        mounts.get() == 1 && panel.asks_about_failure()
+    });
+    assert!(!worker.is_finished());
+    panel.press_failure("Try Again");
+    assert_eq!(answer_of(worker, &panel), FailureAnswer::Retry);
+    assert_eq!(mounts.get(), 2);
+
+    let local = FailedItem {
+        destination_folder: Some(fixture.uri()),
+        ..away
+    };
+    let (worker, panel) = ask_in_action(&test, &cancel, &local);
+    panel.press_failure("Try Again");
+    assert_eq!(answer_of(worker, &panel), FailureAnswer::Retry);
+    assert_eq!(mounts.get(), 2, "nothing to connect");
+    test.window.end_operation();
+}
