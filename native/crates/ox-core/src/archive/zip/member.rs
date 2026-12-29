@@ -185,7 +185,8 @@ pub(crate) struct ZipMember {
     /// The name exactly as the central directory spells it
     /// (`ZipInfo.orig_filename`).
     pub(crate) original_name: String,
-    /// The general purpose flags.
+    /// The general purpose flags; the UTF-8 one is also set for a name that
+    /// was read as UTF-8 without it.
     pub(crate) flags: u16,
     /// How the data is compressed.
     pub(crate) method: CompressionMethod,

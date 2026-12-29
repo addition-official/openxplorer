@@ -39,6 +39,7 @@ pub use error::{Zip64Field, ZipFormatError};
 pub(crate) use member::{
     CompressionMethod, DosDateTime, Encryption, MemberFileType, SevenZipCoding, ZipMember,
 };
+pub(crate) use names::{encode_cp437, UTF8_NAME_FLAG};
 use reader::raw_data;
 pub(crate) use reader::MemberReader;
 

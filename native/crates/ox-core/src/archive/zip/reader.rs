@@ -18,7 +18,7 @@ use super::aes::{self, Authentication};
 use super::crypto::{self, Decrypting};
 use super::error::ZipFormatError;
 use super::member::{CompressionMethod, Encryption, ZipMember};
-use super::names::decode_name;
+use super::names::{decode_name, UTF8_NAME_FLAG};
 use super::records::LocalHeader;
 use crate::archive::{ArchiveError, ArchivePassword, MAX_DECODER_MEMORY_KIB};
 use crate::transfer::Cancellation;
@@ -300,7 +300,9 @@ fn check_flags(member: &ZipMember) -> Result<(), ZipFormatError> {
 /// Refuses a local header that names another file than the directory: the
 /// two names are how one archive can show one file and extract another.
 fn check_local_name(member: &ZipMember, raw_name: &[u8], flags: u16) -> Result<(), ZipFormatError> {
-    let local_name = decode_name(raw_name, flags)?;
+    // The directory says how a name without the UTF-8 mark is read; the
+    // same bytes are the same name here.
+    let local_name = decode_name(raw_name, flags | (member.flags & UTF8_NAME_FLAG))?;
     if local_name == member.original_name {
         return Ok(());
     }

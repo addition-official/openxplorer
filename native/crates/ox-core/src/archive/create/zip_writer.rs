@@ -115,7 +115,8 @@ impl DosTime {
 /// What the central directory records about one entry.
 #[derive(Debug)]
 struct CentralRecord {
-    name: String,
+    /// As written: UTF-8, or the bytes a copied member has.
+    name: Vec<u8>,
     /// The version and host that made it, which say how its external
     /// attributes are read.
     version_made_by: u16,
@@ -140,8 +141,11 @@ const RAW_KEPT_FLAGS: u16 = 0b0110;
 /// A member copied unchanged from another ZIP ([`ZipWriter::add_raw`]).
 #[derive(Debug, Clone)]
 pub(in crate::archive) struct RawMember {
-    /// Its name, which may differ from the one it had.
-    pub(in crate::archive) name: String,
+    /// Its name, which may differ from the one it had, as it is written.
+    pub(in crate::archive) name: Vec<u8>,
+    /// Whether `name` is UTF-8 and marked so; an older name keeps its
+    /// bytes, whose encoding the archive does not say.
+    pub(in crate::archive) is_utf8_name: bool,
     /// The general purpose flags it had.
     pub(in crate::archive) flags: u16,
     /// Its compression method's number.
@@ -239,7 +243,7 @@ impl<W: Write> ZipWriter<W> {
         modified: DosTime,
     ) -> Result<(), ArchiveError> {
         let record = CentralRecord {
-            name: name.to_owned(),
+            name: name.as_bytes().to_vec(),
             version_made_by: VERSION_MADE_BY,
             version_needed: VERSION_NEEDED,
             flags: FOLDER_FLAGS,
@@ -297,7 +301,7 @@ impl<W: Write> ZipWriter<W> {
             None => (VERSION_NEEDED, FILE_FLAGS, DEFLATED),
         };
         let record = CentralRecord {
-            name: name.to_owned(),
+            name: name.as_bytes().to_vec(),
             version_made_by: VERSION_MADE_BY,
             version_needed,
             flags,
@@ -385,8 +389,8 @@ impl<W: Write> ZipWriter<W> {
             version_made_by: raw.version_made_by,
             version_needed: raw.version_needed.max(VERSION_NEEDED),
             // Bits 1 and 2 describe the compressed data and stay; the
-            // sizes are now in the local header and the name is UTF-8.
-            flags: (raw.flags & RAW_KEPT_FLAGS) | FOLDER_FLAGS,
+            // sizes are now in the local header.
+            flags: (raw.flags & RAW_KEPT_FLAGS) | if raw.is_utf8_name { FOLDER_FLAGS } else { 0 },
             method: raw.method,
             modified: raw.modified,
             crc: raw.crc,
@@ -453,7 +457,7 @@ impl<W: Write> ZipWriter<W> {
         );
         push_u16(&mut header, name_length);
         push_u16(&mut header, if is_zip64 { 20 } else { 0 });
-        header.extend_from_slice(record.name.as_bytes());
+        header.extend_from_slice(&record.name);
         if is_zip64 {
             push_u16(&mut header, ZIP64_EXTRA_ID);
             push_u16(&mut header, 16);
@@ -608,7 +612,7 @@ impl<W: Write> ZipWriter<W> {
         push_u32(&mut header, size_field);
         push_u16(&mut header, name_length);
         push_u16(&mut header, if is_zip64 { 20 } else { 0 } + aes_length);
-        header.extend_from_slice(record.name.as_bytes());
+        header.extend_from_slice(&record.name);
         if is_zip64 {
             push_u16(&mut header, ZIP64_EXTRA_ID);
             push_u16(&mut header, 16);
@@ -679,7 +683,7 @@ impl<W: Write> ZipWriter<W> {
         push_u16(&mut header, 0);
         push_u32(&mut header, record.external_attributes);
         push_u32(&mut header, self.field_32(record.local_header_offset));
-        header.extend_from_slice(record.name.as_bytes());
+        header.extend_from_slice(&record.name);
         header.extend_from_slice(&extra_fields);
         self.output.write_all(&header)?;
         Ok(())
@@ -875,7 +879,7 @@ fn fits_in_u32(value: u64) -> Result<u32, ArchiveError> {
 }
 
 /// The length of an entry name, which must fit its 16-bit field.
-fn name_length(name: &str) -> Result<u16, ArchiveError> {
+fn name_length(name: &[u8]) -> Result<u16, ArchiveError> {
     u16::try_from(name.len()).map_err(|_| ArchiveError::TooLargeToCompress)
 }
 

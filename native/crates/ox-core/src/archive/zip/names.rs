@@ -6,6 +6,11 @@
 //! name is then cut at its first NUL character (`_sanitize_filename`),
 //! while the uncut name is kept to detect exactly that trick.
 //!
+//! Info-ZIP's `zip` on Linux, among others, writes UTF-8 names without that
+//! flag. A name made on Unix or macOS that is valid UTF-8 is read as such, as
+//! `unzip` and 7-Zip read it: neither system uses code page 437, and text
+//! in it is hardly ever valid UTF-8 by chance ([`is_unmarked_utf8`]).
+//!
 //! A backslash separates folders, as Info-ZIP's
 //! `unzip` and 7-Zip read it: some Windows tools (`Compress-Archive` of
 //! Windows `PowerShell` 5.1 among them) write `Docs\a.txt` although the
@@ -17,7 +22,7 @@
 use super::error::ZipFormatError;
 
 /// General purpose flag bit 11: the name and comment are UTF-8.
-pub(super) const UTF8_NAME_FLAG: u16 = 1 << 11;
+pub(crate) const UTF8_NAME_FLAG: u16 = 1 << 11;
 
 /// Code page 437 characters for the bytes 0x80 to 0xFF. The bytes 0x00 to
 /// 0x7F are ASCII, control characters included, as in Python's `cp437`
@@ -76,6 +81,33 @@ fn cp437_char(byte: u8) -> char {
     }
 }
 
+/// The hosts of "version made by" whose file names are UTF-8.
+const UNIX_HOST: u16 = 3;
+const MACOS_HOST: u16 = 19;
+
+/// Whether `raw`, a name without the UTF-8 flag from a ZIP made by
+/// `version_made_by`, is UTF-8 all the same.
+pub(super) fn is_unmarked_utf8(raw: &[u8], version_made_by: u16) -> bool {
+    matches!(version_made_by >> 8, UNIX_HOST | MACOS_HOST)
+        && !raw.is_ascii()
+        && std::str::from_utf8(raw).is_ok()
+}
+
+/// The IBM code page 437 bytes [`decode_name`] reads as `name`, so a name
+/// recorded in an old encoding can be written back byte for byte; `None`
+/// when `name` holds a character the code page lacks.
+pub(crate) fn encode_cp437(name: &str) -> Option<Vec<u8>> {
+    name.chars()
+        .map(|character| {
+            if character.is_ascii() {
+                return u8::try_from(character).ok();
+            }
+            let index = CP437_HIGH_HALF.iter().position(|&high| high == character)?;
+            u8::try_from(index + 0x80).ok()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,5 +145,14 @@ mod tests {
     fn names_are_cut_at_their_first_nul() {
         assert_eq!(cut_at_nul("Docs/\0suffix\0more"), "Docs/");
         assert_eq!(cut_at_nul("plain.txt"), "plain.txt");
+    }
+
+    #[test]
+    fn every_old_name_is_written_back_byte_for_byte() {
+        let every_byte: Vec<u8> = (1..=u8::MAX).filter(|&byte| byte != b'\\').collect();
+        let decoded = decode_name(&every_byte, 0).expect("cp437 decodes any byte");
+
+        assert_eq!(encode_cp437(&decoded), Some(every_byte));
+        assert_eq!(encode_cp437("東京.txt"), None);
     }
 }

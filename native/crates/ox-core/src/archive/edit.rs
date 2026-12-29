@@ -24,7 +24,7 @@
 //!   member's name, data, time and permissions, and a TAR's symbolic
 //!   links.
 //! - Only what can be kept is changed: an encrypted archive, a TAR with
-//!   hard links or special files, a 7z with links, an archive whose names
+//!   hard links, special files or names that are not UTF-8, a 7z with links, an archive whose names
 //!   the reader altered, a `.tar.zst`, a RAR, an ISO image and any archive
 //!   not stored on this PC are refused before anything is written.
 //! - The write guard is asked about the archive and its folder, so a
@@ -55,7 +55,9 @@ use super::source::{
 };
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
-use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
+use super::zip::{
+    encode_cp437, CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember, UTF8_NAME_FLAG,
+};
 use super::ArchiveError;
 use crate::location::{file_uri, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
@@ -622,8 +624,7 @@ impl Format {
 /// Refuses an archive the rewritten one could not hold entirely.
 fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), ArchiveError> {
     if let OpenedArchive::Tar(tar) = archive {
-        // A sparse file, or an owner's name longer than a ustar field,
-        // could not be written back as it is.
+        // A sparse file, or an owner's name longer than a ustar field, could not be written back as it is.
         let has_long_owner = (0..tar.members().len()).any(|index| {
             tar.owner(index).is_some_and(|owner| {
                 owner.uname.len() > OWNER_NAME_BYTES || owner.gname.len() > OWNER_NAME_BYTES
@@ -634,6 +635,9 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
         }
     }
     let link_targets = archive.link_targets();
+    // A TAR does not say how its names are encoded. The reader shows bytes
+    // that are not UTF-8 as this character, which would replace them.
+    let is_lossy = |text: &str| text.contains(char::REPLACEMENT_CHARACTER);
     for (index, member) in archive.members().iter().enumerate() {
         let is_encrypted = member.encryption() != Encryption::None
             || member.method == CompressionMethod::SevenZip(SevenZipCoding::Encrypted);
@@ -649,7 +653,11 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
             Format::Zip => {}
             Format::Tar(_) => {
                 let is_link = link_targets.is_some_and(|targets| targets.contains_key(&index));
-                if is_link_or_special && !is_link {
+                let has_lossy_text = is_lossy(&member.name)
+                    || link_targets
+                        .and_then(|targets| targets.get(&index))
+                        .is_some_and(|target| is_lossy(target));
+                if has_lossy_text || (is_link_or_special && !is_link) {
                     return Err(ArchiveError::EditWouldLoseItems);
                 }
             }
@@ -1154,8 +1162,10 @@ fn keep_member(
     if let (OpenedArchive::Zip(zip), Sink::Zip(writer)) = (&mut *archive, &mut *sink) {
         let (date, time) = member.modified.fields();
         let method = member.method.number().unwrap_or(0);
+        let old_name = old_encoded_name(member, name);
         let raw = RawMember {
-            name: name.to_owned(),
+            is_utf8_name: old_name.is_none(),
+            name: old_name.unwrap_or_else(|| name.as_bytes().to_vec()),
             flags: member.flags,
             method,
             version_needed: match member.method {
@@ -1206,6 +1216,22 @@ fn keep_member(
         (Err(_), Some(failure)) => Err(failure),
         (written, _) => written,
     }
+}
+
+/// The bytes a ZIP member's name keeps when it is recorded in an old
+/// encoding (no UTF-8 mark) that the archive does not name: written as
+/// UTF-8 instead, the characters shown for them would replace the real name
+/// for good. `None` for a name written as UTF-8: one that is ASCII or
+/// marked already, or that was given characters the old one does not have.
+fn old_encoded_name(member: &ZipMember, name: &str) -> Option<Vec<u8>> {
+    if member.flags & UTF8_NAME_FLAG != 0 || name.is_ascii() {
+        return None;
+    }
+    let is_from_old_name = |character: char| character.is_ascii() || member.name.contains(character);
+    name.chars()
+        .all(is_from_old_name)
+        .then(|| encode_cp437(name))
+        .flatten()
 }
 
 /// The member's modification time, exactly as a TAR or 7z records it.
