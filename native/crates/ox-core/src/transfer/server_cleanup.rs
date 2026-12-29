@@ -6,7 +6,8 @@
 //! the operation said "Cancelling…" until then. So it runs on a thread of
 //! its own. A cancelled operation waits for it only a moment, then tells
 //! the user what is still there and ends; the thread keeps trying for ten
-//! minutes, so the unfinished copy goes once the server answers.
+//! minutes, so the unfinished copy goes once the server answers. So it
+//! does for a server that is not there at all, which says so at once.
 
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
@@ -17,6 +18,7 @@ use super::error::TransferError;
 use super::node::{ItemIdentity, Node};
 use super::staged_copy::Stage;
 use super::staging::{discard_stage, StagingPlace};
+use crate::system_error::{self, SystemError};
 
 /// How often the waiting operation looks whether the user cancelled.
 const POLL: Duration = Duration::from_millis(50);
@@ -33,6 +35,20 @@ const FIRST_WAIT: Duration = Duration::from_millis(500);
 /// The longest wait between two tries.
 const LONGEST_WAIT: Duration = Duration::from_secs(15);
 
+/// What a server that is away is reported as.
+const AWAY: [SystemError; 10] = [
+    system_error::BAD_NET_NAME,
+    system_error::BAD_NETPATH,
+    system_error::NETNAME_DELETED,
+    system_error::DEVICE_NOT_CONNECTED,
+    system_error::CONNECTION_REFUSED,
+    system_error::CONNECTION_ABORTED,
+    system_error::HOST_UNREACHABLE,
+    system_error::NETWORK_UNREACHABLE,
+    system_error::SEM_TIMEOUT,
+    system_error::TIMEOUT,
+];
+
 /// What the user is told about staging on a server that did not answer.
 pub(super) fn no_answer_report(uri: &str) -> String {
     crate::i18n::format_message(
@@ -43,24 +59,41 @@ pub(super) fn no_answer_report(uri: &str) -> String {
     )
 }
 
+/// Whether `error` says the server is not there, rather than that it
+/// refused to remove something.
+fn is_server_away(error: &TransferError) -> bool {
+    let said = match error {
+        TransferError::NotMounted(_) => return true,
+        TransferError::Failed(said) => said,
+        _ => return false,
+    };
+    let sentence = said
+        .rsplit_once(": ")
+        .map_or(said.as_str(), |(_, sentence)| sentence);
+    SystemError::from_sentence(sentence).is_some_and(|found| AWAY.contains(&found))
+}
+
 /// Removes `stage` from its server, on a thread of its own. `None` when the
-/// user cancelled and the server did not answer in time; the thread then
-/// keeps trying.
+/// server is away, or the user cancelled and it did not answer in time; the
+/// thread then keeps trying.
 pub(super) fn discard_on_server(
     stage: Stage,
     created: Option<ItemIdentity>,
     place: StagingPlace,
     cancel: &Cancellation,
 ) -> Option<Result<(), TransferError>> {
-    let (answer, answered) = channel();
+    let (answers, answered) = channel();
     let spawned = thread::Builder::new()
         .name("staging-cleanup".to_owned())
         .spawn(move || {
             let discard = || discard_stage(stage.root(), created, place, &thread::sleep);
             let discarded = discard();
             let failed = discarded.is_err();
+            let is_away = discarded.as_ref().is_err_and(is_server_away);
+            let answer = if is_away { None } else { Some(discarded) };
             // The operation ended without the answer.
-            if answer.send(discarded).is_err() && failed {
+            let was_left = answers.send(answer).is_err();
+            if failed && (is_away || was_left) {
                 keep_trying(stage.root(), discard);
             }
         });
@@ -70,7 +103,7 @@ pub(super) fn discard_on_server(
     let mut cancelled_at: Option<Instant> = None;
     loop {
         match answered.recv_timeout(POLL) {
-            Ok(discarded) => return Some(discarded),
+            Ok(answer) => return answer,
             Err(RecvTimeoutError::Disconnected) => return None,
             Err(RecvTimeoutError::Timeout) => {}
         }
