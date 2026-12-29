@@ -31,6 +31,7 @@ use ox_core::location::{parent_location, validate_name};
 use ox_core::ops::UndoRecord;
 use ox_core::transfer::{Cancellation, Node, TransferMode};
 
+use crate::app_context::Uses;
 use crate::archive_view::{extraction_failure_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED};
 
 use super::archive_actions::OPERATION_RUNNING;
@@ -285,14 +286,15 @@ impl BrowserWindow {
                 async move {
                     let cancel = Cancellation::new();
                     let label = ox_core::i18n::gettext_static(PREPARING);
-                    let places = [request.archive_uri.clone(), request.destination_uri.clone()];
-                    if self.context().is_in_use(&places) {
+                    let uses = Uses::items(std::slice::from_ref(&request.archive_uri))
+                        .making(&request.destination_uri, &request.folder_name);
+                    if self.context().is_in_use(&uses) {
                         refusal.replace(Some(
                             ox_core::i18n::gettext_static(super::file_ops::IN_USE).to_owned(),
                         ));
                         return Err(ArchiveError::Cancelled);
                     }
-                    if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &places) {
+                    if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &uses) {
                         refusal.replace(Some(ox_core::i18n::gettext_static(OPERATION_RUNNING).to_owned()));
                         return Err(ArchiveError::Cancelled);
                     }

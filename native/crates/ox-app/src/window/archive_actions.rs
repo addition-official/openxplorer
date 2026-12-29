@@ -30,6 +30,7 @@ use ox_core::ops::CreatedItem;
 use ox_core::transfer::{Cancellation, Node, NodeFactory};
 use ox_core::versions::snapshot_location;
 
+use crate::app_context::Uses;
 use crate::archive_view::{
     archive_browser, archive_dialog, compressed_file_name, compression_failure_text, extract_dialog,
     extraction_failure_text, extraction_success_text, unique_folder_names, ArchiveDialogActions,
@@ -319,8 +320,9 @@ impl BrowserWindow {
         }
         let cancel = Cancellation::new();
         let label = ox_core::i18n::gettext_static(PREPARING);
-        let places = [archive.uri.clone(), folder.clone()];
-        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &places) {
+        // The new folder takes a name nothing has when it is ready.
+        let uses = Uses::items(std::slice::from_ref(&archive.uri)).into_folder(&folder);
+        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &uses) {
             return;
         }
         self.update_archive_actions();
@@ -464,9 +466,9 @@ impl BrowserWindow {
     ) {
         let cancel = Cancellation::new();
         let label = ox_core::i18n::gettext_static(PREPARING_COMPRESSION);
-        let mut places = uris.clone();
-        places.push(folder.clone());
-        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &places) {
+        // The new archive takes a name nothing has when it is ready.
+        let uses = Uses::items(&uris).into_folder(&folder);
+        if !self.claim_transfer_panel(TransferKind::Archive, label, &cancel, &uses) {
             return;
         }
         self.update_archive_actions();

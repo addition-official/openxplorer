@@ -21,6 +21,7 @@ use ox_core::location::parent_location;
 use ox_core::ops::{run_transfer, starting_label, OperationContext, TransferRequest, STOPPED_TITLE};
 use ox_core::transfer::{ConflictPolicy, TransferMode};
 
+use crate::app_context::Uses;
 use crate::properties::RestoreRequest;
 
 use super::file_ops::IncomingItems;
@@ -106,13 +107,12 @@ impl BrowserWindow {
         operation.item_failure = Some(self.failure_asker(&operation.cancel));
         // Checked and held to the speed limit as any copy is.
         operation.copy_options = self.copy_options();
-        let mut places = request.uris.clone();
-        places.push(destination.clone());
+        let uses = Uses::transfer(&request.uris, Some(&destination));
         if !self.claim_transfer_panel(
             TransferKind::Files,
             starting_label(TransferMode::Copy),
             &operation.cancel,
-            &places,
+            &uses,
         ) {
             return;
         }

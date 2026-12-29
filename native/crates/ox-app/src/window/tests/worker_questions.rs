@@ -11,6 +11,7 @@ use ox_core::transfer::{
 };
 
 use super::file_ops_support::{dialog_over, open_dialog, wait_for_no_dialog};
+use crate::app_context::Uses;
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
 use crate::window::progress_window::ProgressWindow;
 use crate::window::transfer_panel::{TransferKind, TransferPanel};
@@ -132,7 +133,7 @@ fn start_operation(test: &TestWindow) -> Cancellation {
     let cancel = Cancellation::new();
     assert!(test
         .window
-        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel, &[]));
+        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel, &Uses::default()));
     cancel
 }
 
@@ -606,7 +607,7 @@ fn a_full_drive_asks_in_the_progress_window() {
     let cancel = Cancellation::new();
     assert!(test
         .window
-        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel, &[]));
+        .claim_transfer_panel(TransferKind::Files, "Copying…", &cancel, &Uses::default()));
     let item = FailedItem {
         mode: TransferMode::Copy,
         name: "Documents".into(),

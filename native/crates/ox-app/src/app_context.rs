@@ -43,7 +43,7 @@ mod tab_sessions;
 mod typed_addresses;
 mod write_holds;
 
-pub(crate) use busy_places::BusyPlaces;
+pub(crate) use busy_places::{BusyPlaces, Uses};
 pub(crate) use default_open::add_to_desktop_history;
 pub(crate) use default_prompt::now as default_prompt_now;
 #[cfg(test)]

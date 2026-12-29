@@ -155,6 +155,7 @@ mod text_field_tab_keys;
 mod tiles_and_content;
 mod tooltip_hiding;
 mod tooltips;
+mod two_windows;
 mod typed_addresses;
 mod undo_cancelled;
 mod undo_without_recycle_bin;
