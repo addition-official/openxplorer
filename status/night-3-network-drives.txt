@@ -1,4 +1,4 @@
-STATUS: RUNNING (second round)
+STATUS: DONE (with the second round)
 
 Night review 3: network folders and drives that misbehave. 2026-12-29.
 Tested in the real app (debug builds) as an ordinary user on virtual displays, each session with a throwaway home and made-up files: test-combined-77 (c8171175), test-combined-78 (89f71480) and upstream main 627e2230 (fetched from the public repository, read only).
@@ -7,13 +7,24 @@ Not possible here: the kernel has no FAT, exFAT, NTFS or SMB drivers, so FAT32 r
 
 RESULT
 - No file was lost or damaged in any test, no half-written file ever had its final name, no crash, and the window never froze. Moves were compared by checksum.
-- 7 bugs, all also on upstream main 627e2230 and on build 77, all fixed, each on its own branch from 627e2230.
-- night3-all-on-test-78 (10884289) holds all seven on top of test-combined-78, conflicts already solved. It is the easiest one to take for the test deb. On main the branches merge with each other without conflicts.
+- 9 bugs, all also on upstream main 627e2230, all fixed, each on its own branch from 627e2230. Bugs 8 and 9 are from the second round.
+- night3-all-on-test-78 (6525caae) holds all nine on top of test-combined-78, conflicts already solved.
+- Order for a build from 627e2230 (tried: nine merges, no conflict):
+    1. night3-link-to-share             094d2f59
+    2. night3-share-names               58b68a7e
+    3. night3-cancel-silent-server      794d901a
+    4. night3-leftover-after-retry      7931b860  (contains 3)
+    5. night3-retry-reconnects          fb9bdc77
+    6. night3-declined-move             9f03d356
+    7. night3-search-lost-server        07ce5270
+    8. night3-server-names-in-messages  8194e40d
+    9. night3-dropped-connection-words  1e326597
+  Then run: python3 native/tools/i18n.py extract (the text template may need it after other branches). Branches made for build 78 touch the same places in failure_dialog.rs, transfer/engine.rs and search/error.rs; night3-all-on-test-78 shows how both sides fit together.
 - A merge of 627e2230 itself into 78 conflicts in 16 files. None of that comes from these branches.
 
 BUGS, WORST FIRST
 
-1. Cancel does nothing while a server hangs. FIXED: night3-cancel-silent-server, head 86f94428
+1. Cancel does nothing while a server hangs. FIXED: night3-cancel-silent-server, head 794d901a
    Steps: copy files to a share; the server stops answering without closing the connection (cable out, sleeping NAS). Press Cancel.
    What happened: "Cancelling..." stayed until the server came back (watched for up to 44 seconds). On SMB a hidden ".winspace-transfer-....part" folder then stayed on the share.
    Should happen: Cancel ends the copy soon.
@@ -25,7 +36,11 @@ BUGS, WORST FIRST
      "The operation could not be started." (only if the system cannot start a thread)
    After the fix: real app, SMB twice, SFTP twice, WebDAV once: ended in 6 to 9 s, hidden copy gone after the server returned. Moving away from a hanging SMB share: also ends, originals complete.
    Price: copying 2,000 small files to SMB took about 4% longer in the debug build (5.5 s to 5.8 s, two runs).
-   Not covered: with a copy speed limit or "Verify copied files" turned on, the copying itself runs through other code, which I did not change or test with a hanging server.
+   Second round:
+   - With a copy speed limit or "Verify copied files" on, Cancel hung the same way (4 of 4 copies to SMB, SFTP and WebDAV, 1 of 2 moves away from a share). Fixed on the same branch: ends after 8 seconds, hidden copy gone later. Copying with Verify on takes about 3% longer (7.3 s to 7.5 s, two runs, debug build).
+   - When the server refuses connections instead of hanging, the left-over folder is now cleaned up later too, with the same new message. Checked on SMB.
+   - Limit: an SFTP server that was gone needs a new sign-in. The left-over there can only go if the server is opened again within the ten minutes.
+   - New tests for both; the one about refused connections fails without the fix.
 
 2. A folder with one symbolic link in it cannot be copied or moved to an SMB or WebDAV share at all. FIXED: night3-link-to-share, head 094d2f59
    Steps: copy a folder that contains a symbolic link to such a share.
@@ -43,7 +58,7 @@ BUGS, WORST FIRST
    In plain words: Try Again now connects to the server again, asking for the password if it is not saved. No new texts.
    After the fix: the copy finished, all 11 files matched by checksum.
 
-4. After a pulled stick or a lost server and a successful Try Again, a hidden part folder stays there for good and nothing says so. FIXED: night3-leftover-after-retry, head 2d6f9659
+4. After a pulled stick or a lost server and a successful Try Again, a hidden part folder stays there for good and nothing says so. FIXED: night3-leftover-after-retry, head 7931b860
    This branch is built on night3-cancel-silent-server, because both change the same clean-up. Taking it brings in fix 1.
    How often: 77 on exFAT, NTFS and ext4 1 of 1 each; main on ext4 1 of 1. It can be as large as the files copied so far.
    Cause: ox-core/src/transfer/engine.rs, run_item (Retry) and item_failure.rs, tell_leftover.
@@ -68,10 +83,25 @@ BUGS, WORST FIRST
    Now: "The specified network name is no longer available.", a text the app already has.
    Cause: ox-core/src/system_error.rs. In languages other than English the SFTP case keeps its old text, because it is recognized by GVfs's English words.
 
+8. A search says "No items found" when the server vanished during it. FIXED: night3-search-lost-server, head 07ce5270 (second round)
+   Steps: search a share with subfolders; the server stops while the search runs.
+   What happened: "No matching items. No items found in this folder or its subfolders.", although the files are there. If the server was gone before the search, the message is right. SFTP is right in both cases.
+   How often: SMB on 78 with my fixes 4 of 4, on main 1 of 1.
+   Cause: ox-core/src/search/live.rs, finish_folder: every error of a subfolder is ignored.
+   In plain words: the search now says that the server cannot be reached. Results found before stay. No new texts.
+   Limit: when some results were found before the server went, nothing says that the list is incomplete.
+   After the fix: real app 2 of 2 right. The new test fails without the fix.
+
+9. After Cancel in "Move by copying?" with the server gone, every further file asks again. FIXED: night3-declined-move, head 9f03d356 (second round)
+   How often: 77 2 of 2 (from the code also on main).
+   Cause: ox-core/src/transfer/engine.rs looks at each file before it knows that moving it was declined.
+   In plain words: after Cancel nothing more is asked about files on another server than the target. Files that can be moved directly still are. No new texts.
+   After the fix: real app 1 of 1. The new test fails without the fix.
+
 TESTS
 - Each fix has a new test. For bugs 1 to 5 I made sure of the failure: 2, 3, 4 and 5 fail without the fix; the test of 1 needs new code and was not run without it (the hang was shown in the real app). The tests of 6 and 7 were also not run without the fix.
-- All fixes together, on main and on 78: ox-core transfer tests all pass (176 and 177); gio_node, ops_transfer, ops_undo, ops_name_conflicts, ops_partial_failures, ops_tab_transfer, ops_odd_names and ops_duplicate all pass.
-- ox-core unit tests: 1,664 pass on main and 1,665 on 78, 10 fail. The same 10 fail on untouched 627e2230 here: 9 administrator-copy tests and one that needs the old Python app's files.
+- All fixes together, on main and on 78, after the second round: ox-core transfer tests all pass (178 and 179), search tests too; gio_node, ops_transfer, ops_undo, ops_name_conflicts, ops_partial_failures, ops_tab_transfer, ops_odd_names and ops_duplicate all pass.
+- ox-core unit tests: 1,667 pass on main and 1,668 on 78, 10 fail. The same 10 fail on untouched 627e2230 here: 9 administrator-copy tests and one that needs the old Python app's files.
 - ox-app, one process per test: 12 groups around questions, network, name conflicts, devices, slow places and file operations: all pass on both versions.
 - rustfmt, parity check and i18n check pass on every branch. Clippy: this machine has a newer Rust, which complains about old code too; in the changed files only its new "assert! on an empty value" hint, used all over the project. The full check.py was not run.
 
@@ -87,8 +117,12 @@ UPSTREAM'S NEW CHANGES (627e2230)
 
 SEEN, NOT CHANGED
 - On a hanging server, New folder, Rename and Properties show nothing at all until it answers; then they go through, and Properties opens late, even after Escape. No harm to files. A sign that it is waiting would help.
-- "Cancel" in "Move by copying?" only declines the copying. If the server is gone, the next file is asked about.
-- If you cancel while the server refuses connections, the message about the left-over folder is right, but the folder stays until you delete it.
+
+A WAITING SIGN FOR NEW FOLDER, RENAME AND PROPERTIES (described only, not built)
+- The app already has a sign for a slow folder: the progress in the address bar, Stop instead of Refresh and the ring on the tab. It hangs on Tab::is_busy (ox-app/src/window/session.rs) and appears through show_busy_state (window/slow_location.rs), after a delay of 0.3 seconds (window/slow_delay.rs), so quick servers never show it.
+- Properties fits it best: show_properties waits in after_mounting (window/mount_first.rs). It could register there as the tab's "opening", like a typed address does with begin_opening. Stop and Escape would then also cancel it, and it would not pop up late any more.
+- New folder and Rename change something on the server, so Stop must not look as if it undid them. They could use only the sign, without Stop: New folder around create_numbered_folder (window/file_ops/new_items.rs:122), Rename around rename_item (window/file_ops/inline_rename.rs:558). Rename could also keep its name box gray until the answer comes.
+- That needs a second kind of "busy" in the tab, beside opening and listing. "Working on it..." does not fit, because it hides the files.
 
 TESTED WITHOUT FINDING ANYTHING ELSE
 - Copy and move with the server stopping in the middle: to and from SMB and SFTP, to and from WebDAV. Moving 2,000 small files to each server and back with Undo, all by checksum. Copying from one folder of a share to another.
@@ -99,14 +133,16 @@ TESTED WITHOUT FINDING ANYTHING ELSE
 - Drive too small, drive filled up by something else, read-only drive, a 4.3 GB file onto FAT32.
 - Names FAT, exFAT and NTFS cannot hold, names that differ only in capitals, renaming only the capitals.
 - Dates on exFAT and ext4, permissions on ext4.
+- Second round, Format on my own loop drives (ext4 to ext4): Cancel and "CANCEL" in the warning leave everything as it was; Start and OK gives a new empty drive, mounted again; a drive in use says "The drive is in use. Close the files and programs using it, then try again." and stays whole. Format is offered only for removable drives, which loop drives are not, so this used a local build with one line changed, not committed.
+- Map network drive through its dialog: a share that does not exist says "The network name cannot be found."; a right one opens, shows as (Z:) in This PC, and is still there and opens after a restart.
+- Search for a name among 2,000 files on SMB, ext4 and FAT32. An 815 MB file moved to WebDAV, equal by checksum.
 
 NOT TESTED
 - Real sticks, a real NAS or Windows server, kernel mounts of shares, phones, Wayland, languages other than English.
 - Dates on FAT32: fusefat itself resets the date when a file is renamed.
-- Format: not tried. Eject and Safely remove: loop drives offer only Disconnect.
-- Mapping a drive through the dialog to the end (I opened it, my script did not fill it in). Saved shares were set up in the settings file instead.
+- Formatting to FAT32, exFAT or NTFS: this kernel could not mount the result. Eject and Safely remove: loop drives offer only Disconnect.
 - Thumbnails and the preview pane were only watched for freezing, not compared.
-- Search on drives. Copying big files on WebDAV beyond 100 MB.
+- Search on exFAT and NTFS, and searching inside files.
 
 QUESTIONS
 None.
