@@ -1,8 +1,112 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Night review 3: network folders and drives that misbehave.
-Based on test-combined-77 (c8171175) until test-combined-78 is on the fork; compared with upstream main 25c3bc2e.
-Lab: Samba, SFTP and WebDAV servers in the same container behind a small relay that can stop, slow down or freeze them. Loop drives: FAT32 (fusefat), exFAT (exfat-fuse), NTFS (ntfs-3g), ext4. This kernel has no built-in FAT, exFAT, NTFS or SMB drivers, so all three Windows formats run through FUSE drivers.
+Night review 3: network folders and drives that misbehave. 2026-12-29.
+Tested in the real app (debug builds) as an ordinary user on virtual displays, each session with a throwaway home and made-up files: test-combined-77 (c8171175), test-combined-78 (89f71480) and upstream main 627e2230 (fetched from the public repository, read only).
+Lab, all inside one container: Samba, SFTP and WebDAV servers behind a small relay that can stop them, slow them down or let them hang. Loop drives: FAT32, exFAT, NTFS, ext4, with real udisks2 and udev.
+Not possible here: the kernel has no FAT, exFAT, NTFS or SMB drivers, so FAT32 ran through fusefat, exFAT through exfat-fuse, NTFS through ntfs-3g, and shares only through GVfs. No kernel (cifs) mounts, no real sticks.
 
-FINDINGS
-None yet.
+RESULT
+- No file was lost or damaged in any test, no half-written file ever had its final name, no crash, and the window never froze. Moves were compared by checksum.
+- 7 bugs, all also on upstream main 627e2230 and on build 77, all fixed, each on its own branch from 627e2230.
+- night3-all-on-test-78 (10884289) holds all seven on top of test-combined-78, conflicts already solved. It is the easiest one to take for the test deb. On main the branches merge with each other without conflicts.
+- A merge of 627e2230 itself into 78 conflicts in 16 files. None of that comes from these branches.
+
+BUGS, WORST FIRST
+
+1. Cancel does nothing while a server hangs. FIXED: night3-cancel-silent-server, head 86f94428
+   Steps: copy files to a share; the server stops answering without closing the connection (cable out, sleeping NAS). Press Cancel.
+   What happened: "Cancelling..." stayed until the server came back (watched for up to 44 seconds). On SMB a hidden ".winspace-transfer-....part" folder then stayed on the share.
+   Should happen: Cancel ends the copy soon.
+   How often: SMB, SFTP and WebDAV on main 1 of 1 each; SMB and WebDAV on 77 1 of 1 each.
+   Cause: ox-core/src/gio_node/share_copy.rs (closing the file waits for the server) and ox-core/src/transfer/engine.rs, discard_leftover_stage (cleaning up cannot be cancelled). ox-app/src/window/file_ops/failure_dialog.rs, read_entry and others, also waited for the server before showing any message.
+   In plain words: Cancel now ends the copy within about 6 to 9 seconds even if the server never answers, and the unfinished hidden copy is removed when the server comes back.
+   New texts:
+     "The server does not answer, so the unfinished copy at {uri} could not be removed yet. OpenXplorer keeps trying for ten minutes while it is open. If it is still there afterwards, you can delete it."
+     "The operation could not be started." (only if the system cannot start a thread)
+   After the fix: real app, SMB twice, SFTP twice, WebDAV once: ended in 6 to 9 s, hidden copy gone after the server returned. Moving away from a hanging SMB share: also ends, originals complete.
+   Price: copying 2,000 small files to SMB took about 4% longer in the debug build (5.5 s to 5.8 s, two runs).
+   Not covered: with a copy speed limit or "Verify copied files" turned on, the copying itself runs through other code, which I did not change or test with a hanging server.
+
+2. A folder with one symbolic link in it cannot be copied or moved to an SMB or WebDAV share at all. FIXED: night3-link-to-share, head 094d2f59
+   Steps: copy a folder that contains a symbolic link to such a share.
+   What happened: "The folder could not be copied. The request is not supported.", only OK. Nothing of the folder arrives, and the message does not name the link. On exFAT through exfat-fuse the same.
+   Should happen: what the app already does on FAT: ask about the link, copy the rest.
+   How often: every time (SMB, WebDAV, exFAT on 77; SMB and WebDAV on main). SFTP is fine, it stores links.
+   Cause: ox-core/src/transfer/copy.rs, copy_entry: "not supported" for one entry fails the whole folder.
+   In plain words: only the link is left out, after asking; the rest of the folder is copied. When moving, the original folder stays, because the copy is not complete. No new texts.
+
+3. After an SFTP server was away, Try Again can never work. FIXED: night3-retry-reconnects, head fb9bdc77
+   Steps: copy to an SFTP server, server stops, comes back, press Try Again.
+   What happened: "The device is not ready." every time, then a message about a left-over folder. SMB and WebDAV recover.
+   How often: 77 1 of 1, main 2 of 2.
+   Cause: ox-app/src/window/file_ops/failure_dialog.rs, ask_about_failure: SFTP loses its sign-in with the connection and nothing signs in again.
+   In plain words: Try Again now connects to the server again, asking for the password if it is not saved. No new texts.
+   After the fix: the copy finished, all 11 files matched by checksum.
+
+4. After a pulled stick or a lost server and a successful Try Again, a hidden part folder stays there for good and nothing says so. FIXED: night3-leftover-after-retry, head 2d6f9659
+   This branch is built on night3-cancel-silent-server, because both change the same clean-up. Taking it brings in fix 1.
+   How often: 77 on exFAT, NTFS and ext4 1 of 1 each; main on ext4 1 of 1. It can be as large as the files copied so far.
+   Cause: ox-core/src/transfer/engine.rs, run_item (Retry) and item_failure.rs, tell_leftover.
+   In plain words: once the copy is through, the app also removes what the interrupted first attempt left. No new texts.
+   After the fix: ext4 and SFTP clean. Not shown on NTFS: my lab could not mount the NTFS drive again in those runs.
+
+5. Names an SMB share cannot hold fail with a message that explains nothing. FIXED: night3-share-names, head 58b68a7e
+   Steps: copy "what: now?.txt" or "a|b.txt" to an SMB share.
+   What happened: "The parameter is incorrect.", and only Try Again, Skip, Cancel. Every time, 77 and main.
+   Should happen: the existing question "Name not supported" with Replace invalid characters, as on FAT and NTFS. Microsoft's SMB file name rules ([MS-FSCC] 2.1.5) forbid the same characters.
+   Cause: ox-core/src/transfer/unstorable.rs knew only drives, not shares.
+   In plain words: the app now says what is wrong with the name and offers to replace the characters. No new texts.
+
+6. Messages name a share "/" and leave out the server. FIXED: night3-server-names-in-messages, head 8194e40d
+   What happened: moving to the top of an SMB share asks: "Five" cannot be moved directly to "/". A saved SFTP folder that cannot be reached says "OpenXplorer cannot access /srv/plans", which reads like a folder on this computer.
+   How often: every time, 77 and main.
+   Cause: ox-core/src/gio_node.rs, name(); ox-app/src/window/loading/network_error.rs:94.
+   In plain words: messages now give the share's name and the full server address. No new texts.
+
+7. Untrue or empty reasons when a server drops the connection. FIXED: night3-dropped-connection-words, head 1e326597
+   What happened on 77: "HTTP Error: (null)" and "The data is invalid." (WebDAV), "Network dropped connection on reset" (SMB), "The connection is closed (the underlying SSH process exited)" (SFTP). On main mostly "Error 0x80004005: Unspecified error".
+   Now: "The specified network name is no longer available.", a text the app already has.
+   Cause: ox-core/src/system_error.rs. In languages other than English the SFTP case keeps its old text, because it is recognized by GVfs's English words.
+
+TESTS
+- Each fix has a new test. For bugs 1 to 5 I made sure of the failure: 2, 3, 4 and 5 fail without the fix; the test of 1 needs new code and was not run without it (the hang was shown in the real app). The tests of 6 and 7 were also not run without the fix.
+- All fixes together, on main and on 78: ox-core transfer tests all pass (176 and 177); gio_node, ops_transfer, ops_undo, ops_name_conflicts, ops_partial_failures, ops_tab_transfer, ops_odd_names and ops_duplicate all pass.
+- ox-core unit tests: 1,664 pass on main and 1,665 on 78, 10 fail. The same 10 fail on untouched 627e2230 here: 9 administrator-copy tests and one that needs the old Python app's files.
+- ox-app, one process per test: 12 groups around questions, network, name conflicts, devices, slow places and file operations: all pass on both versions.
+- rustfmt, parity check and i18n check pass on every branch. Clippy: this machine has a newer Rust, which complains about old code too; in the changed files only its new "assert! on an empty value" hint, used all over the project. The full check.py was not run.
+
+DRIVE LABEL IN PROPERTIES (asked during the night)
+- Not a bug on a normal desktop. exFAT, NTFS and ext4 show their label in the drive's Properties on both 77 and 627e2230.
+- The field is empty only when the system's device records (udev) are missing, as in a plain container. I could repeat that by hiding them. The app then shows nothing and does not make up a name.
+- FAT32 could not be judged: fusefat hides which device it uses, so the field is empty here.
+- An idea, not built: ext4 can be asked for its label directly. That needs "unsafe" code, which the project forbids. In the Flatpak, udisks could be asked. I did not run the Flatpak.
+
+UPSTREAM'S NEW CHANGES (627e2230)
+- #701 typed address, #675 Properties of many share files, #704 photo in the details pane: with a hanging and (for #701 and #675) a vanished server the window stays usable, and the right content comes when the server is back.
+- Small: Properties of several share files writes GIO warnings to the log ("GFileInfo created without standard::is-symlink"). Seen once, no visible effect. Likely ox-app/src/properties/metadata.rs:232. Not fixed.
+
+SEEN, NOT CHANGED
+- On a hanging server, New folder, Rename and Properties show nothing at all until it answers; then they go through, and Properties opens late, even after Escape. No harm to files. A sign that it is waiting would help.
+- "Cancel" in "Move by copying?" only declines the copying. If the server is gone, the next file is asked about.
+- If you cancel while the server refuses connections, the message about the left-over folder is right, but the folder stays until you delete it.
+
+TESTED WITHOUT FINDING ANYTHING ELSE
+- Copy and move with the server stopping in the middle: to and from SMB and SFTP, to and from WebDAV. Moving 2,000 small files to each server and back with Undo, all by checksum. Copying from one folder of a share to another.
+- Delete, rename, new folder, refresh, search, open, Properties and closing the window with a hanging or a stopped server (not every action on every protocol). Undo while the server is gone, and again when it is back.
+- Password changed on the server, wrong password, right password. Starting the app with a saved share that is off or hanging; opening it later; starting directly on a share that is off.
+- Disconnect during a copy (refused), and Disconnect on a hanging share: both leave everything whole.
+- Pulling FAT32, exFAT, NTFS and ext4 drives in the middle of a copy or move: true message, originals stay, Try Again works once the drive is back.
+- Drive too small, drive filled up by something else, read-only drive, a 4.3 GB file onto FAT32.
+- Names FAT, exFAT and NTFS cannot hold, names that differ only in capitals, renaming only the capitals.
+- Dates on exFAT and ext4, permissions on ext4.
+
+NOT TESTED
+- Real sticks, a real NAS or Windows server, kernel mounts of shares, phones, Wayland, languages other than English.
+- Dates on FAT32: fusefat itself resets the date when a file is renamed.
+- Format: not tried. Eject and Safely remove: loop drives offer only Disconnect.
+- Mapping a drive through the dialog to the end (I opened it, my script did not fill it in). Saved shares were set up in the settings file instead.
+- Thumbnails and the preview pane were only watched for freezing, not compared.
+- Search on drives. Copying big files on WebDAV beyond 100 MB.
+
+QUESTIONS
+None.
