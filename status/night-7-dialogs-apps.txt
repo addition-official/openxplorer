@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (finding 4 and the space at the end of a name are being fixed)
 
 Night review, area 7: OpenXplorer and other programs. 2026-12-29.
 Tested in depth: test-combined-77 (c8171175). Repeated on test-combined-78 (89f71480) after it appeared: programs that ask, crash and quit cases, two windows, the vanished folder, drops on a ZIP, dark and Compact view.
@@ -51,7 +51,8 @@ TESTS FOR THE FIXES
 - Each branch alone: compiles with its tests, rustfmt and i18n check pass. Parity check passes on the 3 together.
 - Clippy (Rust 1.100, newer than the project's 1.92) on ox-app with the 3 together: no finding on a line of the fixes. It reports about 150 newer-Rust notes on existing lines, so "-D warnings" was not run. Not checked with Rust 1.92.
 - In the real app, with the 3 together: all 3 confirmed fixed.
-- All 3 merge into test-combined-78 without a conflict. That merge was not built.
+- Do not merge these branches into test-combined-78 as they are: they start at 627e2230, and upstream main itself conflicts with 78 in 16 files (none of them a file of these fixes). Cherry-picking the 3 commits onto 78 shows whether they fit: see the next line.
+- Cherry-picked onto 78 (89f71480), all 3 fit without a conflict, compile and pass the i18n check. Tests were not run on that. (A first version of this report said here that the branches merge cleanly. That was wrong.)
 
 NOT CHANGED
 
