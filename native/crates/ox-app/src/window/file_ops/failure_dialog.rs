@@ -587,6 +587,15 @@ fn unrecyclable_question(is_folder: bool) -> String {
     }
 }
 
+/// The heading and the message of `wording`, an empty one left out.
+fn question_text(wording: &Wording) -> String {
+    [wording.heading.as_str(), wording.message.as_str()]
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// The last part of `name`, an item's path below the item the run handles.
 fn last_name(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
@@ -724,11 +733,7 @@ impl BrowserWindow {
             (Question::DestinationDenied, None) => location_name(&shown_uri),
             _ => last_name(&item.name).to_owned(),
         };
-        let text = [wording.heading.as_str(), wording.message.as_str()]
-            .into_iter()
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let text = question_text(&wording);
         let dimensions = picture_dimensions(&shown_uri).await;
         let lines = entry
             .as_ref()

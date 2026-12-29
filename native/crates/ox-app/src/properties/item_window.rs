@@ -471,7 +471,7 @@ impl ItemPages {
                 &self.context.locations,
                 // The system drive, which the desktop lists as no drive of
                 // its own, keeps its name.
-                Some(window).filter(|_| crate::window::is_listed_drive(&properties.entry.uri)),
+                crate::window::is_listed_drive(&properties.entry.uri).then_some(window),
             );
             self.general.append(&general);
             if let Some(hardware) = &self.hardware {

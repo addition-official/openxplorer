@@ -93,7 +93,7 @@ fn cancel_ends_a_copy_to_a_server_that_hangs_and_its_staging_goes_later() {
 
     line.set(false);
     while !list(&fixture.destination_folder).is_empty() {
-        assert!(started.elapsed() < Duration::from_secs(60), "the staging stayed");
+        assert!(started.elapsed() < Duration::from_mins(1), "the staging stayed");
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(source.exists());
@@ -144,7 +144,7 @@ fn staging_on_a_server_that_refuses_connections_goes_once_it_is_back() {
     is_gone.store(false, Ordering::SeqCst);
     let back = Instant::now();
     while !list(&fixture.destination_folder).is_empty() {
-        assert!(back.elapsed() < Duration::from_secs(60), "the staging stayed");
+        assert!(back.elapsed() < Duration::from_mins(1), "the staging stayed");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
