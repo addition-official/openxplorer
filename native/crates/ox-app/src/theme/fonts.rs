@@ -536,6 +536,9 @@ fn tile_rule(icon_size: IconSize, text_size: TextSize, icon_spacing: IconSpacing
     // The name may run wider than the icon, to 5 pixels inside the box,
     // as Windows 11's (59 pixels of a Medium name in a 70-pixel box).
     let wider = (beside - NAME_INSET_IN_BOX).max(0);
+    // A short name is never narrower than the margin it is given back, or
+    // GTK would find it a width below zero.
+    let least = 2 * wider;
     let line = text_size::ceil_pixels(ICON_NAME_LINE * text_size::metrics(text_size).scale - 0.5);
     let below = pad + 1;
     format!(
@@ -543,7 +546,7 @@ fn tile_rule(icon_size: IconSize, text_size: TextSize, icon_spacing: IconSpacing
          gridview.files.{class} > child.heading-row {{ min-height: 0; }}\n\
          gridview.files.{class} > child > box:not(.group-slot) {{ margin: {vgap} {right}px {vgap} {left}px; \
          padding: {pad}px {beside}px {below}px; }}\n\
-         gridview.files.{class} > child .icon-name {{ margin: 0 -{wider}px; }}\n\
+         gridview.files.{class} > child .icon-name {{ margin: 0 -{wider}px; min-width: {least}px; }}\n\
          gridview.files.{class} > child label {{ line-height: {line}px; }}"
     )
 }
@@ -709,7 +712,7 @@ mod tests {
              gridview.files.icons-large > child.heading-row { min-height: 0; }\n\
              gridview.files.icons-large > child > box:not(.group-slot) { margin: 0 4px 0 4px; \
              padding: 2px 2px 3px; }\n\
-             gridview.files.icons-large > child .icon-name { margin: 0 -0px; }\n\
+             gridview.files.icons-large > child .icon-name { margin: 0 -0px; min-width: 0px; }\n\
              gridview.files.icons-large > child label { line-height: 15px; }"
         ));
         assert!(css.contains("gridview.files.icons-small > child { min-width: 306px; min-height: 25px; }"));
