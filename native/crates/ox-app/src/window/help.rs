@@ -34,8 +34,6 @@ const FIRST_TOPIC: &str = crate::i18n::message_id("Getting started");
 
 /// How wide the Help window is with the list of topics beside the topic.
 const WIDE_WIDTH: i32 = 800;
-/// How wide the list of topics is.
-const LIST_WIDTH: i32 = 208;
 /// The narrowest browsing window over which the list still fits beside
 /// the topic; over a narrower one the topics are a drop-down.
 const NARROWEST_FOR_LIST: i32 = 760;
@@ -278,6 +276,7 @@ fn topic_list(
     height: i32,
     show: impl Fn(usize) + 'static,
 ) -> (gtk::ListBox, gtk::ScrolledWindow) {
+    // The list's width is the style's (16 em), so it grows with the text.
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Browse)
         .css_classes(["help-topics", CHOOSER_CLASS])
@@ -308,7 +307,6 @@ fn topic_list(
         .hscrollbar_policy(gtk::PolicyType::Never)
         .min_content_height(height)
         .max_content_height(height)
-        .width_request(LIST_WIDTH)
         .css_classes(["help-topics-scroller"])
         .build();
     (list, scroller)

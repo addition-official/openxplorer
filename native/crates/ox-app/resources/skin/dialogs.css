@@ -325,7 +325,8 @@ notebook.organizer-tabs > stack { background: none; }
    beside them in the app's normal text. A topic is a title, then short
    sections: a bold heading over text, bullets or numbered steps. ---- */
 window.ox.ox-dialog .help-layout { border-spacing: 16px; }
-window.ox.ox-dialog .help-topics-scroller { border-right: 1px solid @ox_border; }
+/* 208 px at the normal text size, and wider with larger text. */
+window.ox.ox-dialog .help-topics-scroller { border-right: 1px solid @ox_border; min-width: 16em; }
 window.ox.ox-dialog list.help-topics { background: none; padding: 0 8px 0 0; }
 window.ox.ox-dialog list.help-topics > row {
   min-height: 24px;
@@ -345,7 +346,9 @@ window.ox.ox-dialog .help-page-scroller.below-chooser { margin-top: 14px; }
 window.ox.ox-dialog .help-page-scroller:focus:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* Room at the end for the scroll bar, so no text lies under it. */
 window.ox.ox-dialog .help-page { padding: 0 16px 8px 2px; }
-window.ox.ox-dialog .help-title { font-size: 20px; font-weight: 600; color: @ox_text; margin-bottom: 2px; }
+/* Relative to the text around it, so the title grows with the text size
+   chosen in Settings (20 px at 100 %, as a dialog's title). */
+window.ox.ox-dialog .help-title { font-size: 1.5em; font-weight: 600; color: @ox_text; margin-bottom: 2px; }
 window.ox.ox-dialog .help-heading { font-weight: 600; color: @ox_text; margin-top: 18px; margin-bottom: 2px; }
 window.ox.ox-dialog .help-text { color: @ox_text; margin-top: 6px; }
 window.ox.ox-dialog .help-list { margin-top: 2px; }
