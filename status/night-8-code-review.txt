@@ -1,21 +1,18 @@
-STATUS: RUNNING (second round: busy-across-windows, menu-missing-entries, true-texts, window-bars-like-windows)
+STATUS: DONE
 Night 8: strict reading of our 30 branches, and the pull requests made ready. Texts: status/night-8-pr-texts.txt.
 
 IN SHORT
-- All 30 branches are read and have a verdict: 29 ready, 1 waits for your answer (busy-across-windows).
+- All 30 branches are read and have a verdict: all are ready.
 - 14 real faults of the branches are fixed, each with a test that fails without the fix. The two that touch files: Undo of a deleted link, and Cut from a ZIP onto a stick.
 - Upstream main moved on by 25 commits, to 627e2230. 14 branches have it merged in; every one of the 30 now merges with it without a conflict and compiles, and their tests ran on top of it.
 - Nothing was opened, commented or changed upstream. No force push. No .po file changed.
 
 QUESTIONS
-1. busy-across-windows: while one window copies into a folder, may another window still copy other files into the same folder, or delete an unrelated file there? As it is, it may not. A softer way: keep only the folder itself from being renamed, moved or deleted, and the names being written. That needs new work.
-2. tab-follows-parent and busy-across-windows as one pull request: your brief says not to join branches, the workflow session asked me to. I did not push it. Tried locally it is small: one conflict in file_ops/jobs.rs, where a job keeps its own items beside its places; 249 of 249 tests passed. Opened one after the other works too: the second one needs this same small change.
-3. Small visible things I only described: Home's gray date and location (hover-and-text-colors), "The file is read-only." (menu-missing-entries), #snapshot in the tip (true-texts), the edge of the address box in high contrast (window-bars-like-windows).
-4. Properties for several files keeps its Security tab, which Windows does not have there. Always, or a setting? The text asks the owner.
+None open. Answered by the PM on 2026-12-29: the softer rule for busy-across-windows (built); tab-follows-parent and busy-across-windows stay two pull requests (patch at the end); Home's gray date and location stay; Properties for several files keeps its Security tab, and its text leaves the question to the owner.
 
 HEADS (for test build 79: upstream main 627e2230 plus these)
   blue-icon-parts           5ef3af09
-  busy-across-windows       b99b3b65
+  busy-across-windows       97e7b876
   columns-and-rename-box    f8fcd44c
   drop-on-zip               2216f47e
   honest-controls           c2bbf8a4
@@ -25,7 +22,7 @@ HEADS (for test build 79: upstream main 627e2230 plus these)
   light-properties          0c78cce5
   menu-details              339c7750
   menu-frames               e712e16a
-  menu-missing-entries      d897ac45
+  menu-missing-entries      18ee0b2a
   menu-text-14              68dfa318
   narrow-window             b10753e0
   new-items-at-end          425241ec
@@ -38,11 +35,11 @@ HEADS (for test build 79: upstream main 627e2230 plus these)
   sidebar-arrows            6c9f1b5d
   size-column-like-windows  56592d65
   tab-follows-parent        6f3c4b7b
-  true-texts                9d881e86
+  true-texts                86131bd4
   undo-honest               7ed3ed93
   unreadable-subfolder      04192ffe
   wheel-whole-rows          74a74367
-  window-bars-like-windows  3e3ee2a0
+  window-bars-like-windows  ebd9dc8e
   zip-menu-tabs             f2f7e34e
 
 ================ EACH BRANCH ================
@@ -76,11 +73,11 @@ VERDICT: READY
 - Untrue in the draft: "two new tests fail without the change every time". The one of Back fails in about half of the runs. Corrected in the text.
 
 5. true-texts
-Read: 4661afd9. Now: 9d881e86.
+Read: 4661afd9. Now: 86131bd4.
 VERDICT: FIXED, READY
 - FIXED (texts): the guide and two notes said "Clear OpenXplorer history and the desktop's recent files and the desktop's recent files"; five places still had old words.
 - FIXED: "the owner's decision, 2026-12-28" is gone from ui-spec; it gives the reason instead.
-- Described: the tip on Previous Versions leaves out #snapshot, which the app finds by itself on shares (versions/lookup.rs:43). One word to add, visible, so yours to say.
+- FIXED (second round): the tip on Previous Versions names #snapshot on network shares too. New: "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper), and in #snapshot on network shares, are found by themselves. For others, click Snapshot source..." (needs a translation).
 - Merged upstream main 627e2230: only the generated guide file.
 
 6. drop-on-zip
@@ -92,11 +89,11 @@ VERDICT: READY
 - One run stopped with a memory error in the test process. Untouched main does the same, 3 of 40 runs (this branch 1 of 40): an old fault of main or its tests, near file_drop/launcher.rs.
 
 7. menu-missing-entries
-Read: 35f29f20. Now: d897ac45.
-VERDICT: FIXED, READY, with one text to decide
+Read: 35f29f20. Now: 18ee0b2a.
+VERDICT: FIXED, READY
 - FIXED: adding 3,000 files to Favorites took 25 s (settings.rs, set_favorites). Test a_large_selection_joins_favorites_quickly fails without the fix.
 - FIXED: Clippy stopped at pictures.rs ("very complex type"). The fix that lived only in test-combined-77 is on the branch now.
-- Described, untrue text: "The file is read-only." also comes for a writable picture in a folder without write permission, and for a file of another user (photo_rotate.rs, From<io::Error>). Shown with a test.
+- FIXED (second round): "The file is read-only." comes only for a file that is, or one on a read-only disk. A picture this user may not change, or one in a folder without write permission, says "Access is denied.", an existing text. Both are tested in the window and in the core.
 - Described: Favorites hold 500 files; the rest is dropped without a word.
 - RULE: Open is left out for files of different types without a setting. ui-spec 1.2 says never to remove an element to match Windows. The pull request text asks the owner.
 
@@ -118,8 +115,8 @@ VERDICT: FIXED, READY
 
 11. hover-and-text-colors
 Read: 12227b33. Now: 12227b33. Unchanged.
-VERDICT: READY, with one line to decide
-- Described, a real drawback: date and location in Home's Recent and Favorites rows keep their gray and drop to 3.6:1 (row under the mouse) and 3.5:1 (selected) in dark, from 5.9 and 4.7. One line cures it (landing.css:158, color: @ox_item_muted), but it makes these texts lighter all the time. The pull request text names the gap.
+VERDICT: READY
+- Described, a real drawback: date and location in Home's Recent and Favorites rows keep their gray and drop to 3.6:1 (row under the mouse) and 3.5:1 (selected) in dark, from 5.9 and 4.7. One line cures it (landing.css:158, color: @ox_item_muted), but it makes these texts lighter all the time. The PM decided to leave it. The pull request text names the gap.
 
 12. size-column-like-windows
 Read: 7b6a2317. Now: 56592d65.
@@ -182,10 +179,10 @@ VERDICT: FIXED, READY
 - Merged upstream main 627e2230: selection_view.rs. #675's single reading of all files fills the Details tab too.
 
 21. window-bars-like-windows
-Read: 72804ef1. Now: 3e3ee2a0.
+Read: 72804ef1. Now: ebd9dc8e.
 VERDICT: READY
 - FIXED (docs): the version of the icon set; ui-spec said both "bold" and "not adopted" of the front tab.
-- Described: in dark, also in high contrast, only the fill (1.19:1) tells the address and search boxes from their row. A border in high-contrast.css would cure it.
+- FIXED (second round): high contrast draws a 1 px edge round the address and search boxes, in both themes; the blue line under the box in use stays. A test reads the painted pixels. Normal contrast is as before, without an edge in dark.
 - RULE: changes the title bar and the dark field of ui-spec 1.1, "Identity to keep exactly". The text asks the owner.
 
 22. zip-menu-tabs
@@ -198,26 +195,30 @@ VERDICT: FIXED, READY
 - Merged upstream main 627e2230: one table in a comment.
 
 23. busy-across-windows
-Read: bf7375e3. Now: b99b3b65.
-VERDICT: WAIT for your answer to question 1. The code itself is sound.
-- Described, by design but not in the draft: while one window copies into a folder, no other window can copy anything else into it or delete an unrelated file in it. Shown with a test; on 25c3bc2e both work. A long copy to the top of a stick blocks the whole stick for the other windows. Within one window it was so already.
-- No case found in which the cleanup removes the only copy of a file.
+Read: bf7375e3. Now: 97e7b876.
+VERDICT: READY, with the softer rule (second round, 97e7b876).
+- CHANGED: while one window copies into a folder, another one may copy or move other files into it and delete unrelated ones, as in Windows Explorer. Kept safe: the items a job reads or moves, with all inside them; the names it writes; the folder it writes into and those above it, from being renamed, moved or deleted. A second job for the same name is refused with today's message, and so is a rename to that name. The same rule holds inside one window, where main refused a second copy into the same folder.
+- A name nobody can know beforehand ("name (2)", Extract here, Compress to) is not kept, but nothing overwrites it unasked: the engine looks again right before it publishes and asks as for any existing file (ops_name_conflicts a_name_taken_after_the_check_is_asked_about_with_the_others).
+- The file organizer still keeps its whole folder while it runs, as it moves whatever is in it.
+- Cleanup: each job has its own hidden folder and removes only that. No case found in which the only copy of a file goes.
+- Tests: two_windows.rs, two real copies held to 10 MB/s: other files copied, moved and deleted in the target; the same name, a rename to it, and rename and delete of the target and of the folder above refused; Cancel of one job leaves the other's files and its hidden folder alone. busy_places.rs, the rule itself. All four fail when the whole folder is kept, and two of them when the names are not.
+- 440 of 441 tests passed; the other one is main's own (see below).
 - Merged upstream main 627e2230: recycle_bin.rs. #684's quick restore stays, and keeps its places from the other windows.
 
-24. tab-follows-parent
+24. narrow-window
+Read: b10753e0. Now: b10753e0. Unchanged.
+VERDICT: READY
+- No bug found.
+- RULE: replaces the 680 px step of ui-spec 1.1 and LOOK-022; both are updated and the text says so.
+
+25. tab-follows-parent
 Read: 5fa714ac. Now: 6f3c4b7b.
-VERDICT: FIXED, READY alone. Together with busy-across-windows: see question 2.
+VERDICT: FIXED, READY. Needs the patch at the end once busy-across-windows is in, or the other way round.
 - FIXED: a tab stayed in a deleted folder while a copy ran into a folder above it (jobs.rs, may_be_moving). Test fails without the fix.
 - FIXED: a tab lost its selection when the renamed folder had brackets or an apostrophe in its name (history.rs, follow_location). Test fails without the fix.
 - FIXED (texts): only SMB mounts are left out, not all network mounts.
 - Described: the front tab of the window that renames loses its selection.
 - Merged upstream main 627e2230: watch.rs, loading.rs. #699's listing of a folder that keeps changing and this branch's notice of a moved folder stand side by side.
-
-25. narrow-window
-Read: b10753e0. Now: b10753e0. Unchanged.
-VERDICT: READY
-- No bug found.
-- RULE: replaces the 680 px step of ui-spec 1.1 and LOOK-022; both are updated and the text says so.
 
 26. sidebar-arrows
 Read: 4bf1a407. Now: 6c9f1b5d.
@@ -253,14 +254,15 @@ VERDICT: FIXED, READY
 - Merged upstream main 627e2230: home_page.rs. #678's recently used list off the main thread stays.
 
 ================ ORDER ================
-Branches of one group do not clash with each other, so a whole group can be open at the same time and be merged in any order. After a group is merged, merge main into the branches of the next group first; "known" below says what to expect. The first group was merged together on 627e2230 and compiles.
+Branches of one group do not clash with each other, so a whole group can be open at the same time and be merged in any order. After a group is merged, merge main into the branches of the next group first; "known" below says what to expect. The first group was merged together on 627e2230 and compiled (before the second round changed menu-missing-entries and true-texts).
   Group 1: undo-honest, refused-rename, pins-follow-rename, icon-view-blank, true-texts, drop-on-zip, menu-missing-entries, menu-text-14, menu-frames, blue-icon-parts, hover-and-text-colors, size-column-like-windows, icon-views-like-windows
   Group 2: unreadable-subfolder, honest-controls, row-height-28, menu-details, pages-like-windows
   Group 3: no-windows-error-codes, properties-several-files, window-bars-like-windows, zip-menu-tabs
-  Group 4: busy-across-windows, tab-follows-parent, narrow-window, sidebar-arrows
-  Group 5: columns-and-rename-box, wheel-whole-rows
-  Group 6: light-properties
-  Group 7: new-items-at-end
+  Group 4: busy-across-windows, narrow-window
+  Group 5: tab-follows-parent, sidebar-arrows
+  Group 6: columns-and-rename-box, wheel-whole-rows
+  Group 7: light-properties
+  Group 8: new-items-at-end
   If only a few may be open at once, take them from the top.
 
 KNOWN when merging a later group
@@ -272,7 +274,9 @@ KNOWN when merging a later group
 - narrow-window after window-bars-like-windows, zip-menu-tabs, pages-like-windows, icon-view-blank: breakpoints.rs and command-bar.css, leave out what either leaves out; details.rs keeps the ZIP columns.
 - columns-and-rename-box last of the looks: it clashes with 11 branches, mostly in ui-spec.md, expected values in tests and column_widths.rs.
 - new-items-at-end after pins-follow-rename: follow_renamed_item must take &self again.
-- All seven that change the guide (true-texts, honest-controls, properties-several-files, sidebar-arrows, wheel-whole-rows, light-properties, new-items-at-end) clash in a generated file: run tools/sync-docs.py again. After any change of texts run native/tools/i18n.py extract.
+- tab-follows-parent after busy-across-windows, or the other way round: the patch at the end.
+- busy-across-windows after no-windows-error-codes and unreadable-subfolder: features.toml OPS-047, take every sentence.
+- All eight that change the guide (busy-across-windows, true-texts, honest-controls, properties-several-files, sidebar-arrows, wheel-whole-rows, light-properties, new-items-at-end) clash in a generated file: run tools/sync-docs.py again. After any change of texts run native/tools/i18n.py extract.
 
 THE OWNER'S PULL REQUESTS
 - #674 to #704 are in main, except #683 and #705, which are open.
@@ -281,7 +285,7 @@ THE OWNER'S PULL REQUESTS
 
 FIXES THAT LIVED ONLY IN THE TEST BUILDS
 - 8a238eb1 (Clippy, pictures.rs): now on menu-missing-entries. Its second part, item_window.rs: not needed on a branch alone, Clippy is clean on each.
-- 57a80805: jobs.rs and busy_places.rs belong to tab-follows-parent or busy-across-windows, whichever is second (question 2; use the new form, as tab-follows-parent changed there). The part in home_page.rs and rename.rs belongs to new-items-at-end, once pins-follow-rename is in.
+- 57a80805: jobs.rs and busy_places.rs belong to tab-follows-parent or busy-across-windows, whichever is second (use the patch at the end, not the old commit). The part in home_page.rs and rename.rs belongs to new-items-at-end, once pins-follow-rename is in.
 - fe642b7a: belongs to honest-controls, once true-texts is in.
 - c8171175: the renaming test belongs to unreadable-subfolder, once refused-rename is in. The wheel test is now on wheel-whole-rows.
 - 0202fe6c: only mended a slip of that merge. Belongs to none.
@@ -298,13 +302,107 @@ ON MAIN TOO, NOT FROM US
 All of this was run on untouched 627e2230.
 
 HOW IT WAS CHECKED
-- Five separate readers, each for one area, who had not written the branches; I read every fix before I pushed it.
+- Five separate readers, each for one area, who had not written the branches; I read every fix before I pushed it. The four changes of the second round were read by nobody but me.
 - Tests of the touched parts, as an ordinary user, each run with its own Xvfb, session bus and throwaway home, GTK 4.14.5. The old app's sources (tag v2.0.0) were there for most runs, so the comparisons with it ran too and passed.
 - fmt, Clippy (Rust 1.95.0, the documented flags), parity, i18n and sync-docs on every head: clean.
-- In the real app only undo-honest was tried this night.
+- In the real app only undo-honest was tried this night. The softer rule of busy-across-windows was tried in test windows with real copies.
 
 NOT DONE, NOT READ
 - The generated files (.pot, apps/web/public) were not read line by line. Other branches of the fork (gdrive-write, zip-comment, odd-names, night*) were not read.
 - The full suite, the deb, Wayland, GNOME, KDE, real shares, sticks, phones, a touchpad, a real Windows.
 - The groups after the first were checked with git only, not built.
 - No security hole found.
+
+================ PATCH: tab-follows-parent AND busy-across-windows ================
+For whichever is merged second (heads 6f3c4b7b and 97e7b876). git reports one conflict, native/crates/ox-app/src/window/file_ops/jobs.rs. Take that file as it is on busy-across-windows, then apply this. Tried locally, not pushed: Clippy clean; the first run of 252 tests had one failure whose name I did not catch, then 252 of 252 passed, seven more rounds of the same tests, and 32 runs of the two new tests alone.
+
+diff --git a/native/crates/ox-app/src/window/file_ops/jobs.rs b/native/crates/ox-app/src/window/file_ops/jobs.rs
+index 4ae9ea25..4673005d 100644
+--- a/native/crates/ox-app/src/window/file_ops/jobs.rs
++++ b/native/crates/ox-app/src/window/file_ops/jobs.rs
+@@ -24,6 +24,8 @@ pub(in crate::window) const IN_USE: &str =
+ pub(super) struct Job {
+     cancel: Cancellation,
+     pub(super) panel: TransferPanel,
++    /// The items it works on, without the folder they go to.
++    items: Vec<String>,
+     /// The files and folders it uses, kept from every window's operations.
+     _places: BusyPlaces,
+ }
+@@ -101,6 +103,7 @@ impl BrowserWindow {
+         operations.jobs.push(Job {
+             cancel: context.cancel.clone(),
+             panel,
++            items: uris.to_vec(),
+             _places: places,
+         });
+         drop(operations);
+@@ -108,6 +111,19 @@ impl BrowserWindow {
+         Some(context)
+     }
+ 
++    /// Whether an operation of this window may be moving or deleting the
++    /// folder at `uri` right now: one of its items is that folder or holds
++    /// it. The folder the items go to does not count, as it stays.
++    pub(in crate::window) fn may_be_moving(&self, uri: &str) -> bool {
++        let folder = gio::File::for_uri(uri);
++        self.imp().file_operations.borrow().jobs.iter().any(|job| {
++            job.items.iter().any(|item| {
++                let item = gio::File::for_uri(item);
++                folder == item || folder.has_prefix(&item)
++            })
++        })
++    }
++
+     pub(super) fn panel_for_operation(&self, cancel: &Cancellation) -> TransferPanel {
+         self.imp()
+             .file_operations
+@@ -185,7 +201,7 @@ impl BrowserWindow {
+ #[cfg(test)]
+ mod tests {
+     use super::changed_locations;
+-    use crate::test_support::harness::TestWindow;
++    use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+     use ox_core::transfer::TransferMode;
+ 
+     #[test]
+@@ -250,6 +266,31 @@ mod tests {
+         assert!(!test.window.is_writing_files());
+     }
+ 
++    /// While a transfer runs, a tab waits in a folder that is gone only
++    /// when one of the transfer's items was that folder or held it: one
++    /// that only writes into a folder further up does not hold it there.
++    ///
++    /// parity: NAV-039
++    #[gtk::test]
++    fn a_running_copy_into_a_folder_further_up_keeps_no_tab_in_a_deleted_one() {
++        let fixture = Fixture::standard();
++        std::fs::create_dir_all(fixture.path("P/Q")).expect("fixture folders");
++        let test = TestWindow::open(&fixture.uri_of("P/Q"));
++        let sources = [fixture.uri_of("Documents")];
++        let copying = test
++            .window
++            .begin_transfer("Copying", &sources, Some(&fixture.uri_of("P")));
++        let copying = copying.expect("the copy starts");
++        assert!(test.window.may_be_moving(&fixture.uri_of("Documents/Inside")));
++
++        std::fs::remove_dir_all(fixture.path("P/Q")).expect("deleted by another program");
++
++        wait_until("the nearest existing folder", || {
++            test.window.current_uri() == Some(fixture.uri_of("P"))
++        });
++        test.window.end_transfer(&copying.cancel);
++    }
++
+     /// An operation of one window keeps its files and folders from every
+     /// other window: a second window may not delete, rename or move the
+     /// folder a copy writes into, says why, and may once the copy ended.
+@@ -260,7 +301,6 @@ mod tests {
+     fn another_window_leaves_the_files_of_a_running_operation_alone() {
+         use gtk::prelude::{EditableExt, EntryExt};
+ 
+-        use crate::test_support::harness::{wait_until, Fixture};
+         use crate::window::tests::file_ops_support::{
+             dialog_over, is_renaming_in_place, name_editor, require_private_trash, select_names,
+         };
