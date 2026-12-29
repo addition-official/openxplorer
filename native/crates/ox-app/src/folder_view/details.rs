@@ -334,6 +334,7 @@ mod imp {
     use gtk::subclass::prelude::*;
 
     use super::{DetailsListing, COLUMNS_CHOSEN, COLUMNS_RESIZED};
+    use crate::folder_view::first_layout::place_after_first_layout;
     use crate::folder_view::sorting::SortColumn;
 
     /// Private state of [`super::DetailsView`].
@@ -439,6 +440,8 @@ mod imp {
             column_view.set_tab_behavior(gtk::ListTabBehavior::Item);
             self.scroller.set_child(Some(column_view));
             self.scroller.set_parent(&*self.obj());
+            let adjustment = self.scroller.vadjustment();
+            place_after_first_layout(column_view, move || Some(adjustment.clone()));
             self.add_columns_scrollbar();
         }
 
