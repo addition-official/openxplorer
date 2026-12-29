@@ -1,17 +1,96 @@
-STATUS: RUNNING
+STATUS: DONE
 
-Night review 1: everything that changed since upstream main 25c3bc2e, data loss first.
-Tested: test-combined-77 (c8171175); now moving to test-combined-78 (89f71480). "New main" below is upstream main 627e2230 (fetched and built here).
-How: the real app under Xvfb with Openbox, as an ordinary user, throwaway home, made-up files, real clicks and keys. Files compared by SHA-256 before and after.
+Night review 1: everything that changed since upstream main 25c3bc2e, data loss first. 2026-12-29.
+Tested: test-combined-77 (c8171175), then test-combined-78 (89f71480), compared with upstream main 25c3bc2e and the new main 627e2230 (both built here; the public upstream repository could be fetched).
+How: the real app under Xvfb with Openbox, as an ordinary user, throwaway home, made-up files, real clicks and keys. Files compared by SHA-256 before and after every step. These were debug builds, so nothing here says anything about speed.
 
-FINDINGS SO FAR
+RESULT
+- No file and no content was lost in any run, on 77, 78 or the new main. No crash.
+- 3 bugs, all on upstream main too, all fixed. None of our own branches caused them.
+- 1 gap in our own zip-menu-tabs, described only (4).
 
-1. A name being typed is lost when the file itself changes meanwhile. FIXED: night1-rename-keeps-name, head 0f27d7bd (from new main).
-   Steps: F2 on a file that is still growing, as a download does, or make a new folder; type a few letters; the file changes; type the rest, Enter.
+FOR THE NEXT TEST DEB
+  night1-rename-keeps-name     0f27d7bd
+  night1-undo-order            8454f484
+  night1-zip-in-two-windows    4df8a221
+All three start from the new main 627e2230. One commit each, author and committer addition-official, no trailers, no .po file changed.
+Merging into 78: night1-zip-in-two-windows is clean. The other two clash:
+- night1-rename-keeps-name: 78 does not have main's #686 yet. In folder_view/reconcile.rs keep 78's text and only change "if entry == *item.entry()" to "if item.stays_with(&entry)". In folder_view/item.rs take the new fields name_editor and missed_change, but not "held", which belongs to #686. In window/tests/renaming.rs keep the tests of both sides. On the new main the first two should not clash.
+  With refused-rename, by hand (no conflict is shown): leave_name() in window/file_ops/inline_rename.rs also calls cell.hide_name_editor(). Make it "if cell.hide_name_editor() { self.list_active_folder_again(); }".
+- night1-undo-order with undo-honest: only the comment above put_back() clashes. Keep both sentences and this branch's code. I did not push to undo-honest.
+I did these merges here on 78 and tested the result: ox-core ops 168 passed; ox-app renaming, ZIP, undo_cancelled and list merging 96 passed; findings 1 to 3 gone in the real app.
+
+FINDINGS
+
+1. FIXED. A name being typed is lost when the file itself changes meanwhile.
+   Steps: F2 on a file that is still growing, as a download does, or make a new folder. Type a few letters, let the file change, type the rest, Enter. Making a new folder in two windows one after the other also does it, without another program.
    What happened: the name box closes by itself, the typed letters are gone, the old name stays, and Enter opens the file or folder instead (LibreOffice started).
-   What should happen: the box stays open with what was typed, and Enter renames.
-   How often: 7 of 9 tries on 77; 4 of 4 on new main. So on main too. After the fix 0 of 5 (Details and Large icons).
-   Cause: ox-app/src/folder_view/reconcile.rs replaces the item once its details change; the row then closes the box (ox-app/src/folder_view/cells.rs, bind()).
-   In plain words: while you type a new name, the box no longer disappears when the file changes, for example during a download.
+   What should happen: the box stays with what was typed, and Enter renames.
+   How often: 5 of 6 on 77, 1 of 1 on 78, 2 of 2 on 25c3bc2e, 5 of 5 on the new main. On main too. After the fix 0 of 10.
+   Cause: a new listing puts a new object in the place of an item whose details changed (ox-app/src/folder_view/reconcile.rs, on the new main line 137), and the row then closes the box (ox-app/src/folder_view/cells.rs, bind()).
+   Fix: night1-rename-keeps-name 0f27d7bd. In plain words: while you type a new name, the box no longer disappears when the file changes, for example during a download. The new size shows once you are done.
    New texts: none.
-   This probably also explains the "seen once" name loss in bug-hunt-75.txt.
+   Tests: the new test fails without the fix. Renaming and list merging 51 passed. fmt, clippy, parity, i18n clean.
+   This may also explain the name loss that bug-hunt-75.txt saw once.
+   Still open: if the row is scrolled far out of view while typing, the box still goes, as before.
+
+2. FIXED. After Cancel at a question of Undo, the next Ctrl+Z can take back the wrong step first when another window did something meanwhile.
+   Steps: copy a file, change the copy, Ctrl+Z: "may have changed after it was copied ..." appears. In a second window rename another file. Cancel the question. Ctrl+Z.
+   What happened: Undo asks about the older copy again, not the newer rename.
+   What should happen: the newest step first, so the rename.
+   How often: 2 of 2 on the new main, 1 of 1 on 77 (with the question "Move by copying?") and 1 of 1 on 78. On main too. After the fix 0 of 3.
+   Cause: put_back() always puts the step on top (ox-core/src/ops/journal.rs, line 138 on the new main).
+   Fix: night1-undo-order 8454f484. In plain words: Undo always takes back the newest action first, also after a Cancel and with two windows.
+   New texts: none.
+   Tests: the new test fails without the fix. Undo journal 7 passed, Undo in the window 3 passed. fmt, clippy, parity, i18n clean.
+
+3. FIXED. With the same ZIP open in two windows, a change made in one does not show in the other.
+   Steps: open box.zip in two windows. Delete or rename a file inside it in one of them.
+   What happened: the other window goes on listing the old items. An item that is gone can still be selected there, but cutting and pasting it does nothing.
+   What should happen: both windows show the ZIP as it is.
+   How often: 2 of 2 on the new main, 1 of 1 on 78. After the fix 0 of 3. The ZIP itself was always right.
+   Cause: reload_tabs_showing_archive() only looks at the tabs of its own window (ox-app/src/window/archive_edit.rs, line 296 on the new main).
+   Fix: night1-zip-in-two-windows 4df8a221. In plain words: every window that shows the ZIP updates.
+   New texts: none.
+   Tests: the new test fails without the fix. ZIP and archive windows 56 passed. fmt, clippy, parity, i18n clean.
+
+4. NOT FIXED, only ours (zip-menu-tabs). Cut inside a ZIP and paste into a ZIP only copies, and nothing says so.
+   Steps: Ctrl+X on a file inside box.zip, then Ctrl+V in another folder of the same ZIP or in another ZIP.
+   What happened: the file is in both places, without a message. (Pasted into an ordinary folder it does leave the ZIP.)
+   How often: 2 of 2 for each of the two ways (77 and 78). On main Cut is refused inside a ZIP. No loss.
+   Cause: paste() in ox-app/src/window/file_ops/transfer.rs hands the items to add_to_archive(), which always copies. For items from the disk that is on purpose.
+   Not built, because a real move inside a ZIP is a new feature that deletes. See question 1.
+
+SMALL THINGS, NOT FIXED
+- While items from a ZIP are pasted, the window says "Copying 2 items from copy-50b0a7409a75... to T". That is the app's own temporary folder; the ZIP's name would be right. Seen every time on 77; not compared with main.
+- Rotating several pictures when some cannot be turned: the message names only the first of them.
+- Rotating in a folder you may not write to: from reading the code, the message is "The file is read-only.", though it is the folder.
+- If the app is killed while it changes a ZIP, a hidden file .openxplorer-edit-....part stays beside it, also after a restart. The ZIP is unharmed. Session 4 has a branch for leftovers (night4-archive-leftovers); I did not check whether it covers this one.
+- A settings file of a newer version opened in this one loses the settings this version does not know (read once each with two starts).
+
+TESTED WITHOUT FINDING ANYTHING ELSE
+- Undo and Redo in random chains, checksums after each step: about 700 actions, undos and redos of copy, move, replace, rename, delete, new folder, duplicate, permanent delete, and add, delete and cut inside a ZIP. The steps nothing can take back (ZIP, permanent delete) say so and change nothing.
+- Random chains with a random answer at every question (Cancel, No, Skip, Replace, Try Again), a second drive without a Recycle Bin, sometimes a second window, and another program editing, deleting, renaming and swapping files in between: about 700 actions, also in Pure Windows mode. Nothing vanished except what the user had agreed to replace or delete for good. After such a Replace, Undo says it cannot bring the old file back.
+- The new main's #689 and #684: about 110 of the actions above, with their undos, ran on it without a fault. 30 files deleted, two names taken again, all restored with Replace, then Undo and Redo: exact each time. #674 (hide or show many files): not tried.
+- Cut from a ZIP: Skip with a same-size file in the way, Replace, target disk full, ZIP changed, renamed or made read-only between cut and paste, pasted twice, window closed in between. Items leave the ZIP only when they arrived whole.
+- Adding to and deleting from a ZIP on a full disk, and killing the app while it writes one: the ZIP stayed as it was.
+- Drop on a ZIP: file, folder, with Shift (still copies), taken name (refused with a message), damaged ZIP (untouched).
+- Killing the app at about 40 to 60 % of a copy and of a move to another drive, onto a taken name: the source stayed whole and the old file was kept. At the next start the app offers Resume. Resume finished the copy exactly; for the move it first asks about the taken name again (stopped there).
+- Rotate: 21 pictures at once (PNG with 1, 8 and 16 bits, palette, transparent, interlaced; JPEG plain, progressive, with orientations 1, 3, 5, 6, 8), compared pixel by pixel; text, resolution, color tags and permissions kept; damaged, false and read-only ones untouched. Full disk, read-only folder, window closed and app killed while turning: every original whole, nothing left behind.
+- Tabs and pins: rename, move, Undo and Redo of a folder further up, a tab deep inside, a second window, a ZIP renamed while open, a folder renamed by another program or replaced by a new one of the same name.
+- Two windows on the same file: rename and rename, rename and delete, delete and delete.
+- Properties of several files: texts, sizes, Read-only on and off for a mix, a folder with links in the selection.
+- Settings: Pure Windows mode turned on in main 25c3bc2e, opened in ours, two starts, off, on, off: every value back. Damaged, empty, old, newer and nonsense files: the app starts, keeps a copy of an unreadable file, and the second start changes nothing. ox-core settings tests on 78: 180 passed, with export and import among them.
+- Wheel: Details, Medium, Large, Small, Tiles, Content with short and long names: whole rows, the last file is reached, back to the top.
+- New items at the end: with sorting by name and date, grouping by date and by type, files from another program, rename, Undo, F5, leaving and coming back.
+- Random keys and clicks: about 1,700 actions in five runs, three of them in Pure Windows mode, on 78 with the three fixes: no crash, no GTK critical.
+
+NOT TESTED
+- Wayland, GNOME and KDE, other languages, touch, screen scaling, the packaged deb, optimized builds.
+- Export and import of settings through the window (only the tests above).
+- Drag out of a ZIP; 7z and TAR (session 4 has archives); password ZIPs.
+- List view and Extra large icons with the wheel; Compact view with group headings, where the report on 77 saw 4 px cut.
+- Network drives and phones (session 3). The project's full test suite.
+
+QUESTIONS
+1. Finding 4: should Cut and Paste from a ZIP into a ZIP really move, or is a short message enough that the items also stay where they were?
