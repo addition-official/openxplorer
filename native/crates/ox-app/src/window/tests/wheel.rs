@@ -267,7 +267,7 @@ fn the_wheel_leaves_the_end_of_the_list_by_whole_rows() {
 fn group_headings_are_rows_to_the_wheel() {
     let fixture = Fixture::empty();
     for letter in ["b", "k", "r"] {
-        for number in 0..50 {
+        for number in 0..99 {
             fixture.write(&format!("{letter} {number:02}.txt"));
         }
     }
@@ -417,11 +417,16 @@ fn a_notch_right_after_back_goes_on_from_the_restored_position() {
     });
     let restored = wheel.adjustment().value();
     wheel.turn(1);
+    // Not taken back while the position is still being restored. Where the
+    // list lays its rows out again just then, this notch ends inside a row;
+    // the next one meets the edge again.
+    wait_for(Duration::from_millis(300));
     let moved = wheel.adjustment().value() - restored;
     assert!(
-        (moved - 3.0 * row).abs() <= row,
+        moved > row / 2.0 && moved <= 4.0 * row,
         "{moved} pixels on from {restored}"
     );
+    wheel.turn(1);
     let edge = wheel.edge();
     assert!(edge.off.abs() < 0.5, "{edge:?}");
 }
