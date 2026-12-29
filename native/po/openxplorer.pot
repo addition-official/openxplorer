@@ -1744,6 +1744,10 @@ msgstr ""
 msgid "The GVfs network browser is not installed."
 msgstr ""
 
+#: crates/ox-app/src/photo_rotate.rs crates/ox-app/src/window/empty_page.rs crates/ox-core/src/system_error.rs
+msgid "Access is denied."
+msgstr ""
+
 #: crates/ox-app/src/photo_rotate.rs
 msgid "The file is read-only."
 msgstr ""
@@ -7731,10 +7735,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/disk_usage.rs
 msgid "Show in folder"
-msgstr ""
-
-#: crates/ox-app/src/window/empty_page.rs crates/ox-core/src/system_error.rs
-msgid "Access is denied."
 msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs

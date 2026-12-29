@@ -53,8 +53,9 @@ pub struct PictureFile {
 ///
 /// # Errors
 ///
-/// [`ErrorKind::PermissionDenied`] for a file marked read-only, by its
-/// permissions or for this user, and any error of reading it.
+/// One [`is_read_only`] tells for a file nobody may write, by its
+/// permissions; [`ErrorKind::PermissionDenied`] for one this user may not
+/// write; and any error of reading it.
 pub fn read_picture(path: &Path) -> std::io::Result<PictureFile> {
     let path = path.canonicalize()?;
     let mut file = File::open(&path)?;
@@ -65,7 +66,7 @@ pub fn read_picture(path: &Path) -> std::io::Result<PictureFile> {
     // Replacing a file asks only the folder for permission, so the file's
     // own is asked here; no write permission at all counts for root too.
     if metadata.mode() & 0o222 == 0 {
-        return Err(ErrorKind::PermissionDenied.into());
+        return Err(Error::new(ErrorKind::PermissionDenied, MarkedReadOnly));
     }
     rustix::fs::access(&path, Access::WRITE_OK)?;
     let mut bytes = Vec::new();
@@ -406,13 +407,19 @@ fn packed(samples: &[u8], layout: Layout, filters: bool) -> Option<Vec<u8>> {
     out.finish().ok()
 }
 
-/// Whether `error` says that the picture may not be changed, by itself or
-/// by the disk it is on.
+/// The file's permissions let nobody write it.
+#[derive(Debug, thiserror::Error)]
+#[error("the file is read-only")]
+struct MarkedReadOnly;
+
+/// Whether `error` says that the picture itself, or the disk it is on, is
+/// read-only; not one that only this user may not change, as another
+/// user's file or one in a folder without write permission.
 pub fn is_read_only(error: &Error) -> bool {
-    matches!(
-        error.kind(),
-        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
-    )
+    error.kind() == ErrorKind::ReadOnlyFilesystem
+        || error
+            .get_ref()
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<MarkedReadOnly>)
 }
 
 #[cfg(test)]
@@ -631,6 +638,20 @@ mod tests {
 
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         assert!(is_read_only(&read_picture(&path).expect_err("read-only")));
+        // Root may write everywhere, so it is not refused the rest.
+        if !rustix::process::geteuid().is_root() {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o464)).unwrap();
+            let error = read_picture(&path).expect_err("not for this user");
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+            assert!(!is_read_only(&error), "others may write it");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let picture = read_picture(&path).expect("read");
+            std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+            let error = replace_picture(&picture, b"new").expect_err("the folder takes no file");
+            std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+            assert!(!is_read_only(&error), "the folder's permission is missing");
+        }
         assert_eq!(
             std::fs::read_dir(folder.path()).unwrap().count(),
             2,

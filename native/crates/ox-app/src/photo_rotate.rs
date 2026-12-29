@@ -30,6 +30,9 @@ pub(crate) enum RotateError {
     /// The file, or the disk it is on, is read-only.
     #[error("{}", ox_core::i18n::gettext("The file is read-only."))]
     ReadOnly,
+    /// This user may not change the file, or its folder takes no new one.
+    #[error("{}", ox_core::i18n::gettext("Access is denied."))]
+    Denied,
     /// Another program changed the file since it was read.
     #[error(
         "{}",
@@ -48,6 +51,8 @@ impl From<std::io::Error> for RotateError {
     fn from(error: std::io::Error) -> Self {
         if is_read_only(&error) {
             RotateError::ReadOnly
+        } else if error.kind() == std::io::ErrorKind::PermissionDenied {
+            RotateError::Denied
         } else if error.kind() == std::io::ErrorKind::ResourceBusy {
             RotateError::Changed
         } else {
