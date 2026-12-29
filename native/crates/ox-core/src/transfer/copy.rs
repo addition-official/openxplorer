@@ -623,6 +623,15 @@ impl<'a> Copier<'a> {
                 // The question and the report name the entry's real path.
                 Err(error) => self.name.apply(error),
             };
+            // XFER-028: a share that holds no links refuses only the link,
+            // not the folder it is in.
+            if self.is_refused_link(child.as_ref(), &error)
+                && self
+                    .unstorable
+                    .leaves_out_refused_link(&child.name(), self.cancel)?
+            {
+                return Ok(());
+            }
             // A failed directory attempt may have recorded completed
             // descendants. Its staging can now be discarded, so none of
             // those records may authorize deleting originals during a move.
@@ -633,6 +642,17 @@ impl<'a> Copier<'a> {
                 return Ok(());
             }
         }
+    }
+
+    /// Whether `error` is the destination refusing to store `child`
+    /// because it is a symbolic link.
+    fn is_refused_link(&self, child: &dyn Node, error: &TransferError) -> bool {
+        matches!(error, TransferError::NotSupported(_))
+            && !self.stopped
+            && !self.cancel.is_cancelled()
+            && child
+                .info(Some(self.cancel))
+                .is_ok_and(|info| info.kind == NodeKind::Symlink)
     }
 
     /// Asks about the entry `child` that failed with `error`, after its
