@@ -223,3 +223,27 @@ fn a_folder_gone_before_its_watch_started_is_noticed() {
         test.window.current_uri() == Some(fixture.uri()) && !test.window.is_loading()
     });
 }
+
+/// The selection goes along with a rename in another window too when the
+/// folder's name has a character that its rows' addresses and the moves
+/// write in two ways.
+///
+/// parity: NAV-039
+#[gtk::test]
+fn a_tab_keeps_its_selection_in_a_renamed_folder_with_brackets_in_its_name() {
+    let fixture = Fixture::standard();
+    fs::create_dir_all(fixture.path("P (1)/Q")).expect("fixture folders");
+    fixture.write("P (1)/Q/one.txt");
+    fixture.write("P (1)/Q/two (2).txt");
+    let test = TestWindow::open(&fixture.uri_of("P (1)/Q"));
+    wait_for_watch(&test);
+    select_names(&test, &["two (2).txt"]);
+
+    let other = test.open_beside(&fixture.uri());
+    rename(&other, &fixture.uri_of("P (1)"), "It's (2)");
+
+    wait_until("the tab to follow", || {
+        test.window.current_uri() == Some(fixture.uri_of("It's (2)/Q")) && !test.window.is_loading()
+    });
+    assert_eq!(test.selected_names(), ["two (2).txt"]);
+}
