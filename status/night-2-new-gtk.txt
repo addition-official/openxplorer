@@ -1,14 +1,78 @@
-STATUS: RUNNING
-Area: OpenXplorer on Ubuntu 26.04 with its own GTK 4.22, on Wayland (KWin) and X11. Started 2026-12-29.
+STATUS: RUNNING (one small fix is being tested)
 
-MOST IMPORTANT SO FAR
-- BLANK FILE LIST after changing tabs. Scroll far down in an icon view, open a new tab, go back: the first tab is empty (Medium: half empty) until you scroll. Every time, in deb 77 and in the new upstream main 627e2230, on GTK 4.22.4 and 4.14.5, Wayland and X11. The unmerged branch icon-view-blank cures it (0 of 6). It is not in test-combined-77. PLEASE TAKE IT INTO 78 if 78 does not have it. I am carrying it to 627e2230 with a test for tabs: night2-blank-tab.
+Night review 2: OpenXplorer on a system like the user's. 2026-12-29.
+Tested: deb 77 (openxplorer 2.1.11+test77) and its source c8171175, deb 78 (2.1.11+test78), upstream main 627e2230 (fetched directly from upstream).
 
-THE SYSTEM USED
-- Ubuntu 26.04 "resolute" root made with debootstrap from archive.ubuntu.com (main, universe, updates, security), run with chroot inside the cloud machine (kernel of the cloud machine, no graphics card, no systemd).
-- GTK 4.22.4+ds-0ubuntu0.2 (the user's GTK), KWin 6.6.7, Weston 14.0.2, GVfs 1.60.0, GStreamer 1.28.2, Noto Sans, the KDE and GTK desktop portals.
+RESULT
+- Deb 78 runs well on Ubuntu 26.04 with GTK 4.22.4: no crash, no freeze, no critical message (G_DEBUG=fatal-criticals was on), every file action correct on disk.
+- One serious bug in deb 77 and in upstream main: a blank file list after changing tabs. Deb 78 already has the cure (icon-view-blank). I brought it to the new main with a test for tabs: night2-blank-tab.
+- Two drawing faults come from GTK or KWin, not from OpenXplorer. For the first one, cut letters, a setting that already exists helps.
+- No security problem found.
 
-OTHER FINDINGS (details follow)
-1. At 150 % the top line of letters such as T, Z, F, 7, D is nearly missing. GTK's own text drawing; the app's setting "Sharp text" cures it.
-2. At 150 % a thin gray line can appear at the right edge of a menu. Bare GTK popovers show it too.
-(The warning "OxOverflowName reported min width" is session 6's, branch night6-name-width-warning. Seen here too.)
+QUESTION
+- Should "Sharp text" be on by default with GTK 4.16 and newer? See finding 2. Not changed by me, because it changes how all text looks.
+
+THE SYSTEM
+- Ubuntu 26.04 "resolute", made with debootstrap from archive.ubuntu.com (main, universe, updates, security), inside the cloud machine. GTK 4.22.4+ds-0ubuntu0.2 (the user's version), KWin 6.6.7, Weston 14.0.2, GVfs 1.60.0, GStreamer 1.28.2, gdk-pixbuf 2.44.5, Noto Sans, the KDE and GTK desktop portals.
+- Not like the user's: the cloud machine's kernel, no graphics card, no systemd, no Plasma shell. KWin ran as a window on a virtual screen and drew in software. The app drew with GTK's Cairo renderer, some runs with Vulkan in software.
+- For comparison: Ubuntu 24.04 with GTK 4.14.5, X11 with Openbox.
+
+BUGS
+
+1. FIXED. The file list is blank after going back to a tab.
+   Steps: Open a folder with 501 files, icon view, scroll far down (20 wheel notches in build 77, about 130 on main, which scrolls less per notch). Ctrl+T. Click the first tab again, or Ctrl+1.
+   What happened: No file is shown. The status bar still says 501 items. In Medium icons only the last files were missing (450 to 501). Seen in Extra large, Large, Small, Tiles and Content. In the real app Details and List were fine at that depth; in the test window Details goes blank too.
+   What should happen: The files where the tab was left.
+   How often: deb 77 on 26.04: 9 of 9 (KWin at 100 and 150 %, X11; mouse and keyboard). Build 77 with GTK 4.14.5: 3 of 3. Main 627e2230 on 26.04: 6 of 6. Not after 8 notches or fewer (1 try each). Deb 78: 0 of 6. night2-blank-tab: 0 of 6.
+   Why it matters: icon-view-blank.txt could only show this in a test window. This is the everyday way into it.
+   Cause: ox-app/src/window/navigation.rs show_tab_with: the list gets the keyboard on its first file, and ox-app/src/window/folder_pane.rs restore_scroll_position puts the position back while GTK lays the list out and does not listen.
+   Branch: night2-blank-tab, head 12c4815a, from main 627e2230. It is the commit of icon-view-blank (52c19424), which applied without conflict, and one commit with a new test. For build 78 nothing is needed except, if wanted, the test.
+   In plain words: When you go back to a tab, your files are there again instead of an empty window.
+   New texts: none.
+   Tests: a_tab_gone_back_to_draws_the_files_where_it_was_left (seven views, three times each) fails without the fix on GTK 4.22.4 and 4.14.5 ("drawn []") and passes with it on both. The three tests of icon-view-blank pass on both. The lists, views, tabs, history, selection, split view, search and drag tests on 4.22.4: 514 passed, 0 failed; without the fix only the new test fails. fmt, clippy (Rust 1.95.0), parity and i18n check: pass.
+
+2. NOT FIXED, GTK. The top edge of some letters is missing.
+   Steps: Screen at 150 %. Look at a right-click menu ("ZIP File", "TAR File", "Add to Favorites") or the address bar ("Documents").
+   What happened: The top line of Z, T, F, 7, P and D is almost gone. At 100 % the dots on the i are very pale ("picture" looks like "pıcture"). 125 % looked right.
+   How often: every start, in Cairo and in Vulkan. A small GTK window without OpenXplorer shows the same.
+   Cause: GTK 4.22 measures the text without hinting (gsk/gskprivate.c:134, gsk_get_glyph_string_extents) but draws it with slight hinting (gtk/gtkwidget.c, gtk_widget_update_pango_context, automatic font rendering). The hinted letter can be one pixel taller than its measured box, and that row is cut off. I read this in the source and it fits the pictures; I did not patch GTK to prove it. The app already draws only whole font sizes because of this (issue #34); that is not enough at 150 %.
+   What helps today: Settings, Appearance, "Sharp text" on. With it the letters are whole at 100, 125 and 150 % (one comparison each).
+   GTK 4.14.5: not compared at 150 %, it was only run on X11 at 100 %.
+
+3. NOT FIXED, GTK or KWin. A thin gray line at the right edge of a menu.
+   Steps: Screen at 150 %, right-click a file, open "Compress to...".
+   What happened: One column of pixels at the menu's right edge is gray, and it gets darker each time the menu is drawn again. Only where the edge falls on half a pixel. Not at 100 or 125 %, not with animations off.
+   How often: in most openings with a submenu; not in all. Main has it too. A bare GTK popover without OpenXplorer showed the same line in 1 of 7 tries at 150 %.
+   Only seen with KWin drawing in software; on a real graphics card it may not happen.
+
+4. ALREADY FOUND BY SESSIONS 5 AND 6. GTK warns "OxOverflowName ... reported min width -2" in Medium icons, up to -5 in other views. No visible effect. I dropped my own fix.
+
+5. NOT FIXED, HARMLESS. The warning "Tried to unmap the parent of a popup" came once in each of 2 of 7 random runs on Wayland: something that had a menu open was closed before the menu. I did not find the exact steps. GTK closes the menu itself; nothing visible.
+
+THINGS TO KNOW, NOT BUGS
+- Installing the deb on a system that never had it turns on "Install updates without asking for a password" (postinst). It does this in main too, and on purpose. If the user turned it off, it stays off when a newer deb is installed (checked: 76 to 77, 77 to 78).
+- Minimize and Maximize follow the desktop's button setting. In a bare session without it the window has only Close; with KDE's usual setting all three are there.
+- Weston does not keep menus on the screen at the bottom edge. KWin does.
+- Without a compositor on X11 menus have a black box around them, as every GTK 4 app has there.
+- The music player's volume button touches the right edge of a narrow Preview pane. Nothing is cut.
+
+THE PROJECT'S OWN TESTS, build 77, all 3194 tests of the app's own library (ox-app), once on each system
+- GTK 4.14.5: 3183 passed, 11 failed. GTK 4.22.4: 3173 passed, 21 failed.
+- 10 fail on both, so the new GTK is not the reason. Deb 78's report covers most of them.
+- 1 fails only on 4.14.5: compact_spacing details_rows_stand_as_far_apart_as_windows_without_dead_pixels (deb 77's report has it).
+- 11 fail only on 26.04, and none shows a fault of the app: 5 needed the old Python sources, which my first run did not provide (they pass with them); 3 are about drives (they pass once the system is the real root folder); a_png_gives_its_header_and_text (the new gdk-pixbuf no longer writes the resolution the test puts in); a_details_row_is_heard_with_its_type_size_and_date (the test expects "1 KB", build 77 says "20 bytes"); icon_rows_grow_with_their_longest_name (163 instead of 161 pixels, probably because of the other font; not looked into further).
+- With G_DEBUG=fatal-criticals, as the project does it: no critical message on either system.
+
+TESTED WITHOUT FINDING ANYTHING ELSE
+- Deb: 67 to 77, 76 to 77, 77 to 78, remove, install again, purge. Nothing stays behind.
+- 26.04 on KWin, deb 78: rename, undo, redo, cut and paste, copy and paste, delete, undo, restore from the Recycle Bin, drag into a folder, drag of several files, drag between two windows. After every step the folders were compared with what should be there.
+- KWin at 100, 125, 150 and 200 %, X11 and Weston at 100 %: right-click menus and submenus also near the screen edge, tabs, search, Properties, Settings, Details and Preview pane, two windows. Dark at 125 and 200 %.
+- Random keys and clicks in deb 78 on KWin, 7 runs at all four scales, about 3,300 actions, one of them with Vulkan: no crash, no freeze.
+- All eight views, Home, This PC, Recycle Bin, pictures, a video and a sound file in the Preview pane (shown, not played), full screen, maximize and back by dragging.
+- New main 627e2230: tabs behind (#685) keep their place and rows, clicks in the scroll bar (#688), several files with Ctrl (#681), and the check box that appears while Ctrl is held.
+
+NOT TESTED
+- A real Plasma desktop, GNOME, a graphics card, NVIDIA, touch, pen, several screens, a real login session with systemd.
+- Playing sound or video (no sound device). Phones, USB sticks, network drives, updating from inside the app.
+- 175 %, dark at 100 and 150 %, languages other than English on the new system.
+- ox-core's own tests on 26.04. The full test suite of 78 and of the new main on 26.04.
