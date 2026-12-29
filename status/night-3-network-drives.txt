@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (second round)
 
 Night review 3: network folders and drives that misbehave. 2026-12-29.
 Tested in the real app (debug builds) as an ordinary user on virtual displays, each session with a throwaway home and made-up files: test-combined-77 (c8171175), test-combined-78 (89f71480) and upstream main 627e2230 (fetched from the public repository, read only).
