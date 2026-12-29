@@ -2,7 +2,7 @@ STATUS: DONE
 
 Menus, ZIP commands and pages like Windows 11. Compared against
 status/compare-windows-vm.txt, sections 3 to 6. Every branch starts from
-upstream main 0e6f9ca9 and holds one commit.
+upstream main 0e6f9ca9 and holds one commit, but zip-menu-tabs has two.
 
 QUESTION
 Properties for several files keeps its Security tab, which Windows does not
@@ -11,7 +11,7 @@ setting that Pure Windows mode turns off?
 
 THE BRANCHES
 1. menu-missing-entries      35f29f20  pushed
-2. zip-menu-tabs             865d4d68  pushed
+2. zip-menu-tabs             c0913386  pushed (2 commits; the first is 865d4d68)
 3. menu-details              0a481368  pushed
 4. properties-several-files  ad73aa69  pushed
 5. pages-like-windows        e3cbb8fd  pushed
@@ -142,6 +142,33 @@ Notes overridden:
 
 Tests: 399 selected, 397 passed. One wrong expectation of my own was fixed, one
 timed out under load; both passed when repeated (6 of 6).
+
+Fix of 2026-12-29 (c0913386): two tests failed that my first run had not selected
+(reported in status/test-combined-77.txt). Both times the test was wrong, and
+the program's code did not change.
+- a_settled_resize_reports_the_widths_settings_save: the new ZIP columns are
+  reported in an ordinary folder on purpose. Saving replaces all the widths, so
+  a column left out would lose its saved width. "Folder path", which only search
+  results show, was already reported the same way. The test now expects the three
+  ZIP columns too.
+  A new test shows, with one style for all folders, that a width set in a ZIP
+  leaves a folder's Date modified, Type and Size alone, and that a resize in a
+  folder keeps the ZIP's width. When each folder keeps its own style, the
+  default, a folder's own saved style also lists the ZIP columns' widths. An
+  ordinary folder does not show them.
+- the_file_list_its_items_and_every_icon_button_are_named: the test looked for
+  the Size resizer by its place in the program's list of columns, but the view
+  lays the columns out in another order. It moved a different column, so Size
+  kept its old width (100 here). It now finds the resizer by the view's order,
+  and the Size resizer works. The 78 on the merged build fits the same cause,
+  but I did not run that build.
+Tests: 225 selected (folder_view, accessibility, zip_menus, choose_details,
+view_styles, columns): 224 passed, and the new test failed because it ran with a
+style for each folder. Corrected, it passes with zip_menus, accessibility and the
+resize test, 33 of 33. fmt, clippy on the touched files, parity, i18n and
+sync-docs pass.
+The merge described at the top was made with 865d4d68, before this fix.
+
 Not tested: cutting from a ZIP with a password, pasting to a network share, a
 second program taking the cut.
 
