@@ -155,6 +155,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("iconSpacing", icon_spacing, IconSpacing::Windows, "Icon grid spacing"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("animateMenus", animate_menus, false, "Animate menus when they open"),
+    like_windows!("smoothWheelScrolling", smooth_wheel_scrolling, false, "Smooth scrolling with the mouse wheel"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
@@ -823,6 +824,35 @@ mod tests {
             let off = other.set_windows_mode(false).unwrap();
             assert_eq!(off.hide_expand_arrows, hides_after_off, "{what}, mode off");
         }
+    }
+
+    /// Smooth scrolling turned on by hand stays on after the app starts
+    /// again, with Pure Windows mode on, also from a release that did not
+    /// know the setting; the mode reads Custom. Turning the mode off brings
+    /// back what was before, turning it on sets Windows' jump.
+    #[test]
+    fn smooth_scrolling_turned_on_by_hand_stays_with_the_mode_on() {
+        let stored = turned_on_without(&["smoothWheelScrolling"], &json!({}));
+        let folder = folder_with(&stored);
+        let mut settings = Settings::open(folder.path());
+        assert!(!settings.data().preferences.smooth_wheel_scrolling);
+        assert_eq!(windows_mode(&settings.data().preferences), WindowsMode::On);
+        let by_hand = PreferencesUpdate {
+            smooth_wheel_scrolling: Some(true),
+            ..PreferencesUpdate::default()
+        };
+        settings.update_preferences(&by_hand).unwrap();
+        for _ in 0..2 {
+            let again = Settings::open(folder.path()).data().preferences.clone();
+            assert!(again.smooth_wheel_scrolling);
+            assert_eq!(windows_mode(&again), WindowsMode::Custom);
+            assert_eq!(differing(&again), 1);
+        }
+        let mut again = Settings::open(folder.path());
+        assert!(!again.set_windows_mode(false).unwrap().smooth_wheel_scrolling);
+        again.update_preferences(&by_hand).unwrap();
+        assert!(!again.set_windows_mode(true).unwrap().smooth_wheel_scrolling);
+        assert!(again.set_windows_mode(false).unwrap().smooth_wheel_scrolling);
     }
 
     /// The preferences of `settings.json` after Pure Windows mode was

@@ -355,6 +355,12 @@ pub struct Preferences {
     /// `animateMenus`, only when on.
     #[serde(rename = "animateMenus", skip_serializing_if = "std::ops::Not::not")]
     pub animate_menus: bool,
+    /// A notch of the mouse wheel lets a list glide to its new place
+    /// instead of jumping there. Off by default, as Windows 11 File
+    /// Explorer jumps. The desktop's animations setting turns it off
+    /// whatever this says. Stored as `smoothWheelScrolling`, only when on.
+    #[serde(rename = "smoothWheelScrolling", skip_serializing_if = "std::ops::Not::not")]
+    pub smooth_wheel_scrolling: bool,
     /// The Details view's Name column starts 256 pixels wide, as Windows
     /// 11's does, rather than filling the room the other columns leave.
     /// Off by default (the owner's choice). Stored as
@@ -1211,6 +1217,7 @@ impl Default for Preferences {
             icon_spacing: IconSpacing::Windows,
             column_title_line: true,
             animate_menus: false,
+            smooth_wheel_scrolling: false,
             name_column_windows_width: false,
             shift_f10_classic: false,
             f6_like_windows: false,
@@ -1722,6 +1729,7 @@ impl Preferences {
         replace_if_some(&mut self.icon_spacing, update.icon_spacing);
         replace_if_some(&mut self.column_title_line, update.column_title_line);
         replace_if_some(&mut self.animate_menus, update.animate_menus);
+        replace_if_some(&mut self.smooth_wheel_scrolling, update.smooth_wheel_scrolling);
         replace_if_some(
             &mut self.name_column_windows_width,
             update.name_column_windows_width,
@@ -2001,6 +2009,8 @@ pub struct PreferencesUpdate {
     pub column_title_line: Option<bool>,
     /// See [`Preferences::animate_menus`].
     pub animate_menus: Option<bool>,
+    /// See [`Preferences::smooth_wheel_scrolling`].
+    pub smooth_wheel_scrolling: Option<bool>,
     /// Whether the Name column starts at Windows' 256 pixels.
     pub name_column_windows_width: Option<bool>,
     /// Whether Shift+F10 opens the classic menu.
@@ -2363,6 +2373,7 @@ impl PreferencesUpdate {
             icon_spacing: text("iconSpacing").and_then(IconSpacing::from_key),
             column_title_line: flag("columnTitleLine"),
             animate_menus: flag("animateMenus"),
+            smooth_wheel_scrolling: flag("smoothWheelScrolling"),
             name_column_windows_width: flag("nameColumnWindowsWidth"),
             shift_f10_classic: flag("shiftF10Classic"),
             f6_like_windows: flag("f6LikeWindows"),
