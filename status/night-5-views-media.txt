@@ -1,0 +1,5 @@
+STATUS: RUNNING
+
+Night review 5: what the user sees in the file list and in the previews.
+Working on test-combined-77 (c8171175) until test-combined-78 is on the fork. Compared with upstream main 25c3bc2e.
+Nothing found yet: building both versions.
