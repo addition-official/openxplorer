@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use ox_core::location::{same_location, ArchiveLocation, MovedItems};
+use ox_core::location::{normalise, same_location, ArchiveLocation, MovedItems};
 use ox_core::search::{SearchFacets, SearchIn};
 
 use crate::search::SearchScope;
@@ -26,7 +26,9 @@ use crate::search::SearchScope;
 /// or inside one, also when that is in an archive; `None` when it stayed.
 pub(crate) fn follow_location(uri: &str, moved: &MovedItems) -> Option<String> {
     let Some(inside) = ArchiveLocation::from_uri(uri) else {
-        return moved.follow(uri);
+        // A listed item's own address writes `(` and `'` as GIO does, not
+        // in the canonical form the moves are in.
+        return moved.follow(uri).or_else(|| moved.follow(&normalise(uri).ok()?));
     };
     let archive_uri = moved.follow(&inside.archive_uri)?;
     Some(
