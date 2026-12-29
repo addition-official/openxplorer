@@ -387,9 +387,26 @@ const EDITOR_CHROME: i32 = 6 + 6 + 2 + 2;
 /// a field to type in.
 const LEAST_EDITOR_WIDTH: i32 = 32;
 
+/// What a rename field in List leaves free of the view's width: its item's
+/// margin and padding on both sides, and some more, as GTK scrolls to an
+/// item only while it is narrower than the view.
+const EDITOR_VIEW_MARGIN: i32 = 48;
+
+/// How wide a rename field may get.
+#[derive(Debug, Clone, Copy)]
+enum EditorRoom {
+    /// The pixels the name had, in a column or line of its own.
+    Name(i32),
+    /// As far as the view shows: List's columns are only as wide as the
+    /// names in them, so the name's own place has no room for the field
+    /// around it, nor for a longer name. So many pixels before it, for the
+    /// item's icon, stay in view too.
+    View(i32),
+}
+
 /// Keeps `editor` as wide as the name in it while it is typed, as Windows
-/// 11's rename box, up to the `room` pixels the name had.
-fn fit_editor_to_name(editor: &gtk::Entry, room: i32) {
+/// 11's rename box, up to its `room`.
+fn fit_editor_to_name(editor: &gtk::Entry, room: EditorRoom) {
     editor.set_hexpand(false);
     editor.set_halign(gtk::Align::Start);
     // Without these GTK gives a field 150 pixels at least.
@@ -397,12 +414,23 @@ fn fit_editor_to_name(editor: &gtk::Entry, room: i32) {
     editor.set_max_width_chars(1);
     let fit = move |editor: &gtk::Entry| {
         let text = editor.create_pango_layout(Some(&editor.text())).pixel_size().0;
-        let most = room.max(LEAST_EDITOR_WIDTH);
+        let most = match room {
+            EditorRoom::Name(width) => width,
+            EditorRoom::View(before) => {
+                scroller_of(editor).map_or(0, |view| view.width() - before - EDITOR_VIEW_MARGIN)
+            }
+        };
+        let most = most.max(LEAST_EDITOR_WIDTH);
         editor.set_width_request((text + EDITOR_CHROME).clamp(LEAST_EDITOR_WIDTH, most));
     };
     editor.connect_changed(fit);
     // Its font is known once it is in the row.
     editor.connect_map(fit);
+}
+
+/// The view that scrolls `editor`.
+fn scroller_of(editor: &gtk::Entry) -> Option<gtk::ScrolledWindow> {
+    editor.ancestor(gtk::ScrolledWindow::static_type()).and_downcast()
 }
 
 /// Whether Windows 11 shows `item` as a folder in Tiles and Content: a
@@ -494,6 +522,8 @@ mod imp {
         pub(super) folder_contents: std::cell::OnceCell<super::FolderContents>,
         /// Whether the cell is an icon-view tile.
         pub(super) is_tile: Cell<bool>,
+        /// A List item, whose column is as wide as its longest name.
+        pub(super) is_list_item: Cell<bool>,
         /// Whether a heading the cell shows has no chevron: List's
         /// headings, whose groups never collapse (VIEW-022).
         pub(super) heading_without_chevron: Cell<bool>,
@@ -636,6 +666,7 @@ impl FileCell {
                 // alone, as Windows 11 does.
                 cell.add_css_class("item-cell");
                 cell.imp().heading_without_chevron.set(true);
+                cell.imp().is_list_item.set(true);
             }
             CellLayout::SmallIconItem => {
                 cell.lay_out_as_compact_item(SMALL_ICONS_NAME_CHARS);
@@ -1452,7 +1483,18 @@ impl FileCell {
         // An icon tile's name is centered, and its field as wide as the
         // tile; beside an icon the field is as wide as the name in it.
         if !imp.is_tile.get() {
-            fit_editor_to_name(editor, name.width());
+            let room = if imp.is_list_item.get() {
+                let place = name.compute_bounds(self);
+                #[expect(clippy::cast_possible_truncation, reason = "a place inside a cell")]
+                let before = place.map_or(0, |place| match self.direction() {
+                    gtk::TextDirection::Rtl => self.width() - (place.x() + place.width()) as i32,
+                    _ => place.x() as i32,
+                });
+                EditorRoom::View(before.max(0))
+            } else {
+                EditorRoom::Name(name.width())
+            };
+            fit_editor_to_name(editor, room);
         }
         self.name_box().insert_child_after(editor, Some(&name));
         name.set_visible(false);

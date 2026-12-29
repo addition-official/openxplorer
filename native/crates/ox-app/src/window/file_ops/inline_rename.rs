@@ -116,6 +116,26 @@ fn is_select_all(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
 }
 
 impl BrowserWindow {
+    /// Scrolls List sideways until the item `editor` renames shows whole,
+    /// once its column is as wide as the field in it needs.
+    fn keep_field_in_view(&self, editor: &gtk::Entry) {
+        let window = self.downgrade();
+        let is_laid_out = std::cell::Cell::new(false);
+        editor.add_tick_callback(move |editor, _| {
+            // The first frame comes before the layout with the new width.
+            if !is_laid_out.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(window) = window.upgrade() {
+                let pane = window.folder_pane();
+                if let Some(position) = pane.owners().position_of(editor.upcast_ref()) {
+                    pane.scroll_into_view(position);
+                }
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
     /// Starts editing `entry`'s name in `cell`; with `several`, the
     /// selected items in the order shown, the typed name goes to them all.
     pub(super) fn rename_in_place(&self, cell: &FileCell, entry: &Entry, several: Option<Vec<Entry>>) {
@@ -142,6 +162,14 @@ impl BrowserWindow {
         // Added last, its key handler runs before the field's other ones.
         refuse_forbidden_characters(&editor);
         cell.show_name_editor(&editor);
+        if self.folder_pane().view() == crate::window::folder_pane::FolderView::Compact {
+            self.keep_field_in_view(&editor);
+            editor.connect_changed(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |editor| window.keep_field_in_view(editor)
+            ));
+        }
         editor.grab_focus();
         // With the extension left out, the whole name shown is selected.
         let selected = if hidden_extension.is_some() {
