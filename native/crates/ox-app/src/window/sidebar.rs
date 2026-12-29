@@ -94,8 +94,8 @@ mod imp {
         pub(super) menu_opener: glib::WeakRef<gtk::Widget>,
         /// The rows' icon size in pixels, 0 for automatic (SIDE-012).
         pub(super) icon_size: Cell<u32>,
-        /// Mounted drives show a capacity bar under their name (SIDE-018),
-        /// with Settings' "Show more items in the navigation pane".
+        /// Mounted drives show a capacity bar under their name (SIDE-018)
+        /// and the eject button of those that can be removed (DEV-007), with Settings' "Show more items in the navigation pane".
         pub(super) capacity_bars: Cell<bool>,
         /// A folder dropped on Gallery's lower edge pins it: Quick access
         /// is shown, empty and has no row of its own to drop on (SIDE-034).
@@ -486,7 +486,7 @@ impl Sidebar {
 
     /// Opens the menu of the focused row in `style`, below the start of
     /// its label; false without a focused row.
-    fn show_focused_row_menu(&self, style: MenuStyle) -> bool {
+    pub(super) fn show_focused_row_menu(&self, style: MenuStyle) -> bool {
         let list = self.list();
         let Some(row) = list.focus_child().and_downcast::<gtk::ListBoxRow>() else {
             return false;
@@ -559,6 +559,13 @@ impl Sidebar {
         menu.set_pointing_to(Some(&target));
         menu.popup();
         true
+    }
+
+    /// The rows' menu, for tests.
+    #[cfg(test)]
+    pub(super) fn menu_for_tests(&self) -> MenuPopover {
+        let menu = self.imp().menu.get();
+        menu.expect("constructed builds the menu").clone()
     }
 
     /// Right-clicks the row labelled `label`, pressing and releasing the
@@ -739,8 +746,9 @@ impl Sidebar {
         }
     }
 
-    /// Draws a capacity bar under each mounted drive from the next time
-    /// the rows are drawn, when `shown` (SIDE-018, SIDE-034).
+    /// Draws a capacity bar under each mounted drive, and the eject button
+    /// of each that can be removed, from the next time the rows are drawn,
+    /// when `shown` (SIDE-018, DEV-007, SIDE-034).
     pub(super) fn set_capacity_bars(&self, shown: bool) {
         self.imp().capacity_bars.set(shown);
     }

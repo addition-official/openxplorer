@@ -99,11 +99,13 @@ const HIDE_EXPAND_ARROWS: RowText = RowText {
 const MORE_NAVIGATION_PANE_ITEMS: RowText = RowText {
     title: "Show more items in the navigation pane",
     description: "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to \
-                  Quick access row while Quick access is empty, and a bar under each drive that shows \
-                  how full it is. Off, the navigation pane looks like Windows 11's: saved searches \
-                  are listed with the pinned folders.",
+                  Quick access row while Quick access is empty, a bar under each drive that shows how \
+                  full it is, and an Eject button on drives and network locations you can disconnect. \
+                  Off, the navigation pane looks like Windows 11's: saved searches are listed with the \
+                  pinned folders.",
     keywords: "navigation pane sidebar recent files locations recycle bin trash drive space capacity \
-               usage bar extra more rows saved searches pin quick access drop windows",
+               usage bar eject button disconnect extra more rows saved searches pin quick access \
+               drop windows",
 };
 
 const PLACES_BUTTON: RowText = RowText {

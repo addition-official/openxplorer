@@ -417,7 +417,8 @@ fn quick_access_pin_menu(
 /// `networkLocationMenu`: opening, a computer's Pin to Quick access (or
 /// Unpin while `pinned`), Open in Terminal, the cache item,
 /// keeping or removing a share, Sign out for SMB, Disconnect for a
-/// connected SFTP, FTP, WebDAV or NFS place, and Properties of a mount or
+/// connected SFTP, FTP, WebDAV or NFS place and for any mount the volume
+/// monitor can end (Eject where it can eject it), and Properties of a mount or
 /// a connected share. Without the app's own commands (CMD-041) it has no
 /// cache item, Keep in Network or Sign out of server….
 fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEntry> {
@@ -482,11 +483,14 @@ fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEnt
     // SFTP, FTP, WebDAV and NFS keep no OpenXplorer credentials to forget:
     // their connection is ended as a mount, as Dolphin and Files do.
     // 内核挂载的 fstab 网络共享同样由会话卸载，仅在卷监视器允许卸载时提供断开。
-    if (is_remote && location.is_connected) || (location.kind == NetworkKind::Mount && facts.can_unmount) {
+    // Any other mount, an SMB share too, ends as the button of its row in
+    // the navigation pane ends it, which the pane may leave out (SIDE-034).
+    let without_controls = (is_remote && location.is_connected).then_some(Removal::Disconnect);
+    if let Some(removal) = facts.removal.or(without_controls) {
         entries.push(item(
-            ox_core::i18n::gettext_static("Disconnect"),
+            removal.label(VolumeKind::Drive),
             Icon::ArrowEject,
-            WindowAction::Disconnect,
+            removal_action(removal),
             uri,
         ));
     }
@@ -617,8 +621,10 @@ pub(in crate::window) struct PlaceFacts {
     /// A drive's menu offers the app's own Analyze disk usage… (Settings'
     /// "Show Analyze disk usage in menus", with the app's own commands).
     pub disk_usage: bool,
-    /// 内核挂载的 fstab 网络共享是否允许卸载（卷监视器报告 `can_unmount`）。
-    pub can_unmount: bool,
+    /// What ends a connected network location's mount, as the volume
+    /// monitor allows it: what its row's eject button does in the
+    /// navigation pane. 内核挂载的 fstab 网络共享同样如此。
+    pub removal: Option<Removal>,
     /// Compress to opens the Create archive dialog at once (Settings'
     /// "Compress to opens the Create archive dialog"); off, Windows 11's
     /// submenu.
@@ -634,7 +640,7 @@ impl Default for PlaceFacts {
             pinned: false,
             own_commands: true,
             disk_usage: false,
-            can_unmount: false,
+            removal: None,
             compress_dialog: false,
         }
     }
@@ -963,17 +969,6 @@ impl BrowserWindow {
             );
         }
     }
-
-    /// 检查 `target_uri` 在卷监视器中是否允许卸载，决定 fstab 挂载右键菜单是否显示“断开”。
-    fn can_unmount_mount(&self, target_uri: &str) -> bool {
-        self.imp().volumes.borrow().iter().any(|row| {
-            matches!(
-                &row.state,
-                crate::volumes::VolumeState::Mounted { uri, controls }
-                    if controls.can_unmount && ox_core::location::same_location(uri, target_uri)
-            )
-        })
-    }
 }
 
 /// The widget a card's menu is parented to: the folder pane the card is
@@ -1017,18 +1012,21 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
         (PlaceMenu::Drive { uri, .. }, Some(window)) => window.offers_disk_usage(uri),
         _ => false,
     };
-    let can_unmount = match (menu, window.as_ref()) {
-        (PlaceMenu::Network(location), Some(window)) if location.kind == NetworkKind::Mount => {
-            window.can_unmount_mount(&location.uri)
+    let removal = match (menu, window.as_ref()) {
+        (PlaceMenu::Network(location), Some(window))
+            if location.is_connected || location.kind == NetworkKind::Mount =>
+        {
+            let controls = window.places().controls_for(&location.uri);
+            controls.and_then(Removal::for_eject_button)
         }
-        _ => false,
+        _ => None,
     };
     PlaceFacts {
         caching: caching_in(menu, widget),
         pinned,
         own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
         disk_usage,
-        can_unmount,
+        removal,
         compress_dialog: window
             .as_ref()
             .is_some_and(BrowserWindow::compress_to_opens_dialog),

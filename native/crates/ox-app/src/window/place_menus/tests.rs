@@ -657,7 +657,7 @@ fn fstab_network_mount_menu_offers_disconnect_when_unmountable() {
         MenuEntry::Divider => "-".to_owned(),
     };
     let unmountable = PlaceFacts {
-        can_unmount: true,
+        removal: Some(Removal::Disconnect),
         ..PlaceFacts::default()
     };
     let with_disconnect: Vec<String> = mount.entries(unmountable).iter().map(label).collect();
