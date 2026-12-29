@@ -94,8 +94,8 @@ and does not "improve" them away.
      stays in the right-click menu beside "Extract all…" instead (the
      director's WS5 archive-read decision, 2026-12-08).
    - Controls and values that would have no effect or always read the same
-     on Linux are left out or grayed, in Pure Windows mode as well (the
-     owner's decision, 2026-12-28): Security's Deny and Advanced's Type
+     on Linux are left out or grayed, in Pure Windows mode as well, as they
+     would promise something Linux does not do: Security's Deny and Advanced's Type
      columns, as Linux has no deny entries; the Archive letter A in Details;
      Gallery's "Default save location"; the name box of a system drive; and
      the views on Home, which has one layout here.
