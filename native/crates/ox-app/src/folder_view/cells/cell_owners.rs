@@ -407,6 +407,15 @@ impl CellOwners {
         rows
     }
 
+    /// The files the rows and tiles built in every view show now.
+    pub(crate) fn built_items(&self) -> Vec<FileItem> {
+        let owners = self.owners.borrow();
+        owners
+            .iter()
+            .filter_map(|owner| owner.shown().map(|(_, item)| item))
+            .collect()
+    }
+
     /// What the tooltips of the rows and tiles name now.
     pub(crate) fn row_tooltip(&self) -> RowTooltip {
         self.row_tooltip.get()
@@ -794,6 +803,28 @@ impl CellOwners {
         bound
     }
 
+    /// The cells `factory` fills in that show one of `items`.
+    pub(crate) fn cells_of(
+        &self,
+        factory: &gtk::ListItemFactory,
+        items: &HashSet<FileItem>,
+    ) -> Vec<BoundCell> {
+        self.owners
+            .borrow()
+            .iter()
+            .filter_map(|owner| {
+                let filled_by = owner.factory.as_ref()?.upgrade()?;
+                let list_item = owner.gtk_list_item()?;
+                let shows = filled_by.upcast_ref::<gtk::ListItemFactory>() == factory
+                    && file_of(list_item.item()).is_some_and(|item| items.contains(&item));
+                shows.then(|| BoundCell {
+                    list_item: list_item.upcast(),
+                    factory: filled_by,
+                })
+            })
+            .collect()
+    }
+
     /// The names of the Details rows bound now, for tests.
     #[cfg(test)]
     pub(crate) fn detail_row_names(&self) -> Vec<String> {
@@ -878,12 +909,16 @@ impl CellOwners {
     }
 
     /// Gives every item a check box, or none; a cell bound later follows
-    /// when it is bound.
+    /// when it is bound. Boxes that come back catch up with whether they
+    /// take clicks, which they were not told while there were none.
     pub(crate) fn set_item_checks(&self, shown: bool) {
         self.hides_item_checks.set(!shown);
         for (cell, _) in self.owners.borrow().iter().filter_map(CellOwner::bound_cell) {
             if let Some(cell) = cell.downcast_ref::<FileCell>() {
                 cell.show_item_check(shown);
+                if shown {
+                    cell.item_check_takes_clicks(self.item_checks_take_clicks());
+                }
             }
         }
     }
@@ -893,10 +928,15 @@ impl CellOwners {
         !self.item_checks_pass_clicks.get()
     }
 
-    /// Makes every item check box take clicks, or let them through to
-    /// its row while it is not shown; a cell bound later follows.
+    /// Makes every item check box show on hover and take clicks, or stay
+    /// clear and let them through to its row; a cell bound later follows.
+    /// Ctrl asks for this at each press and release, so no cell is told
+    /// when nothing changes or while there are no check boxes.
     pub(crate) fn set_item_checks_take_clicks(&self, take: bool) {
-        self.item_checks_pass_clicks.set(!take);
+        let unchanged = self.item_checks_pass_clicks.replace(!take) != take;
+        if unchanged || !self.shows_item_checks() {
+            return;
+        }
         for (cell, _) in self.owners.borrow().iter().filter_map(CellOwner::bound_cell) {
             if let Some(cell) = cell.downcast_ref::<FileCell>() {
                 cell.item_check_takes_clicks(take);

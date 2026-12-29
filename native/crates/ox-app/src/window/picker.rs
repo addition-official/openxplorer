@@ -614,6 +614,8 @@ impl BrowserWindow {
     /// Desktop and the home folder.
     fn start_folders(&self, request: &ChooserRequest, caller: Option<&str>) -> Vec<StartFolder> {
         let memory = caller.and_then(|app| {
+            // The dialog before this one may still be saving its folder.
+            self.context().saves().finish();
             DialogFolders::open(&self.context().settings_directory())
                 .of(app)
                 .cloned()
@@ -1576,9 +1578,13 @@ impl BrowserWindow {
             Some((uri, path)) if path == folder => uri,
             _ => gio::File::for_path(&folder).uri().to_string(),
         };
-        let initial = picker.request.suggested_folder.as_deref();
-        let _ =
-            DialogFolders::open(&self.context().settings_directory()).remember(caller, initial, &location);
+        let caller = caller.to_owned();
+        let initial = picker.request.suggested_folder.clone();
+        let directory = self.context().settings_directory();
+        // Off the main thread: the other application waits for the answer.
+        self.context().saves().add(move || {
+            let _ = DialogFolders::open(&directory).remember(&caller, initial.as_deref(), &location);
+        });
     }
 
     /// Cancel, Escape, and Ctrl+Q in a dialog: closes the window, which
@@ -2067,6 +2073,7 @@ mod tests {
     };
     use crate::test_support::pointer::{screen_point, Button, Pointer};
     use crate::window::tests::file_ops_support::{is_triggered_by, window_shortcuts};
+    use crate::window::tests::memory::LetGo;
 
     /// A `dbus-daemon` of the test's own, stopped when dropped.
     struct PrivateBus {
@@ -2480,6 +2487,25 @@ mod tests {
         );
         window.cancel_picking();
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
+    /// A dialog that was answered keeps nothing of the folder it showed,
+    /// though the app runs on for the next one.
+    #[gtk::test]
+    fn a_closed_dialog_lets_go_of_its_folder() {
+        let fixture = Fixture::standard();
+        let portal = Portal::new();
+        let folder = path_variant(&fixture.root().display().to_string());
+        let answer = portal.call("OpenFile", &[("current_folder", folder)]);
+        let window = &portal.test.window;
+        let mut let_go = LetGo::default();
+        let_go.watch_folder(window.folder_model());
+
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+        drop(portal);
+
+        let_go.assert_gone("the closed dialog");
     }
 
     /// Another app's Open or Save dialog never shows the GitHub star
