@@ -743,7 +743,7 @@ impl DetailsView {
 
     /// What a screen reader hears after an item's name: the other columns
     /// shown, in the order shown, each after its title ("Date modified:
-    /// 9/14/2026 09:30, Type: Text Document, Size: 1 KB"), leaving out
+    /// 9/14/2026 09:30, Type: Text Document, Size: 1.17 KB"), leaving out
     /// empty cells. Orca heard only the name, while the list shows its
     /// type, size and date beside it.
     pub(crate) fn row_description(&self, item: &FileItem) -> String {
@@ -1191,13 +1191,17 @@ impl DetailsView {
     }
 
     /// The narrowest width Size may have, in the pixels settings save:
-    /// room for [`column_widths::SIZE_THAT_FITS`] as the Size column writes
-    /// it, measured in the list's own font, which follows the desktop's
-    /// font and the text size ([`column_widths::size_minimum`]).
+    /// room for [`column_widths::SIZE_THAT_FITS`] as an archive's Size
+    /// column writes it and [`column_widths::LONGEST_SHORT_SIZE`] as a
+    /// folder's does, measured in the list's own font, which follows the
+    /// desktop's font and the text size ([`column_widths::size_minimum`]).
     pub(crate) fn size_minimum(&self) -> u32 {
-        let text = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
-        let width = self.column_view().create_pango_layout(Some(&text)).pixel_size().0;
-        column_widths::size_minimum(width)
+        let texts = [
+            ox_core::format::archive_column_size_text(Some(column_widths::SIZE_THAT_FITS)),
+            ox_core::format::column_size_text(Some(column_widths::LONGEST_SHORT_SIZE)),
+        ];
+        let widths = texts.map(|text| self.column_view().create_pango_layout(Some(&text)).pixel_size().0);
+        column_widths::size_minimum(widths[0].max(widths[1]))
     }
 
     /// Widens Size to [`Self::size_minimum`] when the list's font has grown

@@ -14,6 +14,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::format::{self, DateStyle};
 use ox_core::git::GitStatus;
+use ox_core::location::is_archive_location;
 use ox_core::search::display_path;
 
 use crate::folder_view::cells::{CellOwners, CellTooltip};
@@ -30,8 +31,8 @@ thread_local! {
 
 /// The text `column` shows for `item`. A folder shows its measured size
 /// once measured, else its item count once counted, else nothing; a file
-/// shows whole kilobytes, as Windows Explorer's Size column does, and
-/// nothing when its size is unknown (app.js wrote `prettyBytes`).
+/// shows its size as Windows 11's Size column does ([`file_size_text`]),
+/// and nothing when its size is unknown.
 pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -> String {
     let entry = item.entry();
     // "Today at" counts from the clock the date groups count from, so the
@@ -55,13 +56,12 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
         SortColumn::Type => entry.type_label.clone(),
         // A shortcut's own size, a folder's shortcut too, as Windows shows
         // a `.lnk`'s (VIEW-074).
-        SortColumn::Size if entry.is_shortcut() => format::column_size_text(item.file_size()),
+        SortColumn::Size if entry.is_shortcut() => file_size_text(item),
         SortColumn::Size => match (item.folder_size(), item.item_count()) {
             (Some(measured), _) => measured.size_text(),
             (None, Some(count)) => item_count_text(count),
             (None, None) if entry.is_dir => String::new(),
-            // Whole kilobytes, as Windows Explorer's Size column.
-            (None, None) => format::column_size_text(item.file_size()),
+            (None, None) => file_size_text(item),
         },
         SortColumn::Extension => extension_of(item).to_owned(),
         SortColumn::Owner => entry.meta.owner.clone().unwrap_or_default(),
@@ -92,6 +92,18 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
             .map(git_status_text)
             .unwrap_or_default()
             .to_owned(),
+    }
+}
+
+/// A file's Size: three significant digits (`1.17 KB`, `2.29 MB`), and
+/// whole kilobytes inside an archive, as Windows 11 writes them in a folder
+/// and in a ZIP.
+fn file_size_text(item: &FileItem) -> String {
+    let size = item.file_size();
+    if is_archive_location(&item.entry().uri) {
+        format::archive_column_size_text(size)
+    } else {
+        format::column_size_text(size)
     }
 }
 
@@ -263,6 +275,23 @@ pub(crate) fn count_items(uri: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file's Size reads as in its tooltip, and in whole kilobytes
+    /// inside an archive, as in Windows 11.
+    ///
+    /// parity: VIEW-001
+    #[gtk::test]
+    fn a_files_size_is_in_whole_kilobytes_only_inside_an_archive() {
+        let size_in = |uri: &str| {
+            let mut entry = crate::test_support::file_entry("Agenda.txt");
+            entry.uri = uri.to_owned();
+            entry.size = Some(1_200);
+            cell_text(SortColumn::Size, &FileItem::new(entry), DateStyle::Absolute)
+        };
+        assert_eq!(size_in("file:///home/demo/Agenda.txt"), "1.17\u{a0}KB");
+        let archive = ox_core::location::ArchiveLocation::root("file:///home/demo/Plans.zip");
+        assert_eq!(size_in(&format!("{}Agenda.txt", archive.uri())), "2\u{a0}KB");
+    }
 
     /// A folder's Size says how many items it holds.
     ///
