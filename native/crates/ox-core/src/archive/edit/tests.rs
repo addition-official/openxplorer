@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::archive::source::open_archive;
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 

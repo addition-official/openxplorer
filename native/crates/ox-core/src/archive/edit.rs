@@ -50,8 +50,8 @@ use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::progress::JobProgress;
 use super::source::{
-    open_archive, open_archive_to_extract, ArchiveOpener, ArchiveStream, GioArchiveOpener, MemberData,
-    OpenedArchive,
+    open_archive_checked, open_archive_to_extract, ArchiveOpener, ArchiveStream, GioArchiveOpener,
+    MemberData, OpenedArchive,
 };
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
@@ -368,7 +368,7 @@ impl ArchiveEditor {
             crate::i18n::format_message("Preparing {name}…", &[("name", &name)]),
             0.0,
         );
-        let mut archive = open_archive(&opener, &uri, cancel)?;
+        let mut archive = open_archive_checked(&opener, &uri, cancel)?;
         let format = Format::of(&archive)?;
         check_keepable(&archive, format)?;
         let added = match edit {
