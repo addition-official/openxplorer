@@ -165,6 +165,11 @@ pub(crate) struct BrowserWindow {
     /// While a side shows another of its panes, whose keyboard moves
     /// along without making that pane active.
     pub(super) flipping_panes: Cell<bool>,
+    /// Whether Ctrl is held, as the window last heard
+    /// ([`super::item_check_boxes`]).
+    pub(super) ctrl_held: Cell<bool>,
+    /// Whether item check boxes show only while Ctrl is held.
+    pub(super) item_checks_wait: Cell<bool>,
     /// The row or tile of a folder view marked as having the keyboard
     /// ([`super::input::KEYBOARD_IN_CLASS`]).
     pub(super) keyboard_item: glib::WeakRef<gtk::Widget>,
@@ -184,6 +189,19 @@ pub(crate) struct BrowserWindow {
     /// Where the right pane is.
     #[template_child]
     pub(super) end_pane_caption: TemplateChild<gtk::Label>,
+    /// The left pane's caption and close button, shown while the tab is
+    /// split.
+    #[template_child]
+    pub(super) start_pane_header: TemplateChild<gtk::Box>,
+    /// The right pane's caption and close button.
+    #[template_child]
+    pub(super) end_pane_header: TemplateChild<gtk::Box>,
+    /// Closes the left pane of a split tab.
+    #[template_child]
+    pub(super) start_pane_close: TemplateChild<gtk::Button>,
+    /// Closes the right pane of a split tab.
+    #[template_child]
+    pub(super) end_pane_close: TemplateChild<gtk::Button>,
     /// Which folder pane shows the active pane of the tab in front.
     pub(super) active_side: Cell<super::session::PaneSide>,
     /// The window opened as a browsing window of its own, so the last one

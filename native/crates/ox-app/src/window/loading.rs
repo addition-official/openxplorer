@@ -61,6 +61,7 @@ use crate::folder_view::{loader, reconcile, watch};
 use crate::locations::Page;
 
 use super::file_ops::DriveMayHaveChanged;
+use super::folder_pane::FolderPane;
 use super::listing_state::{ListingEnd, ListingState, ReloadTiming};
 use super::session::TabId;
 use super::BrowserWindow;
@@ -143,6 +144,8 @@ struct LoadRun {
     mount_retry: MountRetry,
     /// A reload's rows, held back until the listing is complete.
     held_rows: RefCell<Vec<Entry>>,
+    /// Counts the listing as work for the folder's watch while it runs.
+    _work: Option<watch::Work>,
 }
 
 impl BrowserWindow {
@@ -155,14 +158,21 @@ impl BrowserWindow {
         };
         let is_active = self.imp().session.borrow().is_active(id);
         if is_active {
-            self.reset_typeahead();
+            // A folder that keeps changing is listed again and again, which
+            // must not cut off a name being typed.
+            if mode == LoadMode::Navigate {
+                self.reset_typeahead();
+            }
             // A folder lists itself again as its files change, which must
             // not take away what an operation there has just said.
             if mode == LoadMode::Navigate {
                 self.hide_message();
             }
             if mode == LoadMode::Reload {
-                self.folder_pane().model().tree().refresh_expanded();
+                self.folder_pane()
+                    .model()
+                    .tree()
+                    .refresh_expanded(self.watch_work(id, watch::Task::Details));
             }
         }
         if mode == LoadMode::Navigate {
@@ -354,6 +364,13 @@ impl BrowserWindow {
             self,
             move || window.folder_unmounted(id)
         ));
+        watch.while_changing(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            false,
+            move || window.imp().session.borrow().is_on_screen(id)
+        ));
         watch.when_moved(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -364,13 +381,20 @@ impl BrowserWindow {
         }
     }
 
+    /// Counts work for tab `id`'s folder until dropped, so that a folder
+    /// which keeps changing is listed again only after a rest.
+    pub(super) fn watch_work(&self, id: TabId, task: watch::Task) -> Option<watch::Work> {
+        let session = self.imp().session.borrow();
+        session.tab(id)?.watch.as_ref().map(|watch| watch.work(task))
+    }
+
     /// The watched folder changed: list it again, or once more after the
     /// listing that is running now. A network folder in a background tab
     /// waits until the tab is shown (TAB-056).
     pub(super) fn folder_changed(&self, id: TabId) {
         {
             let mut session = self.imp().session.borrow_mut();
-            let is_visible = session.is_active(id) || session.beside_active() == Some(id);
+            let is_visible = session.is_on_screen(id);
             let Some(tab) = session.tab_mut(id) else { return };
             if waits_until_shown(is_visible, tab.uri()) {
                 tab.changed_while_hidden = true;
@@ -561,6 +585,7 @@ impl BrowserWindow {
             mode,
             mount_retry,
             held_rows: RefCell::default(),
+            _work: self.watch_work(id, watch::Task::Listing),
         });
         let batch_run = Rc::clone(&run);
         if Page::from_uri(&start.uri) == Some(Page::Network) {
@@ -834,7 +859,19 @@ impl BrowserWindow {
         if entries.iter().any(|entry| entry.is_hidden) {
             self.expect_hidden_items(&store);
         }
-        self.change_model(|| reconcile::update_in_place(&store, entries));
+        self.update_shown_rows(&store, entries);
+    }
+
+    /// Makes `store` hold `entries` in place, however many change, around
+    /// the rows the panes that show it hold.
+    pub(super) fn update_shown_rows(&self, store: &gio::ListStore, entries: Vec<Entry>) {
+        self.change_model(|| {
+            reconcile::update_shown(store, entries, || {
+                let panes = self.folder_panes().into_iter();
+                let panes = panes.filter(|pane| pane.model().shows_store(store));
+                panes.flat_map(FolderPane::held_items).collect()
+            });
+        });
     }
 
     /// Readies the folder panes that show `store` for hidden items, before
