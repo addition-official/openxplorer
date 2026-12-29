@@ -8,6 +8,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,7 +38,7 @@ use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
     progress_fraction, ConflictPolicy, ItemCount, Landed, NameTaken, Operation, Progress, ProgressScope,
-    TransferMode, TransferResult,
+    TransferMode, TransferResult, Trashed,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
 
@@ -979,7 +980,7 @@ impl TransferEngine {
         let selected = self.start_item(batch, index, uri, &state.listed_files)?;
         match &batch.action {
             ItemAction::Remove(removal) => {
-                self.remove(*removal, batch, index, &selected)?;
+                self.remove(*removal, batch, index, &selected, &mut state.result)?;
                 Ok(ItemOutcome::Done)
             }
             ItemAction::Transfer(placement) => self.transfer(batch, placement, &selected, state, staging),
@@ -1037,6 +1038,7 @@ impl TransferEngine {
         batch: &Batch,
         index: usize,
         selected: &SelectedItem,
+        result: &mut TransferResult,
     ) -> Result<(), TransferError> {
         let cancel = batch.cancel;
         let source = selected.node.as_ref();
@@ -1062,16 +1064,30 @@ impl TransferEngine {
         match removal {
             // XFER-014: the backend reports an error rather than falling
             // back to a permanent delete.
-            Removal::Trash => source.trash(cancel),
+            Removal::Trash => {
+                // Read before it goes: the item keeps its file number there.
+                let mark = ItemMark::of_local(source);
+                source.trash(cancel)?;
+                result.trashed.push(Trashed {
+                    uri: selected.uri.clone(),
+                    mark,
+                });
+                Ok(())
+            }
             // XFER-015: reached only after the user confirmed a permanent
             // delete. The backend re-checks every item with the write guard.
             // The item is bound to what was selected, where the backend
             // can tell (`delete_selected_tree`).
-            Removal::PermanentDelete => self.delete_reporting(batch, index, selected),
+            Removal::PermanentDelete => {
+                let (removed, deleted) = self.delete_reporting(batch, index, selected);
+                result.removed_inside |= deleted.is_err() && removed;
+                deleted
+            }
         }
     }
 
-    /// Permanently deletes the `index`th item of `batch`, reporting every
+    /// Permanently deletes the `index`th item of `batch`, and whether it
+    /// removed anything, reporting every
     /// item inside a folder as the deletion reaches it, out of the items
     /// counted there first, as Windows counts them down (OPS-021).
     fn delete_reporting(
@@ -1079,7 +1095,7 @@ impl TransferEngine {
         batch: &Batch,
         index: usize,
         selected: &SelectedItem,
-    ) -> Result<(), TransferError> {
+    ) -> (bool, Result<(), TransferError>) {
         let source = selected.node.as_ref();
         let name = source.display_name();
         let label = item_label(batch.mode(), &name, index + 1, batch.total);
@@ -1090,7 +1106,10 @@ impl TransferEngine {
         // taken back once the deletion, and the guard with it, is over.
         let emit = Arc::new(Mutex::new(std::mem::replace(&mut self.emit, Box::new(|_| {}))));
         let lent = Arc::clone(&emit);
+        let has_removed = Arc::new(AtomicBool::new(false));
+        let removing = Arc::clone(&has_removed);
         let report = Box::new(move |removed: u64, below: u64| {
+            removing.fetch_or(removed > 0, Ordering::Relaxed);
             let total = total_before + below;
             let done = (done_before + removed).min(total);
             let mut emit = lent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1115,7 +1134,7 @@ impl TransferEngine {
         if result.is_ok() {
             self.deleted_below += below;
         }
-        result
+        (has_removed.load(Ordering::Relaxed), result)
     }
 
     /// Copies or moves one selected item into the destination folder of

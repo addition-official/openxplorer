@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::context::{on_worker, OperationContext, WriteProtection};
 use super::error::OpsError;
 use super::progress::throttled;
-use super::undo::{MovedItem, UndoRecord};
+use super::undo::{DeletedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{is_smb_server, normalise_item, require_item_uri};
 use crate::transfer::{
@@ -265,7 +265,7 @@ impl RunTracking {
                 }
             }
             RunTracking::Trash { since } => {
-                let undo = trash_undo(&result.done, since);
+                let undo = trash_undo(&result, since);
                 TransferOutcome {
                     result,
                     created: Vec::new(),
@@ -306,18 +306,13 @@ fn transfer_undo(mode: TransferMode, policy: ConflictPolicy, landed: Vec<Landed>
     }
 }
 
-/// How Undo restores the items `trashed` since `since`: by their local
-/// paths, which the Recycle Bin records as their original locations.
-fn trash_undo(trashed: &[String], since: u64) -> Option<UndoRecord> {
-    let original_paths: Vec<_> = trashed
-        .iter()
-        .filter_map(|uri| GioNode::new(uri).path())
-        .collect();
-    if original_paths.is_empty() {
-        return None;
-    }
-    Some(UndoRecord::Trash {
-        original_paths,
+/// How Undo restores the items the run with `result` moved to the Trash
+/// since `since`: each by what it was and the local path it had, which the
+/// Recycle Bin records as its original location.
+fn trash_undo(result: &TransferResult, since: u64) -> Option<UndoRecord> {
+    let items = DeletedItem::all_of(result);
+    (!items.is_empty()).then_some(UndoRecord::Trash {
+        items,
         trashed_since: since,
     })
 }

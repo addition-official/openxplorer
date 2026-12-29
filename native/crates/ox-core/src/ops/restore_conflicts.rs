@@ -71,7 +71,7 @@ use super::resolved_transfer::{
 };
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{unix_seconds_now, TransferOutcome};
-use super::undo::{Operation, UndoRecord};
+use super::undo::{DeletedItem, Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
@@ -324,8 +324,8 @@ impl From<TrashedItem> for RestorableItem {
 pub struct RestoreSoFar {
     /// Its outcome so far.
     outcome: TransferOutcome,
-    /// The local paths of the replaced items, now in the Recycle Bin.
-    replaced: Vec<PathBuf>,
+    /// The replaced items, now in the Recycle Bin.
+    replaced: Vec<DeletedItem>,
     /// Each Recycle Bin item restored so far, with the URI it went to.
     placed: Vec<(String, String)>,
     /// Where restored items overwrote files that are gone.
@@ -1037,8 +1037,7 @@ fn replace(
                         let (earlier, _) = so_far.placed.remove(at);
                         so_far.outcome.result.done.retain(|done| *done != earlier);
                     }
-                    None if replaced == Replaced::ByIncoming => so_far.replaced.push(path),
-                    None => {}
+                    None => so_far.replaced.extend(replaced.item(path)),
                 }
             }
             if arrived(&part) {
