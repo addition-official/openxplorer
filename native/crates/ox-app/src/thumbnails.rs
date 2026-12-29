@@ -1038,18 +1038,17 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
         }
         Cached::Missing => {}
     }
-    match make_thumbnail(request, &cache_dir, flavor, &version).await {
+    let made = match make_thumbnail(request, &cache_dir, flavor, &version).await {
+        // The thumbnailer service says it wrote it to the cache.
+        Ok(None) => written_by_service(request, &cache_dir, flavor, &version).await,
         Ok(Some(made)) => {
             reader::note_written(&request.uri, flavor);
-            Some(made.picture)
+            Ok(made.picture)
         }
-        // The thumbnailer service wrote it to the cache.
-        Ok(None) => {
-            match reader::read(cache_dir, version, gnome_failures_count, flavor, request.pixels).await {
-                Cached::Hit(texture) => Some(texture),
-                Cached::Failed | Cached::Missing => None,
-            }
-        }
+        Err(missing) => Err(missing),
+    };
+    match made {
+        Ok(picture) => Some(picture),
         Err(missing) => {
             if matches!(missing, Missing::Failed | Missing::Broken) {
                 FAILED.with_borrow_mut(|failed| failed.insert(failed_key));
@@ -1058,6 +1057,37 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
                 record_failure(cache_dir, version);
             }
             None
+        }
+    }
+}
+
+/// The thumbnail of `request` the thumbnailer service was asked for and
+/// says it is done with, read from the cache. tumbler, asked for many files
+/// at once, now and then finishes one without having made it, and without
+/// an error: that one is made here, as on a desktop without the service,
+/// or its tile would keep its icon among the others' pictures.
+async fn written_by_service(
+    request: &PreviewRequest,
+    cache_dir: &Path,
+    flavor: ThumbnailFlavor,
+    version: &Version,
+) -> Result<gdk::Texture, Missing> {
+    let gnome_failures_count = !is_document(request);
+    let read = reader::read(
+        cache_dir.to_path_buf(),
+        version.clone(),
+        gnome_failures_count,
+        flavor,
+        request.pixels,
+    );
+    match read.await {
+        Cached::Hit(texture) => Ok(texture),
+        // The service looked at it and recorded that it cannot be drawn.
+        Cached::Failed => Err(Missing::Later),
+        Cached::Missing => {
+            let made = make_thumbnail_with(request, cache_dir, None, flavor, version.modified).await?;
+            reader::note_written(&request.uri, flavor);
+            Ok(made.picture)
         }
     }
 }
@@ -1950,6 +1980,29 @@ mod tests {
             "the cache holds no pictures of itself"
         );
         assert!(!started.exists(), "and no program is started for one");
+    }
+
+    /// A picture the thumbnailer service says it is done with, but whose
+    /// thumbnail it never wrote, is made by the app: its tile does not keep
+    /// its icon among the others' pictures.
+    ///
+    /// parity: VIEW-057
+    #[gtk::test]
+    fn a_thumbnail_the_service_left_out_is_made_by_the_app() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let cache = folder.path().join("cache");
+        let item = picture_at(folder.path(), "photo.png", 0x3366_99ff);
+        let request = request_of(&item, "image/png");
+        let version = request.version().expect("the file's time");
+        let flavor = ThumbnailFlavor::Normal;
+
+        let made =
+            glib::MainContext::default().block_on(written_by_service(&request, &cache, flavor, &version));
+
+        let picture = made.expect("the picture's thumbnail");
+        assert_eq!(first_pixel(&picture), (0x33, 0x66, 0x99));
+        let written = thumbnail_file(&cache, &request.uri, flavor);
+        assert!(written.is_file(), "and it is in the cache for the next visit");
     }
 
     /// The color of a texture's first pixel, as red, green and blue.
