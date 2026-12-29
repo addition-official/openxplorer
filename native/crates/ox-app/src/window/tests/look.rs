@@ -15,7 +15,7 @@ use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::open_dialog;
 use super::geometry::{bounds, laid_out, laid_out_with_details_pane, Bounds};
 use super::icons::{
-    assert_same_colour, css_colour, painted, painted_colour, pixel_rows, wait_out_transitions,
+    assert_same_colour, css_colour, painted, painted_colour, pixel_rows, wait_out_transitions, ContrastGuard,
 };
 use crate::icons::Icon;
 use crate::test_support::harness::{
@@ -162,6 +162,44 @@ fn each_appearance_paints_the_surfaces_in_its_tokens() {
         dark.contains("@define-color ox_accent #74beff;"),
         "the dark accent"
     );
+}
+
+/// Higher contrast draws an edge round the address and search boxes, which
+/// in dark have none otherwise and stand apart by their fill alone.
+///
+/// parity: ACC-011
+#[gtk::test]
+fn higher_contrast_draws_the_edge_of_the_address_and_search_boxes() {
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let edges_are = |colours: [&str; 2], what: &str| {
+        for class in ["address", "search-wrap"] {
+            let boxes = descendants::<gtk::Widget>(&test.window);
+            let field = boxes.iter().find(|widget| widget.has_css_class(class));
+            let field = field.unwrap_or_else(|| panic!("the .{class} box"));
+            // With its border and padding, as it is painted.
+            let whole = painted(field);
+            let last = (whole.width() - 1, whole.height() - 1);
+            for (x, y, colour) in [
+                (last.0 / 2, 0, colours[0]),
+                (0, 6, colours[0]),
+                (last.0, 6, colours[0]),
+                (last.0 / 2, last.1, colours[1]),
+            ] {
+                let what = format!("{what} .{class} at {x}, {y}");
+                assert_same_colour(painted_colour(field, x, y), css_colour(colour), &what);
+            }
+        }
+    };
+    show_theme(&test, "dark");
+    edges_are(["#383838", "#383838"], "dark");
+    let contrast = ContrastGuard::raise();
+    wait_out_transitions(&test);
+    edges_are(["#969696", "#969696"], "dark, higher contrast");
+    show_theme(&test, "light");
+    edges_are(["#8d8d8d", "#8d8d8d"], "light, higher contrast");
+    drop(contrast);
 }
 
 /// A new window draws its first frame complete and in the chosen
