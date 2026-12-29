@@ -248,7 +248,6 @@ pub(crate) use actions::set_command_palette;
 pub(crate) use actions::set_extra_keys;
 pub(crate) use actions::set_text_size_keys;
 pub(crate) use button_style::ButtonStyle;
-pub(crate) use caller_window::blocking_the_caller_is_a_choice;
 #[cfg(feature = "fuzzing")]
 pub(crate) use caller_window::fuzz_parent;
 pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
@@ -257,12 +256,13 @@ pub(crate) use compact_density::DENSITY_CLASS as COMPACT_DENSITY_CLASS;
 pub(crate) use desktop_link::fuzz_link;
 #[cfg(feature = "fuzzing")]
 pub(crate) use details_pane::{fuzz_rtf, fuzz_text};
-pub(crate) use disk_tools::{is_installed as is_disk_tool_installed, is_listed_drive};
+pub(crate) use disk_tools::is_installed as is_disk_tool_installed;
 pub(crate) use disk_usage::{
     popup_item_menu as popup_disk_usage_menu, ITEM_MENU_ACTIONS as DISK_USAGE_MENU_ACTIONS,
 };
 pub(crate) use file_ops::{allow_linux_name_characters, refuse_forbidden_characters, trim_typed_name};
 pub(crate) use folder_pane::FolderView;
+pub(crate) use item_dialogs::change_hidden_lists;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;
 pub(crate) use menu_popover::SUBMENU_DELAY;
 #[cfg(feature = "fuzzing")]

@@ -550,13 +550,11 @@ impl BrowserWindow {
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and
         // Sort is grayed there.
-        let on_home = page == Some(Page::Home)
-            && context.settings_data().preferences.home_quick_access
-            && !self.is_searching();
-        self.command_bar().show_home_commands(on_home);
-        // Home has one layout, so the views, which would change nothing,
-        // are grayed too, in every menu and the status bar.
-        self.set_action_enabled(super::window_action::WindowAction::View, !on_home);
+        self.command_bar().show_home_commands(
+            page == Some(Page::Home)
+                && context.settings_data().preferences.home_quick_access
+                && !self.is_searching(),
+        );
     }
 
     /// Titles the window after the active tab's location: its name, or

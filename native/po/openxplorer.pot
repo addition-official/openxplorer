@@ -729,7 +729,7 @@ msgstr ""
 msgid "Specify the folder that you want to connect to:"
 msgstr ""
 
-#: crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/drive_tab.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Type"
 msgstr ""
 
@@ -2773,13 +2773,18 @@ msgstr ""
 msgid "Advanced"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/security_tab.rs
-msgid "Allow"
+msgid "Allow {permission}"
+msgstr ""
+
+#: crates/ox-app/src/properties/security_tab.rs
+msgid "Deny"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/security_tab.rs
-msgid "Allow {permission}"
+msgid "Deny {permission}"
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab.rs
@@ -2795,19 +2800,11 @@ msgid "For special permissions or advanced settings, click Advanced."
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab.rs
-msgid "The permissions of this item are not known."
-msgstr ""
-
-#: crates/ox-app/src/properties/security_tab.rs
-msgid "These are the permissions of the item this link leads to."
+msgid "Linux permissions have no deny entries."
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab.rs
 msgid "To change permissions, click Edit."
-msgstr ""
-
-#: crates/ox-app/src/properties/security_tab.rs
-msgid "You can't change the permissions of this item."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -2837,6 +2834,10 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/security_tab/advanced.rs
 msgid "Advanced Security Settings for {name}"
+msgstr ""
+
+#: crates/ox-app/src/properties/security_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs
+msgid "Allow"
 msgstr ""
 
 #: crates/ox-app/src/properties/security_tab/advanced.rs
@@ -2921,14 +2922,6 @@ msgid "{first}, {second}, ... Properties"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Advanced Sharing"
-msgstr ""
-
-#: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Advanced Sharing..."
-msgstr ""
-
-#: crates/ox-app/src/properties/sharing_panel.rs
 msgid "Allow guests (no account needed)"
 msgstr ""
 
@@ -2960,12 +2953,12 @@ msgstr ""
 msgid "People must have a user account and password for this computer to access shared folders, unless the share allows guests."
 msgstr ""
 
-#: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Set custom permissions, create multiple shares, and set other advanced sharing options."
-msgstr ""
-
 #: crates/ox-app/resources/ui/command-bar.ui crates/ox-app/resources/ui/settings-page.ui crates/ox-app/src/properties/sharing_panel.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/location/virtual_place.rs packaging/data/io.winspace.Development.desktop
 msgid "Settings"
+msgstr ""
+
+#: crates/ox-app/src/properties/sharing_panel.rs
+msgid "Share Folder"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -2981,7 +2974,15 @@ msgid "Share..."
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
+msgid "Share... sets the share name, comments, guest access and whether others can only read."
+msgstr ""
+
+#: crates/ox-app/src/properties/sharing_panel.rs
 msgid "Shared"
+msgstr ""
+
+#: crates/ox-app/src/properties/sharing_panel.rs
+msgid "Sharing is not available"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -2989,7 +2990,7 @@ msgid "The check stopped."
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
-msgid "To change this setting, use Advanced Sharing."
+msgid "To allow guests, use Share..."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -3987,11 +3988,15 @@ msgid "In a pop-up window"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "In split view"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Like a folder (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. In split view opens it like a folder in the other pane, splitting the tab if it isn't, so you can drag files across to the folder it is in."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4007,7 +4012,7 @@ msgid "compress to zip 7z tar archive dialog submenu menu create additional opti
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
+msgid "open zip files zip open folder window pop-up compressed explorer browse double click split"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -8813,15 +8818,7 @@ msgid "Show status bar"
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
-msgid "These apply when “Show more items in the navigation pane menus” is on in Settings > Appearance."
-msgstr ""
-
-#: crates/ox-app/src/window/folder_options.rs
 msgid "These apply when “Show more items in the navigation pane” is on in Settings > Appearance."
-msgstr ""
-
-#: crates/ox-app/src/window/folder_options.rs
-msgid "This applies when “Show Recent files in the navigation pane” is on in Settings > Appearance."
 msgstr ""
 
 #: crates/ox-app/src/window/folder_options.rs
@@ -8927,6 +8924,10 @@ msgid "Choose which folders to see in Gallery"
 msgstr ""
 
 #: crates/ox-app/src/window/gallery_locations.rs
+msgid "Default save location"
+msgstr ""
+
+#: crates/ox-app/src/window/gallery_locations.rs
 msgid "Gallery Locations"
 msgstr ""
 
@@ -8980,11 +8981,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/home_page.rs
 msgid "All File Types"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/home_page.rs
-msgid "Could not remove from Recent: {error}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -10355,6 +10351,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/sidebar_toggle.rs
 msgid "Places (F9 shows the navigation pane)"
+msgstr ""
+
+#: crates/ox-app/src/window/split_view.rs
+msgid "Close this pane"
 msgstr ""
 
 #: crates/ox-app/src/window/star_prompt.rs
@@ -12345,9 +12345,8 @@ msgstr ""
 msgid "Formatting was cancelled."
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/integration/drive_format.rs
-msgid "OpenXplorer was unable to complete the format. {reason}"
+msgid "OpenXplorer was unable to complete the format."
 msgstr ""
 
 #: crates/ox-core/src/integration/drive_format.rs
@@ -12947,21 +12946,20 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/usershare.rs
-msgid "Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/network/usershare.rs
-msgid "Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}"
-msgstr ""
-
-#: crates/ox-core/src/network/usershare.rs
-msgid "Folder sharing needs Samba, and its net command is not installed."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/network/usershare.rs
 msgid "Samba could not change the share: {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/network/usershare.rs
+msgid "Samba could not list the shared folders: {error}"
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "Samba is not set up for sharing folders yet. Install the samba package. If it is installed, user shares must be turned on in Samba."
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "Samba, which shares folders on the network, is not installed. Install the samba package, then open Properties again."
 msgstr ""
 
 #: crates/ox-core/src/network/usershare.rs
@@ -12970,6 +12968,19 @@ msgstr ""
 
 #: crates/ox-core/src/network/usershare.rs
 msgid "Use a share name of up to 80 characters without % < > * ? | / \\ + = ; : \" or ,."
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "User shares are turned off in Samba. To turn them on, set usershare max shares in smb.conf to a number above 0."
+msgstr ""
+
+#: crates/ox-core/src/network/usershare.rs
+msgid "Your account is not allowed to share folders. Add it to the group that Samba lets share folders, then log out and back in."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/network/usershare.rs
+msgid "Your account is not allowed to share folders. Add it to the {group} group, then log out and back in."
 msgstr ""
 
 #: crates/ox-core/src/ops/batch_rename.rs
@@ -13263,7 +13274,7 @@ msgstr ""
 msgid "An item named “{name}” already exists here. It was left in the Recycle Bin."
 msgstr ""
 
-#: crates/ox-core/src/ops/recycle_bin_storage.rs crates/ox-core/src/ops/restore_conflicts.rs
+#: crates/ox-core/src/ops/recycle_bin_storage.rs
 msgid "It is no longer in the Recycle Bin."
 msgstr ""
 

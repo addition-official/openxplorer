@@ -9,7 +9,6 @@
 
 mod archive_support;
 
-use gio::prelude::*;
 use ox_core::archive::{ArchiveError, ExtractionLimits};
 
 use archive_support::{file_type, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
@@ -59,9 +58,16 @@ fn unsafe_member_paths_are_refused_with_nothing_written() {
                 "C:/file",
                 "a/./b",
                 "a//b",
+                "a:stream",
                 "a/..",
+                "a.",
+                "a ",
             ],
             expected: ArchiveError::PathUnsafeForShares,
+        },
+        UnsafePaths {
+            names: &["CON", "a/NUL.txt"],
+            expected: ArchiveError::ReservedDeviceName,
         },
     ];
     let fixture = ExtractionFixture::new();
@@ -74,33 +80,6 @@ fn unsafe_member_paths_are_refused_with_nothing_written() {
 
             assert_eq!(refusal(&fixture), group.expected, "{name:?}");
         }
-    }
-}
-
-/// Names only Windows refuses are extracted to a Linux drive as they are,
-/// inside the new folder.
-///
-/// parity: ARC-014
-#[test]
-fn names_only_windows_refuses_are_extracted_unchanged() {
-    let names = [
-        "sub/a:stream",
-        "10:30.txt",
-        "a:b.txt",
-        "a.",
-        "b ",
-        "CON",
-        "sub/NUL.txt",
-    ];
-    let fixture = ExtractionFixture::new();
-    let members: Vec<TestMember> = names.iter().map(|name| TestMember::file(name, b"data")).collect();
-    fixture.write_zip(&members);
-
-    let extracted = fixture.extract("Unpacked").expect("a Linux drive stores them");
-
-    let folder = gio::File::for_uri(&extracted.uri).path().expect("a local folder");
-    for name in names {
-        assert_eq!(std::fs::read(folder.join(name)).expect(name), b"data");
     }
 }
 

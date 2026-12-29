@@ -14,7 +14,6 @@ use ox_core::location::is_network_filesystem;
 use ox_core::location::{normalise_item, parent_location};
 use ox_core::network::{read_mount_table, MountEntry};
 use ox_core::ops::is_recycle_bin_item;
-use ox_core::permissions::hidden_list::{hidden_list_for, is_listed};
 use ox_core::permissions::Account;
 
 use super::drive_facts::{drive_type, filesystem_name, read_block_facts, DriveType};
@@ -56,15 +55,6 @@ pub(crate) struct ItemProperties {
     pub access: Access,
     /// Where a symbolic link points.
     pub link_target: Option<String>,
-    /// The owner and the permissions of the item a symbolic link leads to;
-    /// `None` for anything else and for a broken link.
-    pub linked_item: Option<ItemPermissions>,
-    /// The item is hidden: its name starts with a dot, or its folder's
-    /// `.hidden` list names it, as the Hidden box lists it.
-    pub is_hidden: bool,
-    /// The item is on this computer: not on a share, one mounted at a
-    /// local path included, or a phone.
-    pub is_on_this_pc: bool,
     /// A symbolic link to a folder: its name, like the folder's, has no
     /// extension (OPS-049).
     pub links_to_folder: bool,
@@ -118,89 +108,7 @@ pub(crate) struct Access {
     pub executable: Option<bool>,
 }
 
-/// The owner, the group and the permission bits of an item, as the
-/// Security tab shows them.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct ItemPermissions {
-    /// The path of the item a link leads to; `None` for the item itself.
-    pub path: Option<String>,
-    /// The owner's user name.
-    pub owner: Option<String>,
-    /// The owner's group.
-    pub group: Option<String>,
-    /// The owner's user id.
-    pub uid: Option<u32>,
-    /// The group's id.
-    pub gid: Option<u32>,
-    /// The permission bits, such as `0o644`.
-    pub mode: Option<u32>,
-}
-
-impl ItemPermissions {
-    /// The owner, with its id and name.
-    pub(crate) fn owner_account(&self) -> Option<Account> {
-        account(self.uid, self.owner.as_deref())
-    }
-
-    /// The group, with its id and name.
-    pub(crate) fn group_account(&self) -> Option<Account> {
-        account(self.gid, self.group.as_deref())
-    }
-
-    /// The permission bits as Python's `oct()` writes them (`0o644`).
-    pub(crate) fn mode_text(&self) -> Option<String> {
-        self.mode.map(|mode| format!("0o{:o}", mode & PERMISSION_BITS))
-    }
-
-    /// What `info`, a query of [`PROPERTY_ATTRIBUTES`], says.
-    fn from_info(info: &gio::FileInfo) -> Self {
-        Self {
-            path: None,
-            owner: optional_string(info, "owner::user"),
-            group: optional_string(info, "owner::group"),
-            uid: optional_u32(info, "unix::uid"),
-            gid: optional_u32(info, "unix::gid"),
-            mode: info
-                .has_attribute("unix::mode")
-                .then(|| info.attribute_uint32("unix::mode")),
-        }
-    }
-
-    /// Those of the item the link `file` leads to, `None` when it is gone.
-    fn behind_link(file: &gio::File) -> Option<Self> {
-        // For a broken link GIO answers with the link itself.
-        let info = file
-            .query_info(
-                &format!("standard::type,{PROPERTY_ATTRIBUTES}"),
-                gio::FileQueryInfoFlags::NONE,
-                gio::Cancellable::NONE,
-            )
-            .ok()
-            .filter(|info| info.file_type() != gio::FileType::SymbolicLink)?;
-        let path = file
-            .path()
-            .and_then(|path| std::fs::canonicalize(path).ok())
-            .map(|path| path.display().to_string());
-        Some(Self {
-            path,
-            ..Self::from_info(&info)
-        })
-    }
-}
-
 impl ItemProperties {
-    /// The owner and the permissions of the item itself.
-    pub(crate) fn permissions(&self) -> ItemPermissions {
-        ItemPermissions {
-            path: None,
-            owner: self.owner.clone(),
-            group: self.group.clone(),
-            uid: self.uid,
-            gid: self.gid,
-            mode: self.mode,
-        }
-    }
-
     /// The owner, with its id and name.
     pub(crate) fn owner_account(&self) -> Option<Account> {
         account(self.uid, self.owner.as_deref())
@@ -218,6 +126,11 @@ impl ItemProperties {
             mode: self.mode.unwrap_or_default() & PERMISSION_BITS,
             is_folder: self.entry.is_dir,
         }
+    }
+
+    /// The permission bits as Python's `oct()` writes them (`0o644`).
+    pub(crate) fn mode_text(&self) -> Option<String> {
+        self.mode.map(|mode| format!("0o{:o}", mode & PERMISSION_BITS))
     }
 }
 
@@ -246,6 +159,32 @@ pub(crate) async fn read_properties(uri: String) -> Result<ItemProperties, Entry
 
 /// [`read_properties`] on the calling thread.
 fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
+    let file = item_file(uri)?;
+    let info = file.query_info(
+        &property_attributes(),
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        gio::Cancellable::NONE,
+    )?;
+    let properties = properties_from_info(uri, &file, &info, gio::Cancellable::NONE);
+    let entry = &properties.entry;
+    let (default_app, default_app_icon) = default_app_for(entry).unzip();
+    let mount = if entry.is_dir { mount_at(&file) } else { None };
+    let dimensions = image_dimensions(&file, entry);
+    Ok(ItemProperties {
+        default_app,
+        default_app_icon: default_app_icon.flatten(),
+        mount,
+        dimensions,
+        ..properties
+    })
+}
+
+/// The item at `uri`, by the address its properties are read at.
+///
+/// # Errors
+///
+/// An address the location rules refuse.
+pub(super) fn item_file(uri: &str) -> Result<gio::File, EntryError> {
     // An item in the Recycle Bin is read where it is, as its menu's
     // Properties and opening it show it (OPS-040); the location rules
     // accept no other `trash:` address.
@@ -254,69 +193,57 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
     } else {
         normalise_item(uri)?
     };
-    let file = gio::File::for_uri(&address);
-    let attributes = format!("{ATTRIBUTES},{PROPERTY_ATTRIBUTES}");
-    let info = file.query_info(
-        &attributes,
-        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-        gio::Cancellable::NONE,
-    )?;
-    let entry = entry_from_info(&file, &info);
-    let (default_app, default_app_icon) = default_app_for(&entry).unzip();
-    let mount = if entry.is_dir { mount_at(&file) } else { None };
-    let dimensions = image_dimensions(&file, &entry);
-    Ok(ItemProperties {
+    Ok(gio::File::for_uri(&address))
+}
+
+/// The attributes [`properties_from_info`] reads.
+pub(super) fn property_attributes() -> String {
+    format!("{ATTRIBUTES},{PROPERTY_ATTRIBUTES}")
+}
+
+/// The properties in `info`, which a query or a listing gave for `file`,
+/// the item at `uri`, without following a link. What only one item's
+/// Properties show is left out: the default application, the mount and a
+/// picture's dimensions. `cancel` stops the question where a link leads.
+pub(super) fn properties_from_info(
+    uri: &str,
+    file: &gio::File,
+    info: &gio::FileInfo,
+    cancel: Option<&gio::Cancellable>,
+) -> ItemProperties {
+    let entry = entry_from_info(file, info);
+    ItemProperties {
         parent_uri: parent_location(&entry.uri),
-        created: optional_u64(&info, "time::created"),
-        accessed: optional_u64(&info, "time::access"),
-        owner: optional_string(&info, "owner::user"),
-        group: optional_string(&info, "owner::group"),
-        uid: optional_u32(&info, "unix::uid"),
-        gid: optional_u32(&info, "unix::gid"),
+        created: optional_u64(info, "time::created"),
+        accessed: optional_u64(info, "time::access"),
+        owner: optional_string(info, "owner::user"),
+        group: optional_string(info, "owner::group"),
+        uid: optional_u32(info, "unix::uid"),
+        gid: optional_u32(info, "unix::gid"),
         mode: info
             .has_attribute("unix::mode")
             .then(|| info.attribute_uint32("unix::mode")),
         access: Access {
-            readable: optional_bool(&info, "access::can-read"),
-            writable: optional_bool(&info, "access::can-write"),
-            executable: optional_bool(&info, "access::can-execute"),
+            readable: optional_bool(info, "access::can-read"),
+            writable: optional_bool(info, "access::can-write"),
+            executable: optional_bool(info, "access::can-execute"),
         },
-        link_target: link_target(&info),
-        linked_item: info
-            .is_symlink()
-            .then(|| ItemPermissions::behind_link(&file))
-            .flatten(),
-        is_on_this_pc: is_on_this_pc(&file, &address),
-        is_hidden: entry.name.starts_with('.')
-            || hidden_list_for(&entry.uri).is_some_and(|list| is_listed(&list, &entry.name)),
+        link_target: link_target(info),
         links_to_folder: info.is_symlink()
-            && file.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
-                == gio::FileType::Directory,
-        default_app,
-        default_app_icon: default_app_icon.flatten(),
-        mount,
-        dimensions,
-        custom_icon: optional_string(&info, "metadata::custom-icon").filter(|icon| !icon.is_empty()),
+            && file.query_file_type(gio::FileQueryInfoFlags::NONE, cancel) == gio::FileType::Directory,
+        default_app: None,
+        default_app_icon: None,
+        mount: None,
+        dimensions: None,
+        custom_icon: optional_string(info, "metadata::custom-icon").filter(|icon| !icon.is_empty()),
         size_on_disk: info
             .has_attribute("standard::allocated-size")
             .then(|| info.attribute_uint64("standard::allocated-size")),
         stored_uri: is_recycle_bin_item(uri)
-            .then(|| optional_string(&info, "standard::target-uri"))
+            .then(|| optional_string(info, "standard::target-uri"))
             .flatten(),
         entry,
-    })
-}
-
-/// Whether `file` at `address` is on this computer. Its folder is asked,
-/// as a broken link has no file system. Blocks.
-fn is_on_this_pc(file: &gio::File, address: &str) -> bool {
-    let folder = file
-        .parent()
-        .and_then(|folder| folder.path())
-        .or_else(|| file.path());
-    is_recycle_bin_item(address)
-        || (address.starts_with("file:")
-            && folder.is_some_and(|folder| !crate::thumbnails::is_on_network_filesystem(&folder)))
+    }
 }
 
 /// Whether the folder `uri` is a mount point of the kernel's mount table,
@@ -507,9 +434,6 @@ mod tests {
             mode: Some(0o100_644),
             access: Access::default(),
             link_target: None,
-            linked_item: None,
-            is_hidden: false,
-            is_on_this_pc: true,
             links_to_folder: false,
             default_app: None,
             default_app_icon: None,
@@ -520,7 +444,7 @@ mod tests {
             stored_uri: None,
         };
 
-        assert_eq!(properties.permissions().mode_text().as_deref(), Some("0o644"));
+        assert_eq!(properties.mode_text().as_deref(), Some("0o644"));
     }
 
     /// A drive at `path` of the file system `filesystem` mounted with

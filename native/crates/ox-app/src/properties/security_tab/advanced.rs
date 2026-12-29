@@ -203,8 +203,8 @@ fn special_checks(mode: u32, editable: bool) -> (gtk::Box, Vec<(u32, gtk::CheckB
     (special_box, checks)
 }
 
-/// "Permission entries:" with Principal and Access columns (Windows' Type
-/// would always say Allow): each name and the highest permission it has.
+/// "Permission entries:" with Type, Principal and Access columns: Allow,
+/// each name and the highest permission it has.
 fn entries(facts: &SecurityFacts) -> gtk::Box {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let caption = gtk::Label::builder()
@@ -219,7 +219,7 @@ fn entries(facts: &SecurityFacts) -> gtk::Box {
             let label = gtk::Label::builder()
                 .label(&text)
                 .xalign(0.0)
-                .hexpand(position == 0)
+                .hexpand(position == 1)
                 .build();
             if line == 0 {
                 label.add_css_class("properties-entries-heading");
@@ -236,14 +236,16 @@ fn entries(facts: &SecurityFacts) -> gtk::Box {
     column
 }
 
-fn header_and_rows(facts: &SecurityFacts) -> Vec<[String; 2]> {
+fn header_and_rows(facts: &SecurityFacts) -> Vec<[String; 3]> {
     let mode = facts.mode.unwrap_or_default();
     let mut rows = vec![[
+        ox_core::i18n::gettext("Type"),
         ox_core::i18n::gettext("Principal"),
         ox_core::i18n::gettext("Access"),
     ]];
     for class in PermissionClass::ALL {
         rows.push([
+            ox_core::i18n::gettext("Allow"),
             facts.principal(class),
             access_summary(mode, class, facts.is_folder).to_owned(),
         ]);

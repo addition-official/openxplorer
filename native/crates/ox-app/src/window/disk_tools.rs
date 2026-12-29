@@ -89,12 +89,6 @@ fn block_device_of(mounts: &[gio::Mount], uri: &str) -> Option<String> {
     Some(device.to_string())
 }
 
-/// Whether the drive mounted at `uri` can be renamed at all: the desktop
-/// lists its mount, with its block device. The system drive has none.
-pub(crate) fn is_listed_drive(uri: &str) -> bool {
-    block_device_of(&crate::volume_monitor::mounts(), uri).is_some()
-}
-
 /// Whether `facts`, read from UDisks after Format… was chosen, describe
 /// the drive chosen: its mount is still `mounted`, and its file system
 /// has the UUID GIO gave it then, `uuid`, if any. A drive plugged in at

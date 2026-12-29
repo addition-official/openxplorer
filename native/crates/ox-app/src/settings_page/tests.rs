@@ -666,11 +666,9 @@ fn every_setting_of_the_python_page_has_a_row() {
 
 /// Rows that work but disable their button while there is nothing for it
 /// to do, as Restore previous with no handler recorded (INT-030), or the
-/// Super+E switch outside KDE Plasma (INT-033), or the blocking switch
-/// outside GNOME on Wayland (INT-032), or Clear while no Windows
+/// Super+E switch outside KDE Plasma (INT-033), or Clear while no Windows
 /// icon file is chosen (LOOK-030).
-const ROWS_FOLLOWING_THEIR_STATE: [&str; 8] = [
-    "Block the app while its Open/Save dialog is open (like Windows)",
+const ROWS_FOLLOWING_THEIR_STATE: [&str; 7] = [
     "Windows icon files",
     "Windows symbol font",
     "Windows Explorer icons folder",

@@ -107,25 +107,6 @@ fn home_is_the_home_folder_by_default_and_the_setting_opens_windows_home() {
     });
 }
 
-/// Home has one layout, so View's sizes, which would change nothing, are
-/// grayed there, in its menus and the status bar, and work again in a
-/// folder.
-///
-/// parity: HOME-038
-#[gtk::test]
-fn home_grays_the_views_it_does_not_have() {
-    let fixture = Fixture::standard();
-    let test = home_window(&fixture);
-    let view_works = || {
-        test.window
-            .lookup_action("view")
-            .is_some_and(|action| action.is_enabled())
-    };
-    wait_until("the views to gray", || !view_works());
-    test.window.navigate(&fixture.uri()).expect("a folder");
-    wait_until("the views back", view_works);
-}
-
 /// Quick access on Home is the navigation pane's list: a folder pinned
 /// from its menu gets a tile, opening the tile opens the folder, its
 /// menu is the pin's (with Unpin from Quick access), and unpinning

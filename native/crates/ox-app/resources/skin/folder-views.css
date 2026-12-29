@@ -5,6 +5,10 @@
    in Windows Explorer (navigation.css, VIEW-068). */
 
 .folder-pane { background-color: @ox_bg; }
+/* The first frame of a pane that was out of sight while the colours
+   changed (FolderPane::skip_fades_once). The class is repeated to outweigh
+   every rule that gives something in the pane a transition. */
+.no-fades.no-fades.no-fades.no-fades.no-fades * { transition: none; }
 
 /* ---- Details view: header ---- */
 /* The web list pads its header 14px at both ends and insets its rows 12px
@@ -376,17 +380,14 @@ columnview.files .folder-expander:hover { background-color: @ox_hover; color: @o
   border-color: @ox_accent;
   color: @ox_on_accent;
 }
-.files row:hover checkbutton.item-check,
-gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check,
-gridview.files > child > .item-cell:hover checkbutton.item-check,
-.files checkbutton.item-check:checked { opacity: 1; }
 /* With "Show check boxes only while Ctrl is held" on and Ctrl not held,
-   the window carries .checks-on-ctrl: a hovered item's box stays
+   each box carries .waits-for-ctrl: a hovered item's box stays
    transparent, and lets clicks through (src/window/item_check_boxes.rs);
    a checked one still shows. */
-.checks-on-ctrl .files row:hover checkbutton.item-check:not(:checked),
-.checks-on-ctrl gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check:not(:checked),
-.checks-on-ctrl gridview.files > child > .item-cell:hover checkbutton.item-check:not(:checked) { opacity: 0; }
+.files row:hover checkbutton.item-check:not(.waits-for-ctrl),
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover checkbutton.item-check:not(.waits-for-ctrl),
+gridview.files > child > .item-cell:hover checkbutton.item-check:not(.waits-for-ctrl),
+.files checkbutton.item-check:checked { opacity: 1; }
 /* Select all, before the Name title: shown while the pointer is on the
    titles or some item is selected (src/folder_view/details/select_all.rs). */
 columnview.files checkbutton.select-all { margin-right: 2px; }
@@ -805,6 +806,15 @@ popover.name-balloon .name-balloon-characters { margin-left: 16px; }
 }
 .active-pane > .pane-caption { color: @ox_text; border-bottom-color: @ox_accent; }
 .inactive-pane > .pane-caption { border-bottom-color: @ox_border; }
+/* Each pane's caption ends with a small close button for that pane. */
+.pane-caption > button.pane-close {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin: -3px -8px -1px 6px;
+  color: @ox_muted;
+}
+.pane-caption > button.pane-close:hover { color: @ox_text; }
 .inactive-pane > stack > .folder-pane-host { opacity: 0.75; }
 .inactive-pane:hover > stack > .folder-pane-host { opacity: 0.9; }
 /* The divider between the panes: a 1px border line that turns into the

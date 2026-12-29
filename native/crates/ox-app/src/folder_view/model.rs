@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use ox_core::grouping::GroupBy;
 use ox_core::search::SearchFacets;
 
 use crate::folder_view::details::GroupTitle;
@@ -20,7 +21,7 @@ use crate::folder_view::filter::{ChooserListing, FilterState, Visibility};
 use crate::folder_view::grid::CollapsedGroups;
 use crate::folder_view::groups::{self, GroupClocks, Grouping};
 use crate::folder_view::item::FileItem;
-use crate::folder_view::sort_roles::SortRole;
+use crate::folder_view::sort_roles::{SortBy, SortRole};
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::folder_view::tree::FolderTree;
 
@@ -335,7 +336,10 @@ impl FolderModel {
         follow(column_sorter);
 
         let sorter = item_sorter(&self.rules.options, column_sorter.clone());
-        self.item_sorter.replace(Some(sorter.clone()));
+        // Weak in the handler below: the sorter holds the column sorter,
+        // which holds its handlers.
+        let own_sorter = sorter.downgrade();
+        self.item_sorter.replace(Some(sorter));
         self.sort_model.sort();
 
         let options = Rc::clone(&self.rules.options);
@@ -352,7 +356,9 @@ impl FolderModel {
                 if let Some(sort_model) = sort_model.upgrade() {
                     sort_model.sort();
                 }
-                sorter.changed(gtk::SorterChange::Different);
+                if let Some(sorter) = own_sorter.upgrade() {
+                    sorter.changed(gtk::SorterChange::Different);
+                }
             }
         });
     }
@@ -458,6 +464,12 @@ impl FolderModel {
         self.rules.options.get().grouping.map(|(grouping, _)| grouping)
     }
 
+    /// Whether what `column` says of the items decides their order or
+    /// their groups.
+    pub(crate) fn is_arranged_by(&self, column: SortColumn) -> bool {
+        self.rules.use_column(column)
+    }
+
     /// Names the group an item is in, while the items are grouped.
     pub(crate) fn group_titles(&self) -> GroupTitle {
         let options = Rc::clone(&self.rules.options);
@@ -479,6 +491,18 @@ impl FolderModel {
     /// The titles of the groups collapsed under their headings.
     pub(crate) fn collapsed_groups(&self) -> &CollapsedGroups {
         &self.collapsed
+    }
+
+    /// Whether sizes decide where an item is: the items are grouped by
+    /// size, or a column they are sorted by, the first or one that breaks
+    /// its ties, is Size.
+    pub(crate) fn orders_by_size(&self) -> bool {
+        let size = SortBy::Column(SortColumn::Size);
+        let groups = self.grouping().is_some_and(|grouping| match grouping.by {
+            GroupBy::SortKey => grouping.sort.by == size,
+            by => by == GroupBy::Size,
+        });
+        groups || self.rules.keys().iter().any(|(by, _)| *by == size)
     }
 
     /// Applies `change` to the sort options and sorts again once when they
@@ -507,6 +531,26 @@ impl FolderModel {
     #[cfg(test)]
     pub(crate) fn sorted(&self) -> &SortedItems {
         &self.sort_model
+    }
+
+    /// The list models behind the views, from the store shown to the
+    /// selection, and the sorter of expanded folders' contents.
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> Vec<glib::Object> {
+        let store = self.store.borrow().as_ref().and_then(glib::WeakRef::upgrade);
+        let mut parts: Vec<glib::Object> = store.into_iter().map(Cast::upcast).collect();
+        parts.extend(
+            self.item_sorter
+                .borrow()
+                .iter()
+                .map(|sorter| sorter.clone().upcast()),
+        );
+        parts.extend([
+            self.filter_model.clone().upcast(),
+            self.sort_model.clone().upcast(),
+            self.selection.clone().upcast(),
+        ]);
+        parts
     }
 
     /// The folders that expand in place in the details view.
@@ -573,9 +617,15 @@ impl FolderModel {
         self.filter_model.set_model(Some(store));
         let hidden = Rc::clone(&self.hidden);
         let state = Rc::clone(&self.filter_state);
-        let filter_model = self.filter_model.clone();
+        // Weak: the filter model holds the store, which holds this handler,
+        // so a strong one kept every item listed after the window closed.
+        // This model holds the filter model for as long as it shows items.
+        let filter_model = self.filter_model.downgrade();
         let filter = self.filter.clone();
         let handler = store.connect_items_changed(move |store, position, _, added| {
+            let Some(filter_model) = filter_model.upgrade() else {
+                return;
+            };
             if !hidden.get() && any_hidden(store, position, added) {
                 hidden.set(true);
                 if needs_filter(&state.borrow(), true) {

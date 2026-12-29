@@ -233,54 +233,6 @@ fn privacy_check_boxes_follow_the_navigation_pane_switch() {
     );
 }
 
-/// Privacy's check boxes are grayed out, saying why, also while the other
-/// two switches that decide about the Recent rows are off: without Hide
-/// nothing is hidden, and without Recent files its box has no row.
-///
-/// parity: VIEW-020, SIDE-034
-#[gtk::test]
-fn privacy_check_boxes_say_when_another_switch_leaves_them_without_effect() {
-    let fixture = Fixture::standard();
-    let test = TestWindow::open(&fixture.uri());
-    let options = open_folder_options(&test);
-    let files = option_check(&options, "General", "Show recently used files");
-    let folders = option_check(&options, "General", "Show frequently used folders");
-    let save = |update: ox_core::settings::PreferencesUpdate| {
-        ox_core::settings::Settings::open(test.settings_directory())
-            .update_preferences(&update)
-            .expect("the settings file takes the change");
-        test.context.reload_settings();
-    };
-    save(ox_core::settings::PreferencesUpdate {
-        recent_files_in_navigation_pane: Some(false),
-        ..Default::default()
-    });
-    wait_until("the files' box to gray", || !files.is_sensitive());
-    assert!(folders.is_sensitive());
-    let reason = files.tooltip_text().map(String::from).unwrap_or_default();
-    assert!(
-        reason.contains("Show Recent files in the navigation pane"),
-        "{reason:?}"
-    );
-    save(ox_core::settings::PreferencesUpdate {
-        recent_files_in_navigation_pane: Some(true),
-        more_navigation_pane_menu_items: Some(false),
-        ..Default::default()
-    });
-    wait_until("both boxes to gray", || {
-        !files.is_sensitive() && !folders.is_sensitive()
-    });
-    let reason = folders.tooltip_text().map(String::from).unwrap_or_default();
-    assert!(reason.contains("navigation pane menus"), "{reason:?}");
-    save(ox_core::settings::PreferencesUpdate {
-        more_navigation_pane_menu_items: Some(true),
-        ..Default::default()
-    });
-    wait_until("both boxes back", || {
-        files.is_sensitive() && folders.is_sensitive()
-    });
-}
-
 /// Privacy's check boxes follow "Show more items in the navigation pane"
 /// while Folder Options is open, whichever window or process changes it:
 /// grayed out, saying why, as soon as it is turned off, and usable again,

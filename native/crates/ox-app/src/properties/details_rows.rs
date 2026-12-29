@@ -425,10 +425,7 @@ fn file_section(properties: &ItemProperties, locations: &LocationContext) -> Sec
         )
         .text(message_id("Attributes"), attributes_text(properties))
         .text(message_id("Owner"), properties.owner.clone())
-        .text(
-            message_id("Computer"),
-            properties.is_on_this_pc.then(computer_text),
-        );
+        .text(message_id("Computer"), Some(computer_text()));
     file
 }
 
@@ -439,15 +436,19 @@ fn computer_text() -> String {
 }
 
 /// Windows' attribute letters Linux has, in Windows' order: R when the
-/// owner may not write the file and H when it is hidden. Windows' A
-/// (Archive) has no counterpart on Linux, so a normal file has no row.
+/// owner may not write the file, H when its name starts with a dot, and
+/// A for every file, as Windows sets a file's Archive attribute when it is
+/// made or changed, so a normal file reads "A" and a read-only one "RA".
 fn attributes_text(properties: &ItemProperties) -> Option<String> {
     let mut letters = String::new();
     if properties.mode.is_some_and(|mode| mode & 0o200 == 0) {
         letters.push('R');
     }
-    if properties.is_hidden {
+    if properties.entry.name.starts_with('.') {
         letters.push('H');
+    }
+    if !properties.entry.is_dir {
+        letters.push('A');
     }
     (!letters.is_empty()).then_some(letters)
 }
@@ -644,9 +645,6 @@ mod tests {
             mode: Some(mode),
             access: super::super::metadata::Access::default(),
             link_target: None,
-            linked_item: None,
-            is_hidden: name.starts_with('.'),
-            is_on_this_pc: true,
             links_to_folder: false,
             default_app: None,
             default_app_icon: None,
@@ -753,7 +751,7 @@ mod tests {
             text(&sections, "Size").as_deref(),
             Some(format::size_text(Some(322_003)).as_str())
         );
-        assert_eq!(text(&sections, "Attributes").as_deref(), Some("R"));
+        assert_eq!(text(&sections, "Attributes").as_deref(), Some("RA"));
         assert_eq!(text(&sections, "Owner").as_deref(), Some("tester"));
         assert_eq!(
             row(&sections, "Lens model"),
@@ -782,9 +780,9 @@ mod tests {
         assert_eq!(row(&sections, "Rating"), Some(&DetailValue::Stars(0)));
         assert_eq!(text(&sections, "Rating").as_deref(), Some("Unrated"));
         assert_eq!(
-            text(&sections, "Attributes"),
-            None,
-            "a writable, visible file has no attribute Linux knows"
+            text(&sections, "Attributes").as_deref(),
+            Some("A"),
+            "a writable, visible file is A, as Windows shows a normal file"
         );
 
         item.dimensions = Some((485, 596));
@@ -876,22 +874,6 @@ mod tests {
         assert_eq!(text(&audio, "Encoded by").as_deref(), Some("Example Encoder"));
     }
 
-    /// A file hidden with the Hidden box says H, and Computer is left out
-    /// of an item on a share or a phone.
-    ///
-    /// parity: PROP-034
-    #[test]
-    fn attributes_and_computer_say_only_what_is_true() {
-        let mut item = properties("notes.txt", 0o100_600);
-        item.is_hidden = true;
-        let here = detail_sections(&item, None, None, &LocationContext::default());
-        assert_eq!(text(&here, "Attributes").as_deref(), Some("H"));
-        assert!(text(&here, "Computer").is_some());
-        item.is_on_this_pc = false;
-        let elsewhere = detail_sections(&item, None, None, &LocationContext::default());
-        assert_eq!(text(&elsewhere, "Computer"), None, "a share or a phone");
-    }
-
     /// Any other file has only File, and a hidden one says H.
     ///
     /// parity: PROP-034
@@ -917,7 +899,7 @@ mod tests {
                 "Computer"
             ]
         );
-        assert_eq!(text(&sections, "Attributes").as_deref(), Some("H"));
+        assert_eq!(text(&sections, "Attributes").as_deref(), Some("HA"));
     }
 
     /// Exposure, flash and channel wording.

@@ -135,13 +135,6 @@ pub(super) fn answer_attribute_changes(window: &PropertiesWindow, answer: &str, 
     let dialog = over_window().expect("wait_until returned once the dialog showed");
     assert_eq!(dialog.title(), Some("Confirm Attribute Changes".into()));
     let texts = dialog.texts();
-    if texts
-        .iter()
-        .any(|text| text == "Apply changes to this folder only")
-    {
-        let only = check(&dialog, "Apply changes to this folder only");
-        assert!(!only.is_sensitive(), "it would change nothing");
-    }
     if !answer.is_empty() {
         check(&dialog, answer).set_active(true);
     }
@@ -206,9 +199,9 @@ fn refusal_over(window: &PropertiesWindow) -> Dialog {
     find().expect("a message shows")
 }
 
-/// The Properties dialog (Edit..., Advanced, Advanced Sharing) over
+/// The Properties dialog (Edit..., Advanced, Share Folder) over
 /// `window`, titled `title`.
-fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
+pub(super) fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
     let find = || {
         gtk::Window::list_toplevels()
             .into_iter()
@@ -924,9 +917,9 @@ fn a_folders_read_only_reaches_the_files_inside_only() {
     assert!(!window.is_closed(), "Apply keeps the window open");
 }
 
-/// A folder's Read-only asks first, as Windows does: "this folder only",
-/// which would change nothing, is grayed, and Cancel changes nothing and
-/// keeps the change to apply.
+/// A folder's Read-only asks first, as Windows does: "this folder only"
+/// leaves every file and subfolder inside as it was, and Cancel changes
+/// nothing and keeps the change to apply.
 ///
 /// parity: PROP-003
 #[gtk::test]
@@ -962,6 +955,9 @@ fn a_folders_read_only_asks_before_it_reaches_inside() {
         "Cancel changes nothing"
     );
 
+    press(&window, "Apply");
+    answer_attribute_changes(&window, "Apply changes to this folder only", "OK");
+    wait_until("Apply to grey", || !window.apply_button().is_sensitive());
     assert_eq!(
         mode_of(&fixture.path("Album/photo.png")),
         0o644,
@@ -1494,11 +1490,7 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     assert!(shown.contains(&format!("{user} (Owner)")), "{shown:?}");
     assert!(shown.contains(&"Everyone else (Others)".to_owned()));
     assert!(shown.contains(&format!("Permissions for {user} (Owner)")));
-    assert!(
-        !shown.iter().any(|text| text == "Deny"),
-        "Linux has no deny entries"
-    );
-    for heading in ["Allow", "To change permissions, click Edit."] {
+    for heading in ["Allow", "Deny", "To change permissions, click Edit."] {
         assert!(shown.iter().any(|text| text == heading), "{heading}");
     }
     let allowed = descendants::<gtk::Image>(&security)
@@ -1529,67 +1521,10 @@ fn the_security_tab_reads_and_changes_the_linux_permissions() {
     });
     press(&security, "Advanced");
     let advanced = sub_dialog(&window, "Advanced Security Settings for Notes 2.txt");
-    let entries = texts(&advanced);
-    assert!(entries.iter().any(|text| text == "Permission entries:"));
-    assert!(
-        !entries.iter().any(|text| text == "Type" || text == "Allow"),
-        "{entries:?}"
-    );
+    assert!(texts(&advanced).iter().any(|text| text == "Permission entries:"));
     check(&advanced, "Set group ID").set_active(true);
     advanced.ok_button().emit_clicked();
     wait_until("the special bit", || mode_of(&path) == 0o2674);
-}
-
-/// A link's Security tab shows the owner and the permissions of the item
-/// it leads to, and says so beside the grayed Edit...; a broken link's
-/// says that they are not known.
-///
-/// parity: PROP-006
-#[gtk::test]
-fn a_links_security_tab_shows_the_item_it_leads_to() {
-    let fixture = Fixture::standard();
-    let path = fixture.path("Notes 2.txt");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("a known mode");
-    std::os::unix::fs::symlink(&path, fixture.path("Good link.txt")).expect("a link");
-    std::os::unix::fs::symlink(fixture.path("Nowhere"), fixture.path("Broken link.txt")).expect("a link");
-    let test = TestWindow::open(&fixture.uri());
-    let security_of = |name: &str| {
-        test.select_named(&format!("{name}.txt"));
-        test.activate("properties", None);
-        let window = test.wait_for_properties(&format!("{name} Properties"));
-        window.select_tab("security");
-        let security = tab(&window, "security");
-        wait_until("the tab", || {
-            texts(&security)
-                .iter()
-                .any(|text| text.starts_with("Object name"))
-        });
-        security
-    };
-
-    let security = security_of("Good link");
-    let shown = texts(&security);
-    assert!(shown.contains(&path.display().to_string()), "{shown:?}");
-    assert!(
-        shown.contains(&"These are the permissions of the item this link leads to.".to_owned()),
-        "{shown:?}"
-    );
-    assert!(!button(&security, "Edit...").is_sensitive());
-    let allowed = descendants::<gtk::Image>(&security)
-        .into_iter()
-        .filter(|image| image.has_css_class("properties-allowed") && image.opacity() > 0.5)
-        .count();
-    assert_eq!(allowed, 3, "the file's 644, not the link's 777");
-
-    let shown = texts(&security_of("Broken link"));
-    assert!(
-        shown.contains(&"The permissions of this item are not known.".to_owned()),
-        "{shown:?}"
-    );
-    assert!(
-        !shown.iter().any(|text| text == "Group or user names:"),
-        "{shown:?}"
-    );
 }
 
 /// An item in the Recycle Bin has Properties too, as in Windows 11: one
@@ -1817,6 +1752,131 @@ fn several_items_attributes_show_mixed_and_apply_to_every_item() {
     }
     assert!(hidden.is_active() && read_only.is_active());
     assert!(!window.apply_button().is_sensitive(), "nothing is left to apply");
+    window.close();
+}
+
+/// Hiding several items writes their folder's `.hidden` list and lists
+/// the folder again once for all of them. The list is read as it is at
+/// Apply, so a line another program added since the window opened stays,
+/// and so do doubled ones.
+///
+/// parity: PROP-002
+#[gtk::test]
+fn hiding_several_items_changes_their_list_once() {
+    let fixture = Fixture::standard();
+    fs::write(fixture.path(".hidden"), "Other.txt\nOther.txt\n").expect("a list");
+    let test = TestWindow::open(&fixture.uri());
+    test.start_search_cache();
+    test.index_folder(&fixture.uri());
+    super::file_ops_support::select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Notes 2.txt, Notes 10.txt Properties");
+    let hidden = check(&tab(&window, "general"), "Hidden");
+    wait_until("the items read", || hidden.is_sensitive());
+    let written = || {
+        let folders = test.context.search_cache().written_folders();
+        folders.iter().filter(|folder| **folder == fixture.uri()).count()
+    };
+    assert_eq!(written(), 0);
+
+    hidden.set_active(true);
+    fs::write(fixture.path(".hidden"), "Other.txt\nOther.txt\nElsewhere.txt\n").expect("a list");
+    press(&window, "Apply");
+
+    wait_until("the folder read again", || written() > 0 && hidden.is_sensitive());
+    assert_eq!(
+        fs::read_to_string(fixture.path(".hidden")).expect("the list"),
+        "Other.txt\nOther.txt\nElsewhere.txt\nNotes 2.txt\nNotes 10.txt\n"
+    );
+    assert_eq!(written(), 1, "one relist for both items");
+    assert!(!window.apply_button().is_sensitive(), "nothing is left to apply");
+
+    hidden.set_active(false);
+    press(&window, "Apply");
+    wait_until("the names off the list", || {
+        fs::read_to_string(fixture.path(".hidden"))
+            .is_ok_and(|text| text == "Other.txt\nOther.txt\nElsewhere.txt\n")
+    });
+    window.close();
+}
+
+/// A hidden folder and an item its `.hidden` list names, both found by a
+/// search, are both shown again: the list is changed before the folder
+/// loses its dot and takes the list to a new path.
+///
+/// parity: PROP-002
+#[gtk::test]
+fn showing_a_hidden_folder_and_a_listed_item_in_it_shows_both() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path(".Plans")).expect("a folder");
+    fs::write(fixture.path(".Plans/Plans draft.txt"), b"plan").expect("a file");
+    fs::write(fixture.path(".Plans/.hidden"), "Plans draft.txt\nOther.txt\n").expect("a list");
+    let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        show_hidden: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    test.search_for("Plans");
+    super::file_ops_support::select_names(&test, &[".Plans", "Plans draft.txt"]);
+    test.activate("properties", None);
+    wait_until("Properties", || !test.window.properties_windows().is_empty());
+    let window = test.window.properties_windows().remove(0);
+    let hidden = check(&tab(&window, "general"), "Hidden");
+    wait_until("the items read", || hidden.is_sensitive());
+    assert!(hidden.is_active(), "both are hidden");
+
+    hidden.set_active(false);
+    press(&window, "Apply");
+
+    wait_until("the folder without its dot", || {
+        fixture.path("Plans").exists() && hidden.is_sensitive()
+    });
+    assert_eq!(
+        fs::read_to_string(fixture.path("Plans/.hidden")).expect("the list"),
+        "Other.txt\n"
+    );
+    assert!(!window.apply_button().is_sensitive(), "nothing is left to apply");
+    window.close();
+}
+
+/// A list that cannot be written says so, hides nothing, and leaves the
+/// choice to apply again.
+///
+/// parity: PROP-002
+#[gtk::test]
+fn a_list_that_cannot_be_written_leaves_hidden_to_apply_again() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path(".hidden")).expect("a folder in the list's place");
+    let test = TestWindow::open(&fixture.uri());
+    super::file_ops_support::select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Notes 2.txt, Notes 10.txt Properties");
+    let hidden = check(&tab(&window, "general"), "Hidden");
+    wait_until("the items read", || hidden.is_sensitive());
+
+    hidden.set_active(true);
+    press(&window, "Apply");
+
+    let refusal = message_over(&window);
+    assert!(
+        refusal
+            .message_text()
+            .starts_with("The item could not be hidden or shown."),
+        "{}",
+        refusal.message_text()
+    );
+    refusal.press("OK");
+    assert!(hidden.is_active() && hidden.is_sensitive());
+    assert!(
+        window.apply_button().is_sensitive(),
+        "the choice is still to apply"
+    );
+
+    fs::remove_dir(fixture.path(".hidden")).expect("the folder goes");
+    press(&window, "Apply");
+    wait_until("every name hidden", || {
+        hidden_list_names(fixture.root(), "Notes 2.txt") && hidden_list_names(fixture.root(), "Notes 10.txt")
+    });
     window.close();
 }
 

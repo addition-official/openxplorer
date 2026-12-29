@@ -53,9 +53,6 @@ pub(super) struct SecurityFacts {
     /// The bits as Linux writes them, `0o644`, for Advanced.
     pub mode_text: Option<String>,
     pub is_folder: bool,
-    /// The item is a link, whose own bits say nothing: the owner, the
-    /// group and the permissions are those of the item it leads to.
-    pub is_link: bool,
     /// Edit... and Advanced can change the permissions.
     pub can_edit: bool,
 }
@@ -104,14 +101,6 @@ pub(super) fn fill_security(page: &gtk::Box, facts: &SecurityFacts, context: &Se
     let object = Rows::new();
     object.add_line(&ox_core::i18n::gettext("Object name"), &facts.object_name);
     page.append(object.widget());
-    let Some(mode) = facts.mode else {
-        // A phone, some shares and a broken link: no names and no empty
-        // boxes, which would read as "nobody may do anything".
-        page.append(&super::window::paragraph(&ox_core::i18n::gettext(
-            "The permissions of this item are not known.",
-        )));
-        return;
-    };
     let names = NameList::new(facts);
     page.append(&caption(
         &ox_core::i18n::gettext("Group or user names:"),
@@ -120,29 +109,29 @@ pub(super) fn fill_security(page: &gtk::Box, facts: &SecurityFacts, context: &Se
     page.append(&names.frame);
 
     let edit_row = gtk::Box::builder().css_classes(["properties-button-row"]).build();
-    let edit_line = super::window::paragraph(&edit_text(facts));
-    edit_line.set_hexpand(true);
-    edit_row.append(&edit_line);
+    let edit_text = super::window::paragraph(&ox_core::i18n::gettext("To change permissions, click Edit."));
+    edit_text.set_hexpand(true);
+    edit_row.append(&edit_text);
     let edit = push_button(&ox_core::i18n::gettext("Edit..."));
     super::window::give_access_key(&edit, 'e');
-    edit.set_sensitive(facts.can_edit);
+    edit.set_sensitive(facts.can_edit && facts.mode.is_some());
     edit_row.append(&edit);
     page.append(&edit_row);
 
     let grid = PermissionGrid::new(facts.is_folder, false);
     page.append(grid.heading());
     page.append(grid.frame());
-    let shown = Rc::new((names.clone(), grid, facts.clone()));
+    // Given the list rather than holding it, as the list's handler holds
+    // this.
     let show = {
-        let shown = Rc::clone(&shown);
-        move || {
-            let (names, grid, facts) = &*shown;
-            let class = names.selected();
-            grid.show(mode, class, &facts.principal(class));
+        let facts = facts.clone();
+        move |list: &gtk::ListBox| {
+            let class = selected_class(list);
+            grid.show(facts.mode.unwrap_or_default(), class, &facts.principal(class));
         }
     };
-    show();
-    names.list.connect_selected_rows_changed(move |_| show());
+    show(&names.list);
+    names.list.connect_selected_rows_changed(show);
 
     let advanced_row = gtk::Box::builder().css_classes(["properties-button-row"]).build();
     let advanced_text = super::window::paragraph(&ox_core::i18n::gettext(
@@ -171,17 +160,6 @@ pub(super) fn fill_security(page: &gtk::Box, facts: &SecurityFacts, context: &Se
     });
 }
 
-/// The line beside Edit...: what it does, or why it is gray.
-fn edit_text(facts: &SecurityFacts) -> String {
-    if facts.is_link {
-        ox_core::i18n::gettext("These are the permissions of the item this link leads to.")
-    } else if facts.can_edit {
-        ox_core::i18n::gettext("To change permissions, click Edit.")
-    } else {
-        ox_core::i18n::gettext("You can't change the permissions of this item.")
-    }
-}
-
 /// A caption over a list, which names it for assistive technologies.
 fn caption(text: &str, labelled: &gtk::Widget) -> gtk::Label {
     let label = gtk::Label::builder()
@@ -191,6 +169,16 @@ fn caption(text: &str, labelled: &gtk::Widget) -> gtk::Label {
         .build();
     labelled.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
     label
+}
+
+/// The class of the name selected in a [`NameList`]'s `list`.
+fn selected_class(list: &gtk::ListBox) -> PermissionClass {
+    let index = list.selected_row().map_or(0, |row| row.index());
+    let index = usize::try_from(index).unwrap_or_default();
+    PermissionClass::ALL
+        .get(index)
+        .copied()
+        .unwrap_or(PermissionClass::Owner)
 }
 
 /// The owner, the group and others, one selected.
@@ -231,12 +219,7 @@ impl NameList {
 
     /// The class of the name selected.
     pub(super) fn selected(&self) -> PermissionClass {
-        let index = self.list.selected_row().map_or(0, |row| row.index());
-        let index = usize::try_from(index).unwrap_or_default();
-        PermissionClass::ALL
-            .get(index)
-            .copied()
-            .unwrap_or(PermissionClass::Owner)
+        selected_class(&self.list)
     }
 
     /// Selects `class`.
@@ -250,8 +233,7 @@ impl NameList {
     }
 }
 
-/// "Permissions for <name>" with an Allow column (Linux permissions have no
-/// deny entries, so Windows' Deny column is left out), and one row per
+/// "Permissions for <name>" with Allow and Deny columns, and one row per
 /// permission name: check marks in the tab, check boxes in Edit....
 #[derive(Debug, Clone)]
 pub(super) struct PermissionGrid {
@@ -278,11 +260,16 @@ impl PermissionGrid {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         heading.attach(&title, 0, 0, 1, 1);
-        let allow = gtk::Label::builder()
-            .label(ox_core::i18n::gettext("Allow"))
-            .css_classes(["properties-permission-column"])
-            .build();
-        heading.attach(&allow, 1, 0, 1, 1);
+        for (column, text) in [
+            (1, crate::i18n::message_id("Allow")),
+            (2, crate::i18n::message_id("Deny")),
+        ] {
+            let label = gtk::Label::builder()
+                .label(ox_core::i18n::gettext(text))
+                .css_classes(["properties-permission-column"])
+                .build();
+            heading.attach(&label, column, 0, 1, 1);
+        }
         let grid = gtk::Grid::builder()
             .css_classes(["properties-permissions"])
             .build();
@@ -294,22 +281,36 @@ impl PermissionGrid {
                 .hexpand(true)
                 .build();
             grid.attach(&name, 0, line, 1, 1);
-            let allow: gtk::Widget = if editable {
+            let (allow, deny): (gtk::Widget, gtk::Widget) = if editable {
                 let allow = gtk::CheckButton::new();
                 allow.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
                     "Allow {permission}",
                     &[("permission", level.label())],
                 ))]);
                 allow.set_sensitive(level != Level::Special);
-                allow.upcast()
+                let deny = gtk::CheckButton::new();
+                deny.set_sensitive(false);
+                deny.set_tooltip_text(Some(&ox_core::i18n::gettext(
+                    "Linux permissions have no deny entries.",
+                )));
+                deny.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
+                    "Deny {permission}",
+                    &[("permission", level.label())],
+                ))]);
+                (allow.upcast(), deny.upcast())
             } else {
                 let allow = icons::image(Icon::Checkmark, CHECK_GLYPH);
                 allow.add_css_class("properties-allowed");
-                allow.upcast()
+                (
+                    allow.upcast(),
+                    gtk::Box::new(gtk::Orientation::Horizontal, 0).upcast(),
+                )
             };
-            allow.set_halign(gtk::Align::Center);
-            allow.add_css_class("properties-permission-cell");
-            grid.attach(&allow, 1, line, 1, 1);
+            for (column, widget) in [(1, &allow), (2, &deny)] {
+                widget.set_halign(gtk::Align::Center);
+                widget.add_css_class("properties-permission-cell");
+                grid.attach(widget, column, line, 1, 1);
+            }
             rows.push((level, allow));
         }
         // The entries scroll in their own box when the tab has less room
