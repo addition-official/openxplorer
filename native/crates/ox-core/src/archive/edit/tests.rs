@@ -565,3 +565,99 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// Runs a Python `script` with `path` as its argument, to write archives
+/// this app does not write.
+fn python(script: &str, path: &Path) {
+    let done = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(path)
+        .status()
+        .expect("Python 3 is required to write reference archives");
+    assert!(done.success());
+}
+
+/// Names in an old encoding, as older Windows programs write them, stay
+/// byte for byte when something else in the ZIP changes, and when a folder
+/// above them is renamed; a new name is written as UTF-8.
+///
+/// parity: ARC-030
+#[test]
+fn a_zips_names_in_an_old_encoding_keep_their_bytes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("old.zip");
+    // `caf\xe9.txt` in Latin-1 and `\x83e.txt`, Shift JIS, both unmarked.
+    python(
+        "import sys, zipfile\n\
+         class Old(zipfile.ZipInfo):\n\
+         \x20   def _encodeFilenameFlags(self): return self.filename.encode('latin-1'), 0\n\
+         with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n\
+         \x20   for name in ('caf\\xe9.txt', 'Docs/\\x83e.txt', 'plain.txt'): archive.writestr(Old(name), b'text')\n",
+        &path,
+    );
+    let raw_names = || -> Vec<(Vec<u8>, bool)> {
+        let bytes = fs::read(&path).unwrap();
+        let number = |at: usize| usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
+        (0..bytes.len() - 46)
+            .filter(|&at| bytes[at..].starts_with(b"PK\x01\x02"))
+            .map(|at| {
+                (
+                    bytes[at + 46..at + 46 + number(at + 28)].to_vec(),
+                    number(at + 8) & 0x800 != 0,
+                )
+            })
+            .collect()
+    };
+    let edit = |edit: ArchiveEdit| {
+        ArchiveEditor::new()
+            .edit(&file_uri(&path), &edit, &Cancellation::new())
+            .unwrap()
+    };
+
+    edit(ArchiveEdit::DeleteMembers {
+        members: vec!["plain.txt".to_owned()],
+    });
+    edit(ArchiveEdit::RenameMember {
+        member: "Docs/".to_owned(),
+        new_name: "Texts".to_owned(),
+    });
+
+    let old = [
+        (b"caf\xe9.txt".to_vec(), false),
+        (b"Texts/\x83e.txt".to_vec(), false),
+    ];
+    assert_eq!(raw_names(), old);
+    // The reader shows the unmarked byte 0xe9 as code page 437 has it.
+    edit(ArchiveEdit::RenameMember {
+        member: "cafΘ.txt".to_owned(),
+        new_name: "café.txt".to_owned(),
+    });
+    assert_eq!(raw_names()[0], ("café.txt".as_bytes().to_vec(), true));
+}
+
+/// A TAR's names that are not UTF-8 cannot be written back, so the archive
+/// is refused and stays as it is, instead of losing the names.
+///
+/// parity: ARC-030
+#[test]
+fn a_tar_with_names_that_are_not_utf8_is_not_changed() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("old.tar");
+    python(
+        "import io, sys, tarfile\n\
+         with tarfile.open(sys.argv[1], 'w', format=tarfile.GNU_FORMAT, encoding='latin-1') as archive:\n\
+         \x20   member = tarfile.TarInfo('caf\\xe9.txt'); member.size = 4\n\
+         \x20   archive.addfile(member, io.BytesIO(b'text'))\n",
+        &path,
+    );
+    let before = fs::read(&path).unwrap();
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+
+    let refused = ArchiveEditor::new().edit(&file_uri(&path), &edit, &Cancellation::new());
+
+    assert_eq!(refused, Err(ArchiveError::EditWouldLoseItems));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
