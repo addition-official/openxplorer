@@ -1,0 +1,2 @@
+STATUS: RUNNING
+Deb 79 (openxplorer 2.1.11+test79) on Ubuntu 26.04, GTK 4.22.4, KWin on Wayland. Started 2026-12-29. Nothing found yet.
