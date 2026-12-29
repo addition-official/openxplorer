@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (second round: file type of names that are not UTF-8, what was not reached, an optimized build)
 
 Night review 5: what the user sees in the file list and in the previews.
 2026-12-29. Tested on test-combined-77 (c8171175), then the main checks again on test-combined-78 (89f71480). Compared with upstream main 627e2230 (fetched through the fork by its full number), at first 25c3bc2e.
@@ -86,4 +86,4 @@ NOT TESTED
 - WebP pictures (no decoder here). Changing the chosen details in the dialog. The full test suite.
 
 QUESTIONS
-- Should Arabic and Hebrew names start at the left, beside their icon, like all other names?
+- None. Arabic and Hebrew names stay as they are (answered).
