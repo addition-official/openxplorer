@@ -40,6 +40,7 @@ use super::types::{
     TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
+use crate::location::{is_server_location, smb_share_of, split_location};
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -976,6 +977,7 @@ impl TransferEngine {
         state: &mut RunState,
         staging: &mut ItemStaging,
     ) -> Result<ItemOutcome, TransferError> {
+        self.check_not_declined(batch, uri)?;
         let selected = self.start_item(batch, index, uri, &state.listed_files)?;
         match &batch.action {
             ItemAction::Remove(removal) => {
@@ -983,6 +985,25 @@ impl TransferEngine {
                 Ok(ItemOutcome::Done)
             }
             ItemAction::Transfer(placement) => self.transfer(batch, placement, &selected, state, staging),
+        }
+    }
+
+    /// XFER-011: once the user answered No to "Move by copying?", an item
+    /// on another server than the destination stays where it is without
+    /// being looked at: it can only be moved by copying, and looking at it
+    /// would ask about every such item when the server is away.
+    fn check_not_declined(&self, batch: &Batch, uri: &str) -> Result<(), TransferError> {
+        if batch.mode() != TransferMode::Move || !self.move_by_copying.declined() {
+            return Ok(());
+        }
+        match batch.destination_uri() {
+            Some(destination) if are_on_different_servers(uri, &destination) => {
+                Err(TransferError::NotSupported(crate::i18n::gettext(
+                    "A native move is not supported here. Cross-filesystem/cross-share moves are \
+                     deliberately disabled. Copy, verify, then trash the source separately.",
+                )))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -1501,4 +1522,46 @@ fn refuse_elevated_merge(uri: &str) -> Result<(), TransferError> {
         "{uri} already exists, so the items can't be merged into it as administrator.",
         &[("uri", uri)],
     )))
+}
+
+/// True when `first` and `second` are certainly on different servers or SMB
+/// shares, or one of them on a server and the other on this computer.
+fn are_on_different_servers(first: &str, second: &str) -> bool {
+    let place = |uri: &str| {
+        if !is_server_location(uri) {
+            return Some(None);
+        }
+        if uri.starts_with("smb:") {
+            return smb_share_of(uri).map(|share| Some(share.to_lowercase()));
+        }
+        let parts = split_location(uri).ok()?;
+        Some(Some(format!("{}://{}", parts.scheme, parts.authority)))
+    };
+    matches!((place(first), place(second)), (Some(first), Some(second)) if first != second)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::are_on_different_servers;
+
+    /// parity: XFER-011
+    #[test]
+    fn places_on_different_servers_are_told_apart() {
+        for (first, second, different) in [
+            ("file:///home/demo/a", "smb://nas/plans", true),
+            ("smb://nas/plans/a", "file:///home/demo", true),
+            ("smb://nas/plans/a", "smb://nas/photos", true),
+            ("smb://nas/Plans/a", "smb://nas/plans/b", false),
+            ("sftp://nas/srv/a", "sftp://nas/home", false),
+            ("sftp://nas/srv/a", "dav://nas/home", true),
+            // Two drives of this computer: only the move itself can say.
+            ("file:///media/demo/STICK/a", "file:///home/demo", false),
+        ] {
+            assert_eq!(
+                are_on_different_servers(first, second),
+                different,
+                "{first} {second}"
+            );
+        }
+    }
 }
