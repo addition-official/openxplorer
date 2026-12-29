@@ -1,0 +1,3 @@
+STATUS: IN WORK
+
+Undo inside archives, branch undo-inside-zip from test-combined-79 (2829f6b5). Started 2026-12-29, nothing to test yet.
