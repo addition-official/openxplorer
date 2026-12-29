@@ -87,7 +87,9 @@ and does not "improve" them away.
      starts, "contact your system administrator", a "Web site" link that
      opens Add a network location, Diagnose for the network settings,
      "write-protection" for a drive that is only mounted read-only. Names
-     that are true here, such as Recycle Bin and This PC, stay.
+     that are true here, such as Recycle Bin and This PC, stay.   - Messages name what could not be done and the system's reason, never
+     Windows' error code, in Pure Windows mode as well: Linux reports no
+     such code, and searching for one leads to help for Windows.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
@@ -927,8 +929,7 @@ dialog over the browsing window asks in Windows 11's words. Source:
 | Busy (EBUSY, ETXTBSY) | File In Use (Folder In Use) | The action can't be completed because the file is open in another program; Close the file and try again. | Try Again, Skip, Cancel |
 | Gone | Item Not Found | Could not find this item; This is no longer located in <folder>. Verify the item's location and try again. | Try Again, Skip, Cancel |
 | A folder pasted into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. (copy and move alike) | Skip, Cancel |
-| Another error of the system | Interrupted Action | An unexpected error is keeping you from copying the file. …; the system's error with its code | Try Again, Skip, Cancel |
-| A failure the app itself explains, which has no code | Interrupted Action | The file could not be copied.; what happened | Try Again, Skip, Cancel |
+| Any other error | Interrupted Action | The file could not be copied.; the system's reason, or what the app itself says happened. No Windows error code: it leads to nothing on Linux | Try Again, Skip, Cancel |
 
 The caption is the dialog's heading (the app's dialogs draw no title bar),
 and the text under it starts with Windows' main instruction. Under the

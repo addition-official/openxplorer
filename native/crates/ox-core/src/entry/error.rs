@@ -6,7 +6,7 @@
 //! the code the Python backend reports.
 
 use crate::location::LocationError;
-use crate::system_error::SystemError;
+use crate::system_error::message_of;
 
 /// Why a folder could not be listed, or an item inspected or pinned.
 ///
@@ -81,7 +81,7 @@ impl EntryError {
 impl From<glib::Error> for EntryError {
     /// Sorts a GIO error into the cases the interface handles differently.
     fn from(error: glib::Error) -> Self {
-        let message = SystemError::from_glib(&error).message();
+        let message = message_of(&error);
         match error.kind::<gio::IOErrorEnum>() {
             Some(gio::IOErrorEnum::NotMounted) => Self::NotMounted(message),
             Some(gio::IOErrorEnum::PermissionDenied) => Self::PermissionDenied(message),

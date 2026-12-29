@@ -64,9 +64,9 @@ impl EmptyState {
     /// What the page says about `uri`, which `error` kept from being
     /// listed. A share or server that refused the connection or dropped
     /// off the network is named in plain words, as Windows Explorer names
-    /// it ("\\\\server\\share is unavailable."), with Windows' error code
-    /// and words under Details ("Error code: 0x80070079", "The semaphore
-    /// timeout period has expired."), and so is a drive whose driver
+    /// it ("\\\\server\\share is unavailable."), with the reason under Details
+    /// ("The remote computer refused the network connection."), and so is a
+    /// drive whose driver
     /// stopped answering. Every other error is already said for people,
     /// and is shown as it is.
     pub(super) fn unavailable(uri: &str, error: &EntryError) -> EmptyState {
@@ -93,7 +93,7 @@ impl EmptyState {
                         "{location} is not accessible. The device is not ready.",
                         &[("location", &location)],
                     ),
-                    details: (!raw.trim().is_empty()).then(|| code_details(raw, false)),
+                    details: (!raw.trim().is_empty()).then(|| raw.clone()),
                     local: false,
                 };
             }
@@ -151,33 +151,12 @@ impl EmptyState {
     }
 }
 
-/// What Details says about a share that cannot be reached, as Windows'
-/// "Network Error" says it under "See details": the error code, then its
-/// words. A message that is not one of the system's errors is shown as it
-/// is.
+/// What Details says about a share that cannot be reached: the reason in
+/// the words for a share. A message that is not one of the system's errors
+/// is shown as it is.
 fn network_details(message: &str) -> String {
-    code_details(message, true)
-}
-
-/// Windows' error code, then its words, for the system's error `message`,
-/// as a share's or, when not `on_network`, a drive's Details say it.
-fn code_details(message: &str, on_network: bool) -> String {
-    let error = SystemError::from_sentence(message);
-    let error = if on_network {
-        error.map(SystemError::on_network)
-    } else {
-        error
-    };
-    match error {
-        Some(error) => format_message(
-            "Error code: {code}\n{message}",
-            &[
-                ("code", &format!("0x{:08X}", error.hresult())),
-                ("message", &error.message()),
-            ],
-        ),
-        None => message.to_owned(),
-    }
+    SystemError::from_sentence(message)
+        .map_or_else(|| message.to_owned(), |error| error.on_network().message())
 }
 
 /// The empty page's widgets.

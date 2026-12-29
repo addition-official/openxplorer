@@ -17,7 +17,7 @@ pub enum NetworkError {
     Location(#[from] LocationError),
     /// GIO or `GVfs` refused, for example a wrong password or an offline
     /// server; the message is Windows' for the same failure.
-    #[error("{}", crate::system_error::SystemError::from_network(.0).message())]
+    #[error("{}", crate::system_error::network_message_of(.0))]
     Gio(#[from] glib::Error),
     /// The operation was cancelled or timed out; not an error to show.
     #[error("{}", crate::i18n::gettext("Operation cancelled."))]

@@ -4,7 +4,7 @@
 //! Ports `error_payload` in `v2.0.0:desktop/gio_backend.py` for the operations of
 //! this module: every failure carries the message the user sees and maps to
 //! the code the Python bridge reported (OPS-037). A GIO or local I/O error
-//! says what Windows says for it ([`SystemError`](crate::system_error::SystemError)), never GIO's message. GIO, transfer, location
+//! says what Windows says for it ([`SystemError`](crate::system_error::SystemError)), and GIO's own message only for an error it cannot sort. GIO, transfer, location
 //! and local I/O errors convert with `?`, so each operation reports the
 //! first failure in the wording of the layer that refused it.
 

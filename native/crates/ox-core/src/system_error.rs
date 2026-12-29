@@ -3,46 +3,39 @@
 //! error becomes the sentence the user reads.
 //!
 //! Windows shows a failed system call in its own words: "Access is
-//! denied.", "The system cannot find the file specified.", and where it
-//! offers an error code, as the copy engine's "Interrupted Action" does,
-//! the line "Error 0x80070005: Access is denied.". GIO's messages are
-//! developer text instead ("Error opening file “/home/…/a.txt”:
+//! denied.", "The system cannot find the file specified.". GIO's messages
+//! are developer text instead ("Error opening file “/home/…/a.txt”:
 //! Permission denied", "Error splicing file: Input/output error"), with
 //! paths, URIs and the C library's `strerror` words. [`SystemError`] sorts
 //! an error by its GIO code, or by the `errno` whose words end GIO's
 //! message, into the Win32 error Windows reports for the same failure and
 //! says it in that error's words, from Microsoft's "System Error Codes"
-//! pages (learn.microsoft.com/windows/win32/debug/system-error-codes);
-//! anything it cannot sort is Windows' "Unspecified error" (`E_FAIL`).
-//! GIO's own message never reaches the interface: it goes to the debug
+//! pages (learn.microsoft.com/windows/win32/debug/system-error-codes).
+//! An error it cannot sort keeps the system's own message, the only thing
+//! that says what went wrong; "Unspecified error" is said only for one
+//! that came without a message. Every GIO message also goes to the debug
 //! log, where `G_MESSAGES_DEBUG=OpenXplorer` shows it.
 //!
-//! Each error has the code Windows shows with it: a Win32 error `x` is
-//! the `HRESULT` `0x8007xxxx` (`HRESULT_FROM_WIN32`), `E_FAIL` is
-//! `0x80004005`.
+//! No error code is ever shown: Windows' codes (`0x8007048F`) lead to
+//! nothing on Linux, so the sentence says it all.
 
 use gio::prelude::*;
 
-use crate::i18n::{format_message, gettext, message_id};
+use crate::i18n::{gettext, message_id};
 
-/// The `HRESULT` of Windows' "Unspecified error".
-const E_FAIL: u32 = 0x8000_4005;
-
-/// A failure in Windows' words: its code and its sentence.
+/// A failure in Windows' words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SystemError {
-    /// The `HRESULT` Windows shows with it.
-    hresult: u32,
+    /// Its Win32 number, 0 for [`UNSPECIFIED`]: it tells apart two errors
+    /// that share a sentence, and is never shown.
+    number: u32,
     /// Its sentence, untranslated.
     sentence: &'static str,
 }
 
-/// A Win32 error by its code, with Microsoft's sentence for it.
-const fn win32(code: u32, sentence: &'static str) -> SystemError {
-    SystemError {
-        hresult: 0x8007_0000 | (code & 0xFFFF),
-        sentence,
-    }
+/// A Win32 error by its number, with Microsoft's sentence for it.
+const fn win32(number: u32, sentence: &'static str) -> SystemError {
+    SystemError { number, sentence }
 }
 
 /// `ERROR_INVALID_FUNCTION`.
@@ -191,13 +184,11 @@ pub const CANT_RESOLVE_FILENAME: SystemError = win32(
 pub const NOT_A_REPARSE_POINT: SystemError =
     win32(4390, message_id("The file or directory is not a symbolic link."));
 /// `E_FAIL`, for anything else.
-pub const UNSPECIFIED: SystemError = SystemError {
-    hresult: E_FAIL,
-    sentence: message_id("Unspecified error"),
-};
+/// Its sentence is said only when the system gave no message.
+pub const UNSPECIFIED: SystemError = win32(0, message_id("Unspecified error"));
 
 /// Every error, for finding one by its words: each one the mappings below
-/// give, so a message carried as text keeps its code.
+/// give, so a message carried as text is known again.
 const ALL: [SystemError; 43] = [
     INVALID_FUNCTION,
     FILE_NOT_FOUND,
@@ -268,28 +259,18 @@ impl SystemError {
         UNSPECIFIED
     }
 
-    /// The error Windows reports for `error` from mounting or reaching a
-    /// share: a share the server does not have, and a server that
-    /// refuses, cannot be reached or does not answer, is "The network name
-    /// cannot be found." (as Windows 11 said it for an address with nothing
-    /// on it), a name that does not resolve "The network path was not
+    /// This error as it is said for a share that is mounted or reached: a
+    /// share the server does not have is "The network name cannot be
+    /// found.", a name that does not resolve "The network path was not
     /// found.", and a server that went away "The specified network name is
-    /// no longer available.", as Windows says them.
-    pub fn from_network(error: &glib::Error) -> Self {
-        Self::from_glib(error).on_network()
-    }
-
-    /// This error as Windows reports it for a share it mounts or reaches,
-    /// as [`SystemError::from_network`] says.
+    /// no longer available.", as Windows says them. A server that refuses,
+    /// cannot be reached or does not answer says so, each in its own words:
+    /// Windows calls all three "The network name cannot be found.", which
+    /// would send the user looking for a wrong name.
     #[must_use]
     pub fn on_network(self) -> Self {
         match self {
             FILE_NOT_FOUND | PATH_NOT_FOUND => BAD_NET_NAME,
-            // Windows 11 said 0x80070043 for an address with nothing on
-            // it (checked on a VM).
-            CONNECTION_REFUSED | HOST_UNREACHABLE | NETWORK_UNREACHABLE | SEM_TIMEOUT | TIMEOUT => {
-                BAD_NET_NAME
-            }
             // Samba's word for a server that went away.
             CONNECTION_ABORTED => NETNAME_DELETED,
             found => found,
@@ -448,42 +429,59 @@ impl SystemError {
             .find(|error| error.sentence == text || gettext(error.sentence) == text)
     }
 
-    /// The code Windows shows with it, such as `0x80070005`.
-    pub fn hresult(self) -> u32 {
-        self.hresult
-    }
-
     /// Its sentence in the interface's language, such as "Access is
     /// denied.".
     pub fn message(self) -> String {
         gettext(self.sentence)
     }
-
-    /// The error code line of Windows' "Interrupted Action": "Error
-    /// 0x80070005: Access is denied."
-    pub fn code_line(self) -> String {
-        format_message(
-            "Error {code}: {message}",
-            &[
-                ("code", &format!("0x{:08X}", self.hresult)),
-                ("message", &self.message()),
-            ],
-        )
-    }
 }
 
 /// The message of the GIO error `error` in Windows' words: what the
-/// interface shows for a failure GIO, GTK or `GLib` reported.
+/// interface shows for a failure GIO, GTK or `GLib` reported. One that
+/// cannot be sorted keeps its own message, the only thing that says why.
 pub fn message_of(error: &glib::Error) -> String {
-    SystemError::from_glib(error).message()
+    message_or_own(SystemError::from_glib(error), error.message())
+}
+
+/// [`message_of`] an `error` from mounting or reaching a share
+/// ([`SystemError::on_network`]).
+pub fn network_message_of(error: &glib::Error) -> String {
+    message_or_own(SystemError::from_glib(error).on_network(), error.message())
+}
+
+/// `found`'s sentence, or, for an error that could not be sorted, the
+/// system's `own` message, without the D-Bus error name and the `errno`
+/// number that programs read.
+fn message_or_own(found: SystemError, own: &str) -> String {
+    if found != UNSPECIFIED {
+        return found.message();
+    }
+    let own = own.trim();
+    let own = own
+        .strip_prefix("GDBus.Error:")
+        .and_then(|rest| rest.split_once(": "))
+        .map_or(own, |(_, said)| said);
+    let own = match own.rsplit_once(" (os error ") {
+        Some((words, number)) if number.ends_with(')') => words,
+        _ => own,
+    };
+    if own.is_empty() {
+        found.message()
+    } else {
+        own.to_owned()
+    }
 }
 
 /// `error` in Windows' words, naming the item GIO named, as a path:
 /// "/home/ada/Locked/one.txt: Access is denied." for GIO's "Error opening
 /// file “/home/ada/Locked/one.txt”: Permission denied". An error that
-/// names no item is its sentence alone.
+/// names no item is its sentence alone, and one that keeps its own message
+/// names the item there.
 pub fn describe(error: &glib::Error) -> String {
     let message = message_of(error);
+    if SystemError::from_sentence(&message).is_none() {
+        return message;
+    }
     match quoted_location(error.message()) {
         Some(location) => format!("{location}: {message}"),
         None => message,
@@ -495,12 +493,8 @@ pub fn describe(error: &glib::Error) -> String {
 /// with the item it names, and only the system's words at its end become
 /// Windows': "/home/ada/Locked/New document.txt: Access is denied.".
 pub fn describe_io(error: &std::io::Error) -> String {
-    let found = SystemError::from_io(error);
-    if error.raw_os_error().is_some() {
-        return found.message();
-    }
     let Some(inner) = error.get_ref().map(ToString::to_string) else {
-        return found.message();
+        return message_or_own(SystemError::from_io(error), &error.to_string());
     };
     if SystemError::from_sentence(&inner).is_some() {
         return inner;
@@ -583,9 +577,9 @@ mod tests {
     use super::*;
 
     /// Every error the mappings give is found again by its sentence, as a
-    /// failure carried as text is when its dialog shows the code ("Error
-    /// 0x80071126: The file or directory is not a reparse point.");
-    /// `NOT_A_REPARSE_POINT` was missing from the list searched.
+    /// failure carried as text is when a dialog tells the system's reason
+    /// from the app's own messages; `NOT_A_REPARSE_POINT` was missing from
+    /// the list searched.
     #[test]
     fn every_mapped_error_is_found_again_by_its_sentence() {
         use gio::IOErrorEnum as Io;
@@ -633,10 +627,55 @@ mod tests {
             let found = SystemError::from_sentence(&error.message());
             assert!(
                 found.is_some_and(|found| found.sentence == error.sentence),
-                "{:#010X}: {}",
-                error.hresult,
+                "{}",
                 error.sentence
             );
+        }
+    }
+
+    /// An error that cannot be sorted is said in the system's own words,
+    /// never only as "Unspecified error", which would hide the reason.
+    #[test]
+    fn an_error_that_cannot_be_sorted_keeps_its_own_words() {
+        let failed = |message: &str| glib::Error::new(gio::IOErrorEnum::Failed, message);
+        let phone = failed("libmtp error: Could not send object.");
+        assert_eq!(message_of(&phone), "libmtp error: Could not send object.");
+        assert_eq!(network_message_of(&phone), "libmtp error: Could not send object.");
+        let named = failed("Error reading “/home/ada/a.txt”: Protocol error");
+        assert_eq!(
+            describe(&named),
+            "Error reading “/home/ada/a.txt”: Protocol error"
+        );
+        let bus = failed("GDBus.Error:org.example.Error.Failed: The service is busy.");
+        assert_eq!(message_of(&bus), "The service is busy.");
+        assert_eq!(message_of(&failed(" ")), "Unspecified error");
+        // EPROTO, which Windows has no counterpart for.
+        assert_eq!(
+            describe_io(&std::io::Error::from_raw_os_error(71)),
+            "Protocol error"
+        );
+        assert_eq!(
+            message_of(&failed("Error splicing file: Input/output error")),
+            IO_DEVICE.message(),
+            "a sorted error keeps its sentence"
+        );
+    }
+
+    /// A server that refuses, cannot be reached or does not answer is said
+    /// to, not that its name cannot be found.
+    ///
+    /// parity: NET-003
+    #[test]
+    fn a_share_that_cannot_be_reached_says_why() {
+        let failed = |message: &str| glib::Error::new(gio::IOErrorEnum::Failed, message);
+        for (words, expected) in [
+            ("Connection refused", CONNECTION_REFUSED),
+            ("No route to host", HOST_UNREACHABLE),
+            ("Connection timed out", SEM_TIMEOUT),
+            ("No such file or directory", BAD_NET_NAME),
+        ] {
+            let error = failed(&format!("Failed to mount Windows share: {words}"));
+            assert_eq!(network_message_of(&error), expected.message(), "{words}");
         }
     }
 

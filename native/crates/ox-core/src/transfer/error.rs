@@ -9,7 +9,7 @@ use crate::location::LocationError;
 use crate::system_error::{describe, describe_io};
 
 /// A transfer failure. `Display` is the user-facing message: a backend's
-/// error in Windows' words ([`SystemError`](crate::system_error::SystemError)), never GIO's message.
+/// error in Windows' words ([`SystemError`](crate::system_error::SystemError)), and GIO's own message only when it cannot be sorted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TransferError {
     /// The user cancelled: returned by [`Cancellation::check`]. The engine
@@ -205,7 +205,9 @@ mod tests {
                 "{:?}",
                 case.code
             );
-            assert_ne!(error.to_string(), "m", "{:?}", case.code);
+            // Only an error that says nothing more keeps its own message.
+            let keeps_its_own = case.code == gio::IOErrorEnum::Failed;
+            assert_eq!(error.to_string() == "m", keeps_its_own, "{:?}", case.code);
         }
     }
 

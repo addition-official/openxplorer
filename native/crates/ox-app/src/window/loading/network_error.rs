@@ -3,7 +3,7 @@
 //! does (checked on a Windows 11 VM with `\\192.168.1.250\Projects`), the
 //! tab stays on the folder it showed and "Network Error" says
 //! "`OpenXplorer` cannot access \\…", what to check, and, under "See details" ("Hide
-//! details" while open), Windows' error code and words. Windows offers
+//! details" while open), the reason. Windows offers
 //! Diagnose, its network troubleshooter; here Diagnose opens the desktop's
 //! network settings when an app for them is installed, and is left out,
 //! with the sentence that names it, when none is. A tab with nowhere to
@@ -53,20 +53,13 @@ fn network_failure(error: &EntryError) -> Option<SystemError> {
         ox_core::system_error::NETNAME_DELETED,
         ox_core::system_error::UNEXPECTED_NETWORK_ERROR,
         ox_core::system_error::DEVICE_NOT_CONNECTED,
+        ox_core::system_error::CONNECTION_REFUSED,
+        ox_core::system_error::HOST_UNREACHABLE,
+        ox_core::system_error::NETWORK_UNREACHABLE,
+        ox_core::system_error::SEM_TIMEOUT,
+        ox_core::system_error::TIMEOUT,
     ];
     network.contains(&failure).then_some(failure)
-}
-
-/// "Error code: 0x80070043", then the error's words, as Windows' "See
-/// details" shows them.
-fn details_text(failure: SystemError) -> String {
-    format_message(
-        "Error code: {code}\n{message}",
-        &[
-            ("code", &format!("0x{:08X}", failure.hresult())),
-            ("message", &failure.message()),
-        ],
-    )
 }
 
 impl BrowserWindow {
@@ -113,7 +106,7 @@ impl BrowserWindow {
             gettext("Check the spelling of the name. Otherwise, there might be a problem with your network.")
         };
         let dialog = Dialog::with_caption(self, &gettext("Network Error"), &heading, &advice);
-        let details = gtk::Label::new(Some(&details_text(failure)));
+        let details = gtk::Label::new(Some(&failure.message()));
         details.set_xalign(0.0);
         details.set_wrap(true);
         details.set_selectable(true);

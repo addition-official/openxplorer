@@ -640,7 +640,7 @@ fn an_unmounted_share_is_mounted_once_then_listed_again() {
 /// A share the server refuses, or that dropped off the network, opened in
 /// a tab with no folder to stay in, says so in plain words that name it,
 /// as Windows Explorer does, with the
-/// system's error code and words, in Windows', only under Details. Nothing on the page is
+/// reason, in Windows' words, only under Details. Nothing on the page is
 /// selected when it shows or takes the keyboard, and Try again stays.
 /// The share is on a host that does not exist, and the mount is the
 /// test's.
@@ -689,8 +689,8 @@ fn an_offline_share_says_so_plainly_and_names_it() {
     let detail = details.child().and_downcast::<gtk::Label>();
     assert_eq!(
         detail.map(|label| label.text().to_string()).as_deref(),
-        Some("Error code: 0x80070043\nThe network name cannot be found."),
-        "Windows' error code and words under Details"
+        Some("The remote computer refused the network connection."),
+        "the reason under Details, without an error code"
     );
     details.set_expanded(true);
     let labels = descendants::<gtk::Label>(&page.root);
@@ -1312,7 +1312,7 @@ fn sign_out_and_disconnect_wait_for_a_running_file_operation() {
 /// Windows 11 does (checked on a Windows 11 VM with
 /// `\\192.168.1.250\Projects`): "Network Error", "`OpenXplorer` cannot
 /// access \\…", what to check, "See details" ("Hide details" when open)
-/// with "Error code: 0x80070043" and "The network name cannot be found.",
+/// with the reason and no error code,
 /// Diagnose when a network settings app is installed, and Cancel, after
 /// which the tab is still on the folder it showed.
 ///
@@ -1360,7 +1360,8 @@ fn a_share_that_cannot_be_reached_says_network_error_and_stays() {
     let detail = details.child().and_downcast::<gtk::Label>().expect("the details");
     assert_eq!(
         detail.text(),
-        "Error code: 0x80070043\nThe network name cannot be found."
+        ox_core::system_error::SEM_TIMEOUT.message(),
+        "the server did not answer; its name may well be right"
     );
     let buttons = dialog.button_labels();
     assert_eq!(buttons.last().map(String::as_str), Some("Cancel"));

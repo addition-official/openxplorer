@@ -39,7 +39,7 @@
 //! | [`ops`] | File operations as the interface starts them: New, Rename, paste conflicts, the Delete plan, copy and move, Duplicate, the Recycle Bin, Undo and tab moves | `winspace.py`, `file_services.py`, `gio_backend.py`, `tab_transfers.py`, `ui/app.js` |
 //! | [`git`] | The Git status of a folder's items and its repository's branch, from the `git` program | (new, after Dolphin's Git plugin) |
 //! | [`recently_used`] | The desktop's recently used list, changed off the main thread | (new, after GTK) |
-//! | [`system_error`] | The system's error in Windows' words, and its code | (new, after Windows) |
+//! | [`system_error`] | The system's error in Windows' words | (new, after Windows) |
 
 pub mod admin_copy;
 pub mod admin_delete;
