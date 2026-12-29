@@ -1,4 +1,4 @@
 STATUS: RUNNING
 
-Deb 79: trying to lose or damage files where the fixes meet. test-combined-79 3c1f4f3d.
-No finds yet.
+Deb 79: trying to lose or damage files where the fixes meet. test-combined-79 3c1f4f3d, the real binary out of the deb.
+Areas 1 to 4 tried for the most part: no file lost and none damaged so far. Still running: Replace on a drive without a Recycle Bin, one ZIP written from two windows, random chains.
