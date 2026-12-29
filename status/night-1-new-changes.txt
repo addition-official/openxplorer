@@ -1,5 +1,47 @@
-STATUS: RUNNING (second round: ZIP to ZIP move, rotate messages, tests still open; the first round below is finished)
+STATUS: DONE
 
+SECOND ROUND (asked for by the session "PC manager workflow"; the first round is below)
+
+Two more branches for the next test deb, one commit each, addition-official, no trailers, no .po file changed:
+  night1-zip-to-zip-move    15122f94   on zip-menu-tabs c0913386 (Night 8's merged head was not there yet)
+  night1-rotate-messages    653c4f6d   on menu-missing-entries 35f29f20, where the rotate code is
+All five night1 branches together were built on 78 here and tested: ox-core archives, ops and pictures 285 passed; ox-app ZIP, archives, drop on ZIP, rotate, Gallery commands and Undo 87 passed; fmt, clippy, parity and i18n clean.
+
+A. Cut and Paste from a ZIP into a ZIP moves (answer to question 1)
+   In plain words: what you cut in a ZIP leaves it when you paste it into another ZIP, or into another folder of the same ZIP, as it already did for an ordinary folder.
+   Inside the same archive it is one rewrite, so the archive is always the old one or the new one.
+   Into another archive: that one is written and put in place first, then read back from the disk and compared byte by byte with the items. Only then do they leave the first. The same goes for TAR and 7z.
+   Nothing is ever replaced: a taken name refuses the paste, and neither archive changes. A folder cannot go into itself.
+   If the source changed since the cut, or cannot be changed (read-only, password), the items are copied and stay, and a message says so. Cancel while the second archive is written changes nothing.
+   After a kill between the two writes the items are in both archives and no message can come.
+   Undo cannot take the move back. With undo-honest it says so once for each archive, then goes on with the step before.
+   New text: "The items were copied, but they also stay in the archive they were cut from."
+   Used again: "Cannot place a folder inside itself."
+   Tried in the real app: same ZIP, other ZIP, ZIP to TAR.GZ to 7z to ZIP, odd names, taken name, into itself, same folder, full disk, changed source, source made read-only, password ZIP, Cancel, and ten kills at different moments for two ZIPs plus one inside a single ZIP. Every time each item was whole in at least one archive and both archives could be read. One kill fell exactly between the two writes: the file was in both.
+   1,500 files took 1.4 to 4.3 seconds, check included (debug build).
+   Tests: 3 new ones in ox-core and 2 in the window; the window tests fail with the new code switched off. On the branch alone: archives 109 passed, ZIP windows 68 passed; fmt, clippy, parity, i18n clean.
+   Not caught in the act: Cancel during the second write, where the source is cleaned up. The code then shows the new message.
+   Merging into 78: archive.rs and archive/edit.rs clash because two functions stand side by side (is_editable_archive_name and archive_holds): keep both. In features.toml ARC-030 keep 78's text and replace "pasted into an archive they are copied" with this branch's sentence.
+   With Night 4: night4-archive-names, night4-exact-times and others also change archive/edit.rs and its tests. I did not try that merge.
+
+B. Rotate says which pictures and why
+   In plain words: when several pictures cannot be rotated, a window lists each with the reason, up to ten and then how many more. For one picture the short message stays.
+   A picture in a read-only folder now says that it is the folder.
+   Also fixed: on a full disk the message was "No space left on device (os error 28) at path ".../.openxplorer-picture-nNP4Jf"". It now says "There is not enough space on the disk."
+   New text: "These pictures could not be rotated". Used again: "This folder is read-only.", "...and {count} more" (with one ellipsis character).
+   Seen in the real app: full disk, read-only folder, 14 pictures of which 13 could not be turned.
+   Tests: 2 new, together with the existing ones 20 passed. fmt, parity, i18n clean. Clippy on the branch alone stops at a test in ox-core/src/pictures.rs that was in menu-missing-entries before ("very complex type"); 77 and 78 have that fixed, and on 78 clippy is clean with this branch.
+   Merges into 78 without a clash.
+   Still untrue in one case, from reading: a picture that belongs to another user but may be written says "The file is read-only."
+
+C. What was still open
+   - #674, on the new main: 1,500 files hidden in one go through Properties took 3.7 seconds (debug build), every name once, the lines and the note already in .hidden kept. 300 files hidden and shown again: only the added names went, the note stayed. No file's content changed. If .hidden itself is among the items shown again, it is renamed to "hidden" like any other file that starts with a dot.
+   - Settings, export and import through the window, on 78: Pure Windows mode, dark theme, hidden files, Compact view, a pin and a favorite exported; fresh settings; imported after the question "Replace your OpenXplorer settings ...?". Everything was back, also after a restart. (The count of starts stays the computer's own, on purpose.)
+   - Cut from a ZIP with a password, on 78: asks, refuses a wrong password, copies with the right one. The ZIP cannot be changed, so the items stay. 78 only says "The archive was not changed ..."; branch A adds that the items are in both places.
+   - Wheel on 78: List goes by whole columns, Extra large by whole rows, Compact Details grouped by Type by whole rows with nothing cut, 12 notches down and 6 up each, last file and top reached. The 4 px seen on 77 are gone.
+
+=====================================================================
+FIRST ROUND
 Night review 1: everything that changed since upstream main 25c3bc2e, data loss first. 2026-12-29.
 Tested: test-combined-77 (c8171175), then test-combined-78 (89f71480), compared with upstream main 25c3bc2e and the new main 627e2230 (both built here; the public upstream repository could be fetched).
 How: the real app under Xvfb with Openbox, as an ordinary user, throwaway home, made-up files, real clicks and keys. Files compared by SHA-256 before and after every step. These were debug builds, so nothing here says anything about speed.
@@ -7,7 +49,7 @@ How: the real app under Xvfb with Openbox, as an ordinary user, throwaway home, 
 RESULT
 - No file and no content was lost in any run, on 77, 78 or the new main. No crash.
 - 3 bugs, all on upstream main too, all fixed. None of our own branches caused them.
-- 1 gap in our own zip-menu-tabs, described only (4).
+- 1 gap in our own zip-menu-tabs (4), closed in the second round.
 
 FOR THE NEXT TEST DEB
   night1-rename-keeps-name     0f27d7bd
@@ -54,24 +96,21 @@ FINDINGS
    New texts: none.
    Tests: the new test fails without the fix. ZIP and archive windows 56 passed. fmt, clippy, parity, i18n clean.
 
-4. NOT FIXED, only ours (zip-menu-tabs). Cut inside a ZIP and paste into a ZIP only copies, and nothing says so.
+4. FIXED in the second round, see A. Only ours (zip-menu-tabs). Cut inside a ZIP and paste into a ZIP only copies, and nothing says so.
    Steps: Ctrl+X on a file inside box.zip, then Ctrl+V in another folder of the same ZIP or in another ZIP.
    What happened: the file is in both places, without a message. (Pasted into an ordinary folder it does leave the ZIP.)
    How often: 2 of 2 for each of the two ways (77 and 78). On main Cut is refused inside a ZIP. No loss.
    Cause: paste() in ox-app/src/window/file_ops/transfer.rs hands the items to add_to_archive(), which always copies. For items from the disk that is on purpose.
-   Not built, because a real move inside a ZIP is a new feature that deletes. See question 1.
 
-SMALL THINGS, NOT FIXED
+SMALL THINGS, NOT FIXED (the two about rotate messages are fixed, see B)
 - While items from a ZIP are pasted, the window says "Copying 2 items from copy-50b0a7409a75... to T". That is the app's own temporary folder; the ZIP's name would be right. Seen every time on 77; not compared with main.
-- Rotating several pictures when some cannot be turned: the message names only the first of them.
-- Rotating in a folder you may not write to: from reading the code, the message is "The file is read-only.", though it is the folder.
 - If the app is killed while it changes a ZIP, a hidden file .openxplorer-edit-....part stays beside it, also after a restart. The ZIP is unharmed. Session 4 has a branch for leftovers (night4-archive-leftovers); I did not check whether it covers this one.
 - A settings file of a newer version opened in this one loses the settings this version does not know (read once each with two starts).
 
 TESTED WITHOUT FINDING ANYTHING ELSE
 - Undo and Redo in random chains, checksums after each step: about 700 actions, undos and redos of copy, move, replace, rename, delete, new folder, duplicate, permanent delete, and add, delete and cut inside a ZIP. The steps nothing can take back (ZIP, permanent delete) say so and change nothing.
 - Random chains with a random answer at every question (Cancel, No, Skip, Replace, Try Again), a second drive without a Recycle Bin, sometimes a second window, and another program editing, deleting, renaming and swapping files in between: about 700 actions, also in Pure Windows mode. Nothing vanished except what the user had agreed to replace or delete for good. After such a Replace, Undo says it cannot bring the old file back.
-- The new main's #689 and #684: about 110 of the actions above, with their undos, ran on it without a fault. 30 files deleted, two names taken again, all restored with Replace, then Undo and Redo: exact each time. #674 (hide or show many files): not tried.
+- The new main's #689 and #684: about 110 of the actions above, with their undos, ran on it without a fault. 30 files deleted, two names taken again, all restored with Replace, then Undo and Redo: exact each time. #674: see C.
 - Cut from a ZIP: Skip with a same-size file in the way, Replace, target disk full, ZIP changed, renamed or made read-only between cut and paste, pasted twice, window closed in between. Items leave the ZIP only when they arrived whole.
 - Adding to and deleting from a ZIP on a full disk, and killing the app while it writes one: the ZIP stayed as it was.
 - Drop on a ZIP: file, folder, with Shift (still copies), taken name (refused with a message), damaged ZIP (untouched).
@@ -87,10 +126,8 @@ TESTED WITHOUT FINDING ANYTHING ELSE
 
 NOT TESTED
 - Wayland, GNOME and KDE, other languages, touch, screen scaling, the packaged deb, optimized builds.
-- Export and import of settings through the window (only the tests above).
-- Drag out of a ZIP; 7z and TAR (session 4 has archives); password ZIPs.
-- List view and Extra large icons with the wheel; Compact view with group headings, where the report on 77 saw 4 px cut.
+- Drag out of a ZIP; 7z and TAR (session 4 has archives).
 - Network drives and phones (session 3). The project's full test suite.
 
 QUESTIONS
-1. Finding 4: should Cut and Paste from a ZIP into a ZIP really move, or is a short message enough that the items also stay where they were?
+None open. Finding 4 was answered and built, see A.
