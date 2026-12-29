@@ -25,11 +25,14 @@ use ox_core::pictures::{is_read_only, read_picture, replace_picture, turn_png};
 /// Why a photo was not turned.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RotateError {
-    #[error("{0}")]
+    #[error("{}", ox_core::system_error::describe_io(.0))]
     Io(std::io::Error),
     /// The file, or the disk it is on, is read-only.
     #[error("{}", ox_core::i18n::gettext("The file is read-only."))]
     ReadOnly,
+    /// The folder is read-only, though the file is not.
+    #[error("{}", ox_core::i18n::gettext("This folder is read-only."))]
+    FolderReadOnly,
     /// Another program changed the file since it was read.
     #[error(
         "{}",
@@ -100,8 +103,13 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
         }
         Rotatable::Png => turn_png(bytes, clockwise).ok_or(RotateError::Unsupported)?,
     };
-    replace_picture(&picture, &turned)?;
-    Ok(())
+    replace_picture(&picture, &turned).map_err(|error| {
+        if is_read_only(&error) && picture.is_folder_read_only() {
+            RotateError::FolderReadOnly
+        } else {
+            error.into()
+        }
+    })
 }
 
 /// EXIF orientation as (quarter turns clockwise, mirrored first).
@@ -385,6 +393,46 @@ mod tests {
         assert_eq!(scan(&again), scan(&dated));
 
         assert!(turn_jpeg(b"\xff\xd8\xff\xe1\x00\x10Exif\0\0XX*\0", 1).is_none());
+    }
+
+    /// A photo in a folder that may not be written says that it is the
+    /// folder, and a photo that may not be written that it is the file; both
+    /// stay as they were.
+    ///
+    /// parity: HOME-032
+    #[gtk::test]
+    fn a_read_only_folder_and_a_read_only_file_are_told_apart() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("chart.png");
+        fs::write(
+            &path,
+            crate::test_support::pictures::png_sized(30, 10, 0x0012_3456),
+        )
+        .expect("a PNG");
+        let before = fs::read(&path).expect("the PNG");
+        let set_mode = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("the permissions");
+        };
+
+        set_mode(folder.path(), 0o555);
+        let may_write = rustix::fs::access(folder.path(), rustix::fs::Access::WRITE_OK).is_ok();
+        // Root may write anywhere.
+        if !may_write {
+            let error = rotate_file(&path, true).expect_err("not turned");
+            assert!(matches!(error, RotateError::FolderReadOnly), "{error:?}");
+            assert_eq!(error.to_string(), "This folder is read-only.");
+        }
+        set_mode(folder.path(), 0o755);
+        if !may_write {
+            assert_eq!(fs::read(&path).expect("the PNG"), before);
+        }
+        set_mode(&path, 0o444);
+        let error = rotate_file(&path, true).expect_err("not turned");
+        assert_eq!(error.to_string(), "The file is read-only.");
+
+        let full = RotateError::from(std::io::Error::from(std::io::ErrorKind::StorageFull));
+        assert_eq!(full.to_string(), "There is not enough space on the disk.");
     }
 
     /// A PNG's pixels turn and its file is replaced whole.

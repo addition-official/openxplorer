@@ -48,6 +48,15 @@ pub struct PictureFile {
     pub bytes: Vec<u8>,
 }
 
+impl PictureFile {
+    /// Whether this user may not write to the folder the file is in, which
+    /// replacing the file needs, though the file itself may be written.
+    pub fn is_folder_read_only(&self) -> bool {
+        let folder = self.path.parent();
+        folder.is_some_and(|folder| rustix::fs::access(folder, Access::WRITE_OK).is_err())
+    }
+}
+
 /// Reads the picture at `path`, a link's target for a link, to be changed
 /// and put back with [`replace_picture`].
 ///
@@ -91,8 +100,10 @@ pub fn replace_picture(picture: &PictureFile, bytes: &[u8]) -> std::io::Result<(
     let folder = picture.path.parent().ok_or(ErrorKind::InvalidInput)?;
     let mut temporary = tempfile::Builder::new()
         .prefix(".openxplorer-picture-")
-        .tempfile_in(folder)?;
-    temporary.write_all(bytes)?;
+        .tempfile_in(folder)
+        // Without its path: nobody asked about a file of this name.
+        .map_err(|error| Error::from(error.kind()))?;
+    temporary.as_file_mut().write_all(bytes)?;
     let output = temporary.as_file();
     let made = output.metadata()?;
     if (made.uid(), made.gid()) != (picture.metadata.uid(), picture.metadata.gid()) {
