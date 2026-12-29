@@ -11,7 +11,6 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::location::MovedItems;
 use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
 
 use super::{AppContext, ITEMS_MOVED, JOURNAL_CHANGED};
@@ -104,7 +103,7 @@ impl AppContext {
     /// Has what keeps an item's address follow the `moved` items: their
     /// thumbnails, and whatever listens to [`Self::connect_items_moved`].
     fn notify_items_moved(&self, moved: Vec<(String, String)>) {
-        let items = MovedItems::new(&moved);
+        let items = ox_core::location::MovedItems::new(&moved);
         crate::thumbnails::follow_moves(moved);
         if !items.is_empty() {
             self.emit_by_name::<()>(ITEMS_MOVED, &[&glib::BoxedAnyObject::new(items)]);
@@ -115,11 +114,11 @@ impl AppContext {
     /// renamed or moved, once it is done.
     pub(crate) fn connect_items_moved(
         &self,
-        callback: impl Fn(&MovedItems) + 'static,
+        callback: impl Fn(&ox_core::location::MovedItems) + 'static,
     ) -> glib::SignalHandlerId {
         self.connect_local(ITEMS_MOVED, false, move |values| {
             if let Ok(items) = values[1].get::<glib::BoxedAnyObject>() {
-                callback(&items.borrow::<MovedItems>());
+                callback(&items.borrow::<ox_core::location::MovedItems>());
             }
             None
         })
