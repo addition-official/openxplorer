@@ -1,4 +1,58 @@
-STATUS: RUNNING
+STATUS: DONE
+OK to hand over: no file was lost and none was damaged in any run.
 
-Deb 79: trying to lose or damage files where the fixes meet. test-combined-79 3c1f4f3d, the real binary out of the deb.
-Areas 1 to 4 tried for the most part: no file lost and none damaged so far. Still running: Replace on a drive without a Recycle Bin, one ZIP written from two windows, random chains.
+Tested: the program out of the deb itself (SHA256 fef78e12...86ba8e checked), test-combined-79 3c1f4f3d. Real app under Xvfb with Openbox, an ordinary user, throwaway homes, made-up files, contents compared by SHA-256. Report only, no code changed.
+The deb was unpacked, not installed.
+
+FINDS, WORST FIRST (both small, neither loses anything)
+
+1. A ZIP opened through a link and the same ZIP opened directly are not recognized as one file.
+   a) Steps: window 1 adds a large file to r/a.zip. While that runs, window 2 opens ln.zip, a link to it, and pastes a small file.
+      What happened: window 2 is not told to wait. Its file goes in. Window 1 then stops with "The archive was not changed. Another program changed the archive while OpenXplorer was updating it. Your change was not saved." It was not another program but the other window, and window 1 goes on showing the old list.
+      The ZIP is whole and both source files are untouched. With the same address in both windows the second is refused with "Wait for the operation using these files or folders to finish."
+      How often: 3 of 3.
+   b) Steps: cut a file in ln.zip, paste it into another folder of r/a.zip.
+      What happened: it is copied, not moved, and the message says that the item also stays. Nothing is lost. Cut and paste through the same address moves.
+      How often: 1 of 1.
+   Upstream main and 78: 78 with the five night1 branches did not change the ZIP through the link (1 try); main was not tried. Changing a ZIP through a link came with Night 4's branch.
+   Cause, from reading: busy_places.rs and the Cut in zip_copies.rs compare addresses, not files.
+
+2. To know, not a fault: while a failed Replace asks "Try Again, Skip, Cancel", the old file is not in the folder but in the Recycle Bin.
+   Skip and Cancel put it back (Skip 1 of 1, Cancel 1 of 1), and so does Undo after Try Again. If the app is killed at that moment, the old file stays in the Recycle Bin and has to be restored from there (1 of 1). On a drive without a Recycle Bin, and in Pure Windows mode, the old file stays in the folder until the new one is complete.
+   Not compared with 78 or main.
+
+TRIED WITHOUT A FAULT
+
+1. Undo and Redo
+   - 3,000 files deleted, undone, redone, undone; moved, undone, redone: exact each time.
+   - 15,000 files deleted and undone in two steps: exact. Deleting was too quick for my Cancel to hit.
+   - 400 files moved to another drive, Cancel in the middle of the Undo (181 there, 219 back), Undo again: all back.
+   - Links to files and folders, broken links and a link to itself: delete, move, rename and copy with Undo and Redo. The targets were never touched.
+   - One name deleted four times from two folders with other contents: each Undo brought the right one back, and all versions still exist after the Redos.
+   - Copy with Replace over 300 files, undone in another window, redone, undone: exact.
+   - Undo and Redo of two copies made from two windows, one of them with Replace: exact.
+   - Random chains: about 120 checked actions, undos and redos, and 120 more with random answers (Cancel, No, Skip, Replace, Try Again), a second drive, two windows, Pure Windows mode, and another program changing files in between. One alarm came from my own script, which had emptied the test drive; the same chain ran clean when repeated.
+2. ZIPs
+   - Cut and paste out of a ZIP, within one ZIP, ZIP to ZIP, ZIP to TAR.GZ to 7z to ZIP: right each time. Pasted twice, ZIP renamed or changed after the cut, window closed after the cut, over a folder of the same name with Replace.
+   - Taken name, a folder into itself, full disk: nothing changed.
+   - Through a link: cut, paste, delete. The link stays a link. Two ZIPs that are hard links of one file: right.
+   - The same ZIP in two windows: changes show in both; deleting in one while the other pastes from it.
+   - Eight kills during a move between ZIPs: the file was whole in at least one ZIP, and both could be read, every time.
+   - Drop onto a ZIP was not repeated on 79; on 78 it was clean, and paste runs the same code.
+3. Two windows copying into one folder
+   - Other names at the same time: both arrive whole.
+   - The same name: refused while the first runs. Through a link to the folder both run, and the second then says "An item named "big.bin" already exists. Nothing was overwritten."
+   - Cancel of one copy, and of one move to another drive: the other window's files arrive whole, and finished files stay.
+   - While a copy runs: deleting another file in the folder and undoing that works; deleting or renaming the folder itself does not; renaming another file to the name being copied is refused.
+   - Another program makes the same name meanwhile: a question, nothing overwritten.
+4. Failures
+   - File that cannot be read: Try Again (still failing, then repaired), Skip, Cancel. Only whole files in the target, and Undo afterwards leaves it as before. The same for a move to another drive.
+   - Target drive full, with a Replace: the old file stays, Try Again works once there is room.
+   - Target folder gone in the middle and put back: Try Again finishes, contents right.
+   - Source changed while it is moved to another drive: the new version stays in its place.
+   - Replace on a drive without a Recycle Bin with Cancel or a kill in the middle, for copy and for move: the old file stays.
+   - Killed in the middle: the next start offers Resume. With a Replace it asks again first; I stopped there.
+No crash and no GTK critical in any of these runs.
+
+NOT TRIED
+   Shares that drop out, FAT and NTFS drives, Wayland, the installed package, password ZIPs on 79, Cancel during the second write of a ZIP to ZIP move. The known cut name box in the List view was not looked at.
