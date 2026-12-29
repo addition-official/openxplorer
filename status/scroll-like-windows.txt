@@ -1,12 +1,23 @@
 STATUS: DONE
-BOTH BRANCHES ARE FINISHED and can go into the next test build.
-wheel-whole-rows  637a19d26802e253b401cda4e193f6d6cfbce3dd
-sidebar-arrows    c985f77d49caee73367918560e4c8906f5fdfb3b
-Both start at upstream main 0e6f9ca9. No pull request, nothing on GitHub upstream, no force push.
+BOTH BRANCHES ARE FINISHED, with the three findings from deb 77 answered. New heads, one commit added on each, no force push:
+wheel-whole-rows  c9d0d7f74b7cae167a640d0c1d7c1edfa005af10
+sidebar-arrows    4bf1a4079776bc3f6858e0ee2385d608aaf4b5b1
+Both start at upstream main 0e6f9ca9. No pull request, nothing on GitHub upstream.
+QUESTIONS: none. (Answered: the author of c985f77d stays; hiding the arrows in Compact view is fine. The new commits have the right identity.)
 
-QUESTIONS
-1. c985f77d on sidebar-arrows has "Claude <noreply@anthropic.com>" as author and committer. My mistake: the identity was set in an earlier command and did not carry over. It is already pushed, so I left it, as told. A squash merge would normally hide it; otherwise it needs a force push from you, or your OK for one. wheel-whole-rows has the right identity.
-2. In Compact view nobody can keep the arrows always visible any more. Windows has no such choice. Is that fine? (Before: Compact view with the setting off showed them.)
+THE THREE FINDINGS FROM DEB 77
+1. sidebar-arrows, settings export and import: A REAL BUG, FIXED IN THE CODE, not only the test. It hit people with Pure Windows mode on from a release that did not know the arrows setting yet: their own "hide the arrows" was kept at the first start and switched off at the second. Now it stays.
+   What comes back after import, also from files exported before this change, after two more starts, and after exporting and importing again:
+     Pure Windows mode off, arrows hidden by the user      -> hidden, as it was
+     never chosen                                          -> shown (hidden only in Compact view)
+     mode on, hidden by the old mode itself                -> shown once, as Windows; mode off brings back the user's own choice
+     mode on, hidden by the user                           -> hidden, as it was
+   New test an_exported_arrows_choice_comes_back_as_it_was; export_change_everything... passes again unchanged. All 173 settings tests pass.
+2. wheel-whole-rows, the_wheel_leaves_the_end_of_the_list_by_whole_rows: YES, the same cause as the blank icon views (status/icon-view-blank.txt, cause 1), not the wheel. On this branch alone the test now turns one notch before it jumps, which avoids that GTK bug: 4 of 4 under load, and again in the final run.
+3. Compact Details, 73 px and a row cut by 4 px: 73 is right as a number: heading 31 + two rows of 21. The cut was wrong, and not only when grouped: the list keeps 4 px of padding, and the end of the row before still showed there under the titles after every notch (12 px at the left in List). FIXED: a row now starts right at the visible edge, in every view.
+   Price: the first notch from the very top is longer by that padding (Details 100, then 96, 96...; Compact 67, then 63; List 246, then 234). All others are exact rows. Windows' first notch is shorter; its 73 in normal view has nothing to do with our 73 in Compact view.
+   Checked in pictures on X11 and Wayland, up and down, no flicker (12 notches, 12 changes, 10,000 files). The grouped test now also runs in Compact view. Wheel tests and the command bar's: 29 passed. clippy, fmt, parity, i18n: pass.
+   Texts: only the wording of VIEW-077 and ui-spec.md. No app text.
 
 ================ BRANCH wheel-whole-rows ================
 What you notice: each notch of the wheel moves whole rows, and a row always stops at the top edge; in List view the wheel now scrolls sideways, one column at a time.
@@ -28,7 +39,7 @@ MEASURED in the real app (Xvfb, throwaway home, ordinary user, real wheel events
 - Speed with 10,000 files: I saw no slowdown. 20 quick notches were drawn in 5 to 10 steps now, 1 to 6 before; a debug build with software drawing, so only a rough comparison.
 
 HOW IT BEHAVES
-- First notch from the top: a full step. Windows' shorter one did not fall out naturally, so it is not copied.
+- First notch from the top: a full step plus the list's padding (4 px; 12 in List), see finding 3; the table above was measured before that and holds for every later notch. Windows' shorter one did not fall out naturally, so it is not copied.
 - From inside a row (end of the list, after the scroll bar, keyboard or touchpad) the first notch ends at the nearest row's edge, up to half a row more or less.
 - A group heading counts as one row. A window too low for 3 rows moves by as many as it shows whole, at least 1, so none is skipped.
 - Very fast turns over tall rows can take a second frame, because rows further down are not laid out yet.
@@ -50,7 +61,7 @@ TESTS
 - fmt, clippy (Rust 1.95.0, as in CI), parity, i18n check, sync-docs, public-data audit: pass.
 NOT TESTED: a real touchpad and a real fine-step mouse (only by unit tests of what their events say); right-to-left List in the app; GTK other than 4.14.5; GNOME or KDE themselves; Open and Save dialogs, ZIP, Recycle Bin and search with real wheel events (only the shared code and their existing tests).
 
-OLD BUG, NOT FROM THIS CHANGE, NOT FIXED: under heavy load the icon views can go blank and stay blank after jumping to the end right after switching view. 2 of 8 runs on unchanged upstream code, "Extra large" and "Large icons", 501 files. My test for the end of the list met it a few times; it now waits for the list to settle, which makes it rarer but may not rule it out.
+OLD BUG, NOT FROM THIS CHANGE (now explained and fixed on icon-view-blank): under heavy load the icon views can go blank and stay blank after jumping to the end right after switching view. 2 of 8 runs on unchanged upstream code, "Extra large" and "Large icons", 501 files. My test for the end of the list met it a few times; it now waits for the list to settle, which makes it rarer but may not rule it out.
 
 DRAFT PULL REQUEST
 Title: feat(views): Scroll by whole rows with the mouse wheel

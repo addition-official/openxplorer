@@ -1,1 +1,48 @@
-STATUS: RUNNING
+STATUS: QUESTION
+Branch icon-view-blank, commit 52c19424dfa06ef53f8f2ed6d83574159ef76e57, from upstream main 25c3bc2e. COMMITTED LOCALLY ONLY, not pushed.
+QUESTION: may I push icon-view-blank to the fork? Until then it exists only in this session's machine.
+
+IN SHORT: two causes, both fixed. Load has nothing to do with it; it only changed the timing.
+
+CAUSE 1, a bug in GTK (jump after a view was shown)
+- The keyboard goes to the first file before the view was ever laid out. GTK then divides by a height of 0 and remembers "not a number" as the place of that file. The next jump is looked up at the top: the view is scrolled down, but the files' tiles are made at the top, so it is blank.
+- Whether it happens depends on leftover memory, so a run of the app has it or has not. Seen with a debugger in Ubuntu's own GTK 4.14.5; my own build of 4.14.5 never showed it (0 of 28).
+- Newer GTK: the same code is in 4.16.12, 4.18.6, 4.20.3, 4.22.0, 4.23.0 and today's 4.20 and 4.22 branches (read, not run). Fixed in 4.24.0 ("Avoid division by zero", August 2026).
+CAUSE 2, in the app (Back)
+- Back puts the scroll position back while GTK lays the list out. GTK does not listen at that moment, keeps the rows at the top, and the list is blank. It needs: the keyboard in the list, nothing selected, the list left scrolled down.
+
+HOW TO MAKE IT HAPPEN (test window, unchanged code, no load)
+- Cause 1: show Extra large icons, wait half a second, set the scroll bar to the middle: blank in 5 of 8 runs. Also Large and Small icons and Content; never seen in Tiles, Medium, List, or on a jump in Details.
+- Files: seen with 150, 200, 501 and 5000; not with 60 or 100.
+- After other quick steps, then a jump: resizing 8 of 8, a new file in the folder 6 of 8, sorting 4 of 8, F5 4 of 8 (Extra large).
+- Cause 2: scroll half down, open another folder, Back: 16 of 16, in Details too; to the very end: 20 of 20.
+- IN THE REAL APP I could not make it happen: 9 single clicks low in the scroll bar's track, and Back after the sidebar, Alt+Up and a typed address, on X11 and partly Wayland (Weston). So how often users meet it is unknown.
+- Wayland: not seen, only tried in the real app, where X11 did not show it either.
+
+WHAT BRINGS THE FILES BACK (cause 1)
+  Helps: any scrolling, even a little; moving to a file with the keyboard.
+  Does not help: F5, resizing the window, sorting, a new file, switching to Details and back.
+  Clicking the empty area: not tried.
+
+THE FIX
+- folder_view/first_layout.rs (new): after a list's first layout with a height, GTK is told its scroll position again and so finds its place anew. Nothing moves. For Details and all icon views.
+- window/folder_pane.rs: after the position was put back during a layout, GTK is told once it is done.
+- With the fix: 0 of 32 for cause 1, 0 of 56 for the quick steps, 0 of 48 for Back.
+- An unfinished version of the second fix could freeze the app: two parts undid each other's position without end. I found it in my own runs and closed it; not seen on unchanged code (20 runs) nor in the final one (48 runs).
+
+TESTS
+- a_list_focused_before_its_first_layout_shows_rows_after_a_jump: fails 3 of 3 without the fix, passes with it.
+- back_draws_the_files_where_the_list_was_left: fails 3 of 3 without the fix, passes with it.
+- a_jump_down_a_long_list_draws_the_files_there: every view. It also passed without the fix, because cause 1 comes and goes; kept as a guard only.
+- 349 tests of the lists, views, selection, keyboard, tabs, history, split view and search: 348 passed; the 1 failure (listed_links_and_read_only_files_carry_their_emblems) comes from running as root, as before.
+- fmt, clippy (Rust 1.95.0), parity, i18n check: pass. No app text changed, .pot unchanged.
+NOT TESTED: a newer GTK; GNOME and KDE themselves; the full suite; together with wheel-whole-rows (both touch folder_view.rs, grid.rs and details.rs in different places; a small conflict in the module list is possible).
+
+DRAFT PULL REQUEST
+Title: fix(views): Never leave a list blank after a jump or Back
+## Problem and resulting behavior
+A file list could be scrolled down but show no files, and stay blank until it was scrolled again. Two causes: GTK before 4.24 divides by zero when a list takes the keyboard before its first layout and then looks up the next jump at the top; and the app put a scroll position back, as after Back, while GTK was not listening. The list now has GTK find its place again after its first layout and tells it of a restored position once the layout is done.
+## Validation
+Two new tests fail without the change every time and pass with it; a third covers a jump in every view. 349 tests of the touched parts were run; one fails when run as root, as on main. fmt, clippy, parity and i18n pass. Reproduced in the test window, not by hand in the running app. Not checked: GTK newer than 4.14.5, the full suite.
+## Compatibility and release impact
+No change to stored data, settings, texts, dependencies or licenses. With GTK 4.24 the first part changes nothing. Test files have made-up names.
