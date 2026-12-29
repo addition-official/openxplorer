@@ -448,8 +448,11 @@ mod tests {
         [0, 0, 0, width, 0, 0, 0, height, depth, colour, 0, 0, 0]
     }
 
+    /// A chunk's kind and what it holds.
+    type Chunk = ([u8; 4], Vec<u8>);
+
     /// The header, the samples and the other chunks of the PNG `bytes`.
-    fn parts(bytes: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<([u8; 4], Vec<u8>)>) {
+    fn parts(bytes: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<Chunk>) {
         let mut rest = &bytes[8..];
         let (mut data, mut others) = (Vec::new(), Vec::new());
         while !rest.is_empty() {

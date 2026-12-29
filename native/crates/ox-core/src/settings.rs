@@ -51,6 +51,7 @@ mod view_options;
 mod view_properties;
 mod windows_mode;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub use crate::private_storage::{StorageError, StorageRefusal};
@@ -344,19 +345,15 @@ impl Settings {
                 return Ok(data.preferences.clone());
             }
             let mut favorites = data.preferences.favorites.clone();
-            let is_one_of = |kept: &str| favorite_key(kept).is_some_and(|kept| keys.contains(&kept));
             if !favorite || keys.len() == 1 {
-                favorites.retain(|kept| !is_one_of(kept));
+                let changed: HashSet<&String> = keys.iter().collect();
+                favorites.retain(|kept| favorite_key(kept).is_none_or(|kept| !changed.contains(&kept)));
             }
             if favorite {
-                for key in keys {
-                    if !favorites
-                        .iter()
-                        .any(|kept| favorite_key(kept).as_ref() == Some(&key))
-                    {
-                        favorites.push(key);
-                    }
-                }
+                // Looked up in a set: a whole folder may be selected.
+                let mut kept: HashSet<String> =
+                    favorites.iter().filter_map(|kept| favorite_key(kept)).collect();
+                favorites.extend(keys.into_iter().filter(|key| kept.insert(key.clone())));
             }
             let update = PreferencesUpdate {
                 favorites: Some(favorites),
