@@ -27,6 +27,8 @@
 //!   hard links, special files or names that are not UTF-8, a 7z with links, an archive whose names
 //!   the reader altered, a `.tar.zst`, a RAR, an ISO image and any archive
 //!   not stored on this PC are refused before anything is written.
+//! - An archive opened through a link is changed where it is, and the link
+//!   stays: only the file it leads to is replaced.
 //! - The write guard is asked about the archive and its folder, so a
 //!   previous version is never changed (PROP-024).
 //! - Nothing is replaced inside the archive either: an added item or a
@@ -157,9 +159,13 @@ pub struct EditedArchive {
 /// ZIP, TAR (plain, gzip, bzip2 or XZ) or 7z, by its name, stored on this
 /// PC, that the user may write, in a folder they may write. RAR, ISO and
 /// `.tar.zst` archives, read-only ones and archives on shares and devices
-/// stay read-only.
+/// stay read-only. An archive reached through a link counts as the file the
+/// link leads to.
 pub fn can_edit_archive(archive_uri: &str) -> bool {
-    local_path(archive_uri).is_some_and(|path| has_editable_name(&path) && is_writable(&path))
+    local_path(archive_uri)
+        .filter(|path| has_editable_name(path))
+        .and_then(|path| path.canonicalize().ok())
+        .is_some_and(|path| is_writable(&path))
 }
 
 /// Whether the editor writes archives of the kind `name` says: a ZIP, TAR
@@ -360,6 +366,16 @@ impl ArchiveEditor {
             .ok_or(ArchiveError::EditNotSupported)?;
         self.check_writable(&file_uri(&folder))?;
         self.check_writable(&uri)?;
+        // A link to an archive stays, and the file it leads to is changed,
+        // where that file is. It is looked up once: from here on only that
+        // file is read and replaced, whatever becomes of the link.
+        let path = path.canonicalize()?;
+        let folder = path
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or(ArchiveError::EditNotSupported)?;
+        self.check_writable(&file_uri(&folder))?;
+        self.check_writable(&file_uri(&path))?;
         let original = Fingerprint::at(&path)?;
         // A file the user made read-only is not replaced, though its
         // folder would let it be.
@@ -567,7 +583,7 @@ impl Fingerprint {
     }
 
     /// The fingerprint of the regular file at `path`, never following a
-    /// link: an archive reached through a link is not replaced.
+    /// link: a link put there since the archive was looked up is refused.
     fn at(path: &Path) -> Result<Self, ArchiveError> {
         let metadata = std::fs::symlink_metadata(path)?;
         if !metadata.file_type().is_file() {
