@@ -460,7 +460,7 @@ Entries Windows lacks stay behind the existing "show more" settings, with these 
 No new text or setting. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-18. pages-like-windows   (head 88de695f)
+18. pages-like-windows   (head 82ba88ac)
 ================================================================
 Title: feat(pages): Search and go up from This PC, and order the Recycle Bin as Windows 11 does
 
@@ -471,17 +471,17 @@ CLA: I agree
 
 Search and Up did nothing on This PC, the Recycle Bin had its own column order, and Home fit fewer folders in a row than Windows.
 
-- Searching This PC covers this computer's folders and its other disks, not network drives, phones, snapshots or system mounts. The results are files as any search's: Copy, Sort and the view act on them, not on the drives.
+- Searching This PC covers this computer's folders and its other disks, and the user's own folder where none of them reaches it, such as below /var or encrypted; not network drives, phones, snapshots or system mounts. The results are files as any search's: Copy, Sort and the view act on them, not on the drives.
 - Up from This PC opens the Desktop folder. That follows from Microsoft's documentation, which puts This PC right below the desktop; it was not measured.
 - The Recycle Bin shows Name, Original location, Date deleted, Size, Type, Date modified until someone changes the columns.
 - Home fits six folders in a row at 1920 px.
 
 ## Validation
 
-- `cargo test -p ox-core --lib search::`: 189 pass.
-- `cargo test -p ox-app --lib`, the Home, This PC, Recycle Bin, column, search, sort, drive and command bar tests, with main merged: 606 pass, in groups of about 50 (one larger group stops with a Gdk error, on main too).
+- `cargo test -p ox-core --lib search::`: 190 pass.
+- `cargo test -p ox-app --lib`, the Home, This PC, Recycle Bin, column, search, sort, drive and command bar tests, with main merged: 606 pass, in groups of about 50 (one larger group stops with a Gdk error, on main too). After the last commit, on the home folder: the This PC and search tests, 220 pass.
 - Tried in the app under Xvfb before the last commit.
-- Not run: the full suite, a computer with several physical disks, SMB, Wayland.
+- Not run: the full suite, a computer with several physical disks, one with its homes below /var or encrypted (made-up mount tables in a unit test only), SMB, Wayland.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 
 ## Compatibility and release impact
@@ -709,7 +709,7 @@ The arrows beside This PC, the drives, Network and the folder tree now always sh
 Where Pure Windows mode was turned on by an earlier release, `hideExpandArrows` is set to false once at the next start; a mark among the mode's remembered values keeps this from happening again. Someone who had turned the setting off and on again by hand in that mode is corrected once too. In Compact view the arrows now hide by default. One settings description changed and needs translating. No change to dependencies or licenses. Test files have made-up names.
 
 ================================================================
-27. columns-and-rename-box   (head f8fcd44c)
+27. columns-and-rename-box   (head d9c7d94f)
 ================================================================
 Title: fix(details): Fit columns, titles and the rename box as Windows 11 does
 
@@ -720,12 +720,12 @@ CLA: I agree
 
 Measured on Windows 11 (26200.9974, 100 %, dark): Date modified 144 px, Type 120, Size 80; 4 px from icon to name; column titles 25 px high with a #636363 line after each, the last one too; the focused row's outline #c3c3c3; the navigation pane's icons 34 and names 55 px in; a rename box as wide as the name.
 
-The app now does the same, except for Size: it starts as wide as "9,999,999 KB" needs in the font, 92 px here, so that no size is cut. Only columns that nobody resized change. A type text between about 106 and 111 px, whole before, now ends in "...". The rename box grows and shrinks while the name is typed and stops at the end of the column, also on an item F2 had to scroll to.
+The app now does the same, except for Size: it starts as wide as "9,999,999 KB" needs in the font, 92 px here, so that no size is cut. Only columns that nobody resized change. A type text between about 106 and 111 px, whole before, now ends in "...". The rename box grows and shrinks while the name is typed and stops at the end of the column, also on an item F2 had to scroll to. In List, whose columns may be only as wide as the names, the box takes what its name needs, up to the width of the view; the column grows with it and the view scrolls along. Under an icon the box stays as wide as the tile, as before.
 
 ## Validation
 
-- `cargo test -p ox-app --lib`, the rename, new folder, column, details, folder tree, theme and spacing tests, with main merged: 326 pass. Two new tests of the rename box.
-- Measured in the app under Xvfb before and after; renaming with the keyboard, typing a long name.
+- `cargo test -p ox-app --lib`, the rename, new folder, column, details, folder tree, theme and spacing tests, with main merged: 326 pass. After the last commit, on the box in List: the rename, column, spacing and view tests, 250 pass. Three new tests of the rename box, one of them for List, left to right and right to left.
+- Measured in the app under Xvfb before and after; renaming with the keyboard, typing a long name, in Details, List, Content and the icon views.
 - Not run: the full suite, Wayland, input methods.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 

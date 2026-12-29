@@ -1,4 +1,4 @@
-STATUS: RUNNING (third round: the rename box in List, and the test of a search from This PC)
+STATUS: DONE
 Night 8: strict reading of our 30 branches, and the pull requests made ready. Texts: status/night-8-pr-texts.txt.
 
 IN SHORT
@@ -8,12 +8,14 @@ IN SHORT
 - Nothing was opened, commented or changed upstream. No force push. No .po file changed.
 
 QUESTIONS
-None open. Answered by the PM on 2026-12-29: the softer rule for busy-across-windows (built); tab-follows-parent and busy-across-windows stay two pull requests (patch at the end); Home's gray date and location stay; Properties for several files keeps its Security tab, and its text leaves the question to the owner.
+None open. For test build 79: no branch fix-list-rename-box was pushed, as I may push only to the existing branches. Merge columns-and-rename-box d9c7d94f and pages-like-windows 82ba88ac into test-combined-79 (3c1f4f3d): no conflict. Tried here on the result: 212 window tests of renaming, This PC, search and views and 201 search tests of the core, all passed.
+
+Answered by the PM on 2026-12-29: the softer rule for busy-across-windows (built); tab-follows-parent and busy-across-windows stay two pull requests (patch at the end); Home's gray date and location stay; Properties for several files keeps its Security tab, and its text leaves the question to the owner.
 
 HEADS (for test build 79: upstream main 627e2230 plus these)
   blue-icon-parts           5ef3af09
   busy-across-windows       97e7b876
-  columns-and-rename-box    f8fcd44c
+  columns-and-rename-box    d9c7d94f
   drop-on-zip               2216f47e
   honest-controls           c2bbf8a4
   hover-and-text-colors     12227b33
@@ -27,7 +29,7 @@ HEADS (for test build 79: upstream main 627e2230 plus these)
   narrow-window             b10753e0
   new-items-at-end          425241ec
   no-windows-error-codes    4ff51800
-  pages-like-windows        88de695f
+  pages-like-windows        82ba88ac
   pins-follow-rename        46b59d83
   properties-several-files  7d9e0906
   refused-rename            e4d05f03
@@ -158,9 +160,10 @@ VERDICT: FIXED, READY
 - Described: New is offered on read-only discs in the sidebar too (sidebar/menu.rs).
 
 18. pages-like-windows
-Read: e3cbb8fd. Now: 88de695f.
+Read: e3cbb8fd. Now: 82ba88ac.
 VERDICT: FIXED, READY
 - FIXED: the results of a search from This PC were treated as drives: Copy copied the drive selected before the search, Sort offered a drive's choices, and changing the view overwrote This PC's own. Test results_from_this_pc_are_no_drives fails without the fix.
+- FIXED (third round, 82ba88ac): results_from_this_pc_are_no_drives failed for the builder because its home folder lay below /tmp, which a search leaves out; so it is in the project's own check driver. But the search was wrong too: it passed by a real home folder below /var, as Fedora Silverblue has it, or on a file system of its own such as an encrypted home. Such a home is walked too now, first; one on a network drive is left out as before. Test a_home_the_disks_do_not_reach_is_walked_too (made-up mount tables). The old code fails with a home below /tmp, the new one passes there and elsewhere. Not tried on Silverblue or with a really encrypted home.
 - Not proven: with "/" in the search index, other disks may be left out; a disk bound at two places may be listed twice.
 
 19. no-windows-error-codes
@@ -228,9 +231,12 @@ VERDICT: READY
 - Merged upstream main 627e2230: only the generated guide file.
 
 27. columns-and-rename-box
-Read: d8392f0a. Now: f8fcd44c.
+Read: d8392f0a. Now: d9c7d94f.
 VERDICT: FIXED, READY
 - FIXED: F2 on an item out of sight opened a rename box of 32 px (rename.rs, shown_cell). Test the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name fails without the fix.
+- FIXED (third round, d9c7d94f): in List the rename box cut the first letters of the name and did not grow. Cause: icon-views-like-windows makes a List column as wide as its longest name, and the box got no more room than the name had, 56 px for a text of 47 and 16 px of padding and border. In List the box takes what its name needs now, up to the width of the view; its column grows with it, and the view scrolls to it at its edge. Written so that it fits this branch alone and with icon-views-like-windows; no patch is needed for either order. Test renaming_in_list.rs: items in sight, further on and last, a name of 141 letters, 400 letters typed, left to right and right to left.
+- Real app at scale 1 on test-combined-79 with the fix (Xvfb): List with an item in sight, the last column and a 141-letter name: whole name to read, and the box grows while typing. Large, Medium and Small icons, Details and Content looked at in the same way; Extra large icons and Tiles measured in a test window. None of them changed.
+- Described, also on untouched main: in Medium icons the box is as wide as the tile's inside, 48 px, and cuts even "file 0003".
 - Untrue in the draft: Size does not get Windows' 80 px, and some type texts are cut now. Corrected in the text.
 
 28. wheel-whole-rows
@@ -302,10 +308,10 @@ ON MAIN TOO, NOT FROM US
 All of this was run on untouched 627e2230.
 
 HOW IT WAS CHECKED
-- Five separate readers, each for one area, who had not written the branches; I read every fix before I pushed it. The four changes of the second round were read by nobody but me.
+- Five separate readers, each for one area, who had not written the branches; I read every fix before I pushed it. The changes of the second and third round were read by nobody but me.
 - Tests of the touched parts, as an ordinary user, each run with its own Xvfb, session bus and throwaway home, GTK 4.14.5. The old app's sources (tag v2.0.0) were there for most runs, so the comparisons with it ran too and passed.
 - fmt, Clippy (Rust 1.95.0, the documented flags), parity, i18n and sync-docs on every head: clean.
-- In the real app only undo-honest was tried this night. The softer rule of busy-across-windows was tried in test windows with real copies.
+- In the real app only undo-honest was tried this night. The softer rule of busy-across-windows was tried in test windows with real copies. The rename box was tried in the real app in the third round.
 
 NOT DONE, NOT READ
 - The generated files (.pot, apps/web/public) were not read line by line. Other branches of the fork (gdrive-write, zip-comment, odd-names, night*) were not read.
