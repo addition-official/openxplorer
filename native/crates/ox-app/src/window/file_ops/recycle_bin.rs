@@ -30,6 +30,7 @@ use ox_core::transfer::{Cancellation, TransferMode};
 
 use super::running::FinishedOperation;
 use super::FileCommand;
+use crate::app_context::Uses;
 use crate::window::transfer_panel::{Action, Verb};
 use crate::window::BrowserWindow;
 
@@ -236,9 +237,10 @@ impl BrowserWindow {
     /// original names, never overwriting, a taken name asking "Replace or
     /// Skip Files" as a restore does (OPS-046).
     pub(crate) async fn move_out_of_recycle_bin(&self, uris: Vec<String>, folder: String) {
-        let mut places = uris.clone();
-        places.push(folder.clone());
-        let Some(context) = self.begin_operation_on(ox_core::i18n::gettext_static(RESTORING), &places) else {
+        // The names they get are only known once they are looked up; none
+        // overwrites a file unasked.
+        let uses = Uses::items(&uris).into_folder(&folder);
+        let Some(context) = self.begin_operation_with(ox_core::i18n::gettext_static(RESTORING), &uses) else {
             return;
         };
         let outcome = match found_in_recycle_bin(&uris, &context.cancel).await {

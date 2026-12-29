@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Bounded concurrent transfers. Conflicting source/destination trees stay
-//! exclusive, also between windows ([`AppContext::use_places`]).
+//! Bounded concurrent transfers. The items of each and the names it writes
+//! stay exclusive, also between windows ([`AppContext::use_places`]); two
+//! may write other names into one folder.
 //! Each job is an action of the application's progress window.
 //!
 //! [`AppContext::use_places`]: crate::app_context::AppContext::use_places
-use crate::app_context::BusyPlaces;
+use crate::app_context::{BusyPlaces, Uses};
 use crate::window::transfer_panel::{Action, TransferKind, TransferPanel, Verb};
 use crate::window::BrowserWindow;
 use gtk::gio;
@@ -61,8 +62,8 @@ pub(super) fn changed_locations(
 
 impl BrowserWindow {
     /// Admits a transfer with its own panel and cancellation token, up to
-    /// `MAX_JOBS`. Exclusive writes, update locks and source or destination
-    /// paths that an operation of any window uses refuse new jobs.
+    /// `MAX_JOBS`. Exclusive writes, update locks and items or names that an
+    /// operation of any window uses refuse new jobs.
     pub(super) fn begin_transfer(
         &self,
         label: &str,
@@ -79,12 +80,8 @@ impl BrowserWindow {
         {
             return None;
         }
-        let locations: Vec<String> = uris
-            .iter()
-            .cloned()
-            .chain(destination.map(str::to_owned))
-            .collect();
-        let Some(places) = self.context().use_places(&locations) else {
+        let uses = Uses::transfer(uris, destination);
+        let Some(places) = self.context().use_places(&uses) else {
             drop(operations);
             self.show_message(ox_core::i18n::gettext_static(IN_USE));
             return None;
@@ -256,7 +253,7 @@ mod tests {
     /// An operation of one window keeps its files and folders from every
     /// other window: a second window may not delete, rename or move the
     /// folder a copy writes into, says why, and may once the copy ended.
-    /// Files the copy does not use stay free.
+    /// Files the copy does not use stay free, in that folder too.
     ///
     /// parity: OPS-024, OPS-025
     #[gtk::test]
@@ -305,7 +302,9 @@ mod tests {
             }
             started
         };
-        assert!(!uses(fixture.uri_of("Documents/Plan.txt")));
+        assert!(!uses(fixture.uri_of("Documents")));
+        assert!(!uses(fixture.uri_of("Documents/large.bin")), "the name it writes");
+        assert!(uses(fixture.uri_of("Documents/Plan.txt")), "another file there");
         assert!(!uses(fixture.uri()), "the folder around it");
         assert!(uses(fixture.uri_of("Notes 2.txt")), "another file");
 

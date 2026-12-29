@@ -23,6 +23,7 @@ use ox_core::transfer::Cancellation;
 
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
+use crate::app_context::Uses;
 use crate::dialog::Dialog;
 use crate::window::ButtonStyle;
 
@@ -243,7 +244,7 @@ impl BrowserWindow {
         if let ArchiveEdit::AddItems { uris, .. } = &edit {
             places.extend(uris.iter().cloned());
         }
-        if !self.claim_transfer_panel(TransferKind::Archive, &label, &cancel, &places) {
+        if !self.claim_transfer_panel(TransferKind::Archive, &label, &cancel, &Uses::items(&places)) {
             return None;
         }
         self.update_archive_actions();

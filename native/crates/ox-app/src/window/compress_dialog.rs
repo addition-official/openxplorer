@@ -22,6 +22,7 @@ use ox_core::location::{field_text, normalise_shown, parent_location, validate_n
 use ox_core::ops::CreatedItem;
 use ox_core::transfer::Cancellation;
 
+use crate::app_context::Uses;
 use crate::archive_view::{compressed_file_name, left_out_text, ZIP_ENDING};
 use crate::dialog::{check_row, DialogFrame, DialogWidth};
 
@@ -252,13 +253,12 @@ impl BrowserWindow {
             return;
         }
         let cancel = Cancellation::new();
-        let mut places = request.uris.clone();
-        places.push(request.destination_uri.clone());
+        let uses = Uses::items(&request.uris).making(&request.destination_uri, &request.archive_name);
         if !self.claim_transfer_panel(
             TransferKind::Archive,
             ox_core::i18n::gettext_static("Preparing compression…"),
             &cancel,
-            &places,
+            &uses,
         ) {
             return;
         }
