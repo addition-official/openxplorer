@@ -565,3 +565,131 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// Moving inside an archive is one rewrite in every format: each item is
+/// at its new place, with its data, and nowhere else, and a folder it
+/// leaves empty stays.
+///
+/// parity: ARC-030
+#[test]
+fn moving_members_puts_them_in_the_other_folder_only() {
+    for name in ["Bundle.zip", "Bundle.tar.gz", "Bundle.7z"] {
+        let root = tempfile::tempdir().unwrap();
+        let path = archive(root.path(), name);
+        let move_to = |members: &[&str], folder: &str| {
+            let members = members.iter().map(|member| (*member).to_owned()).collect();
+            let folder = folder.to_owned();
+            edit(&path, &ArchiveEdit::MoveMembers { members, folder })
+        };
+        let before = contents(&path);
+
+        let moved = move_to(&["notes.txt"], "Photos/").expect("moved in");
+        assert_eq!(moved.changed, ["Photos/notes.txt"], "{name}");
+        let now = contents(&path);
+        assert_eq!(now["Photos/notes.txt"], before["notes.txt"], "{name}");
+        assert!(!now.contains_key("notes.txt"), "{name}");
+        assert_eq!(now.len(), before.len(), "{name}");
+
+        let moved = move_to(&["Photos/a.jpg", "Photos/b.jpg", "Photos/notes.txt"], "").expect("moved out");
+        assert_eq!(moved.changed, ["a.jpg", "b.jpg", "notes.txt"], "{name}");
+        let now = contents(&path);
+        assert_eq!(now["b.jpg"], before["Photos/b.jpg"], "{name}");
+        assert_eq!(now["Photos/"], None, "{name}: the emptied folder stays");
+        assert_eq!(now.len(), 4, "{name}: {now:?}");
+
+        // A folder goes with everything in it.
+        move_to(&["b.jpg"], "Photos/").expect("moved back");
+        edit(
+            &path,
+            &ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "Trip".to_owned(),
+            },
+        )
+        .expect("a folder");
+        move_to(&["Photos/"], "Trip/").expect("the folder moved");
+        let now = contents(&path);
+        assert_eq!(now["Trip/Photos/b.jpg"], before["Photos/b.jpg"], "{name}");
+        assert!(!now.keys().any(|member| member.starts_with("Photos")), "{name}");
+    }
+}
+
+/// A move that would replace something, put a folder into itself or name an
+/// item that is gone changes nothing, and one to the folder the items are in
+/// writes nothing.
+///
+/// parity: ARC-030
+#[test]
+fn a_move_never_replaces_and_never_goes_into_itself() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "Bundle.zip");
+    fs::write(root.path().join("items/notes.txt"), b"other notes").unwrap();
+    edit(
+        &path,
+        &ArchiveEdit::AddItems {
+            uris: vec![file_uri(&root.path().join("items/notes.txt"))],
+            folder: "Photos/".to_owned(),
+        },
+    )
+    .expect("another file of that name");
+    let before = fs::read(&path).unwrap();
+    let move_to = |member: &str, folder: &str| {
+        let (members, folder) = (vec![member.to_owned()], folder.to_owned());
+        edit(&path, &ArchiveEdit::MoveMembers { members, folder })
+    };
+
+    assert!(matches!(
+        move_to("notes.txt", "Photos/"),
+        Err(ArchiveError::MemberExists { name }) if name == "notes.txt"
+    ));
+    for inside in ["Photos/", "Photos/Deeper/"] {
+        assert!(matches!(
+            move_to("Photos/", inside),
+            Err(ArchiveError::MoveIntoItself)
+        ));
+    }
+    assert!(matches!(
+        move_to("gone.txt", "Photos/"),
+        Err(ArchiveError::MemberMissing)
+    ));
+    let stayed = move_to("notes.txt", "").expect("nothing to do");
+    assert!(stayed.changed.is_empty());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(staging_files(root.path()), Vec::<String>::new());
+}
+
+/// The check before cut items leave their archive: every file is there with
+/// the same bytes, or the answer is no.
+///
+/// parity: ARC-030
+#[test]
+fn an_archive_holds_only_what_is_in_it_byte_for_byte() {
+    for name in ["Bundle.zip", "Bundle.tar.gz", "Bundle.7z"] {
+        let root = tempfile::tempdir().unwrap();
+        let path = archive(root.path(), name);
+        let uri = file_uri(&path);
+        let (photos, notes) = (
+            root.path().join("items/Photos"),
+            root.path().join("items/notes.txt"),
+        );
+        let both = [photos.clone(), notes.clone()];
+        assert!(archive_holds(&uri, "", &both), "{name}");
+        assert!(!archive_holds(&uri, "Photos/", &both), "{name}: another folder");
+        assert!(!archive_holds(&uri, "", &[]), "{name}: nothing to compare");
+
+        fs::write(&notes, b"Notes").unwrap();
+        assert!(!archive_holds(&uri, "", &both), "{name}: as long, other bytes");
+        fs::write(&notes, b"notes and more").unwrap();
+        assert!(!archive_holds(&uri, "", &both), "{name}: longer");
+        fs::write(&notes, b"notes").unwrap();
+        fs::write(photos.join("c.jpg"), b"").unwrap();
+        assert!(!archive_holds(&uri, "", &both), "{name}: one missing in a folder");
+        fs::remove_file(photos.join("c.jpg")).unwrap();
+        std::os::unix::fs::symlink("a.jpg", photos.join("link")).unwrap();
+        assert!(!archive_holds(&uri, "", &both), "{name}: a link");
+        fs::remove_file(photos.join("link")).unwrap();
+        assert!(archive_holds(&uri, "", &both), "{name}");
+        fs::remove_file(&path).unwrap();
+        assert!(!archive_holds(&uri, "", &both), "{name}: gone");
+    }
+}

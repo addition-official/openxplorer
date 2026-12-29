@@ -529,6 +529,9 @@ pub enum ArchiveError {
         /// The name that is taken.
         name: String,
     },
+    /// ARC-030: a folder would go into itself or a folder inside it.
+    #[error("{}", crate::i18n::gettext("Cannot place a folder inside itself."))]
+    MoveIntoItself,
     /// ARC-030: an item the edit names is no longer in the archive.
     #[error(
         "{}",

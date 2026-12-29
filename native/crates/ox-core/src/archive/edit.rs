@@ -33,7 +33,7 @@
 //!   new name that an item already has refuses the edit.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -49,7 +49,10 @@ use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::progress::JobProgress;
-use super::source::{open_archive, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
+use super::source::{
+    open_archive, open_archive_to_extract, ArchiveOpener, ArchiveStream, GioArchiveOpener, MemberData,
+    OpenedArchive,
+};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
@@ -95,6 +98,16 @@ pub enum ArchiveEdit {
     DeleteMembers {
         /// The members to remove.
         members: Vec<String>,
+    },
+    /// Moves members into another folder of the same archive: each file, or
+    /// folder with everything in it, under its own name. The archive is
+    /// written once, so every item is in one of the two places at any time.
+    /// A member that is in the folder already stays.
+    MoveMembers {
+        /// The members to move.
+        members: Vec<String>,
+        /// The folder inside the archive they go in.
+        folder: String,
     },
     /// Gives a file or folder another name in its folder.
     RenameMember {
@@ -144,6 +157,94 @@ pub fn can_edit_archive(archive_uri: &str) -> bool {
 /// may be changed is [`can_edit_archive`]'s to say.
 pub fn is_editable_archive_name(name: &str) -> bool {
     has_editable_name(Path::new(name))
+}
+
+/// Whether the archive at `archive_uri` holds every item of `copies`, local
+/// files and folders with everything in them, whole in its folder `folder`:
+/// the archive is read back from the disk and compared byte by byte.
+/// Anything that cannot be read or compared is not there. Blocking.
+pub fn archive_holds(archive_uri: &str, folder: &str, copies: &[PathBuf]) -> bool {
+    let holds = || -> Result<bool, ArchiveError> {
+        let cancel = Cancellation::new();
+        let folder = folder_path(folder)?;
+        let mut wanted = Vec::new();
+        for copy in copies {
+            let Some(name) = copy.file_name().and_then(|name| name.to_str()) else {
+                return Ok(false);
+            };
+            if !collect_items(copy, format!("{folder}{name}"), &mut wanted)? {
+                return Ok(false);
+            }
+        }
+        let opener: Arc<dyn ArchiveOpener> = Arc::new(GioArchiveOpener);
+        let mut archive = open_archive_to_extract(&opener, &normalise_item(archive_uri)?, &cancel)?;
+        let places: HashMap<String, usize> = archive
+            .members()
+            .iter()
+            .enumerate()
+            .map(|(index, member)| (member.name.clone(), index))
+            .collect();
+        let mut files = Vec::new();
+        for (name, path) in wanted {
+            let Some(&index) = places.get(&name) else {
+                return Ok(false);
+            };
+            files.extend(path.map(|path| (index, path)));
+        }
+        // In the archive's order, so what is packed together is unpacked once.
+        files.sort_unstable();
+        for (index, path) in files {
+            let mut data = archive.open_member(index, None)?;
+            if !is_same_data(&mut data, File::open(path)?)? {
+                return Ok(false);
+            }
+        }
+        Ok(!copies.is_empty())
+    };
+    holds().unwrap_or(false)
+}
+
+/// Adds the item at `path` and everything in it to `items`, by the names an
+/// archive has for them, with the path of each file. False for a link or
+/// another special item, or a name that is no text.
+fn collect_items(path: &Path, name: String, items: &mut Vec<(String, Option<PathBuf>)>) -> io::Result<bool> {
+    let kind = std::fs::symlink_metadata(path)?.file_type();
+    if kind.is_file() {
+        items.push((name, Some(path.to_path_buf())));
+        return Ok(true);
+    }
+    if !kind.is_dir() {
+        return Ok(false);
+    }
+    items.push((format!("{name}/"), None));
+    for child in std::fs::read_dir(path)? {
+        let child = child?;
+        let Ok(child_name) = child.file_name().into_string() else {
+            return Ok(false);
+        };
+        if !collect_items(&child.path(), format!("{name}/{child_name}"), items)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `data` holds exactly the bytes of `file`.
+fn is_same_data(data: &mut MemberData<'_>, mut file: File) -> Result<bool, ArchiveError> {
+    let mut buffer = vec![0; OUTPUT_BUFFER_BYTES];
+    let mut expected = vec![0; OUTPUT_BUFFER_BYTES];
+    loop {
+        let count = data.read_chunk(&mut buffer)?;
+        if count == 0 {
+            return Ok(file.read(&mut expected)? == 0);
+        }
+        match file.read_exact(&mut expected[..count]) {
+            Ok(()) if expected[..count] == buffer[..count] => {}
+            Ok(()) => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 /// Whether the user may write the file at `path` and the folder it is in,
@@ -730,6 +831,10 @@ fn plan_edit(
         }
         ArchiveEdit::RenameMember { member, new_name } => plan_rename(members, member, new_name),
         ArchiveEdit::DeleteMembers { members: targets } => plan_delete(members, targets, now),
+        ArchiveEdit::MoveMembers {
+            members: targets,
+            folder,
+        } => plan_move(members, targets, folder, now),
         ArchiveEdit::AddItems { folder, .. } => {
             let folder = folder_path(folder)?;
             let mut added = added.unwrap_or_default();
@@ -830,6 +935,16 @@ fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<Ed
             name: member.name.clone(),
         })
         .collect();
+    keep_emptied_folders(&mut outputs, targets, now);
+    Ok(EditPlan {
+        outputs,
+        ..EditPlan::default()
+    })
+}
+
+/// Adds to `outputs` the folders that hold nothing once `targets` left
+/// them.
+fn keep_emptied_folders(outputs: &mut Vec<Output>, targets: &[String], now: u64) {
     let mut kept_folders: HashSet<String> = HashSet::new();
     for target in targets {
         let parent = parent_of(target);
@@ -849,8 +964,66 @@ fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<Ed
             });
         }
     }
+}
+
+/// Plans moving `targets` into `folder`, each under its own name. Nothing
+/// is replaced, and a folder goes neither into itself nor into one inside
+/// it.
+fn plan_move(
+    members: &[ZipMember],
+    targets: &[String],
+    folder: &str,
+    now: u64,
+) -> Result<EditPlan, ArchiveError> {
+    let folder = folder_path(folder)?;
+    // Each moved item with its new name.
+    let mut moved: Vec<(&str, String)> = Vec::new();
+    for target in targets {
+        if target.is_empty() || !members.iter().any(|member| is_within(&member.name, target)) {
+            return Err(ArchiveError::MemberMissing);
+        }
+        let parent = parent_of(target);
+        if parent == folder {
+            continue;
+        }
+        if is_within(&folder, target) {
+            return Err(ArchiveError::MoveIntoItself);
+        }
+        let shown = &target[parent.len()..];
+        let name = shown.trim_end_matches('/');
+        let path = format!("{folder}{name}");
+        let is_moved_there = moved.iter().any(|(_, to)| to.trim_end_matches('/') == path);
+        if is_moved_there || is_taken(members.iter().map(|member| member.name.as_str()), &path) {
+            return Err(ArchiveError::MemberExists {
+                name: name.to_owned(),
+            });
+        }
+        moved.push((target, format!("{folder}{shown}")));
+    }
+    let changed: Vec<String> = moved.iter().map(|(_, to)| to.clone()).collect();
+    if moved.is_empty() {
+        return Ok(EditPlan {
+            is_unchanged: true,
+            ..EditPlan::default()
+        });
+    }
+    let mut outputs: Vec<Output> = members
+        .iter()
+        .enumerate()
+        .map(|(index, member)| {
+            let target = moved.iter().find(|(from, _)| is_within(&member.name, from));
+            let name = target.map_or_else(
+                || member.name.clone(),
+                |(from, to)| format!("{to}{}", &member.name[from.len()..]),
+            );
+            Output::Keep { index, name }
+        })
+        .collect();
+    let left: Vec<String> = moved.iter().map(|(from, _)| (*from).to_owned()).collect();
+    keep_emptied_folders(&mut outputs, &left, now);
     Ok(EditPlan {
         outputs,
+        changed,
         ..EditPlan::default()
     })
 }

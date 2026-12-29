@@ -238,6 +238,141 @@ fn a_zip_changed_after_the_cut_keeps_its_items() {
     assert_eq!(fs::read(&zip).expect("the ZIP"), before);
 }
 
+/// The names of everything in the ZIP at `path`.
+fn members_of(path: &std::path::Path) -> Vec<String> {
+    let copies = tempfile::tempdir().expect("a folder");
+    let browser = ox_core::archive::ArchiveBrowser::new(
+        std::sync::Arc::new(ox_core::archive::GioArchiveOpener),
+        copies.path().to_path_buf(),
+    );
+    let uri = ox_core::location::file_uri(path);
+    let mut folders = vec![String::new()];
+    let mut names = Vec::new();
+    while let Some(folder) = folders.pop() {
+        let listed = browser
+            .list(&uri, &folder, &ox_core::transfer::Cancellation::new())
+            .expect("the ZIP lists");
+        for entry in listed.entries {
+            if entry.member.ends_with('/') {
+                folders.push(entry.member.clone());
+            }
+            names.push(entry.member);
+        }
+    }
+    names.sort();
+    names
+}
+
+/// Cuts `name` in the ZIP the window shows and goes to `folder`, a folder
+/// inside an archive.
+fn cut_and_go_to(test: &TestWindow, name: &str, folder: &ArchiveLocation) {
+    select_names(test, &[name]);
+    test.window.copy_selection(ClipboardMode::Cut);
+    wait_until("the cut on the clipboard", || is_enabled(test, "paste"));
+    test.window
+        .navigate(&folder.uri())
+        .expect("a folder in an archive");
+    test.wait_for_listing("the other folder");
+}
+
+/// Cut and Paste between folders of one ZIP moves the item in it.
+///
+/// parity: ARC-030
+#[gtk::test]
+fn cut_items_move_to_another_folder_of_the_same_zip() {
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let zip = fixture.path("Bundle.zip");
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    cut_and_go_to(&test, "readme.txt", &root.member("Docs/"));
+    test.activate("paste", None);
+    wait_until("the item in the other folder", || {
+        test.names() == ["a.txt", "readme.txt"]
+    });
+    assert_eq!(members_of(&zip), ["Docs/", "Docs/a.txt", "Docs/readme.txt"]);
+    wait_until("the used cut to leave the clipboard", || {
+        !is_enabled(&test, "paste")
+    });
+}
+
+/// Cut in one ZIP and Paste into another moves the item once the other
+/// holds it. A name taken there refuses it, and both stay as they are; an
+/// archive changed since the cut keeps its item, and a note says so.
+///
+/// parity: ARC-030
+#[gtk::test]
+fn cut_items_move_into_another_zip_only_when_it_is_safe() {
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let zip = fixture.path("Bundle.zip");
+    let other = fixture.path("Other.zip");
+    fs::copy(&zip, &other).expect("another ZIP");
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    let other_root = ArchiveLocation::root(&fixture.uri_of("Other.zip"));
+    let all = ["Docs/", "Docs/a.txt", "readme.txt"];
+
+    // Taken: nothing changes anywhere.
+    let before = (
+        fs::read(&zip).expect("the ZIP"),
+        fs::read(&other).expect("the other"),
+    );
+    cut_and_go_to(&test, "readme.txt", &other_root);
+    test.activate("paste", None);
+    let layer = test.window.dialog_layer();
+    wait_until("the refusal", || layer.shown().is_some());
+    let dialog = layer.shown().expect("the refusal");
+    let texts = crate::test_support::harness::shown_texts(&dialog);
+    assert!(
+        texts
+            .iter()
+            .any(|(_, text)| text == "The archive was not changed"),
+        "{texts:?}"
+    );
+    dialog.close();
+    wait_until("the refusal to close", || layer.shown().is_none());
+    let after = (
+        fs::read(&zip).expect("the ZIP"),
+        fs::read(&other).expect("the other"),
+    );
+    assert!(before == after, "both archives stay as they are");
+
+    // Free: it moves.
+    test.window
+        .navigate(&other_root.member("Docs/").uri())
+        .expect("a folder in the other ZIP");
+    test.wait_for_listing("the other folder");
+    test.activate("paste", None);
+    wait_until("the item to leave the first ZIP", || {
+        members_of(&zip) == ["Docs/", "Docs/a.txt"]
+    });
+    assert_eq!(
+        members_of(&other),
+        ["Docs/", "Docs/a.txt", "Docs/readme.txt", "readme.txt"]
+    );
+
+    // Changed since the cut: it is copied, and stays.
+    fs::write(&zip, before.0).expect("the ZIP as it was");
+    fs::write(&other, before.1).expect("the other as it was");
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    test.window.refresh();
+    wait_until("the ZIP again", || test.names() == ["Docs", "readme.txt"]);
+    cut_and_go_to(&test, "readme.txt", &other_root.member("Docs/"));
+    let file = fs::File::options().append(true).open(&zip).expect("the ZIP");
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .expect("another time");
+    test.activate("paste", None);
+    wait_until("the note that the item stays", || {
+        test.window
+            .shown_message()
+            .contains("Some also stay in the archive")
+    });
+    assert_eq!(members_of(&zip), all);
+    assert_eq!(
+        members_of(&other),
+        ["Docs/", "Docs/a.txt", "Docs/readme.txt", "readme.txt"]
+    );
+}
+
 /// parity: ARC-031
 #[gtk::test]
 fn an_item_in_a_zip_has_properties() {

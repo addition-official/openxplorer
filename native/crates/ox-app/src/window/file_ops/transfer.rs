@@ -109,6 +109,13 @@ impl BrowserWindow {
         // Inside an archive the items are copied into it (ARC-030).
         if crate::window::archive_edit::is_editable_archive_folder(&destination_folder) {
             match content {
+                // What was cut in an archive moves, as into a folder.
+                ClipboardContent::Files(files)
+                    if files.mode() == ClipboardMode::Cut
+                        && crate::window::zip_copies::is_cut_from_archive(files.token()) =>
+                {
+                    self.paste_cut_into_archive(&files, &destination_folder).await;
+                }
                 ClipboardContent::Files(files) => {
                     self.add_to_archive(files.uris().to_vec(), &destination_folder)
                         .await;

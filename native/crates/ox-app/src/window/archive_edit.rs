@@ -98,41 +98,61 @@ impl BrowserWindow {
     /// stay where they are, so nothing is lost if the archive cannot take
     /// them.
     pub(super) async fn add_to_archive(&self, uris: Vec<String>, folder: &str) {
-        let Some(inside) = ArchiveLocation::from_uri(folder).filter(|_| is_editable_archive_folder(folder))
-        else {
-            return;
-        };
+        self.added_to_archive(uris, folder).await;
+    }
+
+    /// [`Self::add_to_archive`]; the folder inside the archive once any of
+    /// the items went in, `None` when nothing was changed.
+    pub(super) async fn added_to_archive(&self, uris: Vec<String>, folder: &str) -> Option<ArchiveLocation> {
+        let inside = ArchiveLocation::from_uri(folder).filter(|_| is_editable_archive_folder(folder))?;
         if uris.is_empty() {
-            return;
+            return None;
         }
         // Safety rule "a drive is never copied whole": a drive root is
         // refused before anything is written, as no shortcut can stand
         // for it inside an archive.
         if !self.split_drives(&uris).drives.is_empty() {
             self.show_message(ox_core::i18n::gettext_static(DRIVE_REFUSED));
-            return;
+            return None;
         }
         let edit = ArchiveEdit::AddItems {
             uris,
             folder: inside.listing_prefix(),
         };
-        if let Some(edited) = self.run_archive_edit(&inside, edit).await {
-            self.show_archive_changes(&inside, &edited);
-            if !edited.left_out.is_empty() {
-                let created = ox_core::archive::CreatedArchive {
-                    uri: edited.uri.clone(),
-                    name: String::new(),
-                    item_count: 0,
-                    left_out: edited.left_out.clone(),
-                };
-                if let Some(text) = crate::archive_view::left_out_text(&created) {
-                    self.show_result_dialog(
-                        &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
-                        &text,
-                    );
-                }
+        let edited = self.run_archive_edit(&inside, edit).await?;
+        self.show_archive_changes(&inside, &edited);
+        if !edited.left_out.is_empty() {
+            let created = ox_core::archive::CreatedArchive {
+                uri: edited.uri.clone(),
+                name: String::new(),
+                item_count: 0,
+                left_out: edited.left_out.clone(),
+            };
+            if let Some(text) = crate::archive_view::left_out_text(&created) {
+                self.show_result_dialog(
+                    &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
+                    &text,
+                );
             }
         }
+        (!edited.changed.is_empty()).then_some(inside)
+    }
+
+    /// Moves `members` of the archive that `folder` is in into `folder`, by
+    /// writing the archive once; whether they are there now.
+    pub(super) async fn move_cut_members(&self, folder: &ArchiveLocation, members: Vec<String>) -> bool {
+        let edit = ArchiveEdit::MoveMembers {
+            members,
+            folder: folder.listing_prefix(),
+        };
+        let Some(edited) = self.run_archive_edit(folder, edit).await else {
+            return false;
+        };
+        let is_changed = !edited.changed.is_empty();
+        if is_changed {
+            self.show_archive_changes(folder, &edited);
+        }
+        is_changed
     }
 
     /// Delete and Shift+Delete inside an archive: asks, always, then
