@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING
 
 Night review 4: archives. 2026-12-29.
 Tested: test-combined-77 (c8171175) as a release build, by an ordinary user in a virtual X11 display (Openbox, GTK 4.14.5) with a throwaway home, plus a small command-line harness on the same core library for the large series. Rechecked on upstream main 25c3bc2e and 627e2230.
