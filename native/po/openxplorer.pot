@@ -3988,11 +3988,15 @@ msgid "In a pop-up window"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
+msgid "In split view"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
 msgid "Like a folder (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. In split view opens it like a folder in the other pane, splitting the tab if it isn't, so you can drag files across to the folder it is in."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4008,7 +4012,7 @@ msgid "compress to zip 7z tar archive dialog submenu menu create additional opti
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "open zip files zip open folder window pop-up compressed explorer browse double click"
+msgid "open zip files zip open folder window pop-up compressed explorer browse double click split"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -8981,11 +8985,6 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/home_page.rs
-msgid "Could not remove from Recent: {error}"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/home_page.rs
 msgid "Could not save Favorites: {error}"
 msgstr ""
 
@@ -10352,6 +10351,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/sidebar_toggle.rs
 msgid "Places (F9 shows the navigation pane)"
+msgstr ""
+
+#: crates/ox-app/src/window/split_view.rs
+msgid "Close this pane"
 msgstr ""
 
 #: crates/ox-app/src/window/star_prompt.rs
@@ -12727,6 +12730,10 @@ msgstr ""
 msgid "Finds servers advertising on this network. Firewalls, VLANs, disabled discovery or missing GVfs services can hide devices. Enter a server address manually when needed."
 msgstr ""
 
+#: crates/ox-core/src/network/error.rs
+msgid "Another program is copying files to or from this phone. Wait until it has finished, and then try again."
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/network/error.rs
 msgid "Disconnected, but saved credentials could not be removed. {advice}"
@@ -12758,6 +12765,14 @@ msgstr ""
 
 #: crates/ox-core/src/network/error.rs
 msgid "Sign-out is in progress. Reconnect after it finishes."
+msgstr ""
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone could not be opened. Unlock it, choose file transfer in its USB settings, close other programs that use it, and then try again."
+msgstr ""
+
+#: crates/ox-core/src/network/error.rs
+msgid "The phone was not found. Check that it is connected and unlocked, and that phone support for GVfs is installed (the package gvfs-mtp or gvfs-backends)."
 msgstr ""
 
 #: crates/ox-core/src/network/error.rs
@@ -13242,7 +13257,7 @@ msgstr ""
 msgid "An item named “{name}” already exists here. It was left in the Recycle Bin."
 msgstr ""
 
-#: crates/ox-core/src/ops/recycle_bin_storage.rs crates/ox-core/src/ops/restore_conflicts.rs
+#: crates/ox-core/src/ops/recycle_bin_storage.rs
 msgid "It is no longer in the Recycle Bin."
 msgstr ""
 
