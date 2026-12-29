@@ -161,9 +161,18 @@ impl UndoJournal {
 
     /// Returns a step taken in `direction` whose reversal was refused
     /// before it changed anything, or what a reversal the user cancelled
-    /// left of it, so the command can go on with it.
+    /// left of it, so the command can go on with it. It goes back to its
+    /// place: below what another window did since the step was taken, as
+    /// while a question of the Undo was open.
     pub fn put_back(&mut self, direction: JournalDirection, entry: JournalEntry) {
-        push_bounded(self.stack_mut(direction), entry);
+        let stack = self.stack_mut(direction);
+        let is_newer = |other: &&JournalEntry| other.recorded_at > entry.recorded_at;
+        let newer = stack.iter().rev().take_while(is_newer).count();
+        let newest = stack.split_off(stack.len() - newer);
+        push_bounded(stack, entry);
+        for entry in newest {
+            push_bounded(stack, entry);
+        }
     }
 
     /// Records that the step of `operation` was reversed in `direction`:
@@ -402,5 +411,30 @@ mod tests {
 
         assert!(journal.is_empty());
         assert_eq!(journal.label(JournalDirection::Redo), None);
+    }
+
+    /// Undo in one window asks a question; meanwhile another window renames
+    /// a file. After Cancel the rename is the newest operation, and Undo
+    /// takes it first.
+    ///
+    /// parity: OPS-029
+    #[test]
+    fn a_step_put_back_goes_below_what_another_window_did_meanwhile() {
+        let mut journal = UndoJournal::new();
+        journal.record(rename(1));
+        journal.record(rename(2));
+        for entry in &mut journal.undo {
+            entry.recorded_at -= 60;
+        }
+        let step = journal
+            .take(JournalDirection::Undo)
+            .expect("an operation to undo");
+        journal.record(rename(3));
+        journal.put_back(JournalDirection::Undo, step);
+
+        assert_eq!(journal.len(), 3);
+        for number in [3, 2, 1] {
+            assert_eq!(journal.take_last(), Some(rename(number)));
+        }
     }
 }
