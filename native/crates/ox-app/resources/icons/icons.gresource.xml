@@ -11,6 +11,7 @@
 <gresources>
   <gresource prefix="/io/winspace/Development/Native/icons">
     <file>scalable/actions/ox-add-20-symbolic.svg</file>
+    <file>scalable/actions/ox-add-circle-20-symbolic.svg</file>
     <file>scalable/actions/ox-add-network-location-24-symbolic.svg</file>
     <file>scalable/actions/ox-apps-20-symbolic.svg</file>
     <file>scalable/actions/ox-apps-list-detail-20-symbolic.svg</file>

@@ -33,6 +33,7 @@
 //! `aria-hidden`: the button, row, tab or card around an icon names it.
 
 mod accent_clip;
+mod accent_parts;
 mod art;
 mod art_image;
 mod composition;
@@ -188,10 +189,11 @@ fn draw_icon(image: &gtk::Image, icon: Icon, size: i32, pixels: i32, spot: explo
     keep_loaded(image, name, pixels);
 }
 
-/// An image of `icon` at `size` logical pixels, as [`image`] makes, which
-/// while the symbol font draws it shows the part Windows 11 File Explorer
-/// draws in its accent colour ([`user_glyphs::accent_of`]) over it: the
-/// same glyph, in the accent colour, clipped to that part.
+/// An image of `icon` at `size` logical pixels, as [`image`] makes, with
+/// the part Windows 11 File Explorer draws in its accent colour over it:
+/// the same glyph, in the accent colour, clipped to that part, of the app's
+/// own icon ([`accent_parts::of`]) or, while the symbol font draws it, of
+/// the font's glyph ([`user_glyphs::accent_of`]). No icon file is changed.
 pub(crate) fn accented_image(icon: Icon, size: i32) -> gtk::Widget {
     accented_image_at(icon, size, explorer_icons::Spot::Command)
 }
@@ -199,15 +201,25 @@ pub(crate) fn accented_image(icon: Icon, size: i32) -> gtk::Widget {
 /// [`accented_image`] in `spot`, a menu row naming its action.
 pub(crate) fn accented_image_at(icon: Icon, size: i32, spot: explorer_icons::Spot) -> gtk::Widget {
     let base = command_image_at(icon, size, spot);
-    let Some((left, top, right, bottom)) = user_glyphs::accent_of(icon) else {
+    let own_parts = accent_parts::of(icon);
+    let font_part = user_glyphs::accent_of(icon);
+    if own_parts.is_empty() && font_part.is_none() {
         return base.upcast();
-    };
+    }
     let overlay = gtk::Overlay::builder()
         .child(&base)
         .accessible_role(gtk::AccessibleRole::Presentation)
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
         .build();
+    for part in own_parts {
+        let (_, clip) = accent_clip_of(icon, size, *part);
+        overlay.add_overlay(&clip);
+        follow_accent(&clip, icon, size, spot, Drawn::ByTheApp);
+    }
+    let Some((left, top, right, bottom)) = font_part else {
+        return overlay.upcast();
+    };
     // The em sits in the square on whole pixels ([`user_glyphs::em_of`]).
     let em = user_glyphs::em_of(icon, size);
     let inset = (size - em) / 2;
@@ -225,17 +237,26 @@ pub(crate) fn accented_image_at(icon: Icon, size: i32, spot: explorer_icons::Spo
     clip.set_margin_start(x);
     clip.set_margin_top(y);
     overlay.add_overlay(&clip);
-    follow_accent(&clip, icon, size, spot);
+    follow_accent(&clip, icon, size, spot, Drawn::ByTheFont);
     overlay.upcast()
 }
 
-/// An accent part [`accented_image`] made: the clip, its icon, its size
-/// and its spot.
+/// Which drawing of a glyph an accent part belongs to: the app's own icon
+/// or the symbol font the user chose. Only the one on screen shows its part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    ByTheApp,
+    ByTheFont,
+}
+
+/// An accent part [`accented_image`] made: the clip, its icon, its size,
+/// its spot and the drawing it belongs to.
 type AccentPart = (
     glib::WeakRef<accent_clip::AccentClip>,
     Icon,
     i32,
     explorer_icons::Spot,
+    Drawn,
 );
 
 thread_local! {
@@ -248,16 +269,22 @@ thread_local! {
     static ACCENTS_FOLLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Shows `clip`, the accent part of `icon` at `size`, while the symbol
-/// font draws it and the Explorer icons folder does not (Windows
+/// Shows `clip`, the accent part of `icon` at `size`, while what it belongs
+/// to draws it and the Explorer icons folder does not (Windows
 /// Explorer's own picture has its accent part already), now and after
 /// either changes. One follower of each serves every clip, so menus built
 /// again and again add none.
-fn follow_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: explorer_icons::Spot) {
-    show_accent(clip, icon, size, spot);
+fn follow_accent(
+    clip: &accent_clip::AccentClip,
+    icon: Icon,
+    size: i32,
+    spot: explorer_icons::Spot,
+    drawn: Drawn,
+) {
+    show_accent(clip, icon, size, spot, drawn);
     ACCENT_CLIPS.with_borrow_mut(|clips| {
-        clips.retain(|(clip, _, _, _)| clip.upgrade().is_some());
-        clips.push((clip.downgrade(), icon, size, spot));
+        clips.retain(|(clip, ..)| clip.upgrade().is_some());
+        clips.push((clip.downgrade(), icon, size, spot, drawn));
     });
     if !ACCENTS_FOLLOW.replace(true) {
         user_glyphs::follow_status(|_| {
@@ -275,20 +302,51 @@ fn follow_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: ex
 /// those that are gone.
 fn show_accents() {
     let clips: Vec<_> = ACCENT_CLIPS.with_borrow_mut(|clips| {
-        clips.retain(|(clip, _, _, _)| clip.upgrade().is_some());
+        clips.retain(|(clip, ..)| clip.upgrade().is_some());
         clips
             .iter()
-            .filter_map(|(clip, icon, size, spot)| Some((clip.upgrade()?, *icon, *size, *spot)))
+            .filter_map(|(clip, icon, size, spot, drawn)| {
+                Some((clip.upgrade()?, *icon, *size, *spot, *drawn))
+            })
             .collect()
     });
-    for (clip, icon, size, spot) in clips {
-        show_accent(&clip, icon, size, spot);
+    for (clip, icon, size, spot, drawn) in clips {
+        show_accent(&clip, icon, size, spot, drawn);
     }
 }
 
 /// Shows `clip`, the accent part of `icon` at `size`, or hides it.
-fn show_accent(clip: &accent_clip::AccentClip, icon: Icon, size: i32, spot: explorer_icons::Spot) {
-    clip.set_visible(user_glyphs::draws_from_font(icon, size) && !explorer_icons::draws(icon, spot));
+fn show_accent(
+    clip: &accent_clip::AccentClip,
+    icon: Icon,
+    size: i32,
+    spot: explorer_icons::Spot,
+    drawn: Drawn,
+) {
+    let by_the_font = user_glyphs::draws_from_font(icon, size);
+    let shown = by_the_font == (drawn == Drawn::ByTheFont);
+    clip.set_visible(shown && !explorer_icons::draws(icon, spot));
+}
+
+/// `accent` at `size` logical pixels in the accent colour, clipped to
+/// `part`, a rectangle of its 20-unit square (left, top, right, bottom), on
+/// whole pixels: the image and its clip, placed over the same icon.
+fn accent_clip_of(
+    accent: Icon,
+    size: i32,
+    (left, top, right, bottom): accent_parts::Part,
+) -> (gtk::Image, accent_clip::AccentClip) {
+    let pixels = f64::from(size);
+    let at = |units: f64| to_pixels(units * pixels / 20.0);
+    let (x, y) = (at(left), at(top));
+    let image = image(accent, size);
+    image.add_css_class("glyph-accent");
+    let clip = accent_clip::AccentClip::new(&image, (x, y), (at(right) - x, at(bottom) - y));
+    clip.set_halign(gtk::Align::Start);
+    clip.set_valign(gtk::Align::Start);
+    clip.set_margin_start(x);
+    clip.set_margin_top(y);
+    (image, clip)
 }
 
 /// `base`, an image of a 20-unit Fluent icon `size` pixels square, under
@@ -301,7 +359,7 @@ pub(crate) fn with_accent_part(
     base: &gtk::Image,
     accent: Icon,
     size: i32,
-    (left, top, right, bottom): (f64, f64, f64, f64),
+    part: accent_parts::Part,
 ) -> (gtk::Overlay, gtk::Widget) {
     let overlay = gtk::Overlay::builder()
         .child(base)
@@ -309,16 +367,7 @@ pub(crate) fn with_accent_part(
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
         .build();
-    let pixels = f64::from(size);
-    let at = |units: f64| to_pixels(units * pixels / 20.0);
-    let (x, y) = (at(left), at(top));
-    let image = image(accent, size);
-    image.add_css_class("glyph-accent");
-    let clip = accent_clip::AccentClip::new(&image, (x, y), (at(right) - x, at(bottom) - y));
-    clip.set_halign(gtk::Align::Start);
-    clip.set_valign(gtk::Align::Start);
-    clip.set_margin_start(x);
-    clip.set_margin_top(y);
+    let (_, clip) = accent_clip_of(accent, size, part);
     overlay.add_overlay(&clip);
     (overlay, clip.upcast())
 }

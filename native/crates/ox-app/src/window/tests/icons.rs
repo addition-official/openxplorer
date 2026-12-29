@@ -295,3 +295,55 @@ fn the_network_bar_and_the_red_cross_are_painted_in_their_colours() {
         "the red cross"
     );
 }
+
+/// Right to left the accent parts lie over the same shapes of their icon as
+/// left to right, as the icons themselves are not mirrored.
+///
+/// parity: LOOK-015
+#[gtk::test]
+fn the_accent_parts_stay_on_their_shapes_right_to_left() {
+    use crate::icons::Icon;
+    /// Gives back the left-to-right default however the test ends.
+    struct LeftToRight;
+    impl Drop for LeftToRight {
+        fn drop(&mut self) {
+            gtk::Widget::set_default_direction(gtk::TextDirection::Ltr);
+        }
+    }
+    let _left_to_right = LeftToRight;
+    let parts_of = |direction, icon| {
+        gtk::Widget::set_default_direction(direction);
+        let glyph = crate::icons::accented_image(icon, 16);
+        let window = gtk::Window::builder().child(&glyph).build();
+        window.present();
+        wait_until("the glyph to be laid out", || glyph.width() > 0);
+        let base = glyph.first_child().expect("the icon");
+        let mut parts = Vec::new();
+        let mut part = base.next_sibling();
+        while let Some(clip) = part {
+            // The icon inside the clip lies exactly over the one below it.
+            let drawn = clip.first_child().expect("the icon in the accent colour");
+            let place = drawn.compute_bounds(&base).expect("in the same glyph");
+            parts.push((place.x().round(), place.y().round()));
+            part = clip.next_sibling();
+        }
+        window.destroy();
+        parts
+    };
+    for icon in [
+        Icon::AddCircle,
+        Icon::Copy,
+        Icon::Share,
+        Icon::ArrowSort,
+        Icon::FolderZip,
+    ] {
+        for direction in [gtk::TextDirection::Ltr, gtk::TextDirection::Rtl] {
+            let parts = parts_of(direction, icon);
+            assert!(!parts.is_empty(), "{icon:?}");
+            assert!(
+                parts.iter().all(|place| *place == (0.0, 0.0)),
+                "{icon:?} {direction:?}: {parts:?}"
+            );
+        }
+    }
+}

@@ -65,6 +65,7 @@ const UNUSED: &str = "kept from an earlier design; not drawn";
 pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
     match icon {
         Icon::Add => glyph(0xE710, "Add"),
+        Icon::AddCircle => glyph(0xECC8, "AddTo"),
         Icon::Apps => glyph(0xE71D, "AllApps"),
         Icon::AppsListDetail => glyph(0xECA5, "Tiles"),
         Icon::ArrowClockwise => glyph(0xE72C, "Refresh"),
@@ -334,7 +335,7 @@ const CAPTION_EM: i32 = 10;
 pub(crate) const fn accent_of(icon: Icon) -> Option<(i32, i32, i32, i32)> {
     match icon {
         // New's plus, inside its circle: the plus's own outline's bounds.
-        Icon::Add => Some((4, 4, 11, 11)),
+        Icon::AddCircle => Some((4, 4, 11, 11)),
         // The two finger rings.
         Icon::Cut => Some((0, 10, 15, 16)),
         // The front sheet.
@@ -366,15 +367,9 @@ pub(crate) fn draws_from_font(icon: Icon, size: i32) -> bool {
 /// The glyph of `icon` in a square of `size` pixels: a dismiss X in a
 /// square of 15 pixels or less is a caption or dialog button, which
 /// Windows draws as `ChromeClose`; elsewhere it is the thin Cancel, as a
-/// menu's "Close tab" is. The command bar's New, in its 18-pixel square,
-/// is Windows' circled plus, `AddTo`; the new-tab button's plus stays
-/// plain. A pinned folder's pin is filled, `PinnedFill`.
+/// menu's "Close tab" is. A pinned folder's pin is filled, `PinnedFill`.
 const fn glyph_at(icon: Icon, size: i32) -> Option<WindowsGlyph> {
     match icon {
-        Icon::Add if size >= 17 => Some(WindowsGlyph {
-            codepoint: 0xECC8,
-            name: "AddTo",
-        }),
         Icon::Dismiss if size <= 15 => Some(WindowsGlyph {
             codepoint: 0xE8BB,
             name: "ChromeClose",

@@ -79,6 +79,8 @@ popover.ox-menu list > row:focus-visible { box-shadow: inset 0 0 0 2px @ox_focus
 /* Place glyphs drop their own colours for the text colour, whose contrast
    with the sidebar is always high enough (src/icons/tint.rs). */
 .tinted { color: @ox_text; }
+/* Command glyphs are of one colour, the text's, disabled ones excepted. */
+image.glyph-accent { color: inherit; }
 
 /* Settings: category glyphs in the text colour, as place glyphs above,
    and stronger frames around switches and groups. */
