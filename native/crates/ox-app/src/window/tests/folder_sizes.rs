@@ -12,7 +12,7 @@ use std::rc::Rc;
 use gtk::gio;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::format::pretty_bytes;
+use ox_core::format::short_size;
 
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
@@ -148,10 +148,10 @@ fn every_tab_and_pane_ends_with_each_folders_size_in_the_order_of_sizes() {
     assert_eq!(stores.len(), 3);
     assert_rows_say_what_was_measured(&test, &stores);
     let expected = sizes(&stores[0]);
-    assert_eq!(expected["Empty"], "0 bytes");
-    assert_eq!(expected["Linked"], "≥ 10 bytes");
+    assert_eq!(expected["Empty"], "0\u{a0}bytes");
+    assert_eq!(expected["Linked"], "≥ 10\u{a0}bytes");
     assert_eq!(expected["Locked"], "Unavailable");
-    assert_eq!(expected["Project 59"], pretty_bytes(23_001));
+    assert_eq!(expected["Project 59"], short_size(23_001));
     for (store, side) in [(&stores[1], PaneSide::Start), (&stores[2], PaneSide::End)] {
         assert_eq!(sizes(store), expected);
         let rows = listed(&test, side);
@@ -254,7 +254,7 @@ fn folders_listed_again_during_a_run_end_with_their_sizes() {
     assert_eq!(test.names(), names_by_size(&stores[0]));
     let sizes = sizes(&stores[0]);
     assert_eq!(sizes["Archive"], "", "never measured");
-    assert_eq!(sizes["Project 59"], pretty_bytes(23_001));
+    assert_eq!(sizes["Project 59"], short_size(23_001));
     lock(&fixture, 0o755);
 }
 
