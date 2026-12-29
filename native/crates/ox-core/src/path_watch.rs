@@ -10,7 +10,7 @@
 //! really moves. One inotify instance and one sleeping thread serve every
 //! open folder, and folders that share a way share its watches.
 //!
-//! A folder on a network mount is left out: the server says nothing about
+//! A folder on an SMB mount is left out: the server says nothing about
 //! its changes, and asking one that stopped answering would wait. The local
 //! folders on the way to the mount are watched all the same.
 
