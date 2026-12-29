@@ -209,6 +209,15 @@ impl Node for GioNode {
         }
     }
 
+    fn display_name(&self) -> String {
+        // The top folder of a share or server is "/" to GIO: it is shown by
+        // the share's or the server's name, as its tab is.
+        if self.file.parent().is_none() && !self.file.has_uri_scheme("file") {
+            return crate::location::LocationContext::default().base_name(&self.uri());
+        }
+        self.name().to_string_lossy().into_owned()
+    }
+
     fn path(&self) -> Option<PathBuf> {
         self.file.path()
     }
