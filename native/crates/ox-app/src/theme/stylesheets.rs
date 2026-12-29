@@ -321,14 +321,19 @@ mod tests {
         // A row or tile being renamed draws no ring or outline round its
         // name field (OPS-012), so the file list's rules leave it out.
         let item_rings = [
-            "columnview.files > listview > row:focus-visible:not(.renaming)",
             "gridview.files > child:focus-visible:not(.renaming)",
             ".sidebar list.places > row:focus-visible",
             ".folder-tree listview > row:focus-visible",
         ]
         .map(|item| format!("{item} {item_ring}"));
+        // A Details row's clear pixels are its border, so its ring and
+        // outline are inset shadows, which stay on the highlight.
+        let row_rings = [
+            "columnview.files > listview > row:focus-visible:not(.renaming) { box-shadow: inset 0 0 0 3px @ox_item_focus_inner, inset 0 0 0 2px @ox_item_focus_outer; }",
+            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { box-shadow: inset 0 0 0 1px @ox_item_focus_outer; }",
+        ]
+        .map(str::to_owned);
         let item_outlines = [
-            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
             "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
         ]
         .map(|item| {
@@ -340,7 +345,12 @@ mod tests {
             "paned.workspace > separator.keyboard-focus",
         ]
         .map(str::to_owned);
-        for rule in item_rings.iter().chain(&item_outlines).chain(&control_rings) {
+        for rule in item_rings
+            .iter()
+            .chain(&row_rings)
+            .chain(&item_outlines)
+            .chain(&control_rings)
+        {
             assert!(code.contains(rule.as_str()), "{rule}");
         }
         assert!(

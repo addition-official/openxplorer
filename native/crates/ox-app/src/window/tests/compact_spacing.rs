@@ -320,8 +320,8 @@ fn compact_view_spaces_tiles_and_content_as_windows() {
     assert_page_counts_rows(&test, FolderView::Content);
 }
 
-/// The usual view keeps its spacing: Details rows 32 apart, a heading 40
-/// below the row before it and 32 above its first row, the column header
+/// The usual view keeps its spacing: Details rows 28 apart, a heading 38
+/// below the row before it and 30 above its first row, the column header
 /// 32 tall with its line, the navigation pane's rows 32 apart and 56
 /// across a separator; Tiles' rows 56 apart and a heading over one row 91 from the
 /// next; Content's items 48 apart, their lines a pixel apart, a heading
@@ -338,7 +338,7 @@ fn the_usual_view_keeps_its_spacing() {
     assert!(!test.window.shows_compact_density());
     assert_eq!(
         details_spacing(&test),
-        (32, 40, 32, 32),
+        (28, 38, 30, 32),
         "(row, above heading, below heading, header)"
     );
     assert_eq!(
@@ -426,6 +426,75 @@ fn item_bounds(test: &TestWindow, name: &str) -> gtk::graphene::Rect {
         .find(|cell| cell.is_mapped() && cell.group_heading().is_none() && cell.name() == name)
         .and_then(|cell| cell.compute_bounds(&view))
         .unwrap_or_else(|| panic!("an item shows {name}"))
+}
+
+/// Details rows stand 28 pixels apart at 100% text with a highlight 24
+/// pixels tall, as measured on Windows 11 (build 26200), and the pointer is
+/// on a row wherever it is over the rows, the clear pixels between two
+/// highlights included. Renaming a file in place moves no row.
+///
+/// parity: VIEW-001, OPS-010
+#[gtk::test]
+fn details_rows_stand_as_far_apart_as_windows_without_dead_pixels() {
+    use super::file_ops_support::name_editor;
+
+    let fixture = fixture();
+    let test = grouped_window(&fixture, false);
+    test.activate("group-by", Some("none"));
+    show(&test, FolderView::Details);
+    let pane = test.window.folder_pane();
+    let view = pane.details().column_view().upcast_ref::<gtk::Widget>();
+    let row_of = |name: &str| {
+        let cell = descendants::<FileCell>(view)
+            .into_iter()
+            .find(|cell| cell.is_mapped() && cell.group_heading().is_none() && cell.name() == name)
+            .expect("an item shows the name");
+        std::iter::successors(Some(cell.upcast::<gtk::Widget>()), WidgetExt::parent)
+            .find(|widget| widget.css_name() == "row")
+            .expect("the item is in a row")
+    };
+    let row_bounds = |name: &str| {
+        let row = row_of(name);
+        row.compute_bounds(view).expect("the row is in the list")
+    };
+    let bounds = row_bounds("Notes 2");
+    let second = row_bounds("Notes 3");
+    assert!(
+        (second.y() - bounds.y() - 28.0).abs() < 0.1,
+        "{bounds:?} {second:?}"
+    );
+    assert!((bounds.height() - 28.0).abs() < 0.1, "no gap between two rows");
+
+    for down in 0..56_u8 {
+        let y = f64::from(bounds.y()) + f64::from(down) + 0.5;
+        let expected = test.position_of("Notes 2.txt") + u32::from(down / 28);
+        assert_eq!(
+            pane.owners().position_at(view, 60.0, y),
+            Some(expected),
+            "{down} pixels down"
+        );
+    }
+
+    test.select_named("Notes 2.txt");
+    let row = row_of("Notes 2");
+    let highlight = || {
+        let painted = super::icons::pixel_rows(&super::icons::painted_if_laid_out(&row)?);
+        Some(painted.iter().filter(|pixels| pixels[6][3] == u8::MAX).count())
+    };
+    wait_until("the selection to be drawn 24 pixels tall", || {
+        highlight() == Some(24)
+    });
+
+    test.activate("rename", None);
+    let editor = name_editor(&test);
+    wait_for_frames(&test.window, 4);
+    let field = editor.compute_bounds(view).expect("the field is in the list");
+    assert!(
+        (field.height() - 24.0).abs() < 0.1,
+        "as tall as the highlight: {field:?}"
+    );
+    let during = row_bounds("Notes 3");
+    assert!((during.y() - second.y()).abs() < 0.1, "the next row stays put");
 }
 
 /// Renaming an item in place keeps its row: the name's field fits the

@@ -32,7 +32,7 @@ pub(crate) fn css_for_text_size_with_spacing(text_size: TextSize, icon_spacing: 
     rules.push(group_title_rule(scale));
     rules.extend(SCALED_HEIGHTS.iter().map(|height| height.rule(scale)));
     rules.push(solid_frame_rule(scale));
-    rules.push(details_row_rule(metrics.detail_row));
+    rules.push(details_row_rule(metrics.detail_row, scale));
     rules.push(menu_rules(scale));
     rules.extend(IconSize::levels().map(|icon_size| tile_rule(icon_size, text_size, icon_spacing)));
     rules.push(compact_rule(text_size));
@@ -351,15 +351,17 @@ fn solid_frame_rule(scale: f64) -> String {
     )
 }
 
-/// The details view's rows: `detail_row` pixels apart, less the 1-pixel
-/// margin above and below each row (`.file-row` in style.css). A group's
-/// heading box is as tall, below its gap (`skin/folder-views.css`).
-fn details_row_rule(detail_row: i32) -> String {
-    let row = detail_row - 2;
+/// The details view's rows: `detail_row` pixels apart, less the clear 2
+/// pixels above and below each row's highlight (`skin/folder-views.css`),
+/// which is 24 pixels tall at 100%, as Windows 11's. A group's heading box
+/// is 30 pixels tall at 100%, below its gap, whatever the rows'.
+fn details_row_rule(detail_row: i32, scale: f64) -> String {
+    let row = detail_row - 4;
+    let heading = text_size::ceil_pixels(24.0 * scale + 6.0).max(30);
     format!(
         "columnview.files > listview > row {{ min-height: {row}px; }}\n\
          columnview.files > listview > row > cell > .group-slot, \
-         columnview.files > listview > row > cell > .group-rule {{ min-height: {row}px; }}"
+         columnview.files > listview > row > cell > .group-rule {{ min-height: {heading}px; }}"
     )
 }
 
@@ -398,7 +400,7 @@ fn compact_density_rules(scale: f64, text_size: TextSize) -> Vec<String> {
     vec![
         format!(
             "window.compact-density columnview.files > listview > row \
-             {{ min-height: {row}px; margin-top: 0; margin-bottom: -1px; }}"
+             {{ min-height: {row}px; margin-top: 0; margin-bottom: -1px; border-width: 0; border-radius: 1px; }}"
         ),
         format!(
             "window.compact-density columnview.files > listview > row > cell > .group-slot, \
@@ -646,7 +648,7 @@ mod tests {
         let css = css_at(100);
         for rule in [
             "window.compact-density columnview.files > listview > row \
-             { min-height: 22px; margin-top: 0; margin-bottom: -1px; }",
+             { min-height: 22px; margin-top: 0; margin-bottom: -1px; border-width: 0; border-radius: 1px; }",
             "window.compact-density columnview.files > listview > row > cell > .group-slot, \
              window.compact-density columnview.files > listview > row > cell > .group-rule \
              { min-height: 27px; margin-top: 3px; margin-bottom: 1px; padding-bottom: 1px; }",
@@ -667,11 +669,11 @@ mod tests {
         let larger = css_at(150);
         for rule in [
             "window.compact-density columnview.files > listview > row \
-             { min-height: 32px; margin-top: 0; margin-bottom: -1px; }",
+             { min-height: 32px; margin-top: 0; margin-bottom: -1px; border-width: 0; border-radius: 1px; }",
             "window.compact-density columnview.files > header > button { min-height: 37px; }",
             "window.compact-density .sidebar list.places > row { min-height: 33px; }",
             ".sidebar list.places > row { min-height: 41px; }",
-            "columnview.files > listview > row { min-height: 42px; }",
+            "columnview.files > listview > row { min-height: 38px; }",
         ] {
             assert!(larger.contains(rule), "{rule}");
         }
@@ -692,7 +694,7 @@ mod tests {
     fn the_usual_view_keeps_its_heights() {
         let css = css_at(100);
         for rule in [
-            "columnview.files > listview > row { min-height: 30px; }",
+            "columnview.files > listview > row { min-height: 24px; }",
             "columnview.files > listview > row > cell > .group-slot, \
              columnview.files > listview > row > cell > .group-rule { min-height: 30px; }",
             "columnview.files > header > button { min-height: 31px; }",
@@ -725,11 +727,11 @@ mod tests {
 
     /// parity: VIEW-044
     #[test]
-    fn the_default_text_size_draws_13_pixel_text_and_30_pixel_rows() {
+    fn the_default_text_size_draws_13_pixel_text_and_28_pixel_rows() {
         let css = css_at(100);
         assert!(css.contains("window.ox { font-size: 13px; }"));
         assert!(css.contains(".statusbar { font-size: 11px; }"));
-        assert!(css.contains("columnview.files > listview > row { min-height: 30px; }"));
+        assert!(css.contains("columnview.files > listview > row { min-height: 24px; }"));
         // Large icons' rows as Windows 11's: the icon, a line of name
         // and 6 pixels; the box 4 pixels in from its
         // column at each side, 8 from the next box; a heading's row is a
@@ -826,7 +828,7 @@ mod tests {
     fn larger_text_scales_fonts_and_rows() {
         let css = css_at(200);
         assert!(css.contains("window.ox { font-size: 26px; }"));
-        assert!(css.contains("columnview.files > listview > row { min-height: 54px; }"));
+        assert!(css.contains("columnview.files > listview > row { min-height: 52px; }"));
     }
 
     /// The skin's heights stay at 100% and grow with larger text, as the
