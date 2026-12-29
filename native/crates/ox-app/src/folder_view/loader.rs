@@ -18,6 +18,7 @@ use std::future::Future;
 
 use gtk::glib;
 use ox_core::archive::{ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing};
+use ox_core::entry::ZippedFacts;
 use ox_core::entry::{self, Entry, EntryError};
 use ox_core::location::ArchiveLocation;
 use ox_core::location::RECENT_LOCATIONS_URI;
@@ -213,16 +214,29 @@ pub(crate) fn list_archive_folder(
                 // damaged instead of aborting the app (crash_guard).
                 let rows = crate::crash_guard::guarded("an archive's listing", || {
                     let notice = listing_notice(&listing);
+                    let is_zip = listing.is_zip;
                     let rows: Vec<Entry> = listing
                         .entries
                         .into_iter()
                         .map(|member| {
-                            let (is_dir, size) = match member.kind {
-                                ArchiveEntryKind::Folder => (true, None),
-                                ArchiveEntryKind::File { size, .. } => (false, Some(size)),
+                            let (is_dir, size, compressed_size) = match member.kind {
+                                ArchiveEntryKind::Folder => (true, None, None),
+                                ArchiveEntryKind::File {
+                                    size,
+                                    compressed_size,
+                                } => (false, Some(size), Some(compressed_size)),
                             };
                             let uri = location.member(&member.member).uri();
-                            Entry::archive_member(uri, member.name, is_dir, size, member.modified)
+                            let mut entry =
+                                Entry::archive_member(uri, member.name, is_dir, size, member.modified);
+                            entry.meta.zipped =
+                                compressed_size
+                                    .filter(|_| is_zip)
+                                    .map(|compressed_size| ZippedFacts {
+                                        compressed_size,
+                                        is_encrypted: member.is_encrypted,
+                                    });
+                            entry
                         })
                         .collect();
                     (rows, notice)

@@ -290,8 +290,8 @@ impl CommandFacts {
     }
 
     /// Whether `command` is enabled inside an archive the app can change
-    /// (ARC-030): New ▸ Folder, Paste, Rename of one item and Delete, as
-    /// Windows 11 offers them in a zipped folder; Cut, Duplicate and the
+    /// (ARC-030): New ▸ Folder, Cut, Paste, Rename of one item and Delete,
+    /// as Windows 11 offers them in a zipped folder; Duplicate and the
     /// app's extra commands stay off, as its items are not files on disk.
     fn allows_in_archive(&self, command: FileCommand) -> bool {
         let selection = self.selection;
@@ -301,15 +301,14 @@ impl CommandFacts {
             FileCommand::Paste => {
                 self.clipboard == ClipboardKind::Files && !self.is_busy && !self.folder.is_searching
             }
-            FileCommand::Copy | FileCommand::Delete | FileCommand::DeletePermanently => {
+            FileCommand::Copy | FileCommand::Cut | FileCommand::Delete | FileCommand::DeletePermanently => {
                 selection.count > 0 && idle
             }
             FileCommand::Rename => selection.count == 1 && idle,
             FileCommand::Undo => self.can_undo && !self.is_busy,
             FileCommand::Redo => self.can_redo && !self.is_busy,
             FileCommand::CancelOperation => self.is_busy,
-            FileCommand::Cut
-            | FileCommand::Duplicate
+            FileCommand::Duplicate
             | FileCommand::NewFolderWithSelection
             | FileCommand::PasteInto
             | FileCommand::Restore

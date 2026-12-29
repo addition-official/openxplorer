@@ -515,7 +515,8 @@ impl BrowserWindow {
         let listing = if ox_core::location::same_location(&uri, ox_core::location::TRASH_URI) {
             crate::folder_view::details::DetailsListing::RecycleBin
         } else {
-            crate::folder_view::details::DetailsListing::Folder
+            crate::folder_view::details::zip_listing(&uri)
+                .unwrap_or(crate::folder_view::details::DetailsListing::Folder)
         };
         self.pane_on(side).details().show_listing(listing);
         let _ = show_pane_state(self.pane_on(side), state, || None);

@@ -90,6 +90,9 @@ pub(crate) struct ItemFacts {
     /// The other applications for the item, each offered as "Open with
     /// <app>" (OPEN-013).
     pub(crate) applications: Vec<ApplicationChoice>,
+    /// For one archive that opens like a folder: where it opens and
+    /// whether items can be pasted into it (ARC-026, ARC-030).
+    pub(crate) archive_folder: Option<ArchiveFolder>,
     /// Whether a folder is cached for search; `None` for a file or a
     /// folder the search cache cannot take.
     pub(crate) caching: Option<Caching>,
@@ -153,6 +156,15 @@ pub(crate) struct PictureFacts {
     /// Rotate right and Rotate left: pictures that can be turned without
     /// losing anything (HOME-032).
     pub(crate) rotate: bool,
+}
+
+/// An archive that opens in a tab like a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ArchiveFolder {
+    /// The location of its first folder.
+    pub(crate) uri: String,
+    /// Whether the app can change it, so Paste adds to it.
+    pub(crate) takes_paste: bool,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -330,8 +342,22 @@ fn mount_item(facts: &ItemFacts) -> Option<MenuEntry> {
 
 /// A folder's Open in new tab (Open in new tabs for several, TAB-027),
 /// Open in new window (TAB-028) and Pin to Quick access, in Windows 11's
-/// order; nothing for a file.
+/// order; for an archive that opens like a folder the first two, as
+/// Windows 11 lists them for a ZIP; nothing for another file.
 fn folder_open_items(facts: &ItemFacts) -> Vec<MenuEntry> {
+    if let Some(archive) = facts.archive_folder.as_ref().filter(|_| facts.is_single) {
+        let open = |label: &str, glyph, action| {
+            MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, &archive.uri).into()
+        };
+        return vec![
+            open("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab),
+            open(
+                "Open in new window",
+                Icon::OpenInNewWindow,
+                WindowAction::OpenWindow,
+            ),
+        ];
+    }
     if facts.shape != ItemShape::Folder {
         return Vec::new();
     }
@@ -678,7 +704,7 @@ fn strip_items(facts: &ItemFacts) -> Vec<MenuItem> {
         return strip;
     }
     let mut strip = vec![cut, copy];
-    if facts.shape == ItemShape::Folder && facts.is_single {
+    if paste_target(facts).is_some() {
         strip.push(paste.shown_while_enabled());
     }
     strip.push(rename);
@@ -687,16 +713,28 @@ fn strip_items(facts: &ItemFacts) -> Vec<MenuItem> {
     strip
 }
 
+/// Where Paste on the item puts things: into one folder, or one archive
+/// the app can change, as Windows 11 pastes into a ZIP.
+fn paste_target(facts: &ItemFacts) -> Option<&str> {
+    if !facts.is_single {
+        return None;
+    }
+    match &facts.archive_folder {
+        Some(archive) => archive.takes_paste.then_some(archive.uri.as_str()),
+        None => (facts.shape == ItemShape::Folder).then_some(facts.navigation_uri.as_str()),
+    }
+}
+
 /// Cut, Copy, Paste, Rename and Delete, with their shortcuts; their
 /// actions decide when they are enabled. On one folder, Paste pastes into
 /// it, as Explorer's does and Dolphin's "Paste into folder" (CMD-019).
 fn edit_items(facts: &ItemFacts) -> [MenuItem; 5] {
-    let paste = if facts.shape == ItemShape::Folder && facts.is_single {
+    let paste = if let Some(folder) = paste_target(facts) {
         MenuItem::with_text_target(
             &ox_core::i18n::gettext("Paste"),
             Icon::ClipboardPaste,
             WindowAction::PasteInto,
-            &facts.navigation_uri,
+            folder,
         )
     } else {
         item(
@@ -1363,7 +1401,6 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
         };
     }
     let mut entries: Vec<MenuEntry> = facts.can_open.then(|| open_item(facts)).into_iter().collect();
-    entries.extend(extraction_items(facts));
     entries.extend(mount_item(facts));
     entries.extend(compact_open_with(facts));
     entries.extend(folder_open_items(facts));
@@ -1372,6 +1409,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     // One Open file location, as Windows 11's Gallery and Home list it:
     // its "in new tab" and "in new window" are in the classic menu.
     entries.extend(file_location_items(facts).into_iter().take(1));
+    entries.extend(extraction_items(facts));
     entries.extend(favorite_item(facts));
     entries.extend(other_open_items(facts));
     entries.push(compress_submenu(facts));
@@ -1665,14 +1703,14 @@ fn open_with_application(application: &ApplicationChoice) -> MenuItem {
 /// The menu of items inside a ZIP opened like a folder, as Windows 11
 /// lists it inside a "Compressed (zipped) Folder" (checked on build 26200):
 /// a short classic menu, in either style, with no "Show more options":
-/// Open (in bold, from [`classic_look`]); Cut and Copy, with the app's
-/// Copy as path; Delete; the app's Extract all…; Properties. The app
-/// reads a ZIP without changing it, so its Cut and Delete actions are off
-/// there and the rows show grayed (ARC-026). In an archive the app can
-/// change (`editable`), Delete removes the items and Rename follows it,
-/// as in Windows' zipped folder (ARC-030).
-pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
-    let rename = editable.then(|| {
+/// Open (in bold, from [`classic_look`]); Cut and Copy; Delete;
+/// Properties. While the menus list the app's `own_commands` (CMD-041),
+/// also Copy as path, Rename where the app can change the archive
+/// (`editable`, ARC-030) and Extract all…, which Windows (26200.9974) does
+/// not list there. In an archive the app does not change, Cut and Delete
+/// are off and show grayed (ARC-026).
+pub(crate) fn zip_item_menu(editable: bool, own_commands: bool) -> Vec<MenuEntry> {
+    let rename = (editable && own_commands).then(|| {
         item(
             ox_core::i18n::gettext_static("Rename"),
             Icon::Rename,
@@ -1700,7 +1738,9 @@ pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
         )
         .with_shortcut("Ctrl+C")
         .into(),
-        copy_path_item(),
+    ];
+    entries.extend(own_commands.then(copy_path_item));
+    entries.extend([
         MenuEntry::Divider,
         item(
             ox_core::i18n::gettext_static("Delete"),
@@ -1709,19 +1749,20 @@ pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
         )
         .with_shortcut("Delete")
         .into(),
-    ];
-    entries.extend(rename);
-    entries.extend([
-        MenuEntry::Divider,
-        item(
-            ox_core::i18n::gettext_static("Extract all…"),
-            Icon::ExtractAll,
-            WindowAction::ExtractAll,
-        )
-        .into(),
-        MenuEntry::Divider,
-        properties_item(),
     ]);
+    entries.extend(rename);
+    if own_commands {
+        entries.extend([
+            MenuEntry::Divider,
+            item(
+                ox_core::i18n::gettext_static("Extract all…"),
+                Icon::ExtractAll,
+                WindowAction::ExtractAll,
+            )
+            .into(),
+        ]);
+    }
+    entries.extend([MenuEntry::Divider, properties_item()]);
     entries
 }
 
@@ -2054,6 +2095,7 @@ mod tests {
             text_editor: None,
             opened_with: None,
             applications: Vec::new(),
+            archive_folder: None,
             caching: None,
             delete_label: "Delete",
             disk_tool: None,
@@ -3170,6 +3212,69 @@ mod tests {
             ..folder()
         };
         assert_eq!(icon(&folder, MenuStyle::Compact), None);
+    }
+
+    /// A ZIP that opens like a folder has Windows' entries in its order,
+    /// and Paste in the strip where it takes items; inside it, the menu is
+    /// Windows' own without the app's commands.
+    ///
+    /// parity: ARC-026, CMD-010
+    #[test]
+    fn a_zips_menu_opens_it_in_a_tab_or_window_and_pastes_into_it() {
+        let zip = ItemFacts {
+            shape: ItemShape::ZipArchive,
+            own_commands: false,
+            archive_folder: Some(ArchiveFolder {
+                uri: "ox-zip:bundle/".to_owned(),
+                takes_paste: true,
+            }),
+            send_to: SendToTargets {
+                mail: true,
+                ..SendToTargets::default()
+            },
+            favorite: Some(("file:///home/demo/Bundle.zip".to_owned(), false)),
+            ..file()
+        };
+        let menu = item_menu(&zip, MenuStyle::Compact);
+        assert_eq!(
+            labels(&menu.entries)[..9],
+            [
+                "Open",
+                "Open with…",
+                "Open in new tab",
+                "Open in new window",
+                "Share with",
+                "Extract all…",
+                "Add to Favorites",
+                "Compress to…",
+                "Copy as path",
+            ]
+        );
+        assert_eq!(menu.strip[2].label, "Paste");
+        assert_eq!(
+            menu.strip[2].action,
+            MenuItem::with_text_target("", Icon::Add, WindowAction::PasteInto, "ox-zip:bundle/").action
+        );
+        let read_only = ItemFacts {
+            archive_folder: Some(ArchiveFolder {
+                uri: "ox-zip:disc/".to_owned(),
+                takes_paste: false,
+            }),
+            ..zip.clone()
+        };
+        let strip = item_menu(&read_only, MenuStyle::Compact).strip;
+        assert!(strip.iter().all(|item| item.label != "Paste"));
+        let several = ItemFacts {
+            is_single: false,
+            ..zip
+        };
+        let several = labels(&item_menu(&several, MenuStyle::Compact).entries);
+        assert!(!several.contains(&"Open in new tab".to_owned()));
+
+        assert_eq!(
+            labels(&zip_item_menu(true, false)),
+            ["Open", "-", "Cut", "Copy", "-", "Delete", "-", "Properties"]
+        );
     }
 
     /// With Settings' "Compress to opens the Create archive dialog" on,

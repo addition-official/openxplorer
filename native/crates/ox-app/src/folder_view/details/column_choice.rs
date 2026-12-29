@@ -46,11 +46,14 @@ pub(crate) fn without_leading_name(mut chosen: Vec<SortColumn>) -> Vec<SortColum
 
 /// The columns a listing always shows right after Name: Folder path in a
 /// search, Original location and Date deleted in the Recycle Bin, as
-/// Windows File Explorer shows them.
-pub(crate) const FOLLOWING_NAME: [SortColumn; 3] = [
+/// Windows File Explorer shows them, and a ZIP's own three.
+pub(crate) const FOLLOWING_NAME: [SortColumn; 6] = [
     SortColumn::FolderPath,
     SortColumn::OriginalLocation,
     SortColumn::Deleted,
+    SortColumn::CompressedSize,
+    SortColumn::PasswordProtected,
+    SortColumn::Ratio,
 ];
 
 /// The Recycle Bin's columns, in the order of Windows 11 (build 26200),
@@ -64,11 +67,35 @@ const IN_THE_RECYCLE_BIN: [SortColumn; 6] = [
     SortColumn::Modified,
 ];
 
+/// The columns inside a ZIP, in the order of Windows 11 (build 26200),
+/// while the user never changed the columns.
+const IN_A_ZIP: [SortColumn; 7] = [
+    SortColumn::Name,
+    SortColumn::Type,
+    SortColumn::CompressedSize,
+    SortColumn::PasswordProtected,
+    SortColumn::Size,
+    SortColumn::Ratio,
+    SortColumn::Modified,
+];
+
+/// `first`, then every other column.
+fn with_the_rest(first: &[SortColumn]) -> Vec<SortColumn> {
+    let rest = SortColumn::ALL
+        .into_iter()
+        .filter(|column| !first.contains(column));
+    first.iter().copied().chain(rest).collect()
+}
+
 /// Every column in the order the view lays them out: Name (first unless
 /// `chosen` places it) with the listings' own columns after it, the
 /// `chosen` ones, then the hidden ones. A `listing` Windows orders its own
 /// way has that order until the user changed the columns.
 fn column_layout(chosen: &[SortColumn], listing: DetailsListing) -> Vec<SortColumn> {
+    let is_unchanged = chosen == default_chosen();
+    if is_unchanged && listing == DetailsListing::Zip {
+        return with_the_rest(&IN_A_ZIP);
+    }
     let mut layout = Vec::new();
     if !chosen.contains(&SortColumn::Name) {
         layout.push(SortColumn::Name);
@@ -225,12 +252,15 @@ mod tests {
         let view = DetailsView::new(&FolderModel::new(), &CellOwners::new());
 
         assert_eq!(
-            view.column_order()[..6],
+            view.column_order()[..9],
             [
                 SortColumn::Name,
                 SortColumn::FolderPath,
                 SortColumn::OriginalLocation,
                 SortColumn::Deleted,
+                SortColumn::CompressedSize,
+                SortColumn::PasswordProtected,
+                SortColumn::Ratio,
                 SortColumn::Modified,
                 SortColumn::Type,
             ]
@@ -258,12 +288,15 @@ mod tests {
         let expected = [SortColumn::Size, SortColumn::Modified, SortColumn::Type];
         assert_eq!(reported.borrow().as_deref(), Some(&expected[..]));
         assert_eq!(
-            view.column_order()[..5],
+            view.column_order()[..8],
             [
                 SortColumn::Name,
                 SortColumn::FolderPath,
                 SortColumn::OriginalLocation,
                 SortColumn::Deleted,
+                SortColumn::CompressedSize,
+                SortColumn::PasswordProtected,
+                SortColumn::Ratio,
                 SortColumn::Size
             ]
         );

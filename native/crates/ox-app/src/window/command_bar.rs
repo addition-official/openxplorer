@@ -384,19 +384,6 @@ impl CommandBar {
             group.append(&button);
         }
         group.append(&separator());
-        let extract = extract_all_button();
-        self.offer_in_more(
-            &extract,
-            OverflowEntry::item(
-                ox_core::i18n::gettext("Extract all"),
-                Icon::FolderZip,
-                WindowAction::ExtractAll,
-            ),
-        );
-        group.append(&extract);
-        imp.extract_button
-            .set(extract)
-            .expect("constructed runs once per object");
         let sort = text_menu_button(
             &ox_core::i18n::gettext("Sort"),
             Icon::ArrowSort,
@@ -442,12 +429,26 @@ impl CommandBar {
         self.add_place_commands();
     }
 
-    /// The commands shown only in some places, after View: Gallery's
+    /// The commands shown only in some places, after View: Extract all, as
+    /// in Windows 11 (build 26200), Gallery's
     /// Collection and photo commands, the Recycle Bin's, a search's, then
     /// "…".
     fn add_place_commands(&self) {
         let imp = self.imp();
         let group = &*imp.file_commands;
+        let extract = extract_all_button();
+        self.offer_in_more(
+            &extract,
+            OverflowEntry::item(
+                ox_core::i18n::gettext("Extract all"),
+                Icon::FolderZip,
+                WindowAction::ExtractAll,
+            ),
+        );
+        group.append(&extract);
+        imp.extract_button
+            .set(extract)
+            .expect("constructed runs once per object");
         let filter = home_filter_button();
         let filter_label = ox_core::i18n::gettext("Filter");
         if let Some(menu) = filter.popover().and_downcast::<MenuPopover>() {

@@ -16,8 +16,18 @@
 //!   the content, without the timeout other apps' drops have. The drag
 //!   offers Copy and Move only: nothing may link to the copies.
 //!
-//! Cut is refused: the ZIP is read-only. Copies older than a day are
-//! removed when the app starts and at the next copy.
+//! Cut (Ctrl+X) works in an archive the app can change (ARC-030). It puts
+//! the copies on the clipboard too, and the archive is not touched before
+//! the paste: a paste in this app copies them in, so Undo takes them to the
+//! Recycle Bin as it does any copy, and only then deletes from the archive
+//! the items that arrived whole and are written out to their drive
+//! ([`remove_pasted_members`]), and only if the archive is still the file
+//! it was. Everything else stays in the archive: what another application
+//! pastes, what was skipped or failed, and a selection with members the
+//! copies leave out.
+//!
+//! Copies older than a day are removed when the app starts and at the next
+//! copy.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -32,13 +42,98 @@ use ox_core::archive::{
     COPY_LIFETIME,
 };
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
+use ox_core::gio_node::GioNode;
 use ox_core::location::{file_uri, ArchiveLocation};
 
 use super::BrowserWindow;
 
-/// Cut inside a ZIP.
+/// Shown when pasted items stay in the archive they were cut from.
+const ITEMS_STAY: &str = crate::i18n::message_id(
+    "The items were copied. Some also stay in the archive, because it changed since the cut or not everything was pasted.",
+);
+
+/// Cut inside an archive the app does not change.
 pub(super) const NO_CUT: &str =
     crate::i18n::message_id("Items in an archive are read-only. Use Copy, then Paste where you want them.");
+
+/// What a Cut in an archive put on the clipboard.
+#[derive(Debug, Clone)]
+struct CutFromArchive {
+    /// The clipboard's own name for this cut ([`ClipboardFiles::token`]).
+    token: String,
+    archive_uri: String,
+    /// The archive as it was when the items were read.
+    stamp: ArchiveStamp,
+    /// Each copy's address and the member it is of.
+    members: Vec<(String, String)>,
+}
+
+/// What tells that an archive changed: its device, inode, size and time.
+type ArchiveStamp = (u64, u64, u64, i64, i64);
+
+thread_local! {
+    /// The last Cut in an archive, in any window.
+    static CUT: std::cell::RefCell<Option<CutFromArchive>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The stamp of the archive at `uri`; `None` for one that cannot be read.
+fn archive_stamp(uri: &str) -> Option<ArchiveStamp> {
+    use std::os::unix::fs::MetadataExt;
+    let file = std::fs::metadata(gio::File::for_uri(uri).path()?).ok()?;
+    Some((
+        file.dev(),
+        file.ino(),
+        file.len(),
+        file.mtime(),
+        file.mtime_nsec(),
+    ))
+}
+
+/// Whether the copy at `source` is whole at `target`: a file of its size,
+/// or a folder with every item of it, whole. Blocking.
+fn arrived_whole(source: &gio::File, target: &gio::File) -> bool {
+    let query = |file: &gio::File| {
+        file.query_info(
+            "standard::type,standard::size",
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            gio::Cancellable::NONE,
+        )
+    };
+    let (Ok(from), Ok(to)) = (query(source), query(target)) else {
+        return false;
+    };
+    if from.file_type() != to.file_type() {
+        return false;
+    }
+    if from.file_type() != gio::FileType::Directory {
+        return from.size() == to.size();
+    }
+    let Ok(children) = source.enumerate_children(
+        "standard::name",
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        gio::Cancellable::NONE,
+    ) else {
+        return false;
+    };
+    children.into_iter().all(|child| {
+        child.is_ok_and(|child| arrived_whole(&source.child(child.name()), &target.child(child.name())))
+    })
+}
+
+/// The pasted items [`written_out`] was asked about.
+#[cfg(test)]
+pub(super) static WRITTEN_OUT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Writes the pasted item at `uri` out to its drive, as a move by copying
+/// does before it removes the original (XFER-013): a USB stick may be
+/// pulled out as soon as the paste ends. Whether that worked. Blocking.
+fn written_out(uri: &str) -> bool {
+    #[cfg(test)]
+    if let Ok(mut asked) = WRITTEN_OUT.lock() {
+        asked.push(uri.to_owned());
+    }
+    GioNode::new(uri).write_out().is_ok()
+}
 
 /// Extracts the copies of a drag when the drop asks for them.
 type Materialise = Rc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<Vec<String>, CopiesFailure>>>>>;
@@ -122,13 +217,20 @@ impl BrowserWindow {
         Ok(Some((copies, left_out_note(extracted.summary.left_out))))
     }
 
-    /// Copy inside a ZIP: extracts the selection, then puts the copies on
-    /// the clipboard. Cut is refused.
+    /// Copy or Cut inside a ZIP: extracts the selection, then puts the
+    /// copies on the clipboard. Cut is refused in an archive the app does
+    /// not change.
     pub(super) fn copy_zip_selection(&self, mode: ClipboardMode, locations: Vec<ArchiveLocation>) {
-        if mode == ClipboardMode::Cut {
+        let archive_uri = locations.first().map(|first| first.archive_uri.clone());
+        let stamp = archive_uri
+            .as_deref()
+            .filter(|uri| mode == ClipboardMode::Cut && ox_core::archive::can_edit_archive(uri))
+            .and_then(archive_stamp);
+        if mode == ClipboardMode::Cut && stamp.is_none() {
             self.show_message(ox_core::i18n::gettext_static(NO_CUT));
             return;
         }
+        let members: Vec<String> = locations.iter().map(|location| location.member.clone()).collect();
         let generation = self.clipboard_generation();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
@@ -149,9 +251,24 @@ impl BrowserWindow {
                     return;
                 }
                 let locations = window.imp().locations.borrow();
-                let validated = ClipboardFiles::new(ClipboardMode::Copy, &copies, &locations);
+                // What the copies leave out would be lost with the items.
+                let cut = stamp.zip(archive_uri).filter(|_| note.is_none());
+                let mode = if cut.is_some() {
+                    ClipboardMode::Cut
+                } else {
+                    ClipboardMode::Copy
+                };
+                let validated = ClipboardFiles::new(mode, &copies, &locations);
                 match validated {
-                    Ok(files) => window.put_files_on_clipboard_noting(files, note.as_deref()),
+                    Ok(files) => {
+                        CUT.replace(cut.map(|(stamp, archive_uri)| CutFromArchive {
+                            token: files.token().to_owned(),
+                            archive_uri,
+                            stamp,
+                            members: copies.iter().cloned().zip(members).collect(),
+                        }));
+                        window.put_files_on_clipboard_noting(files, note.as_deref());
+                    }
                     Err(error) => window.show_message(&error.to_string()),
                 }
             }
@@ -183,6 +300,50 @@ impl BrowserWindow {
             })
         });
         ZipDragContent::new(materialise).upcast()
+    }
+}
+
+/// Whether `token` names the last Cut in an archive, whose paste copies.
+pub(super) fn is_cut_from_archive(token: &str) -> bool {
+    CUT.with_borrow(|cut| cut.as_ref().is_some_and(|cut| cut.token == token))
+}
+
+impl BrowserWindow {
+    /// After the paste of the cut `token` copied `landed` (each copy's
+    /// address and where it is now): deletes from the archive the items
+    /// that arrived whole, if the archive did not change since the cut.
+    pub(super) async fn remove_pasted_members(&self, token: &str, landed: Vec<(String, String)>) {
+        let Some(cut) = CUT.with_borrow(|cut| cut.clone().filter(|cut| cut.token == token)) else {
+            return;
+        };
+        let wanted = landed.len();
+        let archive_uri = cut.archive_uri.clone();
+        let (is_unchanged, members) = gio::spawn_blocking(move || {
+            let whole = landed.iter().filter(|(copy, target)| {
+                arrived_whole(&gio::File::for_uri(copy), &gio::File::for_uri(target)) && written_out(target)
+            });
+            let members: Vec<String> = whole
+                .filter_map(|(copy, _)| cut.members.iter().find(|(kept, _)| kept == copy))
+                .map(|(_, member)| member.clone())
+                .collect();
+            (archive_stamp(&cut.archive_uri) == Some(cut.stamp), members)
+        })
+        .await
+        .unwrap_or_default();
+        if !is_unchanged || members.len() < wanted {
+            self.show_message(&ox_core::i18n::gettext(ITEMS_STAY));
+        }
+        if !is_unchanged || members.is_empty() {
+            return;
+        }
+        if self.delete_cut_members(&archive_uri, members).await {
+            // The rest of the cut can still be pasted.
+            let stamp = archive_stamp(&archive_uri);
+            CUT.with_borrow_mut(|cut| match (cut.as_mut(), stamp) {
+                (Some(cut), Some(stamp)) if cut.token == token => cut.stamp = stamp,
+                _ => {}
+            });
+        }
     }
 }
 

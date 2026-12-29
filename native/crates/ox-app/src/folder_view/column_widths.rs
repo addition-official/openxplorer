@@ -39,6 +39,9 @@ pub(crate) const fn settings_column(column: SortColumn) -> Column {
         SortColumn::Permissions => Column::Permissions,
         SortColumn::GitStatus => Column::GitStatus,
         SortColumn::Tags => Column::Tags,
+        SortColumn::CompressedSize => Column::CompressedSize,
+        SortColumn::PasswordProtected => Column::PasswordProtected,
+        SortColumn::Ratio => Column::Ratio,
     }
 }
 
@@ -73,9 +76,10 @@ const fn default_width(column: SortColumn) -> Option<u32> {
         SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => Some(176),
         SortColumn::FolderPath | SortColumn::OriginalLocation => Some(330),
         SortColumn::Type => Some(135),
-        SortColumn::Size | SortColumn::Extension => Some(90),
+        SortColumn::Size | SortColumn::Extension | SortColumn::Ratio => Some(90),
         SortColumn::GitStatus => Some(100),
         SortColumn::Owner | SortColumn::Permissions | SortColumn::Tags => Some(110),
+        SortColumn::CompressedSize | SortColumn::PasswordProtected => Some(130),
     }
 }
 
