@@ -83,6 +83,9 @@ impl AccentClip {
             .property("can-target", false)
             .property("accessible-role", gtk::AccessibleRole::Presentation)
             .build();
+        // The icon below is not mirrored right to left, so its part's place,
+        // a start margin, counts from the left there too.
+        clip.set_direction(gtk::TextDirection::Ltr);
         clip.imp().size.set((width.max(0), height.max(0)));
         clip.imp().offset.set((x, y));
         child.set_parent(&clip);
