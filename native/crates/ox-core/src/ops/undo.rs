@@ -45,6 +45,7 @@ use std::path::{Path, PathBuf};
 
 use super::journal::JournalDirection;
 use super::recycle_bin::TrashedItem;
+use crate::archive::ArchiveStep;
 use crate::location::ItemKind;
 use crate::transfer::{ItemMark, TransferResult};
 
@@ -140,6 +141,15 @@ pub enum UndoRecord {
         /// The folders, each after the folder it is in.
         folders: Vec<String>,
     },
+    /// A change inside an archive, undone by the opposite one while the
+    /// archive is as it was left. The window takes the step, as it may have
+    /// to ask ([`ArchiveStep::take`]).
+    InArchive {
+        /// The operation, which names the step.
+        operation: Operation,
+        /// What takes the change back.
+        step: ArchiveStep,
+    },
     /// A change of files that cannot be undone: Undo says so and does
     /// nothing else, so it never reaches the operation before it by
     /// surprise.
@@ -175,9 +185,15 @@ pub enum UndoRecord {
 /// A change of files nothing can take back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FinalChange {
-    /// Inside an archive opened like a folder.
-    InArchive {
+    /// Items were deleted inside an archive opened like a folder.
+    DeletedInArchive {
         /// The archive.
+        archive_uri: String,
+    },
+    /// Items were moved out of an archive, in a way Undo cannot reverse
+    /// exactly, as into another archive.
+    MovedOutOfArchive {
+        /// The archive they were in.
         archive_uri: String,
     },
     /// A permanent delete, also of items in the Recycle Bin.
@@ -404,7 +420,7 @@ impl UndoRecord {
             UndoRecord::Trash { .. } => Operation::Delete,
             UndoRecord::Restore { .. } => Operation::Restore,
             UndoRecord::Final { .. } => Operation::Final,
-            UndoRecord::Replace { operation, .. } => *operation,
+            UndoRecord::InArchive { operation, .. } | UndoRecord::Replace { operation, .. } => *operation,
         }
     }
 
@@ -470,6 +486,7 @@ impl UndoRecord {
             UndoRecord::EmptiedFolders { folders } | UndoRecord::RemadeFolders { folders } => folders.clone(),
             // The first is a step's own item too; the second stays.
             UndoRecord::Expects { .. } | UndoRecord::Final { .. } => Vec::new(),
+            UndoRecord::InArchive { step, .. } => step.locations(),
             UndoRecord::Recycled { items } => items
                 .iter()
                 .map(|item| crate::location::file_uri(&item.original_path))
@@ -666,7 +683,10 @@ impl UndoRecord {
             UndoRecord::Trash { .. } | UndoRecord::Recycled { .. } => UndoRecord::Restore {
                 restored: finished.clone(),
             },
-            UndoRecord::Replace { .. } | UndoRecord::Expects { .. } | UndoRecord::Final { .. } => {
+            UndoRecord::Replace { .. }
+            | UndoRecord::Expects { .. }
+            | UndoRecord::InArchive { .. }
+            | UndoRecord::Final { .. } => {
                 return None;
             }
             // Made again, they are removed again, the innermost first; and
@@ -734,7 +754,9 @@ impl UndoRecord {
                     folders: left(folders, |uri| done.takes(uri) || skipped.takes(uri))?,
                 }
             }
-            UndoRecord::Expects { .. } | UndoRecord::Final { .. } => return None,
+            UndoRecord::Expects { .. } | UndoRecord::InArchive { .. } | UndoRecord::Final { .. } => {
+                return None;
+            }
             UndoRecord::Replace { .. } => self.clone(),
         };
         Some(remaining)

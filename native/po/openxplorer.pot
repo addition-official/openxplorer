@@ -6744,7 +6744,7 @@ msgid "New folder"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/archive_edit.rs
+#: crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/archive_step.rs
 msgid "The archive was changed, but its previous copy could not be removed from {location}."
 msgstr ""
 
@@ -8009,6 +8009,31 @@ msgstr ""
 msgid "An archive is read-only. Extract it to add items."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "The items are in “{name}” again. Their copies stay too, because they could not be compared."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "“{name}” was changed or moved in the meantime, so Redo can't add it to the archive again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "“{name}” was changed or moved in the meantime, so Redo left it as it is."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "“{name}” was changed or moved in the meantime, so Undo can't put it back into the archive."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "“{name}” was changed or moved in the meantime, so Undo left it as it is."
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/availability.rs
 msgid "A previous version is read-only."
 msgstr ""
@@ -8414,24 +8439,15 @@ msgid "Wait for the operation using these files or folders to finish."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo can't bring back what was permanently deleted."
+msgid "Formatting erased everything on the drive, so there is nothing to bring back."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo can't take back changes to the properties of files or folders."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo can't take back the changes inside “{name}”."
+msgid "Permanently deleted items are gone for good, so they can't come back."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo can't take back the formatting of a drive."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo can't take back the rotation of pictures."
+msgid "The old properties were not saved, so Undo can't bring them back. You can change them again in Properties."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
@@ -8443,12 +8459,26 @@ msgid "Undo copy?"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead."
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo the rest anyway?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Use Undo again to go on with the step before that: “{step}”."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "What you deleted from “{name}” is gone for good, because an archive has no Recycle Bin."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "What you moved out of “{name}” is now only in its new place, so Undo leaves it there."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -11421,6 +11451,10 @@ msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "The destination did not accept all extracted bytes."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
+msgid "The original files changed meanwhile. Nothing was done. Try again."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs

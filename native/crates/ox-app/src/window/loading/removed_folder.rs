@@ -74,7 +74,7 @@ impl BrowserWindow {
 
     /// Moves tab `id` from the `removed` folder to `folder`, with the
     /// warning in the message line when the tab is in front.
-    fn move_tab_out_of_removed_folder(&self, id: TabId, removed: &str, folder: &str) {
+    pub(in crate::window) fn move_tab_out_of_removed_folder(&self, id: TabId, removed: &str, folder: &str) {
         if !self.still_shows(id, removed) {
             return;
         }

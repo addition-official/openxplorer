@@ -16,6 +16,8 @@
 use std::collections::VecDeque;
 
 use super::run_transfer::unix_seconds_now;
+use crate::archive::{ArchiveState, ArchiveStep};
+
 use super::undo::{FinalChange, Operation, UndoRecord};
 
 /// How many operations the journal remembers; older ones are dropped.
@@ -213,20 +215,41 @@ impl UndoJournal {
         }
     }
 
-    /// Makes the newest step, a change of `archive_uri` nothing can take
-    /// back, one with the one below it, when that is such a change too: a
-    /// move from one archive into another, which Undo speaks of once.
-    pub fn join_archive_changes(&mut self, archive_uri: &str) {
-        let is_final = |step: Option<&JournalEntry>| {
-            step.is_some_and(|step| matches!(step.record, UndoRecord::Final { .. }))
+    /// Has no Undo take the items `step` added to an archive out of it
+    /// again: they are about to be the only ones, as they leave the archive
+    /// they were cut from. The step stays as one nothing can take back, a
+    /// move out of `from`. False, and nothing is changed, when the step is
+    /// not waiting for Undo any more: it was undone meanwhile.
+    #[must_use]
+    pub fn keep_added(&mut self, step: &ArchiveStep, from: &str) -> bool {
+        let Some(entry) = self.undo.iter_mut().rev().find(|entry| is_step(entry, step)) else {
+            return false;
         };
-        let newest = UndoRecord::Final {
-            change: FinalChange::InArchive {
-                archive_uri: archive_uri.to_owned(),
-            },
-        };
-        if self.last() == Some(&newest) && is_final(self.undo.iter().rev().nth(1)) {
-            self.undo.pop_back();
+        entry.operation = Operation::Final;
+        entry.record = moved_out_of(from);
+        true
+    }
+
+    /// Lets Undo take `step` again after [`Self::keep_added`], as nothing
+    /// left the archive `from` after all.
+    pub fn release_added(&mut self, step: ArchiveStep, from: &str) {
+        let kept = moved_out_of(from);
+        if let Some(entry) = self.undo.iter_mut().rev().find(|entry| entry.record == kept) {
+            entry.operation = Operation::Copy;
+            entry.record = UndoRecord::InArchive {
+                operation: Operation::Copy,
+                step,
+            };
+        }
+    }
+
+    /// The archive's file `from` was written anew as `to` by the app: every
+    /// step about `from` goes on from there.
+    pub fn archive_rewritten(&mut self, from: ArchiveState, to: ArchiveState) {
+        for entry in self.undo.iter_mut().chain(&mut self.redo) {
+            if let UndoRecord::InArchive { step, .. } = &mut entry.record {
+                step.follow(from, to);
+            }
         }
     }
 
@@ -287,6 +310,20 @@ impl UndoJournal {
             JournalDirection::Undo => &mut self.undo,
             JournalDirection::Redo => &mut self.redo,
         }
+    }
+}
+
+/// Whether `entry` takes back what `step` does.
+fn is_step(entry: &JournalEntry, wanted: &ArchiveStep) -> bool {
+    matches!(&entry.record, UndoRecord::InArchive { step, .. } if step == wanted)
+}
+
+/// The record of a move out of the archive `from` nothing can take back.
+fn moved_out_of(from: &str) -> UndoRecord {
+    UndoRecord::Final {
+        change: FinalChange::MovedOutOfArchive {
+            archive_uri: from.to_owned(),
+        },
     }
 }
 
@@ -442,7 +479,7 @@ mod tests {
 
     fn change_in(archive: &str) -> UndoRecord {
         UndoRecord::Final {
-            change: FinalChange::InArchive {
+            change: FinalChange::DeletedInArchive {
                 archive_uri: format!("file:///tmp/{archive}"),
             },
         }
@@ -532,19 +569,6 @@ mod tests {
             .steps
             .is_empty());
         assert_eq!(journal, before);
-    }
-
-    /// parity: OPS-029, ARC-030
-    #[test]
-    fn a_move_between_two_archives_is_one_step() {
-        let mut journal = UndoJournal::new();
-        journal.record(rename(1));
-        journal.record(change_in("into.zip"));
-        journal.record(change_in("from.zip"));
-        journal.join_archive_changes("file:///tmp/from.zip");
-        assert_eq!(journal.last(), Some(&change_in("into.zip")));
-        journal.join_archive_changes("file:///tmp/into.zip");
-        assert_eq!(journal.len(), 2, "a rename below it is a step of its own");
     }
 
     #[test]

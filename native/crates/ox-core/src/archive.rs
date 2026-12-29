@@ -47,6 +47,7 @@
 //! | `extract` | Checking and extracting a whole archive | `zip_extraction.py`, `winspace.py` |
 //! | `create` | Compressing items into a new ZIP | new (Dolphin, Explorer) |
 //! | `edit` | Adding, renaming and removing members in place | new (Explorer) |
+//! | `step` | Undo and Redo of a change inside an archive | new |
 //! | `member_names` | Safe member names, previewable types, suggested folder names | `archives.py`, `zip_extraction.py` |
 //! | `source` | Opening archives: [`ArchiveOpener`] | `archives.py`, `native_opening.py` |
 //! | `gio_reader` | Reading archives on shares in place | `native_opening.py` |
@@ -75,6 +76,7 @@ mod progress;
 mod rar;
 mod seven_zip;
 mod source;
+mod step;
 mod tar;
 mod worker;
 mod zip;
@@ -92,7 +94,8 @@ pub use copies::{
 };
 pub use create::{CompressionRequest, CreatedArchive, LeftOutItem, LeftOutReason, ZipCompressor};
 pub use edit::{
-    archive_holds, can_edit_archive, is_editable_archive_name, ArchiveEdit, ArchiveEditor, EditedArchive,
+    archive_holds, can_edit_archive, is_editable_archive_name, ArchiveEdit, ArchiveEditor, ArchiveState,
+    EditedArchive,
 };
 pub use error::ArchiveError;
 pub use extract::{
@@ -107,6 +110,7 @@ pub use member_names::{
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME};
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
+pub use step::{ArchiveStep, OutsideItem, StepError, StepRefusal, StepTaken};
 pub use zip::{Zip64Field, ZipFormatError};
 
 /// True for the random digits of a staging name.

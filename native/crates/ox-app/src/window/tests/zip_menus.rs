@@ -22,7 +22,7 @@ use crate::window::widget_tree::descendants;
 use crate::window::zip_copies::WRITTEN_OUT;
 
 /// A window inside `Bundle.zip`, which may be changed.
-fn inside_a_writable_zip(fixture: &Fixture) -> TestWindow {
+pub(super) fn inside_a_writable_zip(fixture: &Fixture) -> TestWindow {
     let writable = std::os::unix::fs::PermissionsExt::from_mode(0o644);
     fs::set_permissions(fixture.path("Bundle.zip"), writable).expect("the ZIP may be changed");
     let test = TestWindow::open(&fixture.uri());
@@ -208,13 +208,8 @@ fn cut_items_leave_the_zip_once_they_are_pasted() {
     wait_until("only the other item", || test.names() == ["readme.txt"]);
 }
 
-/// What Undo says at a change inside the ZIP `name`.
-fn changed_inside(name: &str) -> String {
-    format!("Undo can't take back the changes inside “{name}”.")
-}
-
 /// Deletes "Notes 10.txt" in the folder shown, an older step for Undo.
-fn delete_a_note(test: &TestWindow) {
+pub(super) fn delete_a_note(test: &TestWindow) {
     select_names(test, &["Notes 10.txt"]);
     test.activate("trash", None);
     wait_until("the note to go", || {
@@ -223,44 +218,8 @@ fn delete_a_note(test: &TestWindow) {
     wait_until("the delete to end", || !test.window.is_writing_files());
 }
 
-/// Once cut items left the ZIP, the pasted ones are the only copies: Undo
-/// says that it can't take the cut back, and then goes on with the step
-/// before the paste, never moving the pasted items away. A plain copy out
-/// of the ZIP is undone as any copy.
+/// A plain copy out of a ZIP is undone as any copy.
 ///
-/// parity: ARC-030, OPS-029
-#[gtk::test]
-fn undo_never_takes_away_what_was_cut_out_of_a_zip() {
-    require_private_trash();
-    let fixture = fixture_with_zip();
-    let test = inside_a_writable_zip(&fixture);
-    let zip = fixture.path("Bundle.zip");
-    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
-    test.window.navigate(&fixture.uri()).expect("the folder");
-    wait_until("the folder", || test.names().contains(&"Notes 10.txt".to_owned()));
-    delete_a_note(&test);
-
-    test.window.navigate(&root.uri()).expect("the ZIP");
-    test.wait_for_listing("the ZIP");
-    cut_and_go_to_uri(&test, &["Docs", "readme.txt"], &fixture.uri_of("Documents"));
-    test.activate("paste", None);
-    wait_until("the items to leave the ZIP", || {
-        !test.window.is_writing_files() && members_of(&zip).is_empty()
-    });
-
-    undo_stops_and_says(&test, &changed_inside("Bundle.zip"), Some("Undo Delete"));
-    test.activate("undo", None);
-    wait_until("the older delete undone", || {
-        fixture.path("Notes 10.txt").is_file()
-    });
-    wait_until("the Undo to end", || !test.window.is_writing_files());
-    assert!(!is_enabled(&test, "undo"), "nothing else to undo");
-    for (name, text) in [("Docs/a.txt", "first"), ("readme.txt", "read me")] {
-        let pasted = fs::read_to_string(fixture.path(&format!("Documents/{name}")));
-        assert_eq!(pasted.expect("still there"), text, "{name}");
-    }
-}
-
 /// parity: ARC-026, OPS-029
 #[gtk::test]
 fn a_copy_out_of_a_zip_is_undone_as_any_copy() {
@@ -290,7 +249,7 @@ fn a_copy_out_of_a_zip_is_undone_as_any_copy() {
 }
 
 /// A move from one ZIP into another is one step for Undo, which says once
-/// that it can't take it back.
+/// that it leaves it there.
 ///
 /// parity: ARC-030, OPS-029
 #[gtk::test]
@@ -312,7 +271,11 @@ fn undo_speaks_once_of_a_move_from_one_zip_into_another() {
     wait_until("the item to leave the first ZIP", || {
         members_of(&zip) == ["Docs/", "Docs/a.txt"]
     });
-    undo_stops_and_says(&test, &changed_inside("Other.zip"), Some("Undo Delete"));
+    undo_stops_and_says(
+        &test,
+        "What you moved out of “Bundle.zip” is now only in its new place, so Undo leaves it there.",
+        Some("Undo Delete"),
+    );
     assert!(members_of(&other).contains(&"Docs/readme.txt".to_owned()));
 }
 
@@ -348,7 +311,7 @@ fn a_zip_changed_after_the_cut_keeps_its_items() {
 }
 
 /// The names of everything in the ZIP at `path`.
-fn members_of(path: &std::path::Path) -> Vec<String> {
+pub(super) fn members_of(path: &std::path::Path) -> Vec<String> {
     let copies = tempfile::tempdir().expect("a folder");
     let browser = ox_core::archive::ArchiveBrowser::new(
         std::sync::Arc::new(ox_core::archive::GioArchiveOpener),
@@ -379,7 +342,7 @@ fn cut_and_go_to(test: &TestWindow, name: &str, folder: &ArchiveLocation) {
 }
 
 /// Cuts `names` in the ZIP the window shows and goes to the folder `uri`.
-fn cut_and_go_to_uri(test: &TestWindow, names: &[&str], uri: &str) {
+pub(super) fn cut_and_go_to_uri(test: &TestWindow, names: &[&str], uri: &str) {
     select_names(test, names);
     test.window.copy_selection(ClipboardMode::Cut);
     wait_until("the cut on the clipboard", || is_enabled(test, "paste"));

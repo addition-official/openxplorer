@@ -624,7 +624,9 @@ fn undo_blocking(
         }
         // The first is read by the steps after it (`undo_replace`); nothing
         // can take back the second, and the window says so.
-        UndoRecord::Expects { .. } | UndoRecord::Final { .. } => TransferResult::default(),
+        UndoRecord::Expects { .. } | UndoRecord::InArchive { .. } | UndoRecord::Final { .. } => {
+            TransferResult::default()
+        }
         UndoRecord::EmptiedFolders { folders } => make_folders_again(folders, context),
         UndoRecord::RemadeFolders { folders } => remove_empty_folders(folders, context),
         UndoRecord::Replace { .. } => {

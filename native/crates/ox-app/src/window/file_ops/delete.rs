@@ -363,6 +363,12 @@ impl BrowserWindow {
             .await;
     }
 
+    /// Whether everything at `uris` can go to a Recycle Bin.
+    pub(in crate::window) async fn all_can_be_recycled(&self, uris: &[String]) -> bool {
+        let plan = plan_delete(&named_items(uris.to_vec()), &Cancellation::new()).await;
+        plan.is_ok_and(|plan| plan.to_delete.is_empty())
+    }
+
     /// Asks before `items` are deleted permanently, unless the settings
     /// say not to ask (SET-010); true when they may be deleted.
     pub(super) async fn confirms_permanent_delete(&self, items: &[DeleteItem]) -> bool {
