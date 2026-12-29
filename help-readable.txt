@@ -1,0 +1,3 @@
+STATUS: IN WORK
+
+Branch help-readable from upstream main 627e2230: a readable Help window (layout and rewritten text). Started.
