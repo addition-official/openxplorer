@@ -99,9 +99,9 @@ fn the_file_list_its_items_and_every_icon_button_are_named() {
     );
     let resizers = descendants::<ResizerControl>(&details);
     assert_eq!(resizers.len(), titles.len(), "every column has its resizer");
-    let size_position = SortColumn::ALL
-        .iter()
-        .position(|column| *column == SortColumn::Size);
+    // The titles stand in the order the view lays the columns out.
+    let order = test.window.folder_pane().details().column_order();
+    let size_position = order.iter().position(|column| *column == SortColumn::Size);
     let size = &resizers[size_position.expect("a Size column")];
     assert_eq!(size.accessible_role(), gtk::AccessibleRole::Separator);
     assert!(!size.is_focusable(), "the title takes the keys");
