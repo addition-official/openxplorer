@@ -1,15 +1,146 @@
 STATUS: RUNNING
 
-Night review 4: archives. Base: test-combined-77 (c8171175) until test-combined-78 is on the fork. Compared with upstream main 25c3bc2e.
-2026-12-29. Started; no finding written down yet.
+Night review 4: archives. 2026-12-29.
+Tested: test-combined-77 (c8171175) as a release build, by an ordinary user in a virtual X11 display (Openbox, GTK 4.14.5) with a throwaway home, plus a small command-line harness on the same core library for the large series. Rechecked on upstream main 25c3bc2e and 627e2230.
+test-combined-78 (89f71480) appeared late in the night. Its archive code is identical to 77 (compared file by file), so I did not build it.
+627e2230 could be fetched through the fork. All fix branches start there.
 
-BASE FOR FIXES: upstream main moved to 627e2230 (25 commits after 25c3bc2e). It could be fetched through the fork. Findings are checked on it before a fix, and fix branches start there. The test build stays test-combined-77.
+RESULT
+- No archive was damaged by Cancel, a killed app, a full disk, a read-only folder, a second window or another program. It was always the old one or the new one.
+- 8 bugs fixed on 7 branches. Two of them gave wrong files without a word: damaged .tar.gz / .tar.xz, and names from Linux ZIPs.
+- All 8 are also in upstream main 627e2230. None comes from our branches.
+- 9 more things are described, not fixed.
 
-FOUND SO FAR (details follow; all of them also on 25c3bc2e, being rechecked on 627e2230)
-- A damaged .tar.gz, .tar.xz or .tar.zst is extracted with wrong contents and no warning. Changing it from inside turns it into a "healthy" archive with wrong contents.
-- Changing a TAR from inside replaces names in an old encoding by question marks for good. In a ZIP such names change too.
-- Deleting the last item of a plain .tar leaves an archive the app cannot open any more.
-- Changing an archive drops its color tags and other extra attributes.
-- An app killed during a job leaves hidden files behind and never mentions them.
-- The app refuses archives it made itself: very compressible files, README next to readme.
-No damaged archive so far after cancel, kill, full disk or a change by another program.
+QUESTIONS
+1. The app cannot unpack some archives it makes itself (findings A to C below). These are deliberate safety limits. Should they be loosened? My advice: yes for A, where it is safe on Linux drives.
+2. After a crash during Compress, an unfinished archive keeps its final name (finding D). Write it under a hidden name first, as is already done on network drives?
+
+THE BRANCHES (each from 627e2230, pushed, no pull request)
+  night4-damaged-tar         89bb129a
+  night4-archive-names       ccea431c  (2 commits)
+  night4-empty-tar           e0f7f469
+  night4-archive-tags        7100446e
+  night4-archive-leftovers   87f0c158
+  night4-cancel-preparing    f5657be2
+  night4-exact-times         7792e185
+Merging: five of them add tests at the end of archive/edit/tests.rs and clash there; keep both sides, each test needs its closing brace. night4-archive-names and night4-exact-times also clash in archive/edit.rs: drop the function exact_modified, keep old_encoded_name. On test-combined-78, archive-tags (gio_node.rs) and archive-leftovers (archive_edit.rs, extract.rs) clash in import lines only.
+All seven merged together were built and tried in the real app.
+
+=====================================================================
+FIXED, WORST FIRST
+
+1. A damaged .tar.gz or .tar.xz is unpacked with wrong contents and no warning. Changing it hides the damage for good.
+   Steps: Make a .tar.gz, change one bit in the middle, Extract all.
+   Happened: "Success"; the file has wrong contents. New folder inside the archive writes it again with a correct checksum, so no tool can find the damage any more.
+   Should: refuse, as for a damaged ZIP or 7z. tar reports an error.
+   How often: every time, on 77, 25c3bc2e and 627e2230.
+   Cause: archive/tar.rs:453. Reading stops at the end of the TAR, before the checksum that follows.
+   Fix, night4-damaged-tar 89bb129a: a damaged archive is refused before anything is written, opened or changed. Listing it still works.
+   New texts: none. It says "This archive is damaged or is not a TAR archive. Use an archive manager."
+   Tests: archive_tar 6 passed; the new one fails without the fix.
+   NOT FIXED: .tar.zst has the same bug when unpacking (it cannot be changed from inside). The library in use checks these checksums only with one more dependency.
+
+2. Names with umlauts or other scripts come out wrong from ZIPs made with "zip" on Linux.
+   Steps: zip -r a.zip folder, with Übersicht.txt in it. Open or extract it in the app.
+   Happened: "├£bersicht.txt", also on disk after extracting. unzip, 7z and bsdtar give the right name.
+   How often: every time (zip 3.0; UTF-8 and C locale), on 77 and 627e2230.
+   Cause: archive/zip/names.rs:43. zip does not mark its names as UTF-8, and the app then takes them for old MS-DOS names.
+   Fix, night4-archive-names ccea431c: a name from Unix or macOS that is valid UTF-8 is read as that. ZIPs from Windows and MS-DOS programs are read as before.
+   New texts: none.
+
+3. Changing an archive destroys names in an old encoding.
+   Steps: A TAR or ZIP with a Latin-1 or Japanese name from an old program. Change anything else in it.
+   Happened: TAR: every such letter is replaced by a question mark sign for good. ZIP: the name is replaced by the wrong characters shown for it.
+   Should: names I did not touch stay as they are.
+   How often: every time, on 77, 25c3bc2e and 627e2230.
+   Cause: archive/tar/header.rs:211 (bytes are replaced while reading) and archive/create/zip_writer.rs:389 (every name is marked UTF-8).
+   Fix, same branch: a ZIP keeps these names byte for byte. A TAR with such names is refused, like one with hard links: "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
+   New texts: none.
+   Tests for 2 and 3: 165 passed (archive unit tests, ZIP format, backslashes, browsing, extracting); the three new ones that check behavior fail without the fixes, the fourth checks the new helper.
+
+4. After the last item of a .tar is deleted, the app calls its own file damaged.
+   Steps: Open a .tar with one file, delete the file, go back, open the .tar.
+   Happened: "This archive is damaged or is not a TAR archive." Nothing can be added any more. ZIP, .tar.gz, .tar.xz and 7z are fine.
+   How often: every time, on 77, 25c3bc2e and 627e2230.
+   Cause: archive/tar.rs:57. An empty TAR is only zeros and has no signature.
+   Fix, night4-empty-tar e0f7f469: it opens as an empty folder and takes items again.
+   New texts: none. Tests: 107 passed; the new one fails without the fix.
+
+5. Changing an archive drops its color tags.
+   Steps: Give box.zip a color tag. Change something inside.
+   Happened: the tag and every other extended attribute are gone. Checked on the disk, not in the window.
+   How often: every time, on 77, 25c3bc2e and 627e2230.
+   Cause: archive/edit.rs:1122. The new file gets only the permissions of the old one.
+   Fix, night4-archive-tags 7100446e: the attributes are taken over.
+   New texts: none. Tests: 107 passed; the new one fails without the fix.
+
+6. If the app is killed while it changes or extracts an archive, a hidden file as large as the archive stays, and nobody is told.
+   Steps: Open a 4 GB ZIP, New folder, kill the app at 60 %, start it again.
+   Happened: the ZIP is fine, but .openxplorer-edit-....part with 3 GB stays. The app says nothing.
+   Should: what it does after a killed copy: name it.
+   How often: in the app 1 of 1 on 77, and once on 627e2230 with the fix, to see the message; with the harness in every kill before the end.
+   Cause: ops/unfinished.rs:392 knows only the leftovers of copies and moves.
+   Fix, night4-archive-leftovers 87f0c158: the next start names it. Nothing is deleted by itself.
+   New text: "OpenXplorer stopped before it finished working on an archive. It left these temporary items:\n\n{items}\n\nYou can delete them. The archives and files they were made from are still in place."
+   Tests: 4 passed; the new one fails without the fix. Seen in the real app.
+
+7. Cancel while a large folder is still being counted shows an error.
+   Steps: Compress a folder with 200,000 files, press Cancel within the first second.
+   Happened: "Compression stopped. The operation was canceled by the user. No existing file was replaced." Everywhere else Cancel says nothing. Adding such a folder to an archive does the same.
+   How often: 1 of 1 in the app, 5 of 6 with the harness, on 77 and 627e2230.
+   Cause: archive/create.rs:297 and archive/edit.rs:264.
+   Fix, night4-cancel-preparing f5657be2: no message. New texts: none.
+   Tests: 107 passed; the new one fails without the fix. Seen in the real app.
+
+8. TAR and 7z lose exact dates.
+   Steps: Put a file from 1975, or one with an odd second, into a .tar or .7z. Look at the list, extract it.
+   Happened: 1975 becomes 1980; odd seconds are off by one. Changing a 7z whose items have no date gives them all 1 January 1970.
+   How often: every time, on 77 and 627e2230.
+   Cause: archive/extract/unpack.rs:162 and 243, archive/browse.rs:346 use the coarse ZIP time; archive/edit.rs:1030.
+   Fix, night4-exact-times 7792e185: dates are used as recorded; a missing date stays missing. ZIP is unchanged.
+   New texts: none. Tests: 178 passed; the new one fails without the fix.
+
+For every branch: fmt, parity and i18n clean; clippy (Rust 1.100) shows nothing in the changed lines. No .po file touched.
+WINDOWTESTS
+
+=====================================================================
+FOUND, NOT FIXED
+A to C were tried on 627e2230 too, D to I on 77 only. The code named for D, F and H is the same in main.
+
+A. Two names that differ only in capitals: the app packs a folder with README and readme, but refuses to unpack it: "The archive contains duplicate filenames." The same goes for any TAR like that. Every time. Cause: archive/extract/plan.rs:453, on purpose for Windows shares. Proposal: check it only where the target drive cannot keep both, as is already done for names such as CON. A clash would still stop the job, never overwrite.
+B. Very compressible files: a 7z with 100 KB of zeros, or a 300 MB empty disk image in any format, is made by the app and then refused: "The archive exceeds the per-file decompression safety limit." Every time. Cause: plan.rs:394, protection against archives that unpack to a huge size, with a test that demands it. Proposal: apply it only above a total size, for example 1 GB.
+C. More than 100,000 items: the app packs them (101,102 tried) and then cannot open the archive. At the least, Compress should warn.
+   Also: names with a line break are packed without a word and then refused; with a backslash too in TAR and 7z (that a ZIP makes a folder of them is known from archives-pass.txt).
+D. An app killed during Compress leaves an unfinished archive under its final name, for example an empty box.tar.gz. Cause: archive/create.rs:335, on purpose. Cancel removes it properly.
+E. An archive open in a second window, or changed by another program, keeps its old list until F5. Every time (2 of 2). No harm to the archive, but the messages confuse: "already holds an item named New folder" about a folder the list does not show. Cause: window/archive_edit.rs:296 reloads only its own window, and nothing watches the archive.
+F. Changing a ZIP drops comments on single files and the exact times that zip writes next to the coarse ones. Contents, permissions and the comment of the whole archive stay. Cause: edit.rs:972.
+G. Dropping an item of an archive back onto the same list shows "The archive was not changed. This archive already holds an item named ...". An ordinary folder does nothing. 2 of 2.
+H. An archive opened through a link is offered for changes and then refused with "OpenXplorer can change only ZIP, TAR and 7z archives stored on this PC", which is not the reason. Tried with the harness only.
+I. When dragging out of an archive, the progress window names an internal folder: "Copying 1 item from copy-99a0...".
+
+LIMITS THAT ARE ON PURPOSE, FOR INFORMATION
+- No Pause for archive jobs, only Cancel. Pausing works in the core (tried in all formats), there is just no button.
+- Files opened from an archive are read-only copies. Editing and saving back is not possible.
+- The search box is off inside an archive.
+- ZIPs do not keep "executable". Unpacking never restores permissions.
+- A TAR with a hard link cannot be unpacked at all.
+- A split ZIP lists its contents but says it is invalid when unpacked. Better words would help.
+
+=====================================================================
+TESTED WITHOUT FINDING ANYTHING ELSE
+- Compress and extract: ZIP, TAR, .tar.gz, .tar.bz2, .tar.xz, 7z, ZIP and 7z with password. Small set (empty folders, many scripts, emoji, names of 254 and 255 bytes, deep folders), 6,000 files, links. Checked with unzip -t, 7z t, tar and by checksum.
+- One file of 4.5 GB: ZIP and TAR, compressed, changed, extracted, same checksum.BIG7
+- Cancel: 24 moments per format in six formats with the harness; in the app compressing to ZIP and 7z (6) and extracting (4). Never a leftover, archive always unchanged.
+- Kill at 12 moments per format while changing ZIP, .tar.gz and 7z: always the old or the new archive.
+- Full disk while changing, compressing and extracting (separate small ext4 drive): refused, archive unchanged, nothing left behind.
+- Archive replaced, extended, deleted or renamed by another program during the change; two changes at once; read-only file and folder: always a clear message, nothing lost.
+- From inside ZIP, TAR and 7z in the app: cut and paste out, delete, rename, new folder, paste in. Drop onto a ZIP and a .tar.gz, drag out, copy out, preview, Properties.
+- Passwords: right, wrong, cancelled, for AES ZIP, old ZIP and 7z.
+- Entries that point outside (.., absolute, drive letters, backslashes, links, links to links): all refused, nothing written outside. Archives that lie about their size, damaged, cut off, empty and wrongly named files: refused with a message.
+- ZIPs with bzip2, LZMA, PPMd and Deflate64 data, 65,600 entries, a program in front; joined .tgz files: changed correctly.
+- New in 627e2230: #703, 60 files encrypted one by one take 28 ms instead of 754 ms and come out right. #698, a ZIP opens beside the folder in split view and can be changed there.
+
+NOT TESTED
+- Wayland, a real GNOME or KDE desktop, network drives, USB sticks and FAT (this machine cannot mount it).
+- RAR and ISO beyond broken files. Cancel in the app for TAR (it finished too fast).
+- The .deb, and a build of test-combined-78.
