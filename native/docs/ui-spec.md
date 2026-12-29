@@ -81,6 +81,9 @@ and does not "improve" them away.
      icons, and the project's own colour icons in their style for Desktop,
      Downloads, Music and Network, which Fluent has no colour design of,
      in place of Explorer's shell icons (issue #526).
+   - Messages name what could not be done and the system's reason, never
+     Windows' error code, in Pure Windows mode as well: Linux reports no
+     such code, and searching for one leads to help for Windows.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
