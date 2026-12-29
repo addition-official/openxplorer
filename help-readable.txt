@@ -1,3 +1,410 @@
-STATUS: IN WORK
+STATUS: DONE
 
-Branch help-readable from upstream main 627e2230: a readable Help window (layout and rewritten text). Started.
+Branch: help-readable (fork), head faccc4fb7a3eba3b7a7890109864c7c33344fdf3
+Two commits on top of upstream main 627e2230, ordinary pushes: 0e78b76a (layout, text, format) and faccc4fb (title and list sized in em). Author and committer addition-official, no trailers. No .po edits. No pull request. No captures on the fork; four captures are posted in my chat.
+(This file is at the root of the status branch, like the other reports.)
+
+WHAT THE HELP WINDOW IS NOW
+1. Layout: the topics are a list at the left, the chosen topic is beside it. Over a browsing window narrower than 760 px the list is a "Topic" drop-down above the topic. A topic is its title, then short sections: a bold heading, then text, real bullets or numbered steps, in the app's normal text color and size with spacing. The topic scrolls in a box that is never taller than the browsing window leaves room for, so the Help window itself does not scroll. All text can be selected.
+2. Keys: when Help opens, the keyboard is on the chosen topic in the list. Up and Down choose a topic. Tab goes to the topic's text, where the arrow keys and Page Up / Page Down scroll; Tab again goes to Report an issue and Close; Shift+Tab from the list goes to Close. Escape closes. (The list is one Tab stop; before my fix Tab in a GTK list walked through the rows.)
+3. Screen readers: title and section headings are published as headings (level 1 and 2), bullets and steps as lists with list items, the list as "Help topics", the text box as "Help topic". Not listened to with Orca.
+4. Format of manual.md: four marks at the start of a line and nothing else: "## " topic, "### " section, "- " bullet, "1. " step; any other line is a paragraph. No library, no web view. The parser is native/crates/ox-app/src/manual.rs (about 110 lines).
+5. Translation: each title, heading, paragraph, bullet and step is one message (tools/i18n.py reads the file by the same rules). Only native/po/openxplorer.pot was regenerated. Until translators catch up, Help shows English text for the new pieces in every language; 13 of the 15 topic titles are unchanged messages and keep their translations.
+6. Kept: no network needed (the manual is compiled in); F1 opens the topic for what the window shows (Settings, Search, Recycle Bin, Network locations, Drives and phones, else Getting started); the Network banner still opens its topic; Report an issue opens the browser only when pressed.
+7. No search box over the topics: 15 topics fit in the list without scrolling, so I left it out.
+
+VISIBLE TEXT OUTSIDE THE MANUAL
+- New accessible names (heard, not seen): "Help topics", "Help topic".
+- Narrow window: the label "Topic" over the drop-down (an existing message).
+- Topic titles: 13 unchanged; "Settings and privacy" is replaced by two topics, "Settings" and "Privacy".
+- Website guide, one sentence added after "Settings → About also has Help (F1), License & source and About this build.": "Help opens the built-in manual, which needs no network: its topics are listed at the left, such as Files and folders, Search, Network locations, Recycle Bin and Privacy, and the chosen topic shows beside the list as short sections with steps, for example how to show hidden files, connect to a shared folder or get a deleted file back."
+
+THE FULL NEW MANUAL TEXT (resources/manual.md without its comment; "##" topic, "###" section, "-" bullet, "1." step)
+
+## Getting started
+
+OpenXplorer shows your folders, drives and network shares in one window with tabs.
+
+### Find your way around
+
+- The navigation pane at the left lists Home, your pinned folders, This PC and Network. Click one to open it.
+- The address bar at the top shows where you are. Click a part of the path to go there.
+- Back, Forward and Up are left of the address bar. Alt+Left, Alt+Right and Alt+Up do the same.
+- Press F5 to refresh the folder.
+
+### Go to a folder by typing
+
+1. Click the empty part of the address bar, or press Ctrl+L.
+2. Type a path such as /home, or a share such as \\server\share.
+3. Press Enter.
+
+### Work with tabs
+
+- Ctrl+T opens a tab. Ctrl+W closes it.
+- Ctrl+Tab shows the next tab.
+- To open a folder in a tab of its own, right-click it and choose Open in new tab.
+- Ctrl+N opens a new window.
+
+### Keep a folder in the navigation pane
+
+1. Right-click the folder.
+2. Choose Pin to Quick access.
+
+To take it out again, right-click it in the navigation pane and choose Unpin from Quick access.
+
+### See all keyboard shortcuts
+
+Open Settings > About and click Show keyboard shortcuts.
+
+## Files and folders
+
+### Make a new folder or file
+
+1. Click New in the command bar.
+2. Choose Folder, or a kind of file.
+3. Type a name and press Enter.
+
+Ctrl+Shift+N also makes a new folder.
+
+### Copy or move items
+
+1. Select the items.
+2. Press Ctrl+C to copy them, or Ctrl+X to move them.
+3. Open the folder they should go to and press Ctrl+V.
+
+### Rename an item
+
+1. Select it and press F2.
+2. Type the new name and press Enter.
+
+### Delete items
+
+- Press Delete to move the selected items to the Recycle Bin.
+- Press Shift+Delete to delete them for good. OpenXplorer asks first.
+- Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good.
+
+### When a name is already taken
+
+OpenXplorer asks before it replaces a file. Nothing is replaced without your answer.
+
+### Undo a mistake
+
+Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again.
+
+### Pack or unpack a ZIP file
+
+- To pack, select the items, right-click them and choose Compress to… > ZIP File.
+- To unpack, select the ZIP file and click Extract all in the command bar.
+
+## Views and sorting
+
+### Change how items look
+
+Click View in the command bar and choose a view, from Extra large icons to Details, Tiles and Content.
+
+### Sort items
+
+- Click Sort in the command bar and choose Name, Date modified or Type. More lists further choices.
+- In Details view, click a column heading to sort by that column. Click it again to turn the order round.
+- Sort > Group by puts the items in groups.
+
+### Show hidden files
+
+Click View > Show > Hidden items. Click it again to hide them.
+
+### Show file name extensions
+
+Click View > Show > File name extensions. Until then a file such as Notes.txt shows as Notes.
+
+### Show details or a preview of a file
+
+- View > Details pane shows facts about the selected item. Alt+Shift+P does the same.
+- View > Preview pane shows what is in it. Alt+P does the same.
+
+### Choose the columns of Details view
+
+Right-click a column heading and tick the columns you want. More... has every column.
+
+### Show or hide the navigation pane
+
+Click View > Show > Navigation pane.
+
+### Use the whole screen
+
+Press F11. Press it again to get the window back.
+
+## Search
+
+### Search a folder
+
+1. Open the folder.
+2. Click the search box at the top right, or press Ctrl+F.
+3. Type part of a name.
+
+The results come from that folder and its subfolders.
+
+### Narrow the results
+
+Click Search options in the command bar. Choose Current folder, or a Date modified, Kind or Size. File contents looks inside files too.
+
+### Open the folder of a result
+
+Right-click the result and choose Open file location.
+
+### Leave the search
+
+Click Close search in the command bar. The Back button left of the address bar returns to the folder too.
+
+### Make searches instant
+
+OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer.
+
+To choose the folders, open Settings > Search and click Manage… beside Indexed folders.
+
+## Network locations
+
+### Browse the network
+
+1. Click Network in the navigation pane.
+2. Open a computer to see its shared folders.
+
+### Connect to a shared folder
+
+1. Click the empty part of the address bar.
+2. Type the address of the share, such as \\server\share.
+3. Press Enter.
+
+If the server asks, type your user name and password.
+
+### Give a share a drive letter
+
+1. Right-click This PC in the navigation pane.
+2. Choose Map network drive…
+3. Choose a Drive, type the Folder, such as \\server\share, and click Finish.
+
+The share then shows under This PC.
+
+### Disconnect a share
+
+Right-click This PC in the navigation pane and choose Disconnect network drive.
+
+### A computer is missing from Network
+
+Network lists only computers that announce themselves. You can always type the address of a share instead. The topic Turning on network discovery says what Network needs.
+
+## Turning on network discovery
+
+OpenXplorer finds computers through the discovery services of your desktop. It never turns them on or changes them itself.
+
+### What must be installed and running
+
+- GVfs lists the network. Install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
+- Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon and start it with: sudo systemctl enable --now avahi-daemon
+- wsdd finds Windows PCs. Install the wsdd package.
+
+### Check the firewall
+
+The firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.
+
+### Look again
+
+Open Network again, or press F5 there.
+
+## Drives and phones
+
+### Open a drive
+
+Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you connect. Double-click one to open it.
+
+### Unplug a drive safely
+
+1. Right-click the drive.
+2. Choose Eject.
+3. Unplug it once it is gone from This PC.
+
+## Recycle Bin
+
+### Get a deleted file back
+
+1. Click the empty part of the address bar, type Recycle Bin and press Enter.
+2. Right-click the file and choose Restore.
+
+The file goes back to the folder it was deleted from. Right after deleting, Ctrl+Z brings it back too.
+
+### Get everything back
+
+In the Recycle Bin, click Restore all items in the command bar.
+
+### Empty the Recycle Bin
+
+In the Recycle Bin, click Empty Recycle Bin in the command bar. OpenXplorer asks first, then deletes everything in it for good.
+
+## Properties
+
+### See the details of an item
+
+Right-click it and choose Properties, or select it and press Alt+Enter.
+
+### Change its name or attributes
+
+Change them on the General tab and click OK or Apply. Cancel leaves the item as it was.
+
+## Previous versions
+
+### Look at an earlier version
+
+1. Right-click the item and choose Properties.
+2. Open the Previous Versions tab.
+3. Select a version and click Open.
+
+Versions are listed only where your file system or server keeps snapshots.
+
+## Administrator access
+
+### Change a folder that needs administrator rights
+
+1. Right-click the folder and choose Open as administrator…
+2. Confirm. Your desktop may ask for your password.
+
+The folder then opens with administrator permissions. Changes there can affect every user of the computer.
+
+### The command is missing
+
+Open as administrator… is one of OpenXplorer's own commands. Turn on Settings > Menus & shortcuts > Show OpenXplorer's own commands in menus.
+
+## Service menus and scripts
+
+### Add your own commands to the right-click menu
+
+1. Open Settings > Menus & shortcuts.
+2. Click Configure… beside Service actions.
+3. Tick the programs and scripts you trust.
+
+### Where the commands come from
+
+OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself.
+
+## Settings
+
+### Open Settings
+
+Press Ctrl and the comma key together.
+
+### Find a setting
+
+With Settings open, type in the search box at the top right.
+
+### Choose light or dark
+
+Open Settings > Appearance and choose System, Light or Dark under Theme.
+
+### Change many settings at once
+
+Settings > General > Pure Windows mode sets many settings together. Each of them can still be changed on its own.
+
+### Open Folder Options
+
+Click … in the command bar and choose Options.
+
+### Make OpenXplorer your file manager
+
+Open Settings > Default apps and click Make OpenXplorer default.
+
+## Privacy
+
+### What goes online
+
+- Once a day, when it starts, OpenXplorer asks GitHub whether a newer release exists. Check for updates in Settings > About asks at once.
+- It contacts the computers and shares you open, and looks for computers when you open Network.
+- Links such as Report an issue open in your browser, and only when you click them.
+
+OpenXplorer sends nothing else. It collects no usage data.
+
+### Turn off the daily update check
+
+Open Settings > About and turn off Check for updates automatically.
+
+### Saved passwords
+
+A password for a share is kept only while Remember my credentials is ticked when you sign in. It is kept in the keyring of your desktop.
+
+### Clear your history
+
+1. Click … in the command bar and choose Options.
+2. Under Privacy, click Clear.
+
+This forgets recent files, recent locations and the addresses you typed.
+
+## Getting help
+
+### Report a problem
+
+Click Report an issue below. It opens the issue page of the project in your browser. Say what you did, what you expected and what happened, and leave out private file names.
+
+### Find your version
+
+Open Settings > About. The version is at the top. About this build has more.
+
+HOW EACH STATEMENT WAS CHECKED
+Seen in the running app by real input (xdotool on Xvfb, 1x, throwaway home, made-up names), with Pure Windows mode OFF and ON unless said:
+- Navigation pane lists Home, pinned folders, This PC, Network in both modes (Recent files, Recent locations and Recycle Bin only with the mode off, so the text does not name them).
+- Ctrl+L and typing an address; Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+N; "Open in new tab"; "Pin to Quick access"; "Unpin from Quick access" (mode off only looked at).
+- Settings > About: "Show keyboard shortcuts", "Check for updates", "Check for updates automatically", "About this build", version at the top (mode off looked at; the page is the same code in both).
+- New menu; Ctrl+Shift+N; F2; Delete to the Recycle Bin; Shift+Delete asks ("Delete File", permanently); Ctrl+Z brought back a new folder and a deleted file.
+- "Compress to… > ZIP File"; "Extract all" appears when a ZIP is selected.
+- View menu entries; Sort entries and More; Group by; View > Show > Hidden items, File name extensions, Navigation pane; notes.txt shows as "notes"; Details pane (Alt+Shift+P), Preview pane (Alt+P); column heading menu with ticks and More...; a click on a column heading sorts and a second click reverses.
+- Search with Ctrl+F finds in subfolders; "Search options" with Current folder, Date modified, Kind, Size, File contents; "Open file location"; "Close search" is shown; the Back button returns to the folder (mode off).
+- Settings > Search: "Indexed folders" with "Manage…".
+- This PC's menu in the navigation pane: "Map network drive…", "Disconnect network drive"; the dialog has "Drive:", "Folder:", "Finish" and the example \\server\share.
+- Typing Recycle Bin in the address bar opens it; "Restore" on an item; "Restore all items"; "Empty Recycle Bin".
+- Properties (Alt+Enter): General tab, Previous Versions tab, OK / Cancel / Apply.
+- "Open as administrator…" is in a folder's menu with the mode off and missing with it on.
+- Settings > Menus & shortcuts: "Service actions" with "Configure…".
+- Ctrl+comma opens Settings in both modes; Settings search; Theme System / Light / Dark; "Pure Windows mode"; … > Options opens Folder Options with Privacy and Clear (mode on looked at); Settings > Default apps: "Make OpenXplorer default".
+- F1 opens the right topic in a folder, the Recycle Bin, This PC, a search and Settings (both modes); the Network banner's menu opens Help.
+Checked in the code only, not by real input:
+- Where there is no Recycle Bin, Delete asks and deletes for good; the question before a file is replaced; Ctrl+Y; Ctrl+X; undo of a copy, move and rename.
+- "Open in new tab" result, double-click on a drive, "Eject" and when a drive leaves This PC (no removable drive here).
+- Everything that needs a server: the credentials question, "Remember my credentials" and the keyring, a share showing under This PC, Disconnect.
+- Previous Versions with real snapshots (the "Open" button is in the code).
+- Open as administrator beyond the menu entry (its question's wording is in the code); that the command follows "Show OpenXplorer's own commands in menus" (code).
+- The Service actions dialog's content ("Tick the programs and scripts you trust").
+- Privacy: the update check is the only code that makes web requests (ox-core/src/update, to GitHub; the setting's own text says once a day at start); Clear forgets recent files, recent locations and typed addresses (code).
+- F11 was pressed and captured but I did not look at that picture.
+NOT verified at all, carried over from the old text: the package names in "Turning on network discovery" (gvfs-backends, gvfs-smb, gvfs-backend-samba, avahi-daemon, wsdd) and the firewall ports.
+
+STATEMENTS IN THE OLD TEXT THAT TURNED OUT WRONG OR ONLY SOMETIMES TRUE
+1. "View switches between Details, Compact list and icon sizes; its slider ..." The View menu lists Extra large icons, Large icons, Medium icons, Small icons, List, Details, Tiles, Content. There is no "Compact list" and no slider in it.
+2. "Ctrl+, or the gear in the command bar opens Settings, which has its own search box." Settings has no search box of its own any more; the gear is hidden in Pure Windows mode.
+3. "The navigation pane ... lists Quick access, This PC, Network and the Recycle Bin." The Recycle Bin (and Recent files, Recent locations) is there only with "Show more items in the navigation pane"; not in Pure Windows mode.
+4. Keys stated without condition that are off in Pure Windows mode (they are among the app's extra keys): Ctrl+H, F9, Ctrl+Shift+T, Alt+1 to Alt+9, Ctrl+? . Also "Ctrl+plus, Ctrl+minus and Ctrl+0 change the text size" (a setting, off in Pure Windows mode).
+5. "View > Split view", the folder tree and Terminal in View: only while their settings are on; not in Pure Windows mode.
+6. "Choose Configure service actions from a folder or item menu." It is only in the classic menu (Show more options), only with the app's own commands on. Settings > Menus & shortcuts > Service actions works in both modes.
+7. "right-click a folder and choose Cache this folder for search": same, only in the classic menu with own commands on.
+8. "Choose Open as administrator on a local folder's menu": the entry reads "Open as administrator…" and is missing when own commands are off.
+9. "Right-click a share or server and choose Sign out of server": the app has no message "Sign out of server"; the command's message is "Sign out". I could not open that menu without a server.
+10. "Restore writes a separate copy and never replaces the original": not with "Restore over the original (Windows)" on, which Pure Windows mode turns on.
+11. "Delete or Ctrl+D moves items to the Recycle Bin": on a USB stick or SD card not with "Delete files on removable drives permanently" on, which Pure Windows mode turns on (it asks, then deletes for good).
+12. "Emptying the search box, Escape or Close search goes back to the folder": Escape does so while the keyboard is in the search box; with the keyboard in the results it did not.
+13. "nothing installs until you choose Install update": the app has no message "Install update".
+14. ">" and "›" were mixed ("Settings › About"). The new text uses " > " only, and a test keeps it so.
+
+TESTS
+PASS  cargo fmt --all --check; cargo clippy --workspace --all-targets --locked -- -D warnings; python3 native/parity/check.py; python3 native/tools/i18n.py check; python3 tools/sync-docs.py; native/tools/test_i18n.py (4 tests).
+PASS  New tests, 7: manual.rs (the marks become structure; each piece is translated by itself; the shipped manual is short pieces without markup, every topic has sections, no piece over 230 characters, no "›"), help.rs (every topic opens from the list with title, headings and text, no raw mark on screen, marks are "•" or a number, all text selectable; F1 picks the topic for a folder, This PC, Network, the Recycle Bin, Settings and a search, and each is a topic of the manual; a narrow window gets the drop-down; F1 opens offline and Report an issue opens the tracker only when pressed).
+PASS  ox-app tests of the touched and neighboring modules (help, manual, dialogs, the About page of Settings, the Network banner, command bar, accessibility), single-threaded in check.py's isolation: 306 passed, 0 failed (run on 0e78b76a); the 7 Help and manual tests again on faccc4fb.
+PASS  Real app, real input, throwaway home: every topic looked at in light and dark at 1x (15 topics each); narrow window (700 px) with the drop-down; text at 150 % and 200 %; Compact view; keyboard (arrows, Tab, Page Down, Escape).
+NOT TESTED  High contrast: I started the app with GTK_THEME=HighContrast and HighContrastInverse and Help looked the same as light and dark, so I cannot say the high-contrast styles were active; Help uses only the theme's own color names. 2x. Orca. Other languages. A real desktop with a window manager. The full test suite.
+
+CONFLICTS WITH test-combined-79 (2829f6b558292334998d5c462b739263605c3005)
+A trial merge conflicts in five files:
+- native/crates/ox-app/resources/manual.md: 79 changes five lines of the OLD text. Take this branch's file whole. I checked each of the five against the new text: it does not quote the Network banner (79 rewords it), says only "Under Privacy, click Clear" (79 renames the label), names only Open for previous versions (79 mentions the Restore setting), and does not list the characters a name may hold (79 adds a setting). So nothing of 79 is lost or contradicted.
+- native/crates/ox-app/resources/skin/dialogs.css: both add rules at the end of the file. Keep both.
+- native/docs/ui-spec.md: both change the dialogs table (I add one row, "Help"). Keep both.
+- apps/web/public/assets/markdown.json and native/po/openxplorer.pot: generated. Run python3 tools/sync-docs.py and python3 native/tools/i18n.py extract after merging.
+Merged without conflict: docs.json, the two interface.md files, lib.rs, features.toml. help.rs is not touched by 79.
+
+QUESTIONS (none blocks)
+1. Help is still a dialog that blocks its browsing window, as before. A Help window you can keep open beside the app while you follow the steps would be more useful, but it is a behavior change I did not make unasked. Wanted?
+2. The topic "Service menus and scripts" keeps its old title so its translation survives. "Your own commands in the right-click menu" would say better what it is for. Rename?
+3. "Turning on network discovery" still carries the package names of the old text unchecked. Should someone verify them per distribution, or should the topic name only the three services?
