@@ -141,12 +141,56 @@ fn this_pc_shows_its_groups_with_no_heading_or_quick_access_and_nothing_to_creat
     wait_until("This PC's tiles counted", || {
         test.window.status_bar().texts().0 == format!("{tiles} items")
     });
-    assert!(!test.window.search_box().is_sensitive(), "Search");
-    assert!(!is_enabled(&test, "up"), "Up");
     assert!(
         !menu_button_with_class(&test, "new-command").is_sensitive(),
         "New"
     );
+}
+
+/// On This PC, Up leads to the desktop folder, as the desktop is what
+/// Windows has above it, and the search box looks on the whole computer;
+/// Back returns to the page.
+///
+/// parity: HOME-041, NAV-010
+#[gtk::test]
+fn this_pc_goes_up_to_the_desktop_and_searches_the_computer() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.navigate(Page::ThisPc.uri()).expect("This PC");
+    test.wait_for_listing("This PC");
+    let search = test.window.search_box();
+    assert!(search.is_sensitive());
+    assert_eq!(
+        search.entry().placeholder_text().as_deref(),
+        Some("Search This PC")
+    );
+    assert_eq!(test.window.searched_folder().as_deref(), Some("file:///"));
+    // Nothing on a computer has this name, so the walk is only started.
+    test.search_for("qzx-no-such-item-7391");
+    wait_until("the results", || {
+        test.active_tab_title() == "qzx-no-such-item-7391 - Search Results in This PC"
+    });
+    test.activate("close-search", None);
+    wait_until("This PC again", || {
+        !landing::section_titles(test.window.folder_pane().landing()).is_empty()
+    });
+
+    let desktop = test
+        .context
+        .known_folders()
+        .into_iter()
+        .find(|place| place.known_folder == Some(ox_core::places::KnownFolder::Desktop));
+    assert_eq!(is_enabled(&test, "up"), desktop.is_some());
+    if let Some(desktop) = desktop {
+        test.activate("up", None);
+        wait_until("the desktop", || {
+            test.window.current_uri().as_deref() == Some(desktop.uri.as_str())
+        });
+        test.activate("back", None);
+        wait_until("This PC", || {
+            test.window.current_uri().as_deref() == Some(Page::ThisPc.uri())
+        });
+    }
 }
 
 /// This PC counts its tiles as Windows 11 counts items: the status bar
@@ -1256,4 +1300,54 @@ fn this_pc_icon_views_follow_icon_spacing() {
     let (reset_width, reset_row_spacing) = follow(IconSpacing::Windows);
     assert_eq!(reset_width, win_width);
     assert_eq!(reset_row_spacing, 0);
+}
+
+/// The results of a search from This PC are files as any search's: Copy
+/// copies the file selected, not the drive selected before the search;
+/// Sort has the folders' choices; and their view and sort are not saved as
+/// This PC's own.
+///
+/// parity: HOME-041
+#[gtk::test]
+fn results_from_this_pc_are_no_drives() {
+    let fixture = Fixture::standard();
+    let test = this_pc_with_drives(&fixture);
+    let sort_choices = || {
+        descendants::<gtk::MenuButton>(&test.window)
+            .into_iter()
+            .find(|button| button.has_css_class("sort-command"))
+            .and_then(|button| button.popover())
+            .and_downcast::<MenuPopover>()
+            .expect("the Sort menu")
+            .items_labels()
+    };
+    let own_style = || {
+        let preferences = test.context.view_preferences();
+        preferences.view_in(Page::ThisPc.uri(), None)
+    };
+    let (style, choices) = (own_style(), sort_choices());
+    let (drives, backup) = drive_tile(&test, "Backup");
+    drives.select_child(&backup);
+    let name = "qzx-only-here-7391.txt";
+    let file = gtk::glib::home_dir().join(name);
+    std::fs::write(&file, "x").expect("a file");
+
+    test.window.search_box().entry().set_text(name);
+    wait_until("the result", || test.names() == [name]);
+    assert_ne!(sort_choices(), choices, "Total Size is for drives");
+    test.window.folder_pane().model().select_all();
+    test.activate("copy", None);
+    let read = test.window.clipboard().read_text_future();
+    let copied = gtk::glib::MainContext::default().block_on(read);
+    let copied = copied.expect("a clipboard").expect("the file's path");
+    assert_eq!(copied, file.display().to_string());
+    test.activate("view", Some("details"));
+    test.activate("sort", Some("modified"));
+    assert_eq!(own_style(), style, "This PC keeps its own view");
+
+    test.activate("close-search", None);
+    wait_until("This PC again", || !tile_names(&test).is_empty());
+    assert_eq!(test.action_state("view").as_deref(), Some("tiles"));
+    assert_eq!(sort_choices(), choices);
+    std::fs::remove_file(file).expect("the file goes");
 }

@@ -150,6 +150,9 @@ impl BrowserWindow {
             }
         }
         self.show_search_state();
+        if was_searching {
+            self.show_this_pc_style();
+        }
         if was_searching && !self.is_searching() && !self.is_clearing_search_box() {
             self.leave_search_step();
         }
@@ -250,13 +253,16 @@ impl BrowserWindow {
     /// The folder the search box searches: the active tab's folder, or
     /// from Windows 11's Home the home folder, with its subfolders, as
     /// Windows 11 searches from Home ("To find relevant files from your PC
-    /// and the cloud, search from File Explorer Home", HOME-035); no
-    /// other landing page.
+    /// and the cloud, search from File Explorer Home", HOME-035), or from
+    /// This PC the whole computer, whose other disks
+    /// [`Self::walk_folder`] adds ("select This PC to look in all devices
+    /// and drives on your computer", HOME-041); no other landing page.
     pub(super) fn searched_folder(&self) -> Option<String> {
         let uri = self.current_uri()?;
         match Page::from_uri(&uri) {
             None => Some(uri),
             Some(Page::Home) => Some(self.imp().locations.borrow().home_uri()),
+            Some(Page::ThisPc) => Some("file:///".to_owned()),
             Some(_) => None,
         }
     }
@@ -618,10 +624,14 @@ impl BrowserWindow {
     /// Ends the search as leaving the folder does: empties the box and
     /// forgets the scope.
     pub(super) fn end_search(&self) {
+        let was_searching = self.is_searching();
         self.imp().search.borrow_mut().end();
         self.clear_search_box_quietly();
         self.show_searched_items();
         self.show_search_state();
+        if was_searching {
+            self.show_this_pc_style();
+        }
     }
 
     /// What the details view lists, for its columns: search results, the

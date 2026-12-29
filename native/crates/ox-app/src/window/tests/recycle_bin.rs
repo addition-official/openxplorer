@@ -222,6 +222,23 @@ fn the_recycle_bin_shows_and_sorts_by_original_location_and_date_deleted() {
         shown(SortColumn::Modified),
         "Date modified shows too, as in Windows 11"
     );
+    let order: Vec<SortColumn> = details
+        .column_order()
+        .into_iter()
+        .filter(|column| shown(*column))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            SortColumn::Name,
+            SortColumn::OriginalLocation,
+            SortColumn::Deleted,
+            SortColumn::Size,
+            SortColumn::Type,
+            SortColumn::Modified,
+        ],
+        "Windows 11's order for columns nobody changed"
+    );
     assert_eq!(ours(), ["Budget.txt", "Agenda.txt"], "Alpha before Zeta");
     let model = test.window.folder_model();
     let budget = (0..model.n_items())

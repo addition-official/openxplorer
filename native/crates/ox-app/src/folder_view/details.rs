@@ -967,6 +967,7 @@ impl DetailsView {
         let earlier = self.imp().listing.replace(listing);
         if earlier != listing {
             self.carry_shared_widths(earlier, listing);
+            self.arrange_columns();
         }
         self.show_fitting_columns();
         let column = self.sort_order().column;

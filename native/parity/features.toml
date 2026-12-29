@@ -260,7 +260,7 @@ native_note = "Native navigation never keeps a redirecting location as its own s
 id = "NAV-010"
 area = "NAV"
 title = "Up button and Alt+Up go to the parent folder"
-behaviour = "The Up button (tooltip 'Up to \"Desktop\"', naming the parent without a keyboard shortcut as Windows 11 File Explorer does, or 'Up' where Up is disabled) and Alt+ArrowUp navigate to the parent location: local folder to its parent, SMB folder to its share, share to the server (smb://host/), device folder to the device root. Up is disabled on Home/This PC/Network/Settings pages and at any root (/, SMB server, device root)."
+behaviour = "The Up button (tooltip 'Up to \"Desktop\"', naming the parent without a keyboard shortcut as Windows 11 File Explorer does, or 'Up' where Up is disabled) and Alt+ArrowUp navigate to the parent location: local folder to its parent, SMB folder to its share, share to the server (smb://host/), device folder to the device root. On This PC, Up opens the desktop folder (HOME-041). Up is disabled on Home/Network/Settings pages and at any root (/, SMB server, device root)."
 origin = ["openxplorer", "dolphin"]
 priority = "must"
 openxplorer = "has"
@@ -280,7 +280,7 @@ python_tests = []
 bridge = ["list"]
 dolphin = "Dolphin: Alt+Up goes up.; Go > Up (Alt+Up); Up, Alt+Up; go_up: Alt+Up"
 native = "done"
-native_note = "Parents: native/crates/ox-core/src/location/display.rs and native/crates/ox-core/tests/location_javascript.rs (parent_locations_match_app_js). native/crates/ox-app/src/window/tests/history.rs (up_and_alt_up_open_the_parent_and_stop_at_pages_and_roots): the tooltip naming the parent, and 'Up' at /, Alt+Up from the file list, and Up disabled on This PC, Network and at /."
+native_note = "Parents: native/crates/ox-core/src/location/display.rs and native/crates/ox-core/tests/location_javascript.rs (parent_locations_match_app_js). native/crates/ox-app/src/window/tests/history.rs (up_and_alt_up_open_the_parent_and_stop_at_pages_and_roots): the tooltip naming the parent, and 'Up' at /, Alt+Up from the file list, and Up disabled on Network and at /."
 
 [[feature]]
 id = "NAV-011"
@@ -1054,7 +1054,7 @@ native_note = "native/crates/ox-app/src/window/address_bar/suggestions.rs: every
 id = "HOME-001"
 area = "HOME"
 title = "This PC page layout"
-behaviour = "The pseudo-location 'pc:' (sidebar This PC) is laid out as Windows 11 lays it out (owner decision 2026-11-06: This PC follows Windows 11 (grouped drive tiles, no heading or Quick access cards)): an item view of tiles under collapsible group headers, 'Devices and drives (N)' then 'Network locations (N)', each a chevron, the title and count and a line to the right edge, with no heading, no subtitle and no Quick access cards; a group with nothing in it is left out. Clicking a header collapses or expands its group; with the keyboard, Up from a group's first row reaches its header, Left collapses it, Right expands it and Down returns to its tiles; an expanded group's header is no Tab stop, a collapsed group's header is one. A collapsed group, the selected tile and the keyboard's place survive the page being drawn again. The status bar reads 'Ready'. Search, Up and New are disabled. The app's own Home page is unchanged."
+behaviour = "The pseudo-location 'pc:' (sidebar This PC) is laid out as Windows 11 lays it out (owner decision 2026-11-06: This PC follows Windows 11 (grouped drive tiles, no heading or Quick access cards)): an item view of tiles under collapsible group headers, 'Devices and drives (N)' then 'Network locations (N)', each a chevron, the title and count and a line to the right edge, with no heading, no subtitle and no Quick access cards; a group with nothing in it is left out. Clicking a header collapses or expands its group; with the keyboard, Up from a group's first row reaches its header, Left collapses it, Right expands it and Down returns to its tiles; an expanded group's header is no Tab stop, a collapsed group's header is one. A collapsed group, the selected tile and the keyboard's place survive the page being drawn again. The status bar reads 'Ready'. New is disabled; Search and Up work as HOME-041 says. The app's own Home page is unchanged."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -1069,7 +1069,7 @@ sources = [
 python_tests = ["v2.0.0:desktop/tests/ui_rc4.py::This PC drive cards support middle-click"]
 bridge = ["environment"]
 native = "done"
-native_note = "native/crates/ox-app/src/window/landing.rs; tested in native/crates/ox-app/src/window/tests/landing_pages.rs (this_pc_shows_its_groups_with_no_heading_or_quick_access_and_nothing_to_create: no heading or Quick access cards, the pinned folder only in the navigation pane, the groups, the tile count in the status bar, and Search, Up and New disabled; the_keyboard_collapses_and_expands_a_group_from_its_header: Up to the header, Left and Right, Down back to the tiles, a collapsed group kept across a redraw). Until 2026-11-06 This PC had the Python app's heading, subtitle and Quick access cards; the owner chose Windows 11's layout from before and after screenshots (PR #245). Since 2026-11-17 This PC counts its tiles as items: the status bar says 'N items' and '1 item selected', and the Details pane shows This PC's own icon with 'This PC (N items)', and a selected tile's icon, name and space (landing_pages.rs, this_pc_counts_its_tiles_in_the_status_bar_and_the_details_pane). This PC opens with the keyboard on its first tile and nothing selected, as in Windows 11: native/crates/ox-app/src/window/tests/environment.rs (this_pc_opens_with_the_first_tile_focused_and_nothing_selected)."
+native_note = "native/crates/ox-app/src/window/landing.rs; tested in native/crates/ox-app/src/window/tests/landing_pages.rs (this_pc_shows_its_groups_with_no_heading_or_quick_access_and_nothing_to_create: no heading or Quick access cards, the pinned folder only in the navigation pane, the groups, the tile count in the status bar, and New disabled; the_keyboard_collapses_and_expands_a_group_from_its_header: Up to the header, Left and Right, Down back to the tiles, a collapsed group kept across a redraw). Until 2026-11-06 This PC had the Python app's heading, subtitle and Quick access cards; the owner chose Windows 11's layout from before and after screenshots (PR #245). Since 2026-11-17 This PC counts its tiles as items: the status bar says 'N items' and '1 item selected', and the Details pane shows This PC's own icon with 'This PC (N items)', and a selected tile's icon, name and space (landing_pages.rs, this_pc_counts_its_tiles_in_the_status_bar_and_the_details_pane). This PC opens with the keyboard on its first tile and nothing selected, as in Windows 11: native/crates/ox-app/src/window/tests/environment.rs (this_pc_opens_with_the_first_tile_focused_and_nothing_selected)."
 
 [[feature]]
 id = "HOME-002"
@@ -1729,6 +1729,24 @@ python_tests = []
 bridge = []
 native = "done"
 native_note = "native/crates/ox-app/src/thumbnails.rs (sharp_picture from a covering cached thumbnail, one reading per preview); native/crates/ox-app/src/folder_view/gallery_view.rs (on-screen requests first, no scaled draw before the sharp picture); native/crates/ox-app/src/window/loading.rs (shows the photos read once they fill the screen); native/crates/ox-app/src/folder_view/gallery.rs (shorter JPEG head). Tests: thumbnails.rs (a_sharp_picture_is_cut_from_a_cached_thumbnail_that_covers_the_tile, callers_of_one_preview_at_once_share_one_reading), folder_view/gallery.rs (a_jpeg_with_long_segments_before_its_size_is_read_on)."
+[[feature]]
+id = "HOME-041"
+area = "HOME"
+title = "Search and Up on This PC"
+behaviour = "On This PC the search box works as in a folder: it reads 'Search This PC', and typing searches this computer, Local Disk from its root and then every other disk or partition mounted on it (a USB drive, a second disk, a /home of its own), with the rules of any search (hidden files, system folders, archives), in the usual results view titled '<words> - Search Results in This PC'. Network drives, phones and the system's own mounts (/boot, below /var, snaps, snapshots) are not searched. Back and Close search return to This PC. Up (and Alt+Up, a middle-click, the button's tooltip) opens the desktop folder; without one it is disabled."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = [
+  "side by side with Windows 11 File Explorer, build 26200.9974 (2026-12-28): the search box and Up are usable on This PC",
+  "https://support.microsoft.com/en-us/windows/find-your-files-in-windows-5c7c8cfe-c289-fae4-f5f8-6b3fdba418d2 ('select This PC to look in all devices and drives on your computer')",
+  "https://learn.microsoft.com/en-us/windows/win32/shell/namespace-intro ('The ultimate root of the namespace hierarchy is the desktop. Immediately below the root are several virtual folders such as My Computer and the Recycle Bin.')",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/window/folder_search.rs (searched_folder), native/crates/ox-app/src/window/live_search.rs (walk_folder), native/crates/ox-core/src/search/live.rs (other_disks; a_search_of_the_computer_walks_its_other_disks_only), native/crates/ox-app/src/window/navigation.rs (location_above). Tests: native/crates/ox-app/src/window/tests/landing_pages.rs (this_pc_goes_up_to_the_desktop_and_searches_the_computer, results_from_this_pc_are_no_drives). Where Up leads in Windows was not measured; it follows from Microsoft's description of the namespace."
+
 [[feature]]
 id = "TAB-001"
 area = "TAB"
@@ -4635,7 +4653,7 @@ native_note = "Porting notes: Shortcut conflict, Explorer wins: Space selects or
 id = "VIEW-062"
 area = "VIEW"
 title = "Trash view shows Original location and Date deleted columns"
-behaviour = "The Trash view adds sortable “Original location” and “Date deleted” columns."
+behaviour = "The Trash view adds sortable “Original location” and “Date deleted” columns. For people who never changed the columns they stand in Windows 11's order (build 26200.9974, 2026-12-28): Name, Original location, Date deleted, Size, Type, Date modified; with columns of the user's own, the two follow Name."
 origin = ["dolphin"]
 priority = "should"
 openxplorer = "missing"
@@ -10467,7 +10485,7 @@ native_note = "native/crates/ox-app/src/window/file_drag.rs (install_drag_escape
 id = "SRCH-001"
 area = "SRCH"
 title = "Search box and Ctrl+F"
-behaviour = "The search field has placeholder 'Search <location title>' and tooltip 'Search cached filenames and paths. Enable folders in Settings → Search cache.'. It is disabled on pseudo-pages and phone/camera locations. Ctrl+F (from anywhere) focuses it and selects its text. The field is a search input with a built-in clear (×) button. With the field focused, Escape empties it, and so does clicking ×; either counts as editing the query (SRCH-002), so the running search is cancelled and the normal listing and columns return. If a menu is open, Escape closes the menu instead."
+behaviour = "The search field has placeholder 'Search <location title>' and tooltip 'Search cached filenames and paths. Enable folders in Settings → Search cache.'. It is disabled on Network and on phone/camera locations; on Home it searches the home folder (HOME-035) and on This PC the whole computer (HOME-041). Ctrl+F (from anywhere) focuses it and selects its text. The field is a search input with a built-in clear (×) button. With the field focused, Escape empties it, and so does clicking ×; either counts as editing the query (SRCH-002), so the running search is cancelled and the normal listing and columns return. If a menu is open, Escape closes the menu instead."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"

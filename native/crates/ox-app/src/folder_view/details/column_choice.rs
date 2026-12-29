@@ -16,7 +16,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::settings::DEFAULT_DETAILS_COLUMNS;
 
-use super::{DetailsView, COLUMNS_CHOSEN};
+use super::{DetailsListing, DetailsView, COLUMNS_CHOSEN};
 use crate::folder_view::sorting::SortColumn;
 
 /// The columns a new installation shows after Name.
@@ -53,10 +53,22 @@ pub(crate) const FOLLOWING_NAME: [SortColumn; 3] = [
     SortColumn::Deleted,
 ];
 
+/// The Recycle Bin's columns, in the order of Windows 11 (build 26200),
+/// while the user never changed the columns.
+const IN_THE_RECYCLE_BIN: [SortColumn; 6] = [
+    SortColumn::Name,
+    SortColumn::OriginalLocation,
+    SortColumn::Deleted,
+    SortColumn::Size,
+    SortColumn::Type,
+    SortColumn::Modified,
+];
+
 /// Every column in the order the view lays them out: Name (first unless
 /// `chosen` places it) with the listings' own columns after it, the
-/// `chosen` ones, then the hidden ones.
-fn column_layout(chosen: &[SortColumn]) -> Vec<SortColumn> {
+/// `chosen` ones, then the hidden ones. A `listing` Windows orders its own
+/// way has that order until the user changed the columns.
+fn column_layout(chosen: &[SortColumn], listing: DetailsListing) -> Vec<SortColumn> {
     let mut layout = Vec::new();
     if !chosen.contains(&SortColumn::Name) {
         layout.push(SortColumn::Name);
@@ -67,6 +79,9 @@ fn column_layout(chosen: &[SortColumn]) -> Vec<SortColumn> {
         if *column == SortColumn::Name {
             layout.extend(FOLLOWING_NAME);
         }
+    }
+    if chosen == default_chosen() && listing == DetailsListing::RecycleBin {
+        layout = IN_THE_RECYCLE_BIN.to_vec();
     }
     let rest = SortColumn::ALL
         .into_iter()
@@ -126,7 +141,7 @@ impl DetailsView {
     pub(super) fn arrange_columns(&self) {
         let imp = self.imp();
         let was_arranging = imp.arranging.replace(true);
-        let layout = column_layout(&imp.chosen.borrow());
+        let layout = column_layout(&imp.chosen.borrow(), imp.listing.get());
         for (position, column) in (0_u32..).zip(layout) {
             let Some(view_column) = self.column(column) else {
                 continue;
@@ -171,6 +186,16 @@ impl DetailsView {
             .filter(|column| chosen.contains(column))
             .collect();
         let dragged = without_leading_name(dragged);
+        // A listing in Windows' own order has the chosen columns in another
+        // order than they were chosen in: only a move among them counts.
+        let shown: Vec<SortColumn> = column_layout(&chosen, self.listing())
+            .into_iter()
+            .filter(|column| chosen.contains(column))
+            .collect();
+        if dragged == without_leading_name(shown) {
+            self.arrange_columns();
+            return;
+        }
         self.arrange_columns_as(dragged.clone());
         if dragged != chosen {
             self.emit_by_name::<()>(COLUMNS_CHOSEN, &[]);

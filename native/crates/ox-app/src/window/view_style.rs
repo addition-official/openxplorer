@@ -347,6 +347,15 @@ impl BrowserWindow {
         self.remember_pane_style(self.folder_pane());
     }
 
+    /// Puts This PC's own style back once the results of a search from it,
+    /// shown in another, are gone; nothing anywhere else.
+    pub(super) fn show_this_pc_style(&self) {
+        if self.shows_this_pc() {
+            let preferences = self.context().view_preferences();
+            self.apply_style(&preferences.view_in(Page::ThisPc.uri(), None));
+        }
+    }
+
     /// A delayed header resize belongs to the pane that emitted it, even
     /// if focus has moved to its neighbour.
     pub(super) fn remember_pane_style(&self, pane: &FolderPane) {
@@ -363,6 +372,12 @@ impl BrowserWindow {
         // Network and This PC keep their own style, whether or not each
         // folder does; This PC draws its tiles in it at once.
         if let Some(uri) = shown_uri.as_deref().filter(|uri| keeps_own_style(uri)) {
+            // The results of a search from This PC are no drives: how they
+            // are shown is not how This PC is.
+            let is_this_pc = Page::from_uri(uri) == Some(Page::ThisPc);
+            if is_this_pc && self.is_searching() && self.folder_pane() == pane {
+                return;
+            }
             self.save_style(uri, style, ViewScope::Folder);
             if Page::from_uri(uri) == Some(Page::ThisPc) {
                 self.render_landing();

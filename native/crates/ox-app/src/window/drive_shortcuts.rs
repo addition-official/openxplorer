@@ -20,7 +20,6 @@
 use ox_core::location::same_location;
 use ox_core::ops::{NamedShortcuts, ShortcutTarget};
 
-use crate::locations::Page;
 use crate::volumes::VolumeState;
 
 use super::BrowserWindow;
@@ -88,10 +87,7 @@ impl BrowserWindow {
     /// Copy copies there. Select all selects every tile, so there may be
     /// several; empty elsewhere.
     pub(super) fn selected_drive_tiles(&self) -> Vec<String> {
-        let shows_this_pc = self
-            .current_uri()
-            .is_some_and(|uri| Page::from_uri(&uri) == Some(Page::ThisPc));
-        if !shows_this_pc {
+        if !self.shows_this_pc() {
             return Vec::new();
         }
         super::landing::selected_drives(self.folder_pane().landing())
