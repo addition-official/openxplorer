@@ -90,6 +90,13 @@ const SEVEN_ZIP_ENDING: &str = ".7z";
 const STAGING_PREFIX: &str = ".openxplorer-compress-";
 const STAGING_SUFFIX: &str = ".part";
 
+/// Whether `name` is one a compression gives a staging file.
+pub(super) fn is_staging_name(name: &str) -> bool {
+    name.strip_prefix(STAGING_PREFIX)
+        .and_then(|rest| rest.strip_suffix(STAGING_SUFFIX))
+        .is_some_and(super::is_generated_digits)
+}
+
 /// The bytes gathered for one write into the new archive.
 const OUTPUT_BUFFER_BYTES: usize = 256 * 1024;
 /// The fewest bytes to compress worth starting several workers for.

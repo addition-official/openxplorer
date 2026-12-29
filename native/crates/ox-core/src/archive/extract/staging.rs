@@ -175,9 +175,15 @@ fn staging_name() -> Result<String, ArchiveError> {
 pub(in crate::archive) fn is_staging_name(name: &str) -> bool {
     name.strip_prefix(STAGING_PREFIX)
         .and_then(|rest| rest.strip_suffix(STAGING_SUFFIX))
-        .is_some_and(|digits| {
-            digits.len() == 2 * NAME_BYTES && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
-        })
+        .is_some_and(crate::archive::is_generated_digits)
+}
+
+/// Whether `name` is one [`private_extraction_name`](super::private_extraction_name)
+/// or [`lift_single_folder`](super::lift_single_folder) gives a folder: the
+/// staging name without its ending.
+pub(in crate::archive) fn is_private_folder_name(name: &str) -> bool {
+    name.strip_prefix(STAGING_PREFIX)
+        .is_some_and(crate::archive::is_generated_digits)
 }
 
 #[cfg(test)]

@@ -17,10 +17,11 @@ use gtk::subclass::prelude::*;
 
 use ox_core::archive::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive};
 use ox_core::entry::EntryKind;
-use ox_core::location::ArchiveLocation;
+use ox_core::location::{parent_location, ArchiveLocation};
 use ox_core::ops::{permanent_delete_confirmation, DeleteSubject};
 use ox_core::transfer::Cancellation;
 
+use super::file_ops::mark_unfinished;
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
 use crate::dialog::Dialog;
@@ -246,9 +247,12 @@ impl BrowserWindow {
         let editor = ArchiveEditor::new()
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&cancel));
+        let folder = parent_location(&inside.archive_uri);
+        let mark = mark_unfinished(folder.as_deref());
         let result = editor
             .edit_in_background(inside.archive_uri.clone(), edit, cancel)
             .await;
+        drop(mark);
         self.finish_archive_operation();
         self.update_file_commands();
         Some(result)

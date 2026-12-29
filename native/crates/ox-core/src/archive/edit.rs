@@ -62,6 +62,13 @@ use crate::transfer::{Cancellation, Progress, ProgressScope, TransferError, Writ
 /// Staging files are `.openxplorer-edit-<32 hex digits>.part`.
 const STAGING_PREFIX: &str = ".openxplorer-edit-";
 const STAGING_SUFFIX: &str = ".part";
+/// Whether `name` is one the editor gives a staging file.
+pub(super) fn is_staging_name(name: &str) -> bool {
+    name.strip_prefix(STAGING_PREFIX)
+        .and_then(|rest| rest.strip_suffix(STAGING_SUFFIX))
+        .is_some_and(super::is_generated_digits)
+}
+
 /// The archive endings the editor writes; `.tar.zst`, RAR and ISO stay
 /// read-only.
 const EDITABLE_ENDINGS: [&str; 10] = [

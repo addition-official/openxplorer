@@ -39,6 +39,7 @@ use crate::archive_view::{
 use crate::locations::Page;
 
 use super::actions::plain_action;
+use super::file_ops::mark_unfinished;
 use super::session::TabId;
 use super::transfer_panel::TransferKind;
 use super::window_action::WindowAction;
@@ -327,11 +328,13 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
+                let mark = mark_unfinished(Some(&folder));
                 let extracted = window
                     .with_archive_password(&archive.uri, |password| {
                         window.extract_into_free_name(&archive, &folder, &base_name, &cancel, password)
                     })
                     .await;
+                drop(mark);
                 window.finish_archive_operation();
                 // Windows Explorer says nothing after Cancel.
                 if extracted.as_ref().is_err_and(ArchiveError::is_cancelled) {

@@ -37,10 +37,10 @@ use crate::dialog::{self, Dialog};
 use crate::window::transfer_panel::location_name;
 use crate::window::{BrowserWindow, ButtonStyle};
 
-/// Marks a copy or move into `destination` as running until the mark is
-/// dropped; nothing for Trash and delete, which stage nothing. A mark
+/// Marks a copy, a move or work on an archive, which stages in
+/// `destination`, as running until the mark is dropped; nothing for Trash and delete, which stage nothing. A mark
 /// that cannot be written only loses the report after a crash.
-pub(super) fn mark_unfinished(destination: Option<&str>) -> Option<UnfinishedMark> {
+pub(in crate::window) fn mark_unfinished(destination: Option<&str>) -> Option<UnfinishedMark> {
     let destination = destination?.to_owned();
     UnfinishedMarks::in_cache_directory().mark(&[destination]).ok()
 }
@@ -71,8 +71,8 @@ enum Answer {
 }
 
 impl BrowserWindow {
-    /// Tells the user what copies and moves that never finished left
-    /// behind, if anything: first each one with a journal, offering to
+    /// Tells the user what copies, moves and archive jobs that never
+    /// finished left behind, if anything: first each one with a journal, offering to
     /// resume it, then the leftovers of the others.
     pub(crate) async fn report_unfinished_operations(&self) {
         let transfers = collect_unfinished_transfers(JournalFolder::in_cache_directory())
