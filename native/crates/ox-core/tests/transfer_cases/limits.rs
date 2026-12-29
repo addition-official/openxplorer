@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{
-    ConflictPolicy, FilesystemInfo, UnstorableAnswer, UnstorableReason, FAT_MAX_FILE_SIZE,
+    Cancellation, ConflictPolicy, FilesystemInfo, Node, TransferError, UnstorableAnswer, UnstorableReason,
+    FAT_MAX_FILE_SIZE,
 };
 
 use crate::transfer_support::{
@@ -30,6 +31,70 @@ impl Provider for FatStick {
             id: None,
         })
     }
+}
+
+/// An SMB share, whose server refuses names with characters the protocol
+/// forbids, saying only that something was invalid.
+struct SmbShare;
+
+impl Provider for SmbShare {
+    fn is_on_share(&self) -> bool {
+        true
+    }
+
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        if target.name().to_string_lossy().contains([':', '?', '|']) {
+            return Err(TransferError::failed("The parameter is incorrect."));
+        }
+        node.local_copy_file(target, cancel, progress)
+    }
+}
+
+/// Names an SMB share cannot hold are asked about as on a Windows drive,
+/// before the server refuses them; names only Windows itself cannot use
+/// are copied, as a share stores them.
+///
+/// parity: XFER-028
+#[test]
+fn names_an_smb_share_refuses_are_asked_about_and_replaced() {
+    let fixture = Fixture::new();
+    let folder = fixture.source_folder.join("notes");
+    fs::create_dir(&folder).unwrap();
+    for name in ["what: now?.txt", "a|b.txt", "plain.txt", "con.txt"] {
+        write(&folder.join(name), name);
+    }
+    let single = fixture.source_folder.join("10:30.txt");
+    write(&single, "single");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let questions = Arc::clone(&asked);
+    let mut engine = fixture
+        .engine(Arc::new(SmbShare))
+        .with_unstorable_question(move |item| {
+            questions.lock().unwrap().push(item.reason);
+            UnstorableAnswer::Replace
+        });
+
+    let result = fixture.run(
+        &mut engine,
+        &[&folder, &single],
+        Request::Copy(ConflictPolicy::Skip),
+    );
+
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(list(&fixture.destination_folder), ["10_30.txt", "notes"]);
+    let copied = fixture.destination_folder.join("notes");
+    assert_eq!(
+        list(&copied),
+        ["a_b.txt", "con.txt", "plain.txt", "what_ now_.txt"]
+    );
+    assert_eq!(read(&copied.join("what_ now_.txt")), "what: now?.txt");
+    assert_eq!(*asked.lock().unwrap(), [UnstorableReason::InvalidCharacters; 3]);
 }
 
 /// The Windows drive of a dual-boot computer, mounted with ntfs3.
