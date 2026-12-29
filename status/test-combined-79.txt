@@ -1,17 +1,27 @@
 STATUS: DONE
-Test deb 79 is built by GitHub Actions from upstream main 627e2230, our 30 branches and the 43 night fixes, and the three late fixes of Night 8. Tests of the touched parts and of the joins ran; the failures left are named below with where they come from. One real start of the installed deb as an ordinary user. One visible problem is left that comes from two of our branches together: see LEFT AS IT IS.
+Test deb 79, final rebuild, is built by GitHub Actions from upstream main 627e2230, our 30 branches, the 43 night fixes, the three late fixes of Night 8 and the four fixes of the final rebuild (see FINAL REBUILD). Same version, 2.1.11+test79; it replaces the file of 3c1f4f3d. The List rename box and the This PC search test of the first round are cured. Tests of the touched parts and the joins ran; the failures left come from the environment.
+
+FINAL REBUILD (on top of 3c1f4f3d)
+- columns-and-rename-box d9c7d94f: the rename box in List has room for the whole name (merged without conflict, 87d4262c).
+- pages-like-windows 82ba88ac: a search from This PC also looks in the user's own folder when it is on a file system of its own (090920e0).
+- night2-undo-after-zip-cut 8a5d1383: after a cut out of a ZIP and a paste, Undo never takes away the only copies (f4bb9343). zip-menu-tabs' write-out before cut items leave the ZIP is still in place (checked).
+- night2-key-after-back 88748673: a key right after Back, Forward or Up no longer selects the first file (2829f6b5). status/night-2-deb-79-fixes.txt said "in work" when I started; when the rest was merged it read STATUS: DONE and listed this branch with head 88748673 among the branches to take, merging without conflict and tested. The word READY is not in it; I took it on that basis. Read against night2-blank-tab, icon-view-blank, night6-page-keys-freeze and wheel-whole-rows: its check sits first in folder_key and stops only navigation keys (arrows, Home, End, Page Up and Down, Space, Enter) while a Back, Forward or Up listing still runs and nothing is selected; the landing pages' keys (flow_box_keys.rs, night6) are another path, the wheel is not a key, and the first-layout scroll of icon-view-blank and night2-blank-tab ends with that same listing. No overlap found.
+- All four merged without conflicts. No new or changed texts.
+- Checks on 2829f6b5: fmt clean; Clippy -D warnings clean with Rust 1.95.0 and 1.97; parity 0; i18n 0; sync-docs current.
+- Tests (without root's rights, Xvfb, throwaway homes): ox-core library ops, search, undo and journal, ops_undo, ops_undo_cancel, search_live: all passed. ox-app renaming (also renaming_in_list and by pointer), landing pages (This PC), search, live search, ZIP menus, ZIP folder, zip_copies, Undo cancelled and without a Recycle Bin, app_context, first layout, listing, tabs, history, wheel, row_wheel, Explorer keys: all passed (on f4bb9343). After night2-key-after-back: history (with its new test a_key_before_the_folder_is_back_does_not_select_its_first_file), listing, tabs, wheel, row_wheel, first layout, landing pages, Home, Explorer keys, selection, split view, renaming_in_list, flow_box_keys: 180 passed, 0 failed. results_from_this_pc_are_no_drives and the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name now pass.
+- Real start of the final deb (installed, ordinary user, throwaway home, made-up files): rename in List shows the whole name in the box ("file 0000" in sight, "file 0299" after End) and renames; cut Inside.txt out of Box.zip, paste into a folder: it is there and gone from the ZIP; Ctrl+Z: "Undo can't take back the changes inside "Box.zip". Use Undo again to go on with the step before that: "Undo Rename"." and the file stays; Ctrl+Z again: the earlier rename in List is undone and the file still stays; Back from another folder with Down pressed at once: the file left (file 0008) stays selected, not the first file; Delete of Budget.txt and Ctrl+Z: back with the same checksum. No crash, no GTK criticals.
 
 DEB
-- Branch claude/test-combined-79-deb, commit f55856e5797ca21d7d27d35f66e0464ebd03deb7
+- Branch claude/test-combined-79-deb, commit 101746286614692d1b99e7f5a352e803f94ea3bc
 - openxplorer_2.1.11+test79_all.deb (io.winspace.Development), version 2.1.11+test79 (main still carries 2.1.11)
-- SHA256: fef78e12b78b17fed0dbac42c7f507296754860acc76bea49f416f1df186ba8e (checked here against the file)
-- Built from test-combined-79 3c1f4f3d1bf4887374f669c16281141e953420cf, run https://github.com/addition-official/openxplorer/actions/runs/52512575431. The root file test-combined-79.txt describes this same deb.
+- SHA256: b86189a2d93163b40bf4d391a163162c6424d52af653dfbfafa86b6342e7bcf2 (checked here against the file)
+- Built from test-combined-79 2829f6b558292334998d5c462b739263605c3005, run https://github.com/addition-official/openxplorer/actions/runs/52528182104. The root file test-combined-79.txt describes this same deb.
 - Contents: 710 files, no Windows files; the only emails are third-party license notices, the same set as in debs 77 and 78. native/packaging and the maintainer scripts are those of main, unchanged.
 - Password-free updates: the install script is main's, unchanged. Tried here: a fresh install writes "on" (main's own behavior: on by default unless the user turned it off); a record of "off" stays off through a reinstall, and no rule is written then. Left "off".
-- An earlier build of this branch (40a8a268, deb SHA256 2ea9a26a...face) came before the three late fixes; it is superseded.
+- Earlier builds of this branch are superseded: 40a8a268 (SHA256 2ea9a26a...face) and 3c1f4f3d (SHA256 fef78e12...ba8e).
 
 BASE AND BRANCH
-- test-combined-79, new from 627e223043c3094a43acb539148726aacab29797. 229 commits on top of main.
+- test-combined-79, new from 627e223043c3094a43acb539148726aacab29797. Final head 2829f6b5.
 - All commits by addition-official with its noreply address, no trailers. c985f77d (author "Claude") is not in the history: sidebar-arrows was taken in as a squash. No .po file changed. No pull request, nothing upstream.
 - The fork's deb workflow (.github/workflows/fork-test-deb.yml) was added as on test-combined-78, since main does not have it.
 
@@ -66,17 +76,17 @@ CHECKS (on 3c1f4f3d)
 - cargo fmt --check: clean. cargo clippy --workspace --all-targets -D warnings: clean with Rust 1.95.0 (the build's) and with 1.97.
 - parity: 0. i18n check: 0. sync-docs --check: current.
 
-TESTS (touched parts and the joins; not the full suite; GTK under Xvfb, throwaway homes, without root's rights to read and write anywhere)
+TESTS OF THE FIRST ROUND, on 3c1f4f3d (touched parts and the joins; not the full suite; GTK under Xvfb, throwaway homes, without root's rights to read and write anywhere)
 - ox-core: the whole library (1726: 1725 passed, 1 failed) and the integration tests named above plus gio_node, ops_name_conflicts, ops_partial_failures, ops_rename, ops_recycle_bin, ops_restore_conflicts, ops_tab_transfer, ops_transfer, ops_undo, ops_undo_cancel, ops_odd_names, ops_duplicate, search_live, transfer: all passed but one. The two failures also fail on untouched main 627e2230 and on undo-honest alone, in this environment:
     admin_delete a_tree_another_account_owns_is_deleted_and_nothing_outside ("Permission denied": the run has no root rights to read)
     ops_restore_conflicts restore_never_moves_another_item_that_took_the_name_of_the_one_chosen (the item never shows in the Recycle Bin within 30 s here)
 - ox-app (folder_view, properties, photo_rotate, app_context, file_ops, zip_copies, archives and 55 window test modules: renaming, ZIP, archives, drop on ZIP, Undo, file operations, two windows, questions, moved folders, tabs, looks, spacing, icons, Folder Options, accessibility, menus, pictures, wheel, listing, Home, Recycle Bin, name conflicts, slow places, network, devices, settings, arrows, sidebar, narrow windows, columns, Properties, the two new settings, views, Gallery and more): 1248 tests, 1245 passed, 3 failed:
     properties::mount_assistant: fails on main too (environment).
-    landing_pages results_from_this_pc_are_no_drives: fails on pages-like-windows 88de695f alone too: the search of the whole computer does not find the file in this environment.
-    renaming the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name: FROM THE COMBINATION, see LEFT AS IT IS. It passes on columns-and-rename-box alone and already fails with only the 30 branches merged.
+    landing_pages results_from_this_pc_are_no_drives: failed on pages-like-windows 88de695f alone too; passes in the final rebuild (82ba88ac).
+    renaming the_rename_field_of_an_item_scrolled_to_is_as_wide_as_the_name: from the combination of columns-and-rename-box and icon-views-like-windows; passes in the final rebuild (d9c7d94f).
 - After the three late fixes: photo_rotate, picture menus, Gallery commands, theme, looks, chrome, address bar and versions tests: 138 passed. The 55 rename tests: 54 passed, the one above failed.
 
-REAL START (the installed deb, as an ordinary user, Xvfb without a window manager, throwaway home with made-up files, the app's default settings with a dark theme; files compared by checksum)
+REAL START OF THE FIRST ROUND (the installed deb of 3c1f4f3d, as an ordinary user, Xvfb without a window manager, throwaway home with made-up files, the app's default settings with a dark theme; files compared by checksum)
 On the first build and again, shorter, on the final deb:
 - Folders open by double-click and by the address bar.
 - Copy and paste of Draft.txt into another folder: same checksum.
@@ -88,13 +98,13 @@ On the first build and again, shorter, on the final deb:
 - Final deb only: rotating a picture in a folder without write permission says "Could not rotate Sunset.jpg: Access is denied." and leaves the picture unchanged.
 - No crash and no GTK criticals in the app's log.
 What looked wrong:
-- In List, the rename box is narrower than the name and cuts its first letters while it is open ("le 0000" for "file 0000"), for every item, also one in sight. Typing and renaming work. See LEFT AS IT IS.
+- (First round) In List, the rename box was narrower than the name ("le 0000"); cured in the final rebuild.
 - After Alt+Left, a row the pointer had been on stayed gray (hover) until the pointer moved; the selection itself was right.
 
 LEFT AS IT IS
 - Nothing was left out: every branch and fix is in.
-- The List rename box (above). It comes from columns-and-rename-box together with icon-views-like-windows: the field gets the room of the name's label (56 px for "file 0299", the List minimum of eight letters) but is drawn 42 px wide. The exact cause in the List cell is not found; I did not guess a fix. For the owners of those two branches.
-- landing_pages results_from_this_pc_are_no_drives fails on its own branch here; the two ox-core tests and mount_assistant fail on main here.
+- The List rename box of the first round is cured by columns-and-rename-box d9c7d94f, and results_from_this_pc_are_no_drives by pages-like-windows 82ba88ac (FINAL REBUILD).
+- The two ox-core tests and mount_assistant still fail on main here (environment).
 
 EVERY VISIBLE CHANGE SINCE DEB 78, IN PLAIN WORDS
 From upstream main (25 commits, #674 to #704):
@@ -116,7 +126,10 @@ Our branches, changes since deb 78:
 - Items cut from a ZIP and pasted onto another drive are written out first and leave the ZIP only then.
 - Items cut in an archive can be pasted into another folder of the same archive (one rewrite) or into another archive (they leave theirs only once the other is written and read back).
 - A ZIP shown in two windows: every window that shows it updates.
-- F2 on an item out of sight gives a rename box as wide as the name in Details (in List see above).
+- F2 gives a rename box with room for the whole name, in Details and in List, also on an item scrolled to.
+- A search from This PC also finds files in the user's own folder when it is on a file system of its own.
+- After a cut out of a ZIP and a paste, Undo says it can't take back the change of the ZIP and goes on with the step before; it never takes the pasted items away (from one ZIP into another: one message, naming the ZIP pasted into).
+- An arrow key, Page Up, Page Down, Home, End, Space or Enter pressed right after Back, Forward or Up waits until the folder is back: the file you left stays selected, so Delete or F2 can't hit another one. Letters, Ctrl+A, Escape, Backspace, Alt keys and clicks work as before.
 - A wheel notch that brings in a group heading keeps the rows at the edge.
 - A new item already listed before its operation ended moves to the end at once (with "Put new items at the end of the list" on).
 - A tab leaves a deleted folder while a copy runs into a folder further up, and keeps its selection in a moved folder with brackets or an apostrophe in its name.
@@ -147,3 +160,5 @@ TEXT REMOVED SINCE DEB 78, WORD FOR WORD
 - Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab.
 - open zip files zip open folder window pop-up compressed explorer browse double click
 - Could not remove from Recent: {error}
+
+STATUS: DONE
