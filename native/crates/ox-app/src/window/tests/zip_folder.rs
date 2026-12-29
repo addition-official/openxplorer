@@ -471,6 +471,58 @@ fn a_drop_in_the_app_copies_out_of_a_zip_and_never_links() {
     assert_eq!(fs::read(&dropped).expect("copied"), b"read me");
 }
 
+/// An item dropped back onto the list it was dragged from stays where it
+/// is without a word, as in a folder on disk, and a folder dropped on
+/// itself is refused; neither extracts anything or touches the archive.
+///
+/// parity: ARC-030
+#[gtk::test]
+fn an_item_dropped_where_it_is_in_an_archive_changes_nothing() {
+    let fixture = fixture_with_zip();
+    let test = opening_zips_as_folders(&fixture);
+    open_bundle(&test, &fixture);
+    let archive = fixture.path("Bundle.zip");
+    let before = (fs::read(&archive).expect("the archive"), copy_folders());
+    let shown = test.window.current_uri().expect("the archive's folder");
+    let drop = |name: &str, folder: String| {
+        let content = test
+            .window
+            .drag_content_for(test.position_of(name))
+            .expect("a drag")
+            .downcast::<crate::window::zip_copies::ZipDragContent>()
+            .expect("the drag of items inside a ZIP");
+        let done = std::rc::Rc::new(std::cell::Cell::new(false));
+        let ended = std::rc::Rc::clone(&done);
+        let window = test.window.clone();
+        gtk::glib::spawn_future_local(async move {
+            let destination = crate::window::file_drop::DropDestination::Folder(folder);
+            let run = crate::window::file_drop::DropRun::Run(crate::window::file_drop::DropAction::Copy);
+            let shown = window.current_uri();
+            window
+                .take_zip_drag(&content, shown.as_deref(), destination, run)
+                .await;
+            ended.set(true);
+        });
+        wait_until("the drop", || done.get());
+        test.window.end_file_drag();
+    };
+
+    drop("readme.txt", shown.clone());
+    assert_eq!(test.window.shown_message(), "");
+    assert!(test.window.dialog_layer().shown().is_none(), "no message box");
+
+    let docs = ox_core::location::ArchiveLocation::from_uri(&shown)
+        .expect("inside")
+        .member("Docs/")
+        .uri();
+    drop("Docs", docs);
+    assert_eq!(
+        test.window.shown_message(),
+        crate::window::file_drop::DropRefusal::IntoItself.to_string()
+    );
+    assert_eq!((fs::read(&archive).expect("the archive"), copy_folders()), before);
+}
+
 /// The names of the folders of copies taken out of ZIPs so far.
 fn copy_folders() -> std::collections::BTreeSet<String> {
     fs::read_dir(ox_core::archive::copies_root())

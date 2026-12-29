@@ -371,6 +371,18 @@ impl BrowserWindow {
         destination: DropDestination,
         run: DropRun,
     ) {
+        // As in a folder on disk: items dropped where they are stay as they
+        // are, and nothing goes into itself. Decided before anything is
+        // extracted for the drop.
+        if let DropDestination::Folder(folder) = &destination {
+            if content.comes_from(folder) {
+                return;
+            }
+            if content.holds(folder) {
+                self.show_message(&DropRefusal::IntoItself.to_string());
+                return;
+            }
+        }
         let read = match content.copies().await {
             Ok(uris) => Ok(uris),
             Err(CopiesFailure::Cancelled) => return,
