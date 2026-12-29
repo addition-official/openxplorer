@@ -12,6 +12,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 use ox_core::entry::EntryError;
 use ox_core::i18n::{format_message, gettext};
 use ox_core::system_error::SystemError;
@@ -84,7 +85,9 @@ impl BrowserWindow {
             return false;
         }
         glib::g_debug!(ox_core::LOG_DOMAIN, "{uri} cannot be reached: {error}");
-        let location = ox_core::search::display_path(uri);
+        // As the address bar shows it, so an SFTP or WebDAV address keeps
+        // its server: a path alone would read as a folder of this computer.
+        let location = self.imp().locations.borrow().display_location(uri);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,

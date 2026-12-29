@@ -23,6 +23,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use ox_core::gio_node::GioNode;
+use ox_core::transfer::Node as _;
 
 /// The adapter for the local item at `path`.
 fn node(path: &Path) -> GioNode {
@@ -56,5 +57,21 @@ impl LinkedFolder {
             .expect("the link still exists")
             .file_type()
             .is_symlink());
+    }
+}
+
+/// The top folder of a share or a server is called by the share's or the
+/// server's name in messages, not "/", and a folder by its own name.
+///
+/// parity: XFER-013
+#[test]
+fn the_top_folder_of_a_share_is_shown_by_its_name() {
+    for (uri, name) in [
+        ("smb://nas.example/projects", "projects"),
+        ("smb://nas.example/projects/2026", "2026"),
+        ("sftp://demo@nas.example/", "nas.example"),
+        ("file:///", "/"),
+    ] {
+        assert_eq!(GioNode::new(uri).display_name(), name, "{uri}");
     }
 }
