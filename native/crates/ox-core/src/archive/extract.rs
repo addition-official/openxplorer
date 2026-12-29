@@ -54,7 +54,7 @@ use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::transfer::{
     Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
 };
-use plan::{check_storable, plan, plan_selected, ExtractionPlan, PathKind};
+use plan::{check_spelling, check_storable, plan, plan_selected, ExtractionPlan, PathKind};
 pub(super) use staging::{is_private_folder_name, is_staging_name};
 use staging::{ExtractionStaging, Output};
 use unpack::Unpacking;
@@ -285,6 +285,13 @@ impl ZipExtractor {
         // ARC-014: refused only where the destination cannot store a name.
         let filesystem = destination.folder.filesystem(Some(cancel));
         check_storable(&plan, filesystem.and_then(|info| info.kind).as_deref())?;
+        // ARC-015: names that differ only in case are a clash only where the
+        // destination cannot keep both, which a local folder is asked below.
+        let clash = match check_spelling(&plan, cancel) {
+            Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
+            Err(clash) if !destination.folder.uri().starts_with("file:") => return Err(clash),
+            clash => clash.err(),
+        };
         // ARC-012, ARC-016: a link is checked against the folder the
         // archive is unpacked in. Into an existing folder that is a private
         // folder whose items are then moved in beside what the folder
@@ -307,6 +314,11 @@ impl ZipExtractor {
         };
         let mut staging = ExtractionStaging::create(destination.folder.as_ref(), output, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
+        if let Some(clash) = clash {
+            if !staging.keeps_every_spelling(self.output.as_ref(), cancel) {
+                return Err(staging.discard(clash.unless_cancelled(cancel)));
+            }
+        }
         let mut unpacking = Unpacking::new(self, plan.summary, cancel);
         if let Err(error) = unpacking.run(&mut archive, &plan, &mut staging, destination.new_folder.as_ref())
         {
