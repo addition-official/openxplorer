@@ -95,6 +95,7 @@ mod options;
 mod parallel;
 mod relisting;
 mod request;
+mod server_cleanup;
 mod share_listing;
 mod source_removal;
 mod staged_copy;

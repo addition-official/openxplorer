@@ -34,6 +34,7 @@ mod desktop_metadata;
 mod host_trash;
 mod into_admin;
 mod kernel_copy;
+mod leaving;
 mod local;
 mod local_delete;
 mod local_tree;
@@ -55,7 +56,7 @@ use std::sync::OnceLock;
 use gio::prelude::*;
 
 use self::share_copy::ShareCopy;
-use crate::location::split_location;
+use crate::location::{is_server_location, split_location};
 use crate::transfer::{
     check_cancelled, clean_staging, mounted_kind, Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo,
     NodeKind, ReadStream, TransferError, WriteGuard, WriteStream,
@@ -79,6 +80,30 @@ impl GioNode {
         if into_admin::crosses_into_admin(&self.file, &target) {
             return Err(into_admin::no_native_move());
         }
+        Ok(())
+    }
+
+    /// Copies this item to `target_file` through GIO, streaming files on a
+    /// share itself.
+    fn copy_with_gio(
+        &self,
+        target_file: &gio::File,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        if let ShareCopy::Copied(_) = share_copy::copy(self, target_file, u64::MAX, cancel, progress)? {
+            return Ok(());
+        }
+        let mut report = |current: i64, total: i64| progress(byte_count(current), byte_count(total));
+        // XFER-002: without OVERWRITE the copy refuses an existing target,
+        // which keeps the engine's "never overwrite" rule for staging and
+        // uploads. XFER-017: a link is copied as a link.
+        self.file.copy(
+            target_file,
+            gio::FileCopyFlags::NOFOLLOW_SYMLINKS,
+            Some(cancel.cancellable()),
+            Some(&mut report),
+        )?;
         Ok(())
     }
 
@@ -270,20 +295,13 @@ impl Node for GioNode {
                 return cancel.check();
             }
         }
-        if let ShareCopy::Copied(_) = share_copy::copy(self, &target_file, u64::MAX, cancel, progress)? {
-            return Ok(());
+        if self.is_on_server() || is_on_server(&target_file) {
+            let source = Self::from_file(self.file.clone());
+            return leaving::wait_until_left(cancel, progress, move |cancel, progress| {
+                source.copy_with_gio(&target_file, cancel, progress)
+            });
         }
-        let mut report = |current: i64, total: i64| progress(byte_count(current), byte_count(total));
-        // XFER-002: without OVERWRITE the copy refuses an existing target,
-        // which keeps the engine's "never overwrite" rule for staging and
-        // uploads. XFER-017: a link is copied as a link.
-        self.file.copy(
-            &target_file,
-            gio::FileCopyFlags::NOFOLLOW_SYMLINKS,
-            Some(cancel.cancellable()),
-            Some(&mut report),
-        )?;
-        Ok(())
+        self.copy_with_gio(&target_file, cancel, progress)
     }
 
     fn inspect_and_copy(
@@ -301,7 +319,11 @@ impl Node for GioNode {
         if !self.file.has_uri_scheme("smb") {
             return Ok(None);
         }
-        match share_copy::copy(self, &target, limit, cancel, progress)? {
+        let source = Self::from_file(self.file.clone());
+        let copied = leaving::wait_until_left(cancel, progress, move |cancel, progress| {
+            share_copy::copy(&source, &target, limit, cancel, progress)
+        });
+        match copied? {
             ShareCopy::Copied(info) => Ok(Some(info)),
             ShareCopy::Left => Ok(None),
         }
@@ -421,6 +443,10 @@ impl Node for GioNode {
 
     fn is_on_share(&self) -> bool {
         self.file.has_uri_scheme("smb")
+    }
+
+    fn is_on_server(&self) -> bool {
+        is_on_server(&self.file)
     }
 
     fn native_copy_keeps_name(&self, target_folder: &dyn Node) -> bool {
@@ -550,6 +576,11 @@ fn same_authority(first: &str, second: &str) -> bool {
         (Ok(first), Ok(second)) => first.authority == second.authority,
         _ => false,
     }
+}
+
+/// Whether `file` is on a server ([`Node::is_on_server`]).
+fn is_on_server(file: &gio::File) -> bool {
+    !file.has_uri_scheme("file") && is_server_location(&file.uri())
 }
 
 /// The path of `file` when it is a real local item ([`GioNode::local_path`]).

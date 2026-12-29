@@ -12115,6 +12115,10 @@ msgstr ""
 msgid "The original changed while it was copied, so the copy was not kept. Nothing was published."
 msgstr ""
 
+#: crates/ox-core/src/gio_node/leaving.rs
+msgid "The operation could not be started."
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/gio_node/local_delete.rs
 msgid "A drive or share is mounted at {path}, inside the item being deleted. Nothing was deleted. Unmount it first."
@@ -14408,6 +14412,11 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/request.rs
 msgid "The destination is not a folder."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/server_cleanup.rs
+msgid "The server does not answer, so the unfinished copy at {uri} could not be removed yet. OpenXplorer keeps trying for ten minutes while it is open. If it is still there afterwards, you can delete it."
 msgstr ""
 
 #: crates/ox-core/src/transfer/source_removal.rs
