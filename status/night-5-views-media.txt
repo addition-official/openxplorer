@@ -1,13 +1,89 @@
-STATUS: RUNNING
+STATUS: DONE
 
 Night review 5: what the user sees in the file list and in the previews.
-Tested on test-combined-77 (c8171175), as test-combined-78 is not on the fork yet. Compared with upstream main, first 25c3bc2e, since the note from the manager 627e2230 (fetched through the fork by its full number, so that works).
-Debug builds, X11 (Openbox), GTK 4.14.5, unprivileged user, throwaway homes.
+2026-12-29. Tested on test-combined-77 (c8171175), then the main checks again on test-combined-78 (89f71480). Compared with upstream main 627e2230 (fetched through the fork by its full number), at first 25c3bc2e.
+Real app under X11 (Openbox, GTK 4.14.5), unprivileged user, throwaway homes, made-up files, debug builds. Every result was looked at in pictures, file actions were compared with the disk.
 
-FOUND SO FAR (details follow; fixes are being tested)
-1. Content view: in a narrow window with 125 % text or more every file name shrinks to "...", at 150 % it lies under the date. With pictures it starts at 100 %. Main too. Fix in work (night5-content-view-names).
-2. Gallery: a picture that cannot be drawn stays an empty tile for good, without icon or name. Main too. Fix in work.
-3. Gallery: the first press of End goes to the first photo instead of the last. Main too. Fix in work.
-4. Icon views write a warning to the log for every short name. Main too, harmless. Fix in work.
+RESULT
+- 4 bugs, all in upstream main too, all fixed. None comes from builds 77 or 78.
+- No crash, no hang and no "Bail out" in any run.
+- No new or changed texts in the app.
 
-ASKED ABOUT #704: the Details pane does not show an old picture after a file was changed or replaced, also not when size and date stay the same. 2 of 2 changes made while another file was selected showed at once.
+BRANCHES, each from main 627e2230, pushed, no pull request
+  night5-content-view-names    e517c5f1
+  night5-gallery-undrawn-photo ae5368d6
+  night5-gallery-first-end     d463ed91
+  night5-icon-name-width       448de9a0
+They go together without conflict. Into build 78 the first three merge cleanly. night5-icon-name-width conflicts there in ox-app/src/theme/fonts.rs (tile_rule): keep both sides, that is 78's "line" and "below" and this branch's "least". I only tried the merges, I did not build 78 with them.
+
+BUGS, WORST FIRST
+
+1. FIXED. Content view: in a narrow window with larger text no file name can be read.
+   Steps: Window 700 pixels wide, navigation pane open, text size 125 %. Open a folder, Ctrl+Shift+8 (Content).
+   What happened: Every file is called "...". At 150 % the dots lie under "Date modified:" and the row runs out of the window. For pictures the remains of "Type:" and "Dimensions:" are drawn under the date, already at 100 %.
+   What should happen: The name stays readable.
+   How often: every file, every time; one start each on 25c3bc2e, 627e2230, 77 (150 %) and 78.
+   Cause: ox-app/src/folder_view/cells/content_columns.rs, size_allocate: the date column always keeps its full width and the name gets the rest, even if that is nothing.
+   Fix: The name keeps room for about ten letters. A column that no longer fits is left out, first the picture's type, then the date. With enough room nothing changes; the measured column positions are untouched.
+   In plain words: In a small window with large text you can read the file names in the Content view again.
+   Tests: new test fails without the fix ("shows only 14 pixels") and passes with it. tiles_and_content 19, compact_spacing 5, narrow_windows 10 passed.
+
+2. FIXED. Gallery: a photo that cannot be drawn is an empty tile for good.
+   Steps: Put a damaged JPG, an empty PNG or a picture type without a decoder (here WebP) into Pictures. Open Gallery.
+   What happened: An empty light tile, as if it were still loading. The other views show the picture icon.
+   How often: every such file, 2 starts on 77, 1 on main.
+   Cause: ox-app/src/folder_view/gallery_view.rs, ask_preview: when no thumbnail comes, nothing is drawn. From the code the same happens to every photo while previews are switched off; not tried in the app.
+   Fix: The tile shows the icon of the file type. When the file is repaired, its picture replaces the icon.
+   In plain words: Broken photos in Gallery show a picture icon instead of an empty box.
+   Tests: new test fails without the fix (waits in vain for the icon) and passes with it. gallery 35 passed. Checked in the real app.
+
+3. FIXED. Gallery: the first press of End goes to the first photo instead of the last.
+   Steps: Open Gallery, let new photos arrive in Pictures, press End. The second press works.
+   How often: 2 of 2 starts on 77 and on main. The new test shows it also right after opening Gallery.
+   Cause: gallery_view.rs, moved_to: while no photo has the keyboard, every movement key goes to the first photo on screen.
+   Fix: Home and End go to the first and last photo from there too, also on the number pad.
+   In plain words: End jumps to the last photo right away.
+   Tests: new test fails without the fix (first photo instead of last) and passes with it. gallery 35, address_input 27 passed. Checked in the real app.
+
+4. FIXED, harmless. The icon views fill the log with warnings about short names.
+   What happened: "OxOverflowName reported min width -3, but sizes must be >= 0", about 85 lines for a folder of 34 files in Medium icons. Nothing wrong on screen.
+   How often: every start, 77, 78 and main.
+   Cause: ox-app/src/theme/fonts.rs, tile_rule: the name's negative margin is wider than a short name.
+   Fix: The name is at least as wide as that margin. No visible change.
+   In plain words: Nothing to see; real problems are easier to find in the log.
+   Tests: new test fails without the fix and passes with it. view_styles 22, fonts 10, views 25 passed.
+
+On every branch: fmt, parity and i18n check pass. Clippy (Rust 1.100.1): no warning from the changes; this newer version complains about older lines in files I did not change, and one older line in window/tests/address_input.rs. Rust 1.92 or 1.95 was not tried. In one earlier run a_tiny_picture_keeps_its_type_icon timed out while the computer was busy; it passed in all later runs.
+
+ASKED BY THE MANAGER, on main 627e2230
+- #704 (Details pane keeps photos): no old picture after a change. Overwritten or replaced while another file was selected, with the same size and the same date: the new picture came at once. Four quick changes: the last one shows. One old picture is possible, also in 77, so not from #704: a file overwritten in place with exactly the same size and date while it is shown; it is right after selecting it again.
+- #680 (sleeping player): no processor time while paused and after opening. Sound and video start and run.
+- #682 (thumbnails): only looked at in Gallery with 300 photos. The folder of 3,000 pictures was opened on 77 only.
+- #686 and #699 (changing folders): 500 files with about 100 changes a second, through all eight views: selection kept, renaming in the middle of it worked.
+- #687 (quick preview): 58 MB of text and 5 MB in one line, damaged files, odd names: no problem.
+- #702 (Git status): 3,000 files, half of them changed; a change shows within 2 seconds.
+
+SEEN, NOT CHANGED
+- Arabic and Hebrew names stand at the right edge of their column in Small icons, Tiles and Details, in Small icons right beside the next file's icon. Main too. Readable, but easy to take for the neighbor's name. I have no source for what Windows does.
+- A file whose name is not valid UTF-8 has the type "JPG (INVALID ENCODING) File", and its extension stays visible although extensions are hidden. Main too. The added words are taken for part of the extension.
+- Copying into the same folder is refused for names with a control character, a backslash, a line break or bytes that are not UTF-8. The app says so and asks to rename first. Copying to another folder works.
+- A cut-off PNG has a half gray thumbnail in the list, but "No preview available." in the Preview pane.
+
+TESTED WITHOUT FINDING ANYTHING ELSE
+- All eight views with 34 odd names (120 to 255 letters, no spaces, emoji, Arabic, Hebrew, Thai, Japanese, line break, control characters, not UTF-8): light and dark, normal and Compact, Pure Windows settings, 700 and 1280 pixels, 100 and 150 %. Not every combination.
+- 33 of these names (one archive left out): open, rename, undo, copy to another folder, delete, each in one of the eight views. 77: all right. 78: half of them again, all right.
+- Home, Gallery, This PC, Recycle Bin, search results, an opened ZIP: light, dark with Compact and Pure Windows settings, narrow with 150 %.
+- In every view: type to find, rename, rename while files appear and vanish, range with the keyboard, box selection, delete, undo, drag to move, drag with Ctrl to copy, the file vanishing during the drag, groups.
+- Details: sort by each column, resize, size to fit, move a column, Choose Details opens, order kept after F5.
+- Details pane (77, main) and Preview pane (78) while MP3, OGG, MP4 and WebM play: rename, replace, cut short and remove from outside, delete. Moving a file over the one being played, and undo. Player processes always ended.
+- Preview pane: SVG, large, damaged and animated pictures (first frame), text up to 58 MB, 40 quick changes of the selection. Rotating a picture updates it.
+- Thumbnails: renewed after overwriting and replacing, icon for a damaged file, picture again after repair. Returning to a folder made none again for tiles already done.
+
+NOT TESTED
+- PDF pages and office documents in the previews: this machine cannot run the PDF tool inside the app's sandbox, and LibreOffice is missing. PDF thumbnails worked.
+- Speed: only debug builds. 3,000 pictures felt slow while other programs were being compiled; that says nothing about the real app.
+- Check boxes: my setting did not turn them on. Real sound (no sound card). Dragging to other programs. Wayland, screen scaling, touch, other languages.
+- WebP pictures (no decoder here). Changing the chosen details in the dialog. The full test suite.
+
+QUESTIONS
+- Should Arabic and Hebrew names start at the left, beside their icon, like all other names?
