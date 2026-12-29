@@ -1,0 +1,6 @@
+STATUS: RUNNING
+
+Long everyday use, speed and memory. Session 6 of the night review.
+Started 2026-12-29 05:55 UTC on test-combined-77 c8171175 (test-combined-78 is not on the fork yet), compared with upstream main 25c3bc2e.
+
+So far: release builds of both versions are being made, and the long-use script is being written. No findings yet.
