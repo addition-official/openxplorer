@@ -52,7 +52,7 @@ BUGS, WORST FIRST
    Tests: the new one fails without the fix and passes with it. transfer 171, ops_undo 14, ops_undo_cancel 10, the transfer unit tests 70: all pass. ops unit tests 166 of 167; the one left needs a setting only the project's own test program makes.
 
 6. SEEN, ALREADY FIXED BY OTHERS TONIGHT
-   - After New > Text Document or New folder the typed name is lost, the default name stays, and Enter opens another item instead. Several times in the long run, on 78 and on the new main. It looks like night 1's finding 1 (night1-rename-keeps-name); I did not try their fix.
+   - After New > Text Document the typed name is lost, the file stays "New Text Document", and Enter opens another item instead. The usual trigger is the open preview pane: by itself 3 of 25 tries on 78 and 7 of 25 on the new main, and never with the pane closed (72 tries). night1-rename-keeps-name cures it: 50 of 50 names stayed with that branch.
    - "OxOverflowName reported min width -5" in the log: night5-icon-name-width.
 
 SEEN, NOT EXPLAINED (nothing was damaged)
