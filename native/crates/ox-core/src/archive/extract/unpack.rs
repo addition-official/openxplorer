@@ -159,7 +159,7 @@ impl<'a> Unpacking<'a> {
     ) -> Result<bool, ArchiveError> {
         let member = &archive.members()[index];
         let (name, size) = (member.name.clone(), member.size);
-        let modified = member.modified.to_unix_seconds();
+        let modified = archive.modified_seconds(index);
         if size > BESIDE_BYTES {
             return Ok(false);
         }
@@ -240,7 +240,7 @@ impl<'a> Unpacking<'a> {
     ) -> Result<(), ArchiveError> {
         let member = &archive.members()[index];
         let (name, declared_size) = (member.name.clone(), member.size);
-        let modified = member.modified.to_unix_seconds();
+        let modified = archive.modified_seconds(index);
         let mut source = archive.open_member(index, self.extractor.password.as_ref())?;
         let output = Arc::clone(&self.extractor.output);
         let cancel = self.cancel;

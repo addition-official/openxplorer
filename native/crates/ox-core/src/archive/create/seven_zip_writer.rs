@@ -74,6 +74,7 @@ const K_ENCODED_HEADER: u8 = 0x17;
 struct Entry {
     name: String,
     is_folder: bool,
+    /// Seconds since the Unix epoch; 0 for no time.
     modified: u64,
     attributes: u32,
     /// Its data; `None` for a folder or an empty file.
@@ -423,18 +424,28 @@ fn header(entries: &[Entry], solid: Option<&Solid>, packed: u64) -> Vec<u8> {
     }
     // Each begins with 0: the values follow here, not in another stream.
     let mut names = vec![0];
-    // Each begins with 1: every entry has the value.
-    let mut times = vec![1, 0];
+    // A leading 1 says that every entry has the value.
     let mut attributes = vec![1, 0];
+    let mut times = if entries.iter().all(|entry| entry.modified != 0) {
+        vec![1, 0]
+    } else {
+        // A bit for each entry says whether it has a time.
+        let mut times = vec![0];
+        times.extend(bit_vector(entries.iter().map(|entry| entry.modified != 0)));
+        times.push(0);
+        times
+    };
     for entry in entries {
         for unit in entry.name.encode_utf16().chain([0]) {
             names.extend_from_slice(&unit.to_le_bytes());
         }
-        let ticks = entry
-            .modified
-            .saturating_mul(NT_TICKS_PER_SECOND)
-            .saturating_add(NT_UNIX_EPOCH);
-        times.extend_from_slice(&ticks.to_le_bytes());
+        if entry.modified != 0 {
+            let ticks = entry
+                .modified
+                .saturating_mul(NT_TICKS_PER_SECOND)
+                .saturating_add(NT_UNIX_EPOCH);
+            times.extend_from_slice(&ticks.to_le_bytes());
+        }
         attributes.extend_from_slice(&entry.attributes.to_le_bytes());
     }
     push_property(&mut header, K_NAME, &names);

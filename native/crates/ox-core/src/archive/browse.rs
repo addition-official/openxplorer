@@ -138,7 +138,8 @@ impl ArchiveBrowser {
         for (index, member) in archive.members().iter().enumerate() {
             cancel.check()?;
             let link_target = link_targets.and_then(|targets| targets.get(&index));
-            rows.add(member, link_target.map(String::as_str));
+            let modified = archive.modified_seconds(index);
+            rows.add(member, modified, link_target.map(String::as_str));
             if rows.is_full() {
                 break;
             }
@@ -189,7 +190,7 @@ impl ArchiveBrowser {
     ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
         let archive = open_archive(&self.opener, uri, cancel)?;
         let mut found = Vec::new();
-        for member in archive.members() {
+        for (index, member) in archive.members().iter().enumerate() {
             cancel.check()?;
             if !is_listable(member) {
                 continue;
@@ -207,7 +208,8 @@ impl ArchiveBrowser {
                 format!("{folder}/")
             };
             let relative = &member.name[prefix.len()..];
-            found.push(entry_for(&prefix, relative, member));
+            let modified = archive.modified_seconds(index);
+            found.push(entry_for(&prefix, relative, member, modified));
             if found.len() >= MAX_LISTED_ENTRIES {
                 break;
             }
@@ -277,7 +279,7 @@ impl ListingRows {
     /// Adds the row `member` shows in this folder, if any: itself, or the
     /// folder of this folder's that it is inside. `link_target` is where a
     /// TAR's symbolic link points.
-    fn add(&mut self, member: &ZipMember, link_target: Option<&str>) {
+    fn add(&mut self, member: &ZipMember, modified: Option<u64>, link_target: Option<&str>) {
         let is_link = link_target.is_some();
         let is_shown =
             link_target.map_or_else(|| is_listable(member), |target| is_listable_link(member, target));
@@ -289,7 +291,7 @@ impl ListingRows {
             Some(relative) if !relative.is_empty() => relative,
             _ => return,
         };
-        let mut entry = entry_for(&self.prefix, relative, member);
+        let mut entry = entry_for(&self.prefix, relative, member, modified);
         if is_link && matches!(entry.kind, ArchiveEntryKind::File { .. }) {
             // A link holds no data of its own to open as a copy.
             entry.can_open = false;
@@ -322,7 +324,7 @@ impl ListingRows {
 }
 
 /// The row for `member`, whose path below the listed folder is `relative`.
-fn entry_for(prefix: &str, relative: &str, member: &ZipMember) -> ArchiveEntry {
+fn entry_for(prefix: &str, relative: &str, member: &ZipMember, modified: Option<u64>) -> ArchiveEntry {
     let trimmed = relative.trim_end_matches('/');
     let (name, is_inside_subfolder) = match trimmed.split_once('/') {
         Some((first, _rest)) => (first, true),
@@ -349,7 +351,7 @@ fn entry_for(prefix: &str, relative: &str, member: &ZipMember) -> ArchiveEntry {
         name: name.to_owned(),
         member: format!("{prefix}{name}{folder_slash}"),
         kind,
-        modified: member.modified.to_unix_seconds(),
+        modified,
         is_encrypted: member.is_encrypted(),
         can_open: is_openable_file && is_previewable(name),
     }
