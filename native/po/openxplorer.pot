@@ -1915,7 +1915,7 @@ msgid "Pictures"
 msgstr ""
 
 #: crates/ox-app/src/properties/custom_icon/folder_type.rs
-msgid "Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options."
+msgid "Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings."
 msgstr ""
 
 #: crates/ox-app/src/properties/custom_icon/folder_type.rs

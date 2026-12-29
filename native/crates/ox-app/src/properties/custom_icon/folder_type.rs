@@ -105,9 +105,9 @@ pub(super) fn folder_type_group(window: &PropertiesWindow, uri: &Rc<RefCell<Stri
     content.append(&caption);
     content.append(&list);
     content.append(&subfolders);
+    // At most two lines: a drive's Properties has no room for a third.
     content.append(&paragraph(&ox_core::i18n::gettext(
-        "Pictures and Videos show large icons, the others a list with details. This has an effect only while \
-         Remember each folder's view settings is on in Folder Options.",
+        "Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings.",
     )));
     let current = window
         .opener()

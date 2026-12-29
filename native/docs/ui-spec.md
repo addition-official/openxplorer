@@ -81,6 +81,13 @@ and does not "improve" them away.
      icons, and the project's own colour icons in their style for Desktop,
      Downloads, Music and Network, which Fluent has no colour design of,
      in place of Explorer's shell icons (issue #526).
+   - Windows' words are not used where they are untrue on Linux or give
+     advice that cannot help there, in Pure Windows mode as well (the owner's
+     decision, 2026-12-28): "at logon" for a switch that acts when the app
+     starts, "contact your system administrator", a "Web site" link that
+     opens Add a network location, Diagnose for the network settings,
+     "write-protection" for a drive that is only mounted read-only. Names
+     that are true here, such as Recycle Bin and This PC, stay.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
