@@ -661,3 +661,54 @@ fn a_tar_with_names_that_are_not_utf8_is_not_changed() {
     assert_eq!(refused, Err(ArchiveError::EditWouldLoseItems));
     assert_eq!(fs::read(&path).unwrap(), before);
 }
+
+/// `zip` on Linux writes UTF-8 names without saying so. They are shown as
+/// they are, not as code page 437, and stay when the archive changes; the
+/// same bytes from an MS-DOS or Windows program are code page 437.
+///
+/// parity: ARC-003, ARC-030
+#[test]
+fn a_linux_zips_unmarked_utf8_names_are_read_as_utf8() {
+    let root = tempfile::tempdir().unwrap();
+    let list = |path: &Path| -> Vec<String> {
+        let previews = root.path().join("previews");
+        let browser = crate::archive::ArchiveBrowser::new(Arc::new(GioArchiveOpener), previews);
+        let listing = browser.list(&file_uri(path), "", &Cancellation::new()).unwrap();
+        listing.entries.into_iter().map(|entry| entry.name).collect()
+    };
+    let write = |host: u8| {
+        let path = root.path().join(format!("made-by-{host}.zip"));
+        python(
+            &format!(
+                "import sys, zipfile\n\
+                 class Unmarked(zipfile.ZipInfo):\n\
+                 \x20   def _encodeFilenameFlags(self): return self.filename.encode(), 0\n\
+                 info = Unmarked('Übersicht.txt'); info.create_system = {host}\n\
+                 with zipfile.ZipFile(sys.argv[1], 'w') as archive: archive.writestr(info, b'text')\n"
+            ),
+            &path,
+        );
+        path
+    };
+
+    let linux = write(3);
+    assert_eq!(list(&linux), ["Übersicht.txt"]);
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    ArchiveEditor::new()
+        .edit(&file_uri(&linux), &edit, &Cancellation::new())
+        .unwrap();
+    assert_eq!(list(&linux), ["New folder", "Übersicht.txt"]);
+    let member = open_archive(
+        &(Arc::new(GioArchiveOpener) as Arc<dyn ArchiveOpener>),
+        &file_uri(&linux),
+        &Cancellation::new(),
+    )
+    .unwrap()
+    .open_member(0, None)
+    .map(|mut data| data.read_chunk(&mut [0; 8]));
+    assert_eq!(member.unwrap(), Ok(4), "its data opens too");
+    assert_eq!(list(&write(0)), ["├£bersicht.txt"]);
+}

@@ -6,6 +6,11 @@
 //! name is then cut at its first NUL character (`_sanitize_filename`),
 //! while the uncut name is kept to detect exactly that trick.
 //!
+//! Info-ZIP's `zip` on Linux, among others, writes UTF-8 names without that
+//! flag. A name made on Unix or macOS that is valid UTF-8 is read as such, as
+//! `unzip` and 7-Zip read it: neither system uses code page 437, and text
+//! in it is hardly ever valid UTF-8 by chance ([`is_unmarked_utf8`]).
+//!
 //! A backslash separates folders, as Info-ZIP's
 //! `unzip` and 7-Zip read it: some Windows tools (`Compress-Archive` of
 //! Windows `PowerShell` 5.1 among them) write `Docs\a.txt` although the
@@ -74,6 +79,18 @@ fn cp437_char(byte: u8) -> char {
     } else {
         CP437_HIGH_HALF[usize::from(byte - 0x80)]
     }
+}
+
+/// The hosts of "version made by" whose file names are UTF-8.
+const UNIX_HOST: u16 = 3;
+const MACOS_HOST: u16 = 19;
+
+/// Whether `raw`, a name without the UTF-8 flag from a ZIP made by
+/// `version_made_by`, is UTF-8 all the same.
+pub(super) fn is_unmarked_utf8(raw: &[u8], version_made_by: u16) -> bool {
+    matches!(version_made_by >> 8, UNIX_HOST | MACOS_HOST)
+        && !raw.is_ascii()
+        && std::str::from_utf8(raw).is_ok()
 }
 
 /// The IBM code page 437 bytes [`decode_name`] reads as `name`, so a name

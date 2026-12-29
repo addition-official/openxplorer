@@ -15,7 +15,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use super::error::ZipFormatError;
 use super::extra::apply_extra_fields;
 use super::member::{CompressionMethod, DosDateTime, ZipMember};
-use super::names::{cut_at_nul, decode_name};
+use super::names::{cut_at_nul, decode_name, is_unmarked_utf8, UTF8_NAME_FLAG};
 use super::records::{CentralHeader, EndOfDirectory, Zip64EndOfDirectory, Zip64Locator};
 use crate::archive::ArchiveError;
 
@@ -232,14 +232,19 @@ fn split_up_to(bytes: &[u8], length: u16) -> (&[u8], &[u8]) {
 
 /// The member a central directory record describes.
 fn member_from(header: &CentralHeader, raw_name: &[u8], extra: &[u8]) -> Result<ZipMember, ZipFormatError> {
-    let original_name = decode_name(raw_name, header.flags)?;
+    let flags = if is_unmarked_utf8(raw_name, header.version_made_by) {
+        header.flags | UTF8_NAME_FLAG
+    } else {
+        header.flags
+    };
+    let original_name = decode_name(raw_name, flags)?;
     if header.version_needed > MAX_VERSION_NEEDED {
         return Err(ZipFormatError::UnsupportedVersion(header.version_needed));
     }
     let mut member = ZipMember {
         name: cut_at_nul(&original_name),
         original_name,
-        flags: header.flags,
+        flags,
         method: CompressionMethod::from_number(header.method),
         crc32: header.crc32,
         compressed_size: u64::from(header.compressed_size),
