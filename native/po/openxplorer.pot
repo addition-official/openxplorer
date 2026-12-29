@@ -1752,6 +1752,10 @@ msgstr ""
 msgid "The file was changed by another program. Try again."
 msgstr ""
 
+#: crates/ox-app/src/photo_rotate.rs crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
+msgid "This folder is read-only."
+msgstr ""
+
 #: crates/ox-app/src/photo_rotate.rs
 msgid "This picture can't be rotated without losing part of it."
 msgstr ""
@@ -6680,10 +6684,6 @@ msgstr ""
 msgid "Select the items to compress."
 msgstr ""
 
-#: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
-msgid "This folder is read-only."
-msgstr ""
-
 #: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
 msgid "Wait for the running file operation to finish."
 msgstr ""
@@ -8920,7 +8920,16 @@ msgid "Show all"
 msgstr ""
 
 #: crates/ox-app/src/window/gallery.rs
+msgid "These pictures could not be rotated"
+msgstr ""
+
+#: crates/ox-app/src/window/gallery.rs
 msgid "This desktop has no way for apps to set its background: its desktop portal has no wallpaper service. Set the background in the desktop's own settings."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/gallery.rs crates/ox-core/src/ops/unfinished.rs
+msgid "…and {count} more"
 msgstr ""
 
 #: crates/ox-app/src/window/gallery_locations.rs
@@ -13543,11 +13552,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/unfinished.rs
 msgid "{sentence}."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/ops/unfinished.rs
-msgid "…and {count} more"
 msgstr ""
 
 #: crates/ox-core/src/permissions.rs

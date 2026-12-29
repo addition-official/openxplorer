@@ -67,6 +67,9 @@ fn local_paths_of_all(items: &[FileItem], wanted: impl Fn(&FileItem) -> bool) ->
     paths.collect::<Option<Vec<_>>>().unwrap_or_default()
 }
 
+/// The most photos named when several could not be turned.
+const MOST_UNROTATED_NAMED: usize = 10;
+
 impl BrowserWindow {
     /// Every folder of Gallery's collection, with its name: the Pictures
     /// folder, then the folders the user added (HOME-025).
@@ -177,19 +180,48 @@ impl BrowserWindow {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            if let Some((path, error)) = failed.first() {
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                window.show_message(&ox_core::i18n::format_message(
-                    "Could not rotate {name}: {error}",
-                    &[("name", &name), ("error", error)],
-                ));
-            }
+            window.tell_unrotated(&failed);
             // The watch lists Gallery again; a folder lists on its own.
             window.reload_gallery_tabs();
         });
+    }
+
+    /// Names the photos of `failed` that were not turned, each with why:
+    /// one in the message line, several in a window of their own, where a
+    /// long list ends with how many more there are.
+    fn tell_unrotated(&self, failed: &[(std::path::PathBuf, String)]) {
+        let named = |(path, error): &(std::path::PathBuf, String)| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            (name.into_owned(), error.clone())
+        };
+        match failed {
+            [] => {}
+            [only] => {
+                let (name, error) = named(only);
+                self.show_message(&ox_core::i18n::format_message(
+                    "Could not rotate {name}: {error}",
+                    &[("name", &name), ("error", &error)],
+                ));
+            }
+            several => {
+                let shown = several.iter().take(MOST_UNROTATED_NAMED).map(named);
+                let mut lines: Vec<String> = shown.map(|(name, error)| format!("{name}: {error}")).collect();
+                if let Some(more) = several
+                    .len()
+                    .checked_sub(MOST_UNROTATED_NAMED)
+                    .filter(|more| *more > 0)
+                {
+                    lines.push(ox_core::i18n::format_message(
+                        "…and {count} more",
+                        &[("count", &ox_core::format::group_digits(more as u64))],
+                    ));
+                }
+                self.show_result_dialog(
+                    &ox_core::i18n::gettext("These pictures could not be rotated"),
+                    &lines.join("\n"),
+                );
+            }
+        }
     }
 
     /// Shows the command bar as Gallery has it while the window shows

@@ -414,6 +414,61 @@ fn rotate_turns_jpegs_by_their_orientation_and_pngs_by_their_pixels() {
     wait_until("still listed", || test.names().len() == 3);
 }
 
+/// When several photos cannot be turned, each is named with why, up to ten
+/// and how many more; the others are turned.
+///
+/// parity: HOME-032
+#[gtk::test]
+fn every_photo_that_could_not_be_rotated_is_named() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = PicturesHome::new();
+    let locked = |name: &str| {
+        let path = home.pictures().join(name);
+        fs::write(&path, png_sized(12, 8, 0x0055_7799)).expect("a photo");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("read-only");
+    };
+    let free = home.pictures().join("free.png");
+    fs::write(&free, png_sized(12, 8, 0x0055_7799)).expect("a photo");
+    locked("locked 01.png");
+    locked("locked 02.png");
+    let test = TestWindow::open(&ox_core::location::file_uri(&home.pictures()));
+    test.window.folder_pane().model().select_all();
+    test.activate("rotate-right", None);
+    let layer = test.window.dialog_layer();
+    let told = || {
+        wait_until("the message", || layer.shown().is_some());
+        let dialog = layer.shown().expect("the message");
+        let texts = crate::test_support::harness::shown_texts(&dialog);
+        let texts: Vec<String> = texts.into_iter().map(|(_, text)| text).collect();
+        assert!(
+            texts
+                .iter()
+                .any(|text| text == "These pictures could not be rotated"),
+            "{texts:?}"
+        );
+        let listed = texts.iter().find(|text| text.contains("locked"));
+        listed.expect("the photos").clone()
+    };
+    assert_eq!(
+        told(),
+        "locked 01.png: The file is read-only.\nlocked 02.png: The file is read-only."
+    );
+    layer.shown().expect("the message").close();
+    wait_until("the message to close", || layer.shown().is_none());
+    let turned = Pixbuf::from_file(&free).expect("the free photo");
+    assert_eq!((turned.width(), turned.height()), (8, 12));
+
+    for number in 3..=12 {
+        locked(&format!("locked {number:02}.png"));
+    }
+    wait_until("all photos", || test.names().len() == 13);
+    test.window.folder_pane().model().select_all();
+    test.activate("rotate-right", None);
+    let text = told();
+    assert_eq!(text.lines().count(), 11, "{text}");
+    assert!(text.ends_with("\n…and 2 more"), "{text}");
+}
+
 /// Set as background shows, enabled for one picture, as in Windows 11,
 /// also where the desktop has no Wallpaper portal (as in the tests): a
 /// click then says why, and opens nothing.
