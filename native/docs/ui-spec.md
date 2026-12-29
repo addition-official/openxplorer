@@ -81,6 +81,10 @@ and does not "improve" them away.
      icons, and the project's own colour icons in their style for Desktop,
      Downloads, Music and Network, which Fluent has no colour design of,
      in place of Explorer's shell icons (issue #526).
+   - Undo stops at a change nothing can take back (a permanent delete, a
+     change inside an archive, formatting, properties, rotated pictures)
+     and says so, in Pure Windows mode as well: going on to the step before
+     it would change files the user did not mean. The next Undo goes on.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
