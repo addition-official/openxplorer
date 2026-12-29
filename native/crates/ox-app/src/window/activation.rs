@@ -19,6 +19,7 @@ use gtk::{gio, glib};
 use ox_core::entry::{self, Entry, EntryError, EntryKind};
 use ox_core::integration;
 use ox_core::location::{typed_address, VirtualPlace};
+use ox_core::network::KdePhoneAddress;
 use ox_core::ops::is_recycle_bin_item;
 
 use crate::dialog::Dialog;
@@ -550,7 +551,10 @@ impl BrowserWindow {
     /// as folders" off (ARC-022), in its default application other than
     /// this one.
     fn open_archive_or_file(&self, entry: &Entry) {
-        if self.opens_zip_as_folder(entry) {
+        if self.opens_zip_as_folder(entry) && self.opens_zips_beside() {
+            // Like a folder, beside the one it is in (VIEW-059).
+            self.open_in_other_pane(&Self::zip_root_of(entry));
+        } else if self.opens_zip_as_folder(entry) {
             // Like a folder, in the tab (ARC-026).
             self.navigate_or_report(&Self::zip_root_of(entry));
         } else if self.context().settings_data().preferences.browse_archives {
@@ -967,6 +971,14 @@ impl BrowserWindow {
 
     /// Looks up one incoming location and opens it.
     pub(super) async fn look_up_incoming(&self, uri: &str, tab: IncomingTab) {
+        let phone = match KdePhoneAddress::parse(uri) {
+            Some(phone) => match self.mount_kde_phone(&phone).await {
+                Some(location) => Some(location),
+                None => return,
+            },
+            None => None,
+        };
+        let uri = phone.as_deref().unwrap_or(uri);
         if let Some(opened) = self.open_share_address(uri).await {
             self.with_opened_folder(Some(opened), || self.open_incoming_folder(uri, tab));
         } else {
