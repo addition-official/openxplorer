@@ -13,7 +13,8 @@ use std::fs;
 use gtk::prelude::*;
 
 use super::gallery::{gallery_window, month_groups, set_modified, PicturesHome};
-use crate::test_support::harness::{wait_for_frames, wait_until, TestWindow};
+use crate::icons::ArtImage;
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, TestWindow};
 use crate::test_support::pictures::{jpeg_sized, png_sized};
 use crate::window::gallery::ShownTile;
 
@@ -455,6 +456,42 @@ fn photos_are_drawn_sharp_at_the_size_of_their_tiles() {
         }
         assert!(sharp(), "{size} at {scale}x: {:?}", test.window.gallery_tiles());
     }
+}
+
+/// A photo nothing can draw, a damaged one or one of a type without a
+/// decoder, shows its type's icon in Gallery, as in every other view,
+/// rather than an empty tile that says nothing.
+///
+/// parity: HOME-019
+#[gtk::test]
+fn a_photo_that_cannot_be_drawn_shows_its_icon() {
+    let home = PicturesHome::new();
+    let pictures = home.pictures();
+    photo(&pictures.join("harbor.png"), 64, 48, "2026-11-02");
+    let damaged = pictures.join("damaged.png");
+    fs::write(&damaged, "not a picture").expect("the file");
+    set_modified(&damaged, "2026-11-03");
+    let test = gallery_window(&home);
+    wait_until("the photo's thumbnail", || {
+        let tiles = test.window.gallery_tiles();
+        tiles
+            .iter()
+            .any(|tile| tile.name.starts_with("harbor") && tile.thumbnail)
+    });
+    let icons = || {
+        let gallery = test.window.folder_pane().view_widget();
+        let icons = descendants::<ArtImage>(&gallery);
+        icons.iter().filter(|icon| icon.is_mapped()).count()
+    };
+    wait_until("the damaged photo's icon", || icons() == 1);
+
+    // Repaired, it shows its picture, and the icon goes.
+    photo(&damaged, 48, 48, "2026-11-04");
+    wait_until("the repaired photo", || {
+        let tiles = test.window.gallery_tiles();
+        tiles.len() == 2 && tiles.iter().all(|tile| tile.thumbnail)
+    });
+    assert_eq!(icons(), 0, "no icon is left over the picture");
 }
 
 /// While Gallery is being listed the address bar's progress has no end to
