@@ -1,0 +1,4 @@
+STATUS: RUNNING
+Night 8: strict reading of our own branches and their pull request texts. Started 2026-12-29.
+Upstream main has moved while the branches waited: it is now 627e2230 (25 commits after 25c3bc2e; #674 to #704 are in, except #683). The branches are read against 25c3bc2e as asked; the order and the clashes are worked out against 627e2230 too.
+No verdict yet.
