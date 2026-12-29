@@ -1,0 +1,4 @@
+STATUS: RUNNING
+
+Night review 4: archives. Base: test-combined-77 (c8171175) until test-combined-78 is on the fork. Compared with upstream main 25c3bc2e.
+2026-12-29. Started; no finding written down yet.
