@@ -126,7 +126,8 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let folders = list_subfolders(&folder, window.shows_hidden_files()).await;
+                let folders =
+                    list_subfolders(window.listing_browser(), &folder, window.shows_hidden_files()).await;
                 let state = &window.imp().drag_crumb_menu;
                 if state.generation.get() != generation {
                     return;

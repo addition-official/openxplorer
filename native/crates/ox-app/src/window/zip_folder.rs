@@ -18,6 +18,7 @@
 //! archive reader lists them into the same member records as a ZIP, under
 //! the same rules.
 
+use ox_core::archive::ArchiveBrowser;
 use ox_core::entry::Entry;
 use ox_core::location::ArchiveLocation;
 use ox_core::settings::ZipOpening;
@@ -45,6 +46,12 @@ fn is_zip(entry: &Entry) -> bool {
 }
 
 impl BrowserWindow {
+    /// The archive browser this window lists archives with: it reads one
+    /// again only once its file has changed.
+    pub(super) fn listing_browser(&self) -> ArchiveBrowser {
+        archive_browser().with_kept_indexes(self.imp().archive_indexes.borrow().clone())
+    }
+
     /// Whether opening a ZIP shows it in the tab like a folder: "Open
     /// archives as folders" is on and "Open ZIP files" is "Like a folder".
     pub(super) fn opens_zips_as_folders(&self) -> bool {

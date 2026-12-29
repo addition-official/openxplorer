@@ -1251,10 +1251,10 @@ async fn read_quick_archive(
         preview.state.borrow_mut().listing = Some(cancellation.clone());
     }
     let allowed = !local_only || readable_path(uri.clone(), true).await.is_some();
-    let listing = if allowed {
-        archive::list_archive(uri, cancellation).await
-    } else {
-        None
+    let browser = still_showing(&weak, generation).map(|window| window.listing_browser());
+    let listing = match browser.filter(|_| allowed) {
+        Some(browser) => archive::list_archive(browser, uri, cancellation).await,
+        None => None,
     };
     if let Some(window) = still_showing(&weak, generation) {
         window.show_quick_archive(listing.as_ref(), art);

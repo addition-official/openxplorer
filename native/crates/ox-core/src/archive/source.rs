@@ -15,6 +15,7 @@ use rustix::fs::OFlags;
 
 use super::gio_reader::GioArchiveReader;
 use super::iso::{IsoArchive, IsoMemberReader};
+use super::kept_index::FileStamp;
 use super::member_names::{has_iso_name, has_rar_name, has_seven_zip_name, has_tar_name};
 use super::rar::{RarArchive, RarMemberReader, SIGNATURE as RAR_SIGNATURE};
 use super::seven_zip::{
@@ -55,6 +56,15 @@ pub trait ArchiveOpener: Send + Sync {
     /// The backend's error, or [`ArchiveError::NotSeekable`] for a stream
     /// that cannot seek.
     fn open(&self, uri: &str, cancel: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError>;
+
+    /// What tells the file at `uri` from any other version of it, for
+    /// listing it again without reading it ([`KeptIndexes`]); `None`, as
+    /// here, when this opener cannot say.
+    ///
+    /// [`KeptIndexes`]: super::KeptIndexes
+    fn stamp(&self, _uri: &str) -> Option<FileStamp> {
+        None
+    }
 }
 
 impl<F> ArchiveOpener for F
@@ -90,6 +100,12 @@ impl ArchiveOpener for GioArchiveOpener {
             .kernel_flags(OFlags::NONBLOCK)
             .open(path)?;
         Ok(Box::new(local))
+    }
+
+    fn stamp(&self, uri: &str) -> Option<FileStamp> {
+        // Any other address, such as a share's, has no stamp to ask for.
+        let uri = normalise_item(uri).ok().filter(|uri| uri.starts_with("file:"))?;
+        FileStamp::at(&local_path(&uri)?)
     }
 }
 
