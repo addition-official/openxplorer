@@ -1,6 +1,6 @@
-STATUS: QUESTION
-Branch icon-view-blank, commit 52c19424dfa06ef53f8f2ed6d83574159ef76e57, from upstream main 25c3bc2e. COMMITTED LOCALLY ONLY, not pushed.
-QUESTION: may I push icon-view-blank to the fork? Until then it exists only in this session's machine.
+STATUS: DONE
+Branch icon-view-blank, head 52c19424dfa06ef53f8f2ed6d83574159ef76e57, from upstream main 25c3bc2e. Pushed to the fork with the user's OK. No pull request.
+QUESTIONS: none.
 
 IN SHORT: two causes, both fixed. Load has nothing to do with it; it only changed the timing.
 
