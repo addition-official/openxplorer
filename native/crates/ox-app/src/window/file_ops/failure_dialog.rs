@@ -63,7 +63,7 @@ use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, ATTRIBUTES};
 use ox_core::format;
 use ox_core::i18n::{format_message, gettext};
-use ox_core::location::parent_location;
+use ox_core::location::{is_server_location, parent_location};
 use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FailureAsker, OpsError};
 use ox_core::system_error::SystemError;
 use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, FailureCause, TransferMode};
@@ -592,6 +592,9 @@ fn last_name(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
+/// How long Try Again waits to hear whether a server is still connected.
+const PROBE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl BrowserWindow {
     /// Asks, as Windows does when a rename fails, whether to try renaming
     /// the item at `uri`, called `name`, again: its caption, what went
@@ -773,7 +776,13 @@ impl BrowserWindow {
                         FailureAnswer::Elevate
                     }
                 }
-                FailureChoice::First => FailureAnswer::Retry,
+                FailureChoice::First => {
+                    if !self.reconnect_servers_of(item).await {
+                        // The sign-in was closed: ask again.
+                        continue;
+                    }
+                    FailureAnswer::Retry
+                }
                 FailureChoice::Second if for_all => FailureAnswer::SkipAll,
                 FailureChoice::Second => FailureAnswer::Skip,
                 FailureChoice::Cancel => FailureAnswer::Cancel,
@@ -887,6 +896,36 @@ impl BrowserWindow {
         !matches!(&mounted, Err(error)
             if error.matches(gio::IOErrorEnum::Cancelled)
                 || error.matches(gio::IOErrorEnum::FailedHandled))
+    }
+
+    /// Before Try Again: connects the servers `item` is on and goes to
+    /// when their connection is gone. An SFTP server that was away takes
+    /// its connection with it, and trying again without a new one can only
+    /// fail. False when the user closed the sign-in; any other failure is
+    /// the operation's to report, in the next question.
+    async fn reconnect_servers_of(&self, item: &FailedItem) -> bool {
+        let locations = [item.destination_folder.as_deref(), Some(item.uri.as_str())];
+        for uri in locations.into_iter().flatten() {
+            if !is_server_location(uri) {
+                continue;
+            }
+            // Any answer but "not mounted", no answer included, means there
+            // is a connection; a new one would not help.
+            let probe = gio::File::for_uri(uri).query_info_future(
+                gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+                gio::FileQueryInfoFlags::NONE,
+                glib::Priority::DEFAULT,
+            );
+            let answer = glib::future_with_timeout(PROBE_WAIT, probe).await;
+            if !matches!(&answer, Ok(Err(error)) if error.matches(gio::IOErrorEnum::NotMounted)) {
+                continue;
+            }
+            match self.network().mount(uri).await {
+                Err(error) if error.is_cancelled() => return false,
+                _ => {}
+            }
+        }
+        true
     }
 
     /// Which question `item` gets, and the URI of what it shows: the item,
