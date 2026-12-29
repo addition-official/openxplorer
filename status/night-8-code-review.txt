@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (third round: the rename box in List, and the test of a search from This PC)
 Night 8: strict reading of our 30 branches, and the pull requests made ready. Texts: status/night-8-pr-texts.txt.
 
 IN SHORT
