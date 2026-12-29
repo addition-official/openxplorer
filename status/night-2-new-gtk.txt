@@ -1,13 +1,14 @@
 STATUS: RUNNING
 Area: OpenXplorer on Ubuntu 26.04 with its own GTK 4.22, on Wayland (KWin) and X11. Started 2026-12-29.
 
+MOST IMPORTANT SO FAR
+- BLANK FILE LIST after changing tabs. Scroll far down in an icon view, open a new tab, go back: the first tab is empty (Medium: half empty) until you scroll. Every time, in deb 77 and in the new upstream main 627e2230, on GTK 4.22.4 and 4.14.5, Wayland and X11. The unmerged branch icon-view-blank cures it (0 of 6). It is not in test-combined-77. PLEASE TAKE IT INTO 78 if 78 does not have it. I am carrying it to 627e2230 with a test for tabs: night2-blank-tab.
+
 THE SYSTEM USED
 - Ubuntu 26.04 "resolute" root made with debootstrap from archive.ubuntu.com (main, universe, updates, security), run with chroot inside the cloud machine (kernel of the cloud machine, no graphics card, no systemd).
 - GTK 4.22.4+ds-0ubuntu0.2 (the user's GTK), KWin 6.6.7, Weston 14.0.2, GVfs 1.60.0, GStreamer 1.28.2, Noto Sans, the KDE and GTK desktop portals.
-- KWin runs as a window on a virtual screen (Xvfb) and draws in software; the app draws with GTK's Cairo renderer, some runs with Vulkan (lavapipe).
-- App: deb 77 (openxplorer 2.1.11+test77, SHA256 checked) and a build of c8171175.
 
-PRELIMINARY FINDINGS (details follow)
-1. Medium icons: GTK warns "OxOverflowName reported min width -2" once per spare tile. Harmless to see; fix being tested.
-2. At 150 % the top line of letters such as T, Z, F, 7, D is nearly missing. GTK's own text drawing (a bare GTK window shows it); the app's setting "Sharp text" cures it.
-3. At 150 % a thin gray line can appear at the right edge of a menu and gets darker while the menu redraws. Bare GTK popover shows it too.
+OTHER FINDINGS (details follow)
+1. At 150 % the top line of letters such as T, Z, F, 7, D is nearly missing. GTK's own text drawing; the app's setting "Sharp text" cures it.
+2. At 150 % a thin gray line can appear at the right edge of a menu. Bare GTK popovers show it too.
+(The warning "OxOverflowName reported min width" is session 6's, branch night6-name-width-warning. Seen here too.)
