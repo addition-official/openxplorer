@@ -309,7 +309,7 @@ pub(crate) struct CellOwners {
     /// What the rows' tooltips name.
     row_tooltip: Cell<RowTooltip>,
     /// Items show no infotip (Folder Options' "Show pop-up description
-    /// for folder and desktop items" off).
+    /// for files and folders" off).
     hides_infotips: Cell<bool>,
     /// Which items show previews in the folder shown.
     previews: Cell<PreviewPolicy>,

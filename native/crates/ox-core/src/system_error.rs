@@ -46,7 +46,7 @@ const fn win32(code: u32, sentence: &'static str) -> SystemError {
 }
 
 /// `ERROR_INVALID_FUNCTION`.
-pub const INVALID_FUNCTION: SystemError = win32(1, message_id("Incorrect function."));
+pub const INVALID_FUNCTION: SystemError = win32(1, message_id("OpenXplorer was not ready to do this."));
 /// `ERROR_FILE_NOT_FOUND`.
 pub const FILE_NOT_FOUND: SystemError = win32(2, message_id("The system cannot find the file specified."));
 /// `ERROR_PATH_NOT_FOUND`.
@@ -56,7 +56,7 @@ pub const TOO_MANY_OPEN_FILES: SystemError = win32(4, message_id("The system can
 /// `ERROR_ACCESS_DENIED`.
 pub const ACCESS_DENIED: SystemError = win32(5, message_id("Access is denied."));
 /// `ERROR_INVALID_HANDLE`.
-pub const INVALID_HANDLE: SystemError = win32(6, message_id("The handle is invalid."));
+pub const INVALID_HANDLE: SystemError = win32(6, message_id("The file is no longer open."));
 /// `ERROR_NOT_ENOUGH_MEMORY`.
 pub const NOT_ENOUGH_MEMORY: SystemError = win32(
     8,
@@ -100,8 +100,12 @@ pub const INVALID_PARAMETER: SystemError = win32(87, message_id("The parameter i
 /// `ERROR_DISK_FULL`.
 pub const DISK_FULL: SystemError = win32(112, message_id("There is not enough space on the disk."));
 /// `ERROR_SEM_TIMEOUT`, what Windows reports for a share that stops
-/// answering.
-pub const SEM_TIMEOUT: SystemError = win32(121, message_id("The semaphore timeout period has expired."));
+/// answering. Windows says "The semaphore timeout period has expired.";
+/// there is no such thing here, so it is said as [`TIMEOUT`] is.
+pub const SEM_TIMEOUT: SystemError = win32(
+    121,
+    message_id("This operation returned because the timeout period expired."),
+);
 /// `ERROR_INVALID_NAME`.
 pub const INVALID_NAME: SystemError = win32(
     123,
@@ -158,11 +162,12 @@ pub const CONNECTION_ABORTED: SystemError = win32(
     1236,
     message_id("The network connection was aborted by the local system."),
 );
-/// `ERROR_DISK_QUOTA_EXCEEDED`.
+/// `ERROR_DISK_QUOTA_EXCEEDED`. Windows goes on "For more information,
+/// contact your system administrator.", which is no help on a home PC.
 pub const DISK_QUOTA_EXCEEDED: SystemError = win32(
     1295,
     message_id(
-        "The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files. For more information, contact your system administrator.",
+        "The requested file operation failed because the storage quota was exceeded. To free up disk space, move files to a different location or delete unnecessary files.",
     ),
 );
 /// `ERROR_LOGON_FAILURE`.
@@ -182,9 +187,9 @@ pub const CANT_RESOLVE_FILENAME: SystemError = win32(
     1921,
     message_id("The name of the file cannot be resolved by the system."),
 );
-/// `ERROR_NOT_A_REPARSE_POINT`.
+/// `ERROR_NOT_A_REPARSE_POINT`, which Windows calls a reparse point.
 pub const NOT_A_REPARSE_POINT: SystemError =
-    win32(4390, message_id("The file or directory is not a reparse point."));
+    win32(4390, message_id("The file or directory is not a symbolic link."));
 /// `E_FAIL`, for anything else.
 pub const UNSPECIFIED: SystemError = SystemError {
     hresult: E_FAIL,

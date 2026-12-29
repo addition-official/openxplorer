@@ -146,10 +146,7 @@ fn click_items() -> [Setting; 2] {
         Setting {
             label: message_id("Click items as follows"),
             choices: Some([
-                (
-                    message_id("Underline icon titles consistent with my _browser"),
-                    true,
-                ),
+                (message_id("_Underline icon titles all the time"), true),
                 (
                     message_id("Underline icon titles only when I _point at them"),
                     false,
@@ -171,7 +168,7 @@ fn privacy_settings() -> [Setting; 2] {
             |update, preferences, on| show_place(update, preferences, RECENT_URI, on),
         ),
         check(
-            message_id("Show frequently used folders"),
+            message_id("Show recently visited folders"),
             |preferences| shows_place(preferences, RECENT_LOCATIONS_URI),
             |update, preferences, on| show_place(update, preferences, RECENT_LOCATIONS_URI, on),
         ),
@@ -229,8 +226,8 @@ fn advanced_settings() -> [Setting; 12] {
         Setting {
             label: message_id("Hidden files and folders"),
             choices: Some([
-                (message_id("Don't show hidden files, folders, or drives"), false),
-                (message_id("Show hidden files, folders, and drives"), true),
+                (message_id("Don't show hidden files and folders"), false),
+                (message_id("Show hidden files and folders"), true),
             ]),
             read: |preferences| preferences.show_hidden,
             write: |update, _, on| update.show_hidden = Some(on),
@@ -248,13 +245,13 @@ fn advanced_settings() -> [Setting; 12] {
             |update, _, on| update.per_folder_views = Some(on),
         ),
         check(
-            message_id("Restore previous folder windows at logon"),
+            message_id("Reopen my tabs when OpenXplorer starts"),
             |preferences| preferences.restore_session,
             |update, _, on| update.restore_session = Some(on),
         ),
         // The items' infotips.
         check(
-            message_id("Show pop-up description for folder and desktop items"),
+            message_id("Show pop-up description for files and folders"),
             |preferences| !preferences.hide_infotips,
             |update, _, on| update.hide_infotips = Some(!on),
         ),
@@ -302,7 +299,7 @@ fn search_settings() -> [Setting; 3] {
             |update, _, on| update.search_compressed_files = Some(on),
         ),
         check(
-            message_id("Always search file names and contents (this might take several minutes)"),
+            message_id("Always search file names and contents on this PC (this might take several minutes)"),
             |preferences| preferences.search_contents,
             |update, _, on| update.search_contents = Some(on),
         ),
@@ -805,14 +802,25 @@ fn follow_single_click(single_click: &gtk::CheckButton, underline: &ShownSetting
     single_click.connect_toggled(follow);
 }
 
-/// "Clear `OpenXplorer` history" and its Clear button, on one line.
+/// The characters the text beside Clear holds before it wraps, so the tab
+/// stays as wide as Windows'.
+const CLEAR_TEXT_CHARS: i32 = 30;
+
+/// "Clear `OpenXplorer` history and the desktop's recent files" and its
+/// Clear button, side by side.
 fn clear_row(clear: &gtk::Button) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add_css_class("options-clear-row");
     let label = gtk::Label::builder()
-        .label(gettext("Clear OpenXplorer history"))
+        .label(gettext(
+            "Clear OpenXplorer history and the desktop's recent files",
+        ))
         .xalign(0.0)
         .hexpand(true)
+        // Longer than Windows' words, which leave the tab its width.
+        .wrap(true)
+        .width_chars(CLEAR_TEXT_CHARS)
+        .max_width_chars(CLEAR_TEXT_CHARS)
         .mnemonic_widget(clear)
         .build();
     clear.update_relation(&[gtk::accessible::Relation::DescribedBy(&[label.upcast_ref()])]);

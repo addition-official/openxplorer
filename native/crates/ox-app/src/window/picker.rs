@@ -390,15 +390,14 @@ fn address_on_mount(location: &str, roots: &[String]) -> Option<String> {
 }
 
 /// The dialog's message when the caller could not write `name` in
-/// `folder`, in Windows' words; `Ok` when it can.
+/// `folder`, in Windows' words but its "Contact the administrator"; `Ok` when it can.
 fn write_refusal(test: WriteTest, folder: &Path, name: &str) -> Result<(), String> {
     let folder_text = folder.display().to_string();
     match test {
         // The caller looks again and asks before replacing it.
         WriteTest::Writable | WriteTest::Appeared => Ok(()),
         WriteTest::Denied => Err(ox_core::i18n::gettext(
-            "You don't have permission to save in this location. Contact the administrator to obtain \
-             permission.",
+            "You don't have permission to save in this location.",
         )),
         WriteTest::ReadOnlyFile => Err(ox_core::i18n::format_message(
             "“{name}” is set to read-only. Try again with a different file name.",

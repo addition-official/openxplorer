@@ -404,7 +404,7 @@ fn apply_to_folders_is_unavailable_without_a_folder() {
 fn folder_options_advanced_settings_apply_with_ok_or_apply() {
     const FULL_PATH: &str = "Display the full path in the title bar";
     const CHECK_BOXES: &str = "Use check boxes to select items";
-    const RESTORE: &str = "Restore previous folder windows at logon";
+    const RESTORE: &str = "Reopen my tabs when OpenXplorer starts";
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let check = |options: &PropertiesWindow, label: &str| option_check(options, "View", label);
@@ -493,8 +493,8 @@ fn hidden_state(test: &TestWindow) -> Option<bool> {
     test.window.lookup_action("hidden")?.state()?.get::<bool>()
 }
 
-const SHOW_HIDDEN: &str = "Show hidden files, folders, and drives";
-const DONT_SHOW_HIDDEN: &str = "Don't show hidden files, folders, or drives";
+const SHOW_HIDDEN: &str = "Show hidden files and folders";
+const DONT_SHOW_HIDDEN: &str = "Don't show hidden files and folders";
 const ICONS_ONLY: &str = "Always show icons, never thumbnails";
 const REMEMBER_VIEWS: &str = "Remember each folder's view settings";
 
@@ -536,8 +536,8 @@ fn folder_options_has_the_general_view_and_search_tabs_of_windows() {
             SHOW_HIDDEN,
             "Hide extensions for known file types",
             REMEMBER_VIEWS,
-            "Restore previous folder windows at logon",
-            "Show pop-up description for folder and desktop items",
+            "Reopen my tabs when OpenXplorer starts",
+            "Show pop-up description for files and folders",
             "Show preview handlers in preview pane",
             "Show status bar",
             "Use check boxes to select items",
@@ -555,11 +555,11 @@ fn folder_options_has_the_general_view_and_search_tabs_of_windows() {
             "Open each folder in the same window",
             "Open each folder in its own window",
             "Single-click to open an item (point to select)",
-            "Underline icon titles consistent with my browser",
+            "Underline icon titles all the time",
             "Underline icon titles only when I point at them",
             "Double-click to open an item (single-click to select)",
             "Show recently used files",
-            "Show frequently used folders",
+            "Show recently visited folders",
         ]
     );
     let search_checks: Vec<String> = descendants::<gtk::CheckButton>(&options_tab(&options, "Search"))
@@ -571,7 +571,7 @@ fn folder_options_has_the_general_view_and_search_tabs_of_windows() {
         [
             "Include system directories",
             "Include compressed files (ZIP, 7Z, TAR...)",
-            "Always search file names and contents (this might take several minutes)",
+            "Always search file names and contents on this PC (this might take several minutes)",
         ]
     );
     // Windows push buttons, as the Properties window draws them, not links.

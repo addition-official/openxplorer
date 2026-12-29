@@ -56,10 +56,6 @@ const PREVIEW_FOLDER_PREFIX: &str = "winspace-zip-";
 /// has open does not disturb it.
 pub const PREVIEW_LIFETIME: Duration = Duration::from_mins(10);
 
-/// The notice to show after opening a copy.
-pub const PREVIEW_NOTICE: &str =
-    crate::i18n::message_id("Opened a read-only temporary copy. Changes are NOT saved back into the ZIP.");
-
 /// A member copied out of an archive to open with its default application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewCopy {

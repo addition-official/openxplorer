@@ -349,7 +349,7 @@ impl LocationPanel {
         self.fill_field(
             &default_path,
             ox_core::i18n::gettext_static(
-                "Check this folder, then Apply. Existing files stay where they are.",
+                "Check this folder, then Apply. Existing files stay where they are unless you choose to move them afterwards.",
             ),
         );
     }

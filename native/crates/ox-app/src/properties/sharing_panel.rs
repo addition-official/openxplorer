@@ -102,7 +102,7 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
 
     let (advanced_group, content) = group(&ox_core::i18n::gettext("Advanced Sharing"));
     content.append(&paragraph(&ox_core::i18n::gettext(
-        "Set custom permissions, create multiple shares, and set other advanced sharing options.",
+        "Set the share name, comments, guest access and whether others can only read.",
     )));
     let advanced = gtk::Button::builder()
         .halign(gtk::Align::Start)
@@ -120,8 +120,8 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
 
     let (password, content) = group(&ox_core::i18n::gettext("Password Protection"));
     content.append(&paragraph(&ox_core::i18n::gettext(
-        "People must have a user account and password for this computer to access shared folders, unless \
-         the share allows guests.",
+        "People need a Samba user name and password on this computer to open shared folders, unless the share \
+         allows guests.",
     )));
     content.append(&paragraph(&ox_core::i18n::gettext(
         "To change this setting, use Advanced Sharing.",

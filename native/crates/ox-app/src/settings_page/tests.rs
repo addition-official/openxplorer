@@ -1362,10 +1362,10 @@ fn default_apps_reads_which_app_opens_each_route() {
 fn windows_folder_option_words_find_their_settings() {
     let settings = SettingsTest::open();
     let cases: [(&str, &str); 16] = [
-        ("hidden files", "Show hidden files, folders, and drives"),
+        ("hidden files", "Show hidden files and folders"),
         (
             "show hidden files, folders, and drives",
-            "Show hidden files, folders, and drives",
+            "Show hidden files and folders",
         ),
         ("file extensions", "Hide extensions for known file types"),
         (
@@ -1413,11 +1413,7 @@ fn windows_folder_option_words_find_their_settings() {
 fn several_words_find_the_settings_they_all_name() {
     let settings = SettingsTest::open();
     let cases: [(&str, &str, &str); 2] = [
-        (
-            "hidden files",
-            "Show hidden files, folders, and drives",
-            "Indexed folders",
-        ),
+        ("hidden files", "Show hidden files and folders", "Indexed folders"),
         (
             "status bar",
             "Folder Options",
@@ -1450,7 +1446,7 @@ fn several_words_find_the_settings_they_all_name() {
 #[gtk::test]
 fn folder_views_rows_follow_hidden_files_and_extensions_and_open_folder_options() {
     let settings = SettingsTest::open();
-    let hidden = switch_of(&settings.row("Show hidden files, folders, and drives"));
+    let hidden = switch_of(&settings.row("Show hidden files and folders"));
     let extensions = switch_of(&settings.row("Hide extensions for known file types"));
     assert!(!hidden.is_active(), "hidden files are not shown by default");
     assert!(extensions.is_active(), "known extensions are hidden by default");
@@ -1601,7 +1597,7 @@ fn the_search_finds_settings_by_common_words() {
     for (typed, first) in [
         ("extensions", "Hide extensions for known file types"),
         ("file extensions", "Hide extensions for known file types"),
-        ("hidden files", "Show hidden files, folders, and drives"),
+        ("hidden files", "Show hidden files and folders"),
         ("language", "Language"),
     ] {
         settings.page.search(typed);

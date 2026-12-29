@@ -34,7 +34,7 @@ pub(crate) enum RowTooltip {
     /// result is told apart from others of the same name.
     FullPath,
     /// Nothing but a name cut short, while a folder is listed with Folder
-    /// Options' "Show pop-up description for folder and desktop items"
+    /// Options' "Show pop-up description for files and folders"
     /// off.
     NameOnly,
 }
@@ -286,8 +286,8 @@ mod tests {
         );
     }
 
-    /// With Folder Options' "Show pop-up description for folder and
-    /// desktop items" off, an item shows no infotip, only its name when
+    /// With Folder Options' "Show pop-up description for files and
+    /// folders" off, an item shows no infotip, only its name when
     /// that is cut short, and a column its own tooltip as before.
     ///
     /// parity: VIEW-042

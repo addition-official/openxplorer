@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
     remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
-    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
+    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME,
 };
 use ox_core::transfer::Cancellation;
 
@@ -144,10 +144,6 @@ fn only_the_selected_member_is_copied_read_only() {
     assert_eq!(mode_of(folder), 0o700);
     assert_eq!(copy.member, "Documents/bank.txt");
     assert_eq!(copy.uri(), file_uri(&copy.path));
-    assert_eq!(
-        PREVIEW_NOTICE,
-        "Opened a read-only temporary copy. Changes are NOT saved back into the ZIP."
-    );
 }
 
 /// A picture the app shows itself is read into memory under the rules of a
