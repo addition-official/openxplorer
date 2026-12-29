@@ -3234,7 +3234,7 @@ msgid "Snapshot source..."
 msgstr ""
 
 #: crates/ox-app/src/properties/versions_panel.rs
-msgid "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For others, click Snapshot source..."
+msgid "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper), and in #snapshot on network shares, are found by themselves. For others, click Snapshot source..."
 msgstr ""
 
 #: crates/ox-app/src/properties/versions_panel.rs
