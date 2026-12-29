@@ -12,7 +12,7 @@ use std::ffi::{OsStr, OsString};
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::limits::{storable_name, StorageRules};
+use super::limits::{has_forbidden_character, storable_name, StorageRules};
 use super::node::{Node, NodeKind};
 
 /// Why an item cannot be stored as it is.
@@ -81,6 +81,12 @@ struct RunAnswers {
 pub(crate) struct Unstorable {
     question: Option<Box<UnstorableQuestion>>,
     pub(crate) rules: StorageRules,
+    /// True when the destination is an SMB share. The protocol forbids the
+    /// characters Windows does in names ([MS-FSCC] 2.1.5), whatever the
+    /// server runs on, and the server refuses them with an error that
+    /// does not say why. It is no part of `rules`, which also decide
+    /// whether a folder's small files are copied several at a time.
+    on_share: bool,
     /// The destination's `id::filesystem`, when known.
     destination_id: Option<String>,
     /// True while the current item is on the destination's own file
@@ -108,9 +114,15 @@ impl Unstorable {
     /// the whole operation, as Dolphin's answers cover its job.
     pub(crate) fn start_run(&mut self, rules: StorageRules, destination_id: Option<String>) {
         self.rules = rules;
+        self.on_share = false;
         self.destination_id = destination_id;
         self.same_filesystem = false;
         self.skipped = 0;
+    }
+
+    /// Says whether the run that started writes to an SMB share.
+    pub(crate) fn writes_to_share(&mut self, on_share: bool) {
+        self.on_share = on_share;
     }
 
     /// Starts the top-level item `source`. An item already on the
@@ -119,7 +131,7 @@ impl Unstorable {
     /// ntfs-3g without `windows_names` stores the characters Windows forbids.
     pub(crate) fn start_item(&mut self, source: &dyn Node, cancel: &Cancellation) {
         self.skipped = 0;
-        let restricts = self.rules != StorageRules::default();
+        let restricts = self.on_share || self.rules != StorageRules::default();
         self.same_filesystem = restricts
             && self.destination_id.is_some()
             && source.filesystem(Some(cancel)).and_then(|info| info.id) == self.destination_id;
@@ -159,7 +171,9 @@ impl Unstorable {
                 return Ok(Fix::Skip);
             }
         }
-        let problem = self.rules.name_problem(&name);
+        let problem = self.rules.name_problem(&name).or_else(|| {
+            (self.on_share && has_forbidden_character(&name)).then_some(UnstorableReason::InvalidCharacters)
+        });
         let Some(reason) = problem.filter(|_| self.question.is_some()) else {
             return Ok(Fix::Name(name));
         };
