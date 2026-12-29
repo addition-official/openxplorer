@@ -51,8 +51,8 @@ const TRUNCATED_NOTE: &str = crate::i18n::message_id(
 );
 /// The tooltip of the list: which snapshot folders are looked in.
 const LAYOUTS_NOTE: &str = crate::i18n::message_id(
-    "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For \
-     others, click Snapshot source...",
+    "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper), and in #snapshot on network \
+     shares, are found by themselves. For others, click Snapshot source...",
 );
 /// The intro's glyph.
 const INTRO_GLYPH: i32 = 32;
