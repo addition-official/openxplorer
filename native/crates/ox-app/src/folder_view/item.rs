@@ -182,6 +182,9 @@ mod imp {
         /// The group the item was last put in, with the grouping and the
         /// clocks it was put in under.
         pub(super) group: RefCell<Option<super::KeptGroup>>,
+        /// Whether a view holds on to the item's row while many items
+        /// change ([`super::FileItem::set_held`]).
+        pub(super) held: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -214,6 +217,18 @@ impl FileItem {
             .prepared
             .get()
             .expect("FileItem::new is the only constructor and sets the entry")
+    }
+
+    /// Says whether a view has a row for the item, or follows it, while
+    /// many items change at once: such a row is never inside a larger
+    /// change, so it stays where it is ([`super::reconcile`]).
+    pub(crate) fn set_held(&self, held: bool) {
+        self.imp().held.set(held);
+    }
+
+    /// Whether the item's row is held while many items change.
+    pub(crate) fn is_held(&self) -> bool {
+        self.imp().held.get()
     }
 
     /// The listed entry.
@@ -333,11 +348,16 @@ impl FileItem {
         self.imp().folder_size.borrow().clone()
     }
 
-    /// Records what a folder-size scan found for this folder.
-    pub(crate) fn set_folder_size(&self, state: FolderSizeState) {
-        self.imp().folder_size.replace(Some(state));
-        // Its size group may have changed.
-        self.imp().group.replace(None);
+    /// Records what a folder-size scan found for this folder, `None` when
+    /// it was cancelled before it read anything; true when that changed it.
+    pub(crate) fn set_folder_size(&self, state: Option<FolderSizeState>) -> bool {
+        let changed = *self.imp().folder_size.borrow() != state;
+        if changed {
+            self.imp().folder_size.replace(state);
+            // Its size group may have changed.
+            self.imp().group.replace(None);
+        }
+        changed
     }
 
     /// The group of the item under `grouping` with `clocks`, worked out by
