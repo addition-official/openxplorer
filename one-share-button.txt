@@ -1,1 +1,53 @@
-STATUS: IN WORK
+STATUS: BLOCKED
+
+Finished and tested, but the branch one-share-button is not on the fork yet. The order came from the other session, and the owner's last word to me was to leave both buttons for now. So I ask the owner first.
+
+HEAD: 00382a344d4ba75db32a4479f0c0b85ca874196e
+One commit on upstream main 627e2230. Until the go-ahead the same commit is kept safe on claude/serene-davinci-bwvlgf, the branch set up for this session (7f2c2f6b00502098df01b2f687fa14684cc3e29e).
+
+QUESTION FOR THE OWNER
+- May I push one-share-button to the fork?
+
+WHAT CHANGED
+1. The box "Advanced Sharing" with its button and access key (D) is gone. "Share..." (S) stays and opens the same window with all its options.
+2. The first box says what Share... sets.
+3. The window is now called "Share Folder". Guest access really is set there: I ticked "Allow guests" in the app, pressed OK, and Samba then listed the share with guest_ok=y.
+4. The two boxes have the normal spacing, the window keeps its fixed size, and nothing is stretched. The empty room is at the bottom, as before.
+5. When folders cannot be shared: the line under the name says "Sharing is not available", and right under the grey button an info sign and one sentence say what is missing. The empty "Network Path" and the hint about guests are hidden then. The app installs and sets up nothing.
+6. Small extra in the same window: the title "Settings" covered the bottom of the check box "Share this folder". There is a gap now.
+
+TEXTS, WORD FOR WORD
+New:
+  Share... sets the share name, comments, guest access and whether others can only read.
+  Sharing is not available
+  Share Folder   (title of the window, was: Advanced Sharing)
+Changed:
+  old: To change this setting, use Advanced Sharing.
+  new: To allow guests, use Share...
+  Samba is missing, old: Folder sharing needs Samba, and its net command is not installed.
+  new: Samba, which shares folders on the network, is not installed. Install the samba package, then open Properties again.
+  All other cases, old: Folder sharing needs Samba with user shares enabled, and your account in the sambashare group. {error}
+  Samba only partly installed, new: Samba is not set up for sharing folders yet. Install the samba package. If it is installed, user shares must be turned on in Samba.
+  Not in the group, new: Your account is not allowed to share folders. Add it to the {group} group, then log out and back in.
+  The same when the system does not tell the group, new: Your account is not allowed to share folders. Add it to the group that Samba lets share folders, then log out and back in.
+  Turned off, new: User shares are turned off in Samba. To turn them on, set usershare max shares in smb.conf to a number above 0.
+  Anything else, new: Samba could not list the shared folders: {error}
+Removed:
+  Advanced Sharing
+  Advanced Sharing...
+  Set custom permissions, create multiple shares, and set other advanced sharing options.
+
+TESTS RUN
+- 26 tests (usershare, sharing_panel, properties_width, i18n): all passed. New: what Samba says becomes the right sentence, the group's name, one button only, and the tab without Samba.
+- cargo fmt, clippy (Rust 1.95.0), parity/check.py, i18n.py, sync-docs.py: passed.
+- Real app, regular user, throwaway home, virtual display, 1x, light and dark, with Samba 4.19 of Ubuntu: Samba missing, not in the group, turned off, not shared, shared, and the Share Folder window. Samba partly installed: light only.
+- The pictures (before and after) are in the chat, not on the fork.
+NOT TESTED: full suite, Fedora, Arch and openSUSE, other languages, opening the share from another computer, screen reader.
+Seen on the way, not changed: when Samba is installed but not running, the tab looks normal and only OK fails, with Samba's own technical sentence.
+
+CONFLICTS WITH test-combined-79 (2829f6b5)
+- native/crates/ox-app/src/properties/sharing_panel.rs: take this branch (the Advanced Sharing box goes), and keep the combined branch's sentence "People need a Samba user name and password on this computer to open shared folders, unless the share allows guests."
+- native/crates/ox-core/src/network/usershare.rs: take this branch. It holds the same group lookup (sharing_group, group_named); unavailable_text and its test are replaced.
+- native/parity/features.toml: take both changes. native/po/openxplorer.pot: run native/tools/i18n.py extract.
+
+FILES IN STEP: native/docs/ui-spec.md (windows' names, and rule 2 of section 1.2), native/parity/features.toml (NET-035 and the access keys). The website guide does not mention this box. No .po file edited, no pull request.
