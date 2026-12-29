@@ -24,6 +24,7 @@
 mod content;
 mod contents;
 mod drive;
+mod kept_pictures;
 mod media;
 mod metadata;
 mod options_menu;
@@ -48,7 +49,7 @@ pub(super) use content::{describe_tiles, pane_content, PaneFacts};
 use content::{PaneContent, Preview};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::PreviewRules;
+pub(super) use preview_page::{break_long_lines, PreviewRules};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
@@ -264,6 +265,11 @@ mod imp {
         pub(super) media_timer: RefCell<Option<glib::SourceId>>,
         /// Cancels the read of the content preview shown.
         pub(super) media_cancellation: RefCell<Option<gtk::gio::Cancellable>>,
+        /// The last photos shown, dropped with the pane.
+        pub(super) kept_pictures: RefCell<super::kept_pictures::KeptPictures>,
+        /// Tells where the details of the photo at this address, whose
+        /// preview is read, come from.
+        pub(super) details_wait: RefCell<Option<(String, super::kept_pictures::DetailsWait)>>,
         /// How many content previews were read, for tests.
         #[cfg(test)]
         pub(super) media_reads: Cell<u32>,
@@ -339,6 +345,7 @@ mod imp {
                     // was asked to show stays wanted, and is read again
                     // once it is shown.
                     pane.forget_page();
+                    pane.imp().kept_pictures.borrow_mut().clear();
                     return;
                 }
                 // The page it was given while hidden, at once: the window
@@ -359,6 +366,7 @@ mod imp {
         fn dispose(&self) {
             self.obj().stop_reading();
             self.obj().stop_media_reading();
+            self.kept_pictures.borrow_mut().clear();
             self.obj().stop_divider();
             self.obj().stop_width_edge();
             self.dispose_template();
@@ -562,6 +570,8 @@ impl DetailsPane {
         imp.title.replace(title);
         if mode == PaneMode::Details {
             self.show_page(None);
+        } else {
+            imp.kept_pictures.borrow_mut().clear();
         }
         self.show_mode();
     }
