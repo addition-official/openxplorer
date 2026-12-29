@@ -174,7 +174,8 @@ fn ctrl_keypad_plus_does_nothing_in_the_other_views() {
 
 /// The column titles' menu starts as Windows 11's: "Size Column to Fit"
 /// for the title it was opened on, "Size All Columns to Fit", then the
-/// columns. Outside the titles there is no column to fit. Each item fits
+/// columns. Outside the titles there is no column to fit, so the first is
+/// left out. Each item fits
 /// its columns.
 ///
 /// parity: VIEW-072, VIEW-033
@@ -202,7 +203,7 @@ fn the_titles_menu_sizes_one_column_or_all_to_fit() {
 
     let past_titles = f64::from(header.width()) + 50.0;
     let outside = test.window.show_column_menu(&header, past_titles, 4.0);
-    assert_eq!(outside.items()[0].availability, ItemAvailability::Disabled);
+    assert_eq!(outside.items()[0].label, "Size All Columns to Fit");
     outside.popdown();
 
     let name = details.column(SortColumn::Name).expect("a Name column");

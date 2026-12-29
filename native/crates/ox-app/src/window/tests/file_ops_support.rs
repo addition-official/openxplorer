@@ -155,12 +155,13 @@ pub(in crate::window) fn mnemonic_triggers(frame: &crate::dialog::DialogFrame) -
 
 /// Checks the parts every Windows message box of the app shares, inside
 /// `widget`: its caption with the title, the warning icon beside the
-/// words, and Alt with the first letter of each button pressing it.
+/// words (or, about one folder, the folder with a red cross), and Alt with the first letter of each button pressing it.
 /// `default` is the label of the button drawn as the one Enter presses.
 pub(in crate::window) fn assert_windows_message_box(widget: &gtk::Widget, default: &str) {
-    let icon = descendants::<gtk::Image>(widget)
-        .into_iter()
-        .find(|image| image.icon_name().as_deref() == Some("ox-warning-32-color") && image.is_visible());
+    let icon = descendants::<gtk::Image>(widget).into_iter().find(|image| {
+        let warns = image.icon_name().as_deref() == Some("ox-warning-32-color");
+        (warns || image.has_css_class("delete-cross")) && image.is_visible()
+    });
     assert!(icon.is_some(), "the warning icon shows");
     let frame = descendants::<crate::dialog::DialogFrame>(widget)
         .into_iter()

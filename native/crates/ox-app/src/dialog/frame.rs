@@ -216,6 +216,36 @@ impl DialogFrame {
         crate::icons::user_icons::show_icon(&self.imp().message_icon, Some(role), fallback, MESSAGE_ICON);
     }
 
+    /// Shows a folder with a red cross beside the message, as Windows 11
+    /// asks before it deletes a folder: the app's own folder with its own
+    /// cross, or `role`'s picture while the user's Windows icon files
+    /// give it.
+    pub(crate) fn show_folder_being_deleted(&self, role: ox_core::windows_icons::IconRole) {
+        let icon = self.imp().message_icon.get();
+        if crate::icons::user_icons::texture_of(role, MESSAGE_ICON, self.scale_factor()).is_some() {
+            return;
+        }
+        let Some(row) = icon.parent().and_downcast::<gtk::Overlay>() else {
+            return;
+        };
+        let cross = crate::icons::image(crate::icons::Icon::DismissCircleFilled, MESSAGE_ICON / 2);
+        cross.add_css_class("delete-cross");
+        cross.set_halign(gtk::Align::End);
+        cross.set_valign(gtk::Align::End);
+        let picture = gtk::Overlay::builder()
+            .child(&crate::icons::ArtImage::new(
+                crate::icons::Art::Folder,
+                MESSAGE_ICON,
+            ))
+            .halign(icon.halign())
+            .valign(icon.valign())
+            .css_classes(["message-picture"])
+            .build();
+        picture.add_overlay(&cross);
+        row.add_overlay(&picture);
+        icon.set_visible(false);
+    }
+
     /// Lays the dialog out as a Windows message box, as Windows 11 asks
     /// "Rename" before an extension changes and "Confirm Save As" before
     /// a file is replaced: a caption with the title and a close button,

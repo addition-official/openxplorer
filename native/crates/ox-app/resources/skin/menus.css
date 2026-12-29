@@ -200,6 +200,13 @@ popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot.after-shortcut { marg
    Alt+Space opens it, even while grayed, until the keyboard or the
    pointer moves to a row. */
 popover.ox-menu.legacy.system-menu list > row { padding-left: 7px; }
+/* The glyph column is as wide on a row without a glyph, whose size request
+   GTK would share with its margin, so every text starts in one column. */
+popover.ox-menu.legacy.system-menu list > row .legacy-glyph { min-width: 16px; }
+/* The column titles' menu (src/window/view_options.rs), which Windows 11
+   opens as the same old menu, 216px wide at 100% (measured on build
+   26200): no submenu, so less room is kept after the longest text. */
+popover.ox-menu.legacy.column-menu list > row .legacy-arrow-slot { margin-left: 30px; }
 popover.ox-menu.legacy.system-menu list:focus > row.first-row-highlight { background-color: @ox_legacy_menu_hover; }
 
 /* ---- The address bar's suggestions (src/window/address_bar/suggestions.rs) ----
