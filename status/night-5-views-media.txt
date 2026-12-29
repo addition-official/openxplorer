@@ -71,7 +71,7 @@ SEEN, NOT CHANGED
 
 TESTED WITHOUT FINDING ANYTHING ELSE
 - All eight views with 34 odd names (120 to 255 letters, no spaces, emoji, Arabic, Hebrew, Thai, Japanese, line break, control characters, not UTF-8): light and dark, normal and Compact, Pure Windows settings, 700 and 1280 pixels, 100 and 150 %. Not every combination.
-- 33 of these names (one archive left out): open, rename, undo, copy to another folder, delete, each in one of the eight views. 77: all right. 78: half of them again, all right.
+- 34 names (the same and a hidden file, without the one archive): open, rename, undo, copy to another folder, delete, each in one of the eight views. 77: all right. 78: half of them again, all right.
 - Home, Gallery, This PC, Recycle Bin, search results, an opened ZIP: light, dark with Compact and Pure Windows settings, narrow with 150 %.
 - In every view: type to find, rename, rename while files appear and vanish, range with the keyboard, box selection, delete, undo, drag to move, drag with Ctrl to copy, the file vanishing during the drag, groups.
 - Details: sort by each column, resize, size to fit, move a column, Choose Details opens, order kept after F5.
