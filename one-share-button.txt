@@ -1,12 +1,9 @@
-STATUS: BLOCKED
+STATUS: DONE
 
-Finished and tested, but the branch one-share-button is not on the fork yet. The order came from the other session, and the owner's last word to me was to leave both buttons for now. So I ask the owner first.
+The branch one-share-button is on the fork, pushed with the owner's approval. No pull request.
 
 HEAD: 00382a344d4ba75db32a4479f0c0b85ca874196e
-One commit on upstream main 627e2230. Until the go-ahead the same commit is kept safe on claude/serene-davinci-bwvlgf, the branch set up for this session (7f2c2f6b00502098df01b2f687fa14684cc3e29e).
-
-QUESTION FOR THE OWNER
-- May I push one-share-button to the fork?
+One commit on upstream main 627e2230.
 
 WHAT CHANGED
 1. The box "Advanced Sharing" with its button and access key (D) is gone. "Share..." (S) stays and opens the same window with all its options.
