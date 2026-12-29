@@ -3,7 +3,7 @@
    .separator). */
 
 .commandbar {
-  background-color: @ox_chrome;
+  background-color: @ox_command_row;
   border-bottom: 1px solid @ox_border;
   /* 47px plus its line, as Windows 11's command bar (owner decision
      2026-11-06); text sizes above 100% grow it (theme/fonts.rs). */
@@ -13,12 +13,12 @@
 .commandbar { border-spacing: 4px; }
 /* The commands from New to "…" are 4px apart too, 1px in a window 1190px
    or narrower: src/window/command_bar/overflow.rs places them. */
-/* 34px high; icon-only commands are 38px wide, their 16px glyph (I01)
-   centred where the web's 18px one was. */
+/* 34px high; icon-only commands are 44px wide, so with their 4px gaps they
+   stand 48px apart, as measured on Windows 11 build 26200. */
 .commandbar button.command, .commandbar menubutton.command > button {
   min-height: 34px;
   min-width: 18px;
-  padding: 0 10px;
+  padding: 0 13px;
 }
 .commandbar button.text-command, .commandbar menubutton.text-command > button { padding: 0 11px; }
 /* The 17px glyphs of the text commands are centred on a half pixel, which
