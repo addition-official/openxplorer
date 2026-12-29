@@ -332,15 +332,15 @@ pub(super) fn add_late_settings(stored: &Value, preferences: &mut Preferences) -
     let defaults = Preferences::default();
     let mut values = Map::new();
     for corrected in CORRECTED_SETTINGS {
-        // Remembered: the mode set it. Not remembered: it is a late one.
-        if !before.contains_key(corrected.key)
-            || before.contains_key(corrected.mark)
-            || before.len() >= MAX_REMEMBERED
-        {
+        if before.contains_key(corrected.mark) || before.len() >= MAX_REMEMBERED {
             continue;
         }
+        // Remembered: the mode set it, so it takes the corrected value. Not
+        // remembered: it is a late one, below, and what it has is the
+        // user's; the mark keeps it from being corrected at the next start.
+        let was_set = before.contains_key(corrected.key);
         let settings = WINDOWS_SETTINGS.iter();
-        for setting in settings.filter(|setting| setting.key == corrected.key) {
+        for setting in settings.filter(|setting| was_set && setting.key == corrected.key) {
             if (setting.read)(preferences) == (corrected.earlier)() {
                 values.insert(setting.key.to_owned(), (setting.windows)());
             }
@@ -763,6 +763,65 @@ mod tests {
             let again = Settings::open(folder.path()).data().preferences.clone();
             assert!(again.hide_expand_arrows, "the user's own choice stays");
             assert_eq!(windows_mode(&again), WindowsMode::Custom);
+        }
+    }
+
+    /// The arrows as an exported file says them, however old it is, also
+    /// after the app starts again: a user's own choice as it was, with the
+    /// mode off or on; one the mode of an earlier release made becomes
+    /// Windows' and turning the mode off brings back the user's own.
+    #[test]
+    fn an_exported_arrows_choice_comes_back_as_it_was() {
+        let mode = json!({"hideExpandArrows": false});
+        let late = json!({"pastePicturesAsFiles": true});
+        let marked = json!({"hideExpandArrows": false, "hideExpandArrowsCorrected": true});
+        for (what, stored, hides, hides_after_off) in [
+            ("the mode off", json!({"hideExpandArrows": true}), true, true),
+            ("never chosen", json!({}), false, false),
+            (
+                "by an earlier release's mode",
+                json!({"hideExpandArrows": true, "behaveLikeWindows": mode}),
+                false,
+                false,
+            ),
+            (
+                "by hand, before the mode knew it",
+                json!({"hideExpandArrows": true, "behaveLikeWindows": late}),
+                true,
+                true,
+            ),
+            (
+                "by hand, with the mode on",
+                json!({"hideExpandArrows": true, "behaveLikeWindows": marked}),
+                true,
+                false,
+            ),
+        ] {
+            let file = json!({"kind": "openxplorer-settings", "format": 1, "preferences": stored});
+            let folder = tempfile::tempdir().unwrap();
+            let mut settings = Settings::open(folder.path());
+            settings.import(&file.to_string()).unwrap();
+            assert_eq!(settings.data().preferences.hide_expand_arrows, hides, "{what}");
+
+            // Started twice more, then exported and imported again.
+            Settings::open(folder.path());
+            let again = Settings::open(folder.path());
+            assert_eq!(
+                again.data().preferences.hide_expand_arrows,
+                hides,
+                "{what}, later"
+            );
+            let exported = crate::settings::backup::export_text(again.data());
+            let elsewhere = tempfile::tempdir().unwrap();
+            let mut other = Settings::open(elsewhere.path());
+            other.import(&exported).unwrap();
+            assert_eq!(
+                other.data().preferences.hide_expand_arrows,
+                hides,
+                "{what}, elsewhere"
+            );
+            let off = other.set_windows_mode(false).unwrap();
+            assert_eq!(off.hide_expand_arrows, hides_after_off, "{what}, mode off");
         }
     }
 
