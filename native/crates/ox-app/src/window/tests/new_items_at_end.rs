@@ -132,3 +132,21 @@ fn groups_and_icons_keep_new_items_at_the_end_too() {
     assert_eq!(names[at - 1], "Zoo", "after the other folders: {names:?}");
     assert!(at + 1 < names.len(), "but before the files' group: {names:?}");
 }
+
+/// A new item the folder's watch listed before the operation that made it
+/// ended, as with New folder with selection of many items, goes to the end
+/// too, at once and not with the next change.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn a_new_item_listed_before_its_operation_ended_goes_to_the_end() {
+    let fixture = Fixture::standard();
+    let test = window(&fixture, true);
+    std::fs::create_dir(fixture.path("Aardvark (1)")).expect("a folder");
+    wait_until("the folder", || test.names().contains(&"Aardvark (1)".to_owned()));
+    assert_eq!(test.names()[0], "Aardvark (1)", "sorted");
+
+    test.window.put_new_item_at_end(&fixture.uri_of("Aardvark (1)"));
+
+    assert_eq!(last(&test.names()), "Aardvark (1)");
+}
