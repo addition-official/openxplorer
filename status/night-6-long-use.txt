@@ -1,6 +1,13 @@
 STATUS: RUNNING
 
 Long everyday use, speed and memory. Session 6 of the night review.
-Started 2026-12-29 05:55 UTC on test-combined-77 c8171175 (test-combined-78 is not on the fork yet), compared with upstream main 25c3bc2e.
+Started 2026-12-29 05:55 UTC on test-combined-77 c8171175 (test-combined-78 was not on the fork yet).
+Speed is compared with upstream main 25c3bc2e, the base of our build. Before a fix, each bug is checked on the new upstream main 627e2230, and new fix branches start there. The fork serves that commit: git fetch origin 627e223043c3094a43acb539148726aacab29797 (a short number is refused).
 
-So far: release builds of both versions are being made, and the long-use script is being written. No findings yet.
+SO FAR
+- The long-use script works and noticed all four kinds of damage planted in short tries (a file removed, doubled, its date changed, its contents changed).
+- Short tries only (minutes, not hours). No crash, no freeze and no lost file yet.
+
+FOUND
+1. Typing the start of a name jumps to the wrong file when the name starts with a doubled letter or digit ("Aaron", "1105 gas"). On 25c3bc2e too, not only ours. Fix is written on night6-type-doubled-letter, not tested or pushed yet.
+2. The icon views write a GTK warning into the log over and over: "OxOverflowName ... reported min width -5, but sizes must be >= 0". On 25c3bc2e too; no visible effect seen. Fix is written on night6-name-width-warning, not tested or pushed yet.
