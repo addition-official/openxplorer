@@ -1675,10 +1675,7 @@ fn several_items_count_a_link_to_a_folder_as_a_file() {
     wait_until("the totals", || {
         value_after(&window, "Size:") == Some(expected.clone())
     });
-    assert_eq!(
-        value_after(&window, "Contains:").as_deref(),
-        Some(ox_core::format::contents_text(2, 0).as_str())
-    );
+    assert_eq!(value_after(&window, "Contains:"), None, "no folder among them");
     assert!(texts(&window).contains(&ox_core::format::contents_text(2, 0)));
     check(&window, "Read-only");
 }
@@ -1729,7 +1726,7 @@ fn properties_of_several_items_total_them_and_change_them_together() {
     let test = TestWindow::open(&fixture.uri());
     super::file_ops_support::select_names(&test, &["Documents", "Notes 2.txt", "Notes 10.txt"]);
     test.activate("properties", None);
-    let window = test.wait_for_properties("Documents, Notes 2.txt, ... Properties");
+    let window = test.wait_for_properties("Documents, ... Properties");
 
     assert_eq!(window.tab_labels(), ["General", "Security"]);
     let read_only = check(&window, "Read-only (Only applies to files in folder)");
@@ -1779,6 +1776,54 @@ fn properties_of_several_items_total_them_and_change_them_together() {
         "the private program stays private and runnable"
     );
     assert_eq!(mode_of(&fixture.path("Documents")), 0o750);
+}
+
+/// Files alone have a Details tab with what they share, their sizes
+/// together, and no Contains row; every tab writes a size the same way.
+///
+/// parity: PROP-002, PROP-034
+#[gtk::test]
+fn several_files_have_a_details_tab_with_what_they_share() {
+    let fixture = Fixture::standard();
+    fs::write(fixture.path("Agenda.txt"), vec![b'a'; 1200]).expect("a file");
+    fs::write(fixture.path("Budget.txt"), vec![b'b'; 1200]).expect("a file");
+    fs::write(fixture.path("Contacts.csv"), "a,b\n").expect("a file");
+    let test = TestWindow::open(&fixture.uri());
+    let open = |names: &[&str], title: &str| {
+        super::file_ops_support::select_names(&test, names);
+        test.activate("properties", None);
+        test.wait_for_properties(title)
+    };
+    let window = open(&["Agenda.txt", "Budget.txt"], "Agenda.txt, Budget.txt Properties");
+    assert_eq!(window.tab_labels(), ["General", "Security", "Details"]);
+    assert_eq!(value_after(&window, "Contains:"), None);
+    let details = tab(&window, "details");
+    let rows = || -> Vec<String> {
+        let labels = descendants::<gtk::Label>(&details).into_iter();
+        labels.map(|label| label.text().to_string()).collect()
+    };
+    let value = |name: &str| {
+        let rows = rows();
+        let at = rows.iter().position(|text| text == name)?;
+        rows.get(at + 1).cloned()
+    };
+    wait_until("the shared rows", || value("Type").is_some());
+    assert_eq!(value("Type").as_deref(), Some("Text Document"));
+    assert_eq!(value("Size").as_deref(), Some("2.34\u{a0}KB"));
+    assert!(!rows().contains(&"Name".to_owned()));
+    window.close();
+
+    let window = open(
+        &["Agenda.txt", "Contacts.csv"],
+        "Agenda.txt, Contacts.csv Properties",
+    );
+    let details = tab(&window, "details");
+    wait_until("the different types", || {
+        let labels = descendants::<gtk::Label>(&details).into_iter();
+        labels
+            .map(|label| label.text())
+            .any(|text| text == "(multiple values)")
+    });
 }
 
 /// Several items' Read-only and Hidden are half ticked where the items

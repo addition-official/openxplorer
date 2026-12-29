@@ -232,8 +232,17 @@ impl BrowserWindow {
         if selected.len() > 1 && tab != PropertiesTab::PreviousVersions {
             // Rows of Recent files are described as the files they stand
             // for, whose shares are mounted first, as one item's are.
-            let entries: Vec<ox_core::entry::Entry> =
+            let mut entries: Vec<ox_core::entry::Entry> =
                 selected.iter().map(|item| item.entry().as_item()).collect();
+            // The title names the item the keyboard is on, the last one
+            // selected, as in Windows 11.
+            let pane = self.folder_pane();
+            let positions = pane.model().selected_positions();
+            let focused = pane.focused_position();
+            let named = positions.iter().position(|position| Some(*position) == focused);
+            if let Some(named) = named.filter(|named| entries.len() > 2 && *named < entries.len()) {
+                entries[..=named].rotate_right(1);
+            }
             let uris = entries.iter().map(|entry| entry.uri.clone()).collect();
             let listed = self.listed_folder();
             self.after_mounting_each(uris, move |window| {
