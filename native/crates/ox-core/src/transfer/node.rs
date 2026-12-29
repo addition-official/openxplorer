@@ -505,6 +505,12 @@ pub trait Node: Send + Sync {
         false
     }
 
+    /// True for an item on a server, which may stop answering: the engine
+    /// then never waits for its cleanup longer than the user does.
+    fn is_on_server(&self) -> bool {
+        false
+    }
+
     /// True when a native copy into `target_folder` keeps this item's own
     /// name whatever target name is asked for (MTP `CopyObject` within one
     /// device).

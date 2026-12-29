@@ -29,14 +29,15 @@ use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
 use super::names::child_node;
-use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+use super::node::{ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
 use super::request::{destination_folder, distinct_items};
+use super::server_cleanup::{discard_on_server, no_answer_report};
 use super::share_listing::{FreeNames, ListedFiles};
 use super::source_removal::{remove_copied_source, CopiedItem};
-use super::staged_copy::{ItemStaging, StagedCopy};
-use super::staging::{discard_stage, leftover_report};
+use super::staged_copy::{ItemStaging, Stage, StagedCopy};
+use super::staging::{discard_stage, leftover_report, StagingPlace};
 use super::types::{
     progress_fraction, ConflictPolicy, ItemCount, Landed, NameTaken, Operation, Progress, ProgressScope,
     TransferMode, TransferResult, Trashed,
@@ -764,11 +765,7 @@ impl TransferEngine {
             };
             match answer {
                 Some(FailureAnswer::Retry) => {
-                    self.discard_leftover_stage(
-                        batch.mode(),
-                        std::mem::take(&mut staging),
-                        &mut state.result,
-                    );
+                    self.discard_leftover_stage(batch, std::mem::take(&mut staging), &mut state.result);
                     Accounting::roll_back(&self.byte_counts, checkpoint);
                     self.failures
                         .start_item(batch.mode(), self.display_name(uri), destination.clone());
@@ -785,11 +782,7 @@ impl TransferEngine {
                     outcome = self.remove_elevated(batch, index, uri, state);
                 }
                 Some(answer @ (FailureAnswer::Elevate | FailureAnswer::ElevateAll)) => {
-                    self.discard_leftover_stage(
-                        batch.mode(),
-                        std::mem::take(&mut staging),
-                        &mut state.result,
-                    );
+                    self.discard_leftover_stage(batch, std::mem::take(&mut staging), &mut state.result);
                     Accounting::roll_back(&self.byte_counts, checkpoint);
                     self.failures
                         .start_item(batch.mode(), self.display_name(uri), destination.clone());
@@ -874,7 +867,7 @@ impl TransferEngine {
                 self.record_failure(batch, uri, &error, answered, result);
             }
         }
-        self.discard_leftover_stage(batch.mode(), staging, result);
+        self.discard_leftover_stage(batch, staging, result);
     }
 
     /// The first attempt at the item at `uri`, and whether it ended as
@@ -1453,15 +1446,15 @@ impl TransferEngine {
 
     /// Removes the staging an item of a `mode` run left behind. XFER-003: a
     /// leftover is told with its exact location, worded for that run.
-    fn discard_leftover_stage(
-        &mut self,
-        mode: TransferMode,
-        staging: ItemStaging,
-        result: &mut TransferResult,
-    ) {
+    fn discard_leftover_stage(&mut self, batch: &Batch, staging: ItemStaging, result: &mut TransferResult) {
         let Some(stage) = staging.stage else {
             return;
         };
+        if stage.root().is_on_server() {
+            self.discard_stage_on_server(batch, stage, staging.created, staging.place, result);
+            return;
+        }
+        let mode = batch.mode();
         let mut root = stage.root();
         if let Err(problem) = discard_stage(root, staging.created, staging.place, &*self.sleep) {
             // The folder it was made in has another name now, or went
@@ -1487,7 +1480,7 @@ impl TransferEngine {
                 StagingNow::Unknown => {}
             }
             let problem = self.failures.explain(problem);
-            let message = leftover_report(root, staging.place, &problem);
+            let message = leftover_report(&root.uri(), staging.place, &problem);
             let item = FailedItem {
                 more_items: false,
                 cause: FailureCause::NeedsAttention,
@@ -1505,6 +1498,35 @@ impl TransferEngine {
             result.recovery.push(message.clone());
             result.errors.push(message);
         }
+    }
+
+    /// [`Self::discard_leftover_stage`] for staging on a server, which may
+    /// not answer: a cancelled run does not wait for it.
+    fn discard_stage_on_server(
+        &mut self,
+        batch: &Batch,
+        stage: Stage,
+        created: Option<ItemIdentity>,
+        place: StagingPlace,
+        result: &mut TransferResult,
+    ) {
+        let (name, uri) = (stage.root().display_name(), stage.root().uri());
+        let message = match discard_on_server(stage, created, place, batch.cancel) {
+            Some(Ok(())) => return,
+            Some(Err(problem)) => leftover_report(&uri, place, &self.failures.explain(problem)),
+            None => no_answer_report(&uri),
+        };
+        let error = TransferError::RecoveryRequired(message.clone());
+        let item = FailedItem {
+            more_items: false,
+            cause: FailureCause::NeedsAttention,
+            ..FailedItem::new(batch.mode(), name, &uri, None, &error)
+        };
+        if self.failures.tell_leftover(&item) {
+            result.presented.push(message.clone());
+        }
+        result.recovery.push(message.clone());
+        result.errors.push(message);
     }
 
     /// The write guard, when the app installed one.

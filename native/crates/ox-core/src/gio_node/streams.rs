@@ -21,6 +21,7 @@ use std::os::fd::AsFd;
 use gio::prelude::*;
 use rustix::fs::{Advice, Mode, OFlags};
 
+use super::leaving::Kept;
 use super::GioNode;
 use crate::transfer::{Cancellation, Node, ReadStream, TransferError, WriteStream};
 
@@ -44,11 +45,7 @@ impl GioNode {
             let file = rustix::fs::open(&path, flags, Mode::empty())?;
             return Ok(Box::new(File::from(file)));
         }
-        let stream = self.file.read(Some(cancel.cancellable()))?;
-        Ok(Box::new(GioReader {
-            stream: stream.upcast(),
-            cancellable: cancel.cancellable().clone(),
-        }))
+        Ok(Box::new(GioReader::open(&self.file, 0, cancel)?.0))
     }
 
     /// See [`Node::read_stream_at`]: a local file and a seekable stream
@@ -65,25 +62,10 @@ impl GioNode {
             file.seek(SeekFrom::Start(offset))?;
             return Ok(Box::new(file));
         }
-        let stream = self.file.read(Some(cancel.cancellable()))?;
-        if offset == 0 {
-            return Ok(Box::new(GioReader {
-                stream: stream.upcast(),
-                cancellable: cancel.cancellable().clone(),
-            }));
+        let (mut reader, position) = GioReader::open(&self.file, offset, cancel)?;
+        if position == offset {
+            return Ok(Box::new(reader));
         }
-        let position = i64::try_from(offset).map_err(|_| not_streamed())?;
-        if stream.can_seek() {
-            stream.seek(position, glib::SeekType::Set, Some(cancel.cancellable()))?;
-            return Ok(Box::new(GioReader {
-                stream: stream.upcast(),
-                cancellable: cancel.cancellable().clone(),
-            }));
-        }
-        let mut reader = GioReader {
-            stream: stream.upcast(),
-            cancellable: cancel.cancellable().clone(),
-        };
         let skipped = io::copy(&mut (&mut reader).take(offset), &mut io::sink())?;
         cancel.check()?;
         if skipped != offset {
@@ -135,12 +117,14 @@ impl GioNode {
             return Ok(Box::new(LocalWriter(File::from(file))));
         }
         // `create` never replaces an existing item.
-        let stream = self
-            .file
-            .create(gio::FileCreateFlags::PRIVATE, Some(cancel.cancellable()))?;
+        let file = self.file.clone();
+        let stream = Kept::open(cancel, move |cancel| {
+            let stream = file.create(gio::FileCreateFlags::PRIVATE, Some(cancel.cancellable()))?;
+            Ok(stream.upcast::<gio::OutputStream>())
+        })?;
         Ok(Box::new(GioWriter {
-            stream: stream.upcast(),
-            cancellable: cancel.cancellable().clone(),
+            stream,
+            cancel: cancel.clone(),
         }))
     }
 
@@ -194,17 +178,54 @@ fn io_error(error: glib::Error) -> io::Error {
     io::Error::other(error)
 }
 
-/// A file on a share, read with the run's cancellable.
+/// The user walked away from a call to a server, as an I/O error; the
+/// engine sees the cancellation behind it.
+fn left_error(error: &TransferError) -> io::Error {
+    io::Error::other(error.to_string())
+}
+
+/// A file on a share, read with the run's cancellation: when the user
+/// cancels, a server that does not answer is not waited for.
 struct GioReader {
-    stream: gio::InputStream,
-    cancellable: gio::Cancellable,
+    stream: Kept<(gio::InputStream, bool)>,
+    cancel: Cancellation,
+}
+
+impl GioReader {
+    /// Opens `file` at `offset`, or, when it cannot seek, at its start;
+    /// returns where it is.
+    fn open(file: &gio::File, offset: u64, cancel: &Cancellation) -> Result<(Self, u64), TransferError> {
+        let position = i64::try_from(offset).map_err(|_| not_streamed())?;
+        let file = file.clone();
+        let stream = Kept::open(cancel, move |cancel| {
+            let stream = file.read(Some(cancel.cancellable()))?;
+            let seeks = offset > 0 && stream.can_seek();
+            if seeks {
+                stream.seek(position, glib::SeekType::Set, Some(cancel.cancellable()))?;
+            }
+            Ok((stream.upcast::<gio::InputStream>(), seeks))
+        })?;
+        let seeks = stream.with(cancel, |(_, seeks)| *seeks)?;
+        let reader = Self {
+            stream,
+            cancel: cancel.clone(),
+        };
+        Ok((reader, if seeks { offset } else { 0 }))
+    }
 }
 
 impl Read for GioReader {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.stream
-            .read(buffer, Some(&self.cancellable))
-            .map_err(io_error)
+        let mut block = vec![0_u8; buffer.len()];
+        let cancellable = self.cancel.cancellable().clone();
+        let read = self.stream.with(&self.cancel, move |(stream, _)| {
+            stream
+                .read(&mut block, Some(&cancellable))
+                .map(|read| (block, read))
+        });
+        let (block, read) = read.map_err(|error| left_error(&error))?.map_err(io_error)?;
+        buffer[..read].copy_from_slice(&block[..read]);
+        Ok(read)
     }
 }
 
@@ -228,30 +249,42 @@ impl WriteStream for LocalWriter {
     }
 }
 
-/// A new file on a share, written with the run's cancellable.
+/// A new file on a share, written with the run's cancellation, as
+/// [`GioReader`] reads one.
 struct GioWriter {
-    stream: gio::OutputStream,
-    cancellable: gio::Cancellable,
+    stream: Kept<gio::OutputStream>,
+    cancel: Cancellation,
 }
 
 impl Write for GioWriter {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let block = buffer.to_vec();
+        let cancellable = self.cancel.cancellable().clone();
         let written = self
             .stream
-            .write(buffer, Some(&self.cancellable))
+            .with(&self.cancel, move |stream| {
+                stream.write(&block, Some(&cancellable))
+            })
+            .map_err(|error| left_error(&error))?
             .map_err(io_error)?;
         usize::try_from(written).map_err(|_| io::Error::other("negative write"))
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush(Some(&self.cancellable)).map_err(io_error)
+        let cancellable = self.cancel.cancellable().clone();
+        self.stream
+            .with(&self.cancel, move |stream| stream.flush(Some(&cancellable)))
+            .map_err(|error| left_error(&error))?
+            .map_err(io_error)
     }
 }
 
 impl WriteStream for GioWriter {
     /// A share may report a failed write only when the file is closed.
     fn finish(self: Box<Self>) -> Result<(), TransferError> {
-        self.stream.close(Some(&self.cancellable))?;
+        let cancellable = self.cancel.cancellable().clone();
+        self.stream
+            .with(&self.cancel, move |stream| stream.close(Some(&cancellable)))??;
         Ok(())
     }
 }
