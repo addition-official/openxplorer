@@ -77,6 +77,8 @@ pub(super) struct Providers {
     /// The accent's tokens of the light copy ([`light_windows`]), once
     /// there is one.
     light_accent: OnceCell<gtk::CssProvider>,
+    /// How often the colours were drawn anew.
+    color_changes: Cell<u32>,
 }
 
 impl Providers {
@@ -119,12 +121,23 @@ impl Providers {
             accent: provider_with(""),
             high_contrast: provider_with(""),
             light_accent: OnceCell::new(),
+            color_changes: Cell::new(0),
         }
+    }
+
+    /// How often the palette, the accent or the contrast was drawn anew.
+    pub(super) fn color_changes(&self) -> u32 {
+        self.color_changes.get()
+    }
+
+    fn count_color_change(&self) {
+        self.color_changes.set(self.color_changes.get().wrapping_add(1));
     }
 
     /// Loads the palette of `appearance`.
     pub(super) fn draw_palette(&self, appearance: Appearance) {
         self.palette.load_from_string(stylesheets::palette(appearance));
+        self.count_color_change();
         self.drawn.set(appearance);
         // GTK's built-in theme draws whatever the skin leaves unstyled, so
         // it switches variant too. These are the settings of the skin's own
@@ -139,6 +152,7 @@ impl Providers {
     pub(super) fn draw_accent(&self, accent: Accent, appearance: Appearance, neutral_items: bool) {
         self.accent
             .load_from_string(&accent::stylesheet(accent, appearance, neutral_items));
+        self.count_color_change();
         if let Some(light) = self.light_accent.get() {
             light.load_from_string(&light_accent(accent, neutral_items));
         }
@@ -192,6 +206,7 @@ impl Providers {
             Contrast::High => stylesheets::HIGH_CONTRAST_RULES,
         };
         self.high_contrast.load_from_string(rules);
+        self.count_color_change();
     }
 }
 
