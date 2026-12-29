@@ -235,6 +235,61 @@ mod tests {
         );
     }
 
+    /// The text of the file list's items reads on every fill an item can
+    /// have in the dark theme, at least 4.5 to 1: names, the other columns,
+    /// the Git column's colors with every accent, on the background, under
+    /// the pointer and selected, with the keyboard in the list and away.
+    ///
+    /// parity: LOOK-024, VIEW-001
+    #[test]
+    fn dark_items_text_reads_on_every_fill() {
+        let palette = include_str!("../../resources/dark.css");
+        let token = |name: &str| {
+            let start = format!("@define-color {name} ");
+            let value = palette.lines().find_map(|line| line.strip_prefix(start.as_str()));
+            value
+                .and_then(|value| value.split(';').next())
+                .expect(name)
+                .to_owned()
+        };
+        // `mix(@ox_accent, white, .3)`, as GTK mixes it.
+        assert_eq!(token("ox_item_accent"), "mix(@ox_accent, white, .3)");
+        let lightened = |hex: &str| {
+            let channel = |start: usize| {
+                let value = u32::from_str_radix(&hex[start..start + 2], 16).expect("hex");
+                (value * 7 + 255 * 3 + 5) / 10
+            };
+            format!("#{:02x}{:02x}{:02x}", channel(1), channel(3), channel(5))
+        };
+        let mut texts = vec![lightened(&token("ox_accent")), token("ox_caution")];
+        texts.extend(
+            Accent::OTHERS.map(|accent| lightened(accent.shade(Appearance::Dark).expect("a dark shade"))),
+        );
+        texts.extend(
+            [
+                "ox_item_text",
+                "ox_item_muted",
+                "ox_item_success",
+                "ox_item_critical",
+                "ox_item_tertiary",
+            ]
+            .map(token),
+        );
+        for fill in [
+            "ox_bg",
+            "ox_item_hover",
+            "ox_item_selected",
+            "ox_item_selected_inactive",
+        ]
+        .map(token)
+        {
+            for text in &texts {
+                let ratio = contrast(text, &fill);
+                assert!(ratio >= 4.5, "{text} on {fill}: {ratio:.2}");
+            }
+        }
+    }
+
     /// "Neutral selection colors (like Windows)": a custom accent still
     /// colors buttons and focus rings, but the file list's hover and
     /// selection keep Windows' own colors, as in Windows 11 (#227).

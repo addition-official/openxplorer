@@ -78,6 +78,7 @@ impl BrowserWindow {
             #[weak]
             pane,
             move |_, _, _| {
+                window.mark_selection_away(&pane);
                 if window.is_active_pane(&pane) {
                     window.selection_changed();
                 }

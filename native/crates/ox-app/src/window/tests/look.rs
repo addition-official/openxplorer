@@ -750,7 +750,8 @@ fn assert_row_paints(row: &gtk::Widget, expected: &[(i32, &str)], what: &str) {
 /// The file list's items take Windows 11 File Explorer's colours in each
 /// state (ui-spec.md §3.1 C17, C19, C29, C30; §4.13): a light blue fill
 /// in light and a neutral grey one in dark for the selection, with no
-/// edge while the list does not have the keyboard; a 1 pixel outline,
+/// edge, and fainter in dark, while the list does not have the keyboard; a
+/// 1 pixel outline,
 /// dark in light and white in dark, around the item that has it after a
 /// click, selected or not, and hovered too; a fainter fill without an
 /// outline under the pointer alone; the drop outline, not the focus
@@ -765,13 +766,13 @@ fn items_take_windows_11s_fill_outline_and_ring_in_each_state() {
     let test = laid_out(&fixture.uri());
     // alpha(black, .89) over #cce8ff in light, white in dark; the ring's
     // inner alpha(white, .7) over #cce8ff in light, alpha(black, .7) over
-    // #3d3d3d in dark.
-    for (theme, fill, hovered, outline, outline_alone, outline_alpha, inner, accent) in [
+    // #505050 in dark.
+    for (theme, fill, away, hovered, outline, outline_alone, outline_alpha, inner, accent) in [
         (
-            "light", "#cce8ff", "#e5f3ff", "#1a1b1c", "#000000", 227, "#f0f8ff", "#0067c0",
+            "light", "#cce8ff", "#cce8ff", "#e5f3ff", "#1a1b1c", "#000000", 227, "#f0f8ff", "#0067c0",
         ),
         (
-            "dark", "#3d3d3d", "#2d2d2d", "#ffffff", "#ffffff", 255, "#121212", "#74beff",
+            "dark", "#505050", "#333333", "#4d4d4d", "#ffffff", "#ffffff", 255, "#181818", "#74beff",
         ),
     ] {
         show_theme(&test, theme);
@@ -780,12 +781,20 @@ fn items_take_windows_11s_fill_outline_and_ring_in_each_state() {
         let pointed = row_at(&test, 3);
 
         focus_out_of_the_list(&test);
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(&test);
         assert_row_paints(
             &selected,
-            &[(0, fill), (2, fill), (6, fill)],
+            &[(0, away), (2, away), (6, away)],
             &format!("{theme} selection in a list without the keyboard, without an edge"),
         );
+
+        hover(&test, &selected, true);
+        assert_row_paints(
+            &selected,
+            &[(0, fill), (6, fill)],
+            &format!("{theme} hovered selection in a list without the keyboard"),
+        );
+        hover(&test, &selected, false);
 
         focus_row(&test, &selected, false);
         assert_row_paints(
@@ -853,7 +862,7 @@ fn items_take_windows_11s_fill_outline_and_ring_in_each_state() {
 
 /// After Up opens the parent, the folder left is selected (NAV-011). As in
 /// Windows 11 File Explorer, its row always draws the selection's fill,
-/// and draws the 1 pixel outline only while the list has the keyboard: not
+/// fainter in dark while the keyboard is elsewhere, and draws the 1 pixel outline only while the list has the keyboard: not
 /// once the keyboard moves to the navigation pane or the address bar,
 /// whatever state GTK leaves on the row it last focused.
 ///
@@ -864,7 +873,10 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
     let fixture = Fixture::standard();
     std::fs::create_dir(fixture.path("Documents/Letters")).expect("fixture subfolder");
     let test = laid_out(&fixture.uri_of("Documents/Letters"));
-    for (theme, fill, outline) in [("light", "#cce8ff", "#1a1b1c"), ("dark", "#3d3d3d", "#ffffff")] {
+    for (theme, fill, away, outline) in [
+        ("light", "#cce8ff", "#cce8ff", "#1a1b1c"),
+        ("dark", "#505050", "#333333", "#ffffff"),
+    ] {
         show_theme(&test, theme);
         test.window
             .navigate(&fixture.uri_of("Documents/Letters"))
@@ -898,26 +910,26 @@ fn a_selected_row_keeps_its_fill_and_outlines_only_while_the_list_has_the_keyboa
         wait_until("the keyboard to move to the navigation pane", || {
             sidebar_row.has_focus()
         });
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(&test);
         assert!(
             !row_at(&test, position).has_css_class(KEYBOARD_IN_CLASS),
             "{theme}: the list lost the keyboard"
         );
         assert_row_paints(
             &row_at(&test, position),
-            &[(0, fill), (1, fill), (6, fill)],
+            &[(0, away), (1, away), (6, away)],
             &format!("{theme} selected row while the navigation pane has the keyboard: fill, no outline"),
         );
 
         focus_out_of_the_list(&test);
-        wait_for_frames(&test.window, 2);
+        wait_out_transitions(&test);
         assert!(
             !row_at(&test, position).has_css_class(KEYBOARD_IN_CLASS),
             "{theme}: the address bar has the keyboard"
         );
         assert_row_paints(
             &row_at(&test, position),
-            &[(0, fill), (1, fill), (6, fill)],
+            &[(0, away), (1, away), (6, away)],
             &format!("{theme} selected row while the address bar has the keyboard: fill, no outline"),
         );
     }

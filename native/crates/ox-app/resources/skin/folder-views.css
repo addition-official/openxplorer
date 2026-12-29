@@ -16,7 +16,7 @@
    end. GTK lays columns out across the whole column view, so the 14px
    ends belong to the Name and Size columns instead (see EDGE_GUTTER in
    src/folder_view/details.rs), and their cells and titles pad for them. */
-columnview.files { background-color: @ox_bg; color: @ox_text; }
+columnview.files { background-color: @ox_bg; color: @ox_item_text; }
 /* The table stands 12px in from the pane's left side and its rows span
    it exactly: GTK lays a row out as wide as all the columns, so a row
    inset by its own margin ran 12px past the table's end, where the list
@@ -37,7 +37,7 @@ columnview.files > header > button {
      #191919, the full height of the titles). */
   border-right: 1px solid alpha(@ox_text, 0.32);
   border-radius: 0;
-  color: @ox_muted;
+  color: @ox_item_muted;
   font-weight: normal;
   padding: 0 12px;
   /* 31px plus the header's line, as Windows 11's column header (owner
@@ -82,7 +82,7 @@ columnview.files > header > button sort-indicator {
   margin: 0;
 }
 columnview.files > header > button.sort-ascending,
-columnview.files > header > button.sort-descending { color: @ox_text; }
+columnview.files > header > button.sort-descending { color: @ox_item_text; }
 columnview.files > header > button.sort-ascending sort-indicator,
 columnview.files > header > button.sort-descending sort-indicator {
   -gtk-icon-size: 12px;
@@ -121,7 +121,7 @@ window.compact-density.windows-column-headers columnview.files > header > button
 }
 .windows-column-headers columnview.files > header > button.sort-ascending,
 .windows-column-headers columnview.files > header > button.sort-descending {
-  color: @ox_muted;
+  color: @ox_item_muted;
   box-shadow: none;
   background-repeat: no-repeat;
   background-origin: content-box;
@@ -171,7 +171,7 @@ columnview.files > listview > row {
      the corner 32%). The hover and selection fills share it. */
   border-radius: 1px;
   padding: 0;
-  color: @ox_text;
+  color: @ox_item_text;
   background: none;
   outline: none;
   transition: background-color 83ms linear;
@@ -196,7 +196,7 @@ columnview.files > listview > row:hover { background-color: @ox_item_hover; }
 columnview.files > listview > row:active { background-color: @ox_item_selected; }
 columnview.files > listview > row:selected {
   background-color: @ox_item_selected;
-  color: @ox_text;
+  color: @ox_item_text;
 }
 columnview.files > listview > row:selected:hover { background-color: @ox_item_selected_hover; }
 columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
@@ -228,17 +228,19 @@ columnview.files > listview > row > cell:last-child { padding-right: 4px; }
 /* The 21px icon is centred on a half pixel, which Chromium draws one
    pixel down. */
 columnview.files .row-icon { margin-top: 1px; }
-.files .cell-dim { color: @ox_muted; }
+.files .cell-dim { color: @ox_item_muted; }
+/* Tiles' second and third line and Content's captions. */
+gridview.files .cell-dim { color: @ox_item_line; }
 /* The Git status column (Settings › Files & folders › "Show Git status and
    branch in repositories"), in WinUI's status colours; Untracked is muted
    and Ignored drawn as dividers are. */
 .files .cell-dim.git-modified { color: @ox_caution; }
-.files .cell-dim.git-added { color: @ox_success; }
-.files .cell-dim.git-untracked { color: @ox_muted; }
-.files .cell-dim.git-deleted { color: @ox_critical; }
-.files .cell-dim.git-renamed { color: @ox_accent; }
-.files .cell-dim.git-conflicted { color: @ox_critical; font-weight: 600; }
-.files .cell-dim.git-ignored { color: @ox_text_tertiary; }
+.files .cell-dim.git-added { color: @ox_item_success; }
+.files .cell-dim.git-untracked { color: @ox_item_muted; }
+.files .cell-dim.git-deleted { color: @ox_item_critical; }
+.files .cell-dim.git-renamed { color: @ox_item_accent; }
+.files .cell-dim.git-conflicted { color: @ox_item_critical; font-weight: 600; }
+.files .cell-dim.git-ignored { color: @ox_item_tertiary; }
 /* Items a cut put on the clipboard, until they are pasted or the
    clipboard changes (ui-spec.md §4.5 row states, CLIP-002): only the
    icon fades, as in Windows 11 File Explorer, whose cut items keep their
@@ -412,7 +414,7 @@ columnview.files .has-folder-expander checkbutton.item-check { margin-left: 16px
    apart across and 2px down, sharing the pane's width less 20px; the
    last row ends 9px above the bottom. Their size rules are generated
    from the text size (src/theme/fonts.rs). */
-gridview.files { background-color: @ox_bg; color: @ox_text; padding: 4px 12px 8px 8px; }
+gridview.files { background-color: @ox_bg; color: @ox_item_text; padding: 4px 12px 8px 8px; }
 gridview.files > child {
   border-radius: 4px;
   padding: 12px 10px;
@@ -434,7 +436,7 @@ gridview.files > child:hover { background-color: @ox_item_hover; }
 gridview.files > child:active { background-color: @ox_item_selected; }
 gridview.files > child:selected {
   background-color: @ox_item_selected;
-  color: @ox_text;
+  color: @ox_item_text;
 }
 gridview.files > child:selected:hover { background-color: @ox_item_selected_hover; }
 gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }
@@ -472,6 +474,23 @@ gridview.files.icon-groups > child:focus-visible > box.whole-name:not(.group-slo
   outline: none;
   box-shadow: inset 3px 3px @ox_item_focus_inner, inset -3px 0 @ox_item_focus_inner,
     inset 2px 2px @ox_item_focus_outer, inset -2px 0 @ox_item_focus_outer;
+}
+
+/* The selection of a list without the keyboard is fainter, as Windows 11
+   draws it while a menu, another window or another part of this one has
+   the keyboard (.selection-away, src/window/active_list.rs: on the view
+   only while something in it is selected). A drop target and the item
+   under the pointer keep their own fills. */
+columnview.files.selection-away > listview > row:selected:not(:hover):not(.file-drop-active):not(.heading-row),
+columnview.files.selection-away > listview > row.heading-row:selected:not(:hover) > cell > .group-slot .group-header,
+columnview.files.selection-away > listview > row.heading-row.row-filled:not(:hover) > cell > .group-slot .group-header,
+gridview.files.selection-away .item-cell.heading-row.row-filled:not(.row-hover),
+gridview.files.selection-away:not(.tiles):not(.content):not(.icon-groups) > child:selected:not(:hover):not(.file-drop-active),
+gridview.files.selection-away > child:selected:not(:hover) .icon-name > .name-backdrop,
+gridview.files.tiles.selection-away > child:selected > .item-cell:not(.group-slot):not(:hover),
+gridview.files.content.selection-away > child:selected > .item-cell:not(.group-slot):not(:hover),
+gridview.files.icon-groups.selection-away > child:selected:not(.file-drop-active) > box:not(.group-slot):not(:hover) {
+  background-color: @ox_item_selected_inactive;
 }
 
 /* ---- Compact view (Explorer's List layout, VIEW-008) ---- */
@@ -551,7 +570,7 @@ gridview.files.content > child > .item-cell:not(.group-slot):active,
 gridview.files.tiles > child:selected > .item-cell:not(.group-slot),
 gridview.files.content > child:selected > .item-cell:not(.group-slot) {
   background-color: @ox_item_selected;
-  color: @ox_text;
+  color: @ox_item_text;
 }
 gridview.files.tiles > child:selected > .item-cell:not(.group-slot):hover,
 gridview.files.content > child:selected > .item-cell:not(.group-slot):hover {
@@ -869,7 +888,7 @@ window.ox box.organizer-bar button { min-height: 0; padding: 4px 12px; }
 .gallery-view gallery.files { background-color: @ox_bg; margin: 0 56px 12px 16px; }
 gallery.files > child.gallery-tile {
   border-radius: 4px;
-  background-color: @ox_item_hover;
+  background-color: @ox_gallery_placeholder;
   outline: none;
 }
 gallery.files > child.gallery-tile > picture { margin: 0; }

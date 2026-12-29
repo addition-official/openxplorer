@@ -59,6 +59,16 @@
 @define-color ox_item_hover #e5f3ff;
 @define-color ox_item_selected #cce8ff;
 @define-color ox_item_selected_hover @ox_item_selected;
+/* Not measured on Windows yet: as the rest of the light theme was. */
+@define-color ox_item_selected_inactive @ox_item_selected;
+@define-color ox_item_text @ox_text;
+@define-color ox_item_line @ox_muted;
+@define-color ox_item_muted @ox_muted;
+@define-color ox_item_success @ox_success;
+@define-color ox_item_critical @ox_critical;
+@define-color ox_item_accent @ox_accent;
+@define-color ox_item_tertiary @ox_text_tertiary;
+@define-color ox_gallery_placeholder @ox_item_hover;
 @define-color ox_item_focus_outer alpha(black, .89);
 @define-color ox_item_focus_inner alpha(white, .7);
 
