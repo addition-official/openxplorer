@@ -112,6 +112,33 @@ impl SearchError {
         matches!(self, Self::Cancelled | Self::Read(EntryError::Cancelled))
     }
 
+    /// Whether a folder could not be read because its server or drive went
+    /// away, so nothing else there can be read either.
+    pub(crate) fn is_lost_connection(&self) -> bool {
+        use crate::system_error as system;
+        let said = match self {
+            Self::Read(EntryError::NotMounted(_) | EntryError::NotConnected(_)) => return true,
+            Self::Read(EntryError::Failed(said)) => said,
+            _ => return false,
+        };
+        let sentence = said
+            .rsplit_once(": ")
+            .map_or(said.as_str(), |(_, sentence)| sentence);
+        let lost = [
+            system::BAD_NET_NAME,
+            system::BAD_NETPATH,
+            system::NETNAME_DELETED,
+            system::DEVICE_NOT_CONNECTED,
+            system::CONNECTION_REFUSED,
+            system::CONNECTION_ABORTED,
+            system::HOST_UNREACHABLE,
+            system::NETWORK_UNREACHABLE,
+            system::SEM_TIMEOUT,
+            system::TIMEOUT,
+        ];
+        system::SystemError::from_sentence(sentence).is_some_and(|found| lost.contains(&found))
+    }
+
     /// Whether a folder read found no folder at its location: the item was
     /// deleted or renamed, or is a file.
     pub(crate) fn is_missing_folder(&self) -> bool {
