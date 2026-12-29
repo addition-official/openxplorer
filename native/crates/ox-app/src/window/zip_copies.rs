@@ -20,10 +20,11 @@
 //! the copies on the clipboard too, and the archive is not touched before
 //! the paste: a paste in this app copies them in, so Undo takes them to the
 //! Recycle Bin as it does any copy, and only then deletes from the archive
-//! the items that arrived whole ([`remove_pasted_members`]), and only if
-//! the archive is still the file it was. Everything else stays in the
-//! archive: what another application pastes, what was skipped or failed,
-//! and a selection with members the copies leave out.
+//! the items that arrived whole and are written out to their drive
+//! ([`remove_pasted_members`]), and only if the archive is still the file
+//! it was. Everything else stays in the archive: what another application
+//! pastes, what was skipped or failed, and a selection with members the
+//! copies leave out.
 //!
 //! Copies older than a day are removed when the app starts and at the next
 //! copy.
@@ -41,6 +42,7 @@ use ox_core::archive::{
     COPY_LIFETIME,
 };
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
+use ox_core::gio_node::GioNode;
 use ox_core::location::{file_uri, ArchiveLocation};
 
 use super::BrowserWindow;
@@ -116,6 +118,21 @@ fn arrived_whole(source: &gio::File, target: &gio::File) -> bool {
     children.into_iter().all(|child| {
         child.is_ok_and(|child| arrived_whole(&source.child(child.name()), &target.child(child.name())))
     })
+}
+
+/// The pasted items [`written_out`] was asked about.
+#[cfg(test)]
+pub(super) static WRITTEN_OUT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Writes the pasted item at `uri` out to its drive, as a move by copying
+/// does before it removes the original (XFER-013): a USB stick may be
+/// pulled out as soon as the paste ends. Whether that worked. Blocking.
+fn written_out(uri: &str) -> bool {
+    #[cfg(test)]
+    if let Ok(mut asked) = WRITTEN_OUT.lock() {
+        asked.push(uri.to_owned());
+    }
+    GioNode::new(uri).write_out().is_ok()
 }
 
 /// Extracts the copies of a drag when the drop asks for them.
@@ -303,7 +320,7 @@ impl BrowserWindow {
         let archive_uri = cut.archive_uri.clone();
         let (is_unchanged, members) = gio::spawn_blocking(move || {
             let whole = landed.iter().filter(|(copy, target)| {
-                arrived_whole(&gio::File::for_uri(copy), &gio::File::for_uri(target))
+                arrived_whole(&gio::File::for_uri(copy), &gio::File::for_uri(target)) && written_out(target)
             });
             let members: Vec<String> = whole
                 .filter_map(|(copy, _)| cut.members.iter().find(|(kept, _)| kept == copy))

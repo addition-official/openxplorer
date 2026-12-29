@@ -88,6 +88,27 @@ impl GioNode {
         Self::from_file(gio::File::for_uri(uri))
     }
 
+    /// Writes out the local file system that holds this item, a copy whose
+    /// original is about to be removed; elsewhere its backend has written
+    /// it already.
+    ///
+    /// # Errors
+    ///
+    /// The item is gone, or the drive reports a write error. Its original
+    /// must stay then.
+    pub fn write_out(&self) -> Result<(), TransferError> {
+        use std::os::unix::fs::MetadataExt;
+        let Some(path) = local_path_of(&self.file) else {
+            return Ok(());
+        };
+        let item = std::fs::symlink_metadata(&path)?;
+        let identity = ItemIdentity {
+            device: item.dev(),
+            inode: item.ino(),
+        };
+        flush_file_system(&path, &[identity])
+    }
+
     /// Wraps a file obtained from GIO enumeration or a local path.
     pub fn from_file(file: gio::File) -> Self {
         Self {
@@ -597,6 +618,7 @@ mod flush_tests {
         let node = super::GioNode::new(&crate::location::file_uri(&copy));
 
         assert!(node.flush(&published).is_ok(), "the copy is written out");
+        assert!(node.write_out().is_ok(), "known by its place alone too");
         assert!(
             node.flush(&[]).is_err(),
             "an item not known to be published is not"
@@ -618,6 +640,7 @@ mod flush_tests {
             flush_file_system(&copy, &published).is_err(),
             "a copy no longer in its folder is not taken as written out"
         );
+        assert!(node.write_out().is_err());
     }
 }
 /// Folders a test takes for another file system's.

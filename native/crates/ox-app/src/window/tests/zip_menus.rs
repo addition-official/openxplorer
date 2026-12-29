@@ -18,6 +18,7 @@ use crate::folder_view::details::DetailsListing;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
 use crate::window::widget_tree::descendants;
+use crate::window::zip_copies::WRITTEN_OUT;
 
 /// A window inside `Bundle.zip`, which may be changed.
 fn inside_a_writable_zip(fixture: &Fixture) -> TestWindow {
@@ -168,9 +169,9 @@ fn widths_in_a_zip_and_in_a_folder_do_not_change_each_other() {
 }
 
 /// Cut leaves the archive as it is until the items are pasted; then they
-/// are gone from it.
+/// are gone from it, once the pasted ones are written out to their drive.
 ///
-/// parity: ARC-030
+/// parity: ARC-030, XFER-013
 #[gtk::test]
 fn cut_items_leave_the_zip_once_they_are_pasted() {
     let fixture = fixture_with_zip();
@@ -194,6 +195,11 @@ fn cut_items_leave_the_zip_once_they_are_pasted() {
     assert_eq!(
         fs::read(fixture.path("Documents/Docs/a.txt")).expect("pasted"),
         b"first"
+    );
+    let written_out = WRITTEN_OUT.lock().expect("the list").clone();
+    assert!(
+        written_out.contains(&fixture.uri_of("Documents/Docs")),
+        "written out before it left the ZIP: {written_out:?}"
     );
     test.window
         .navigate(&ArchiveLocation::root(&fixture.uri_of("Bundle.zip")).uri())
