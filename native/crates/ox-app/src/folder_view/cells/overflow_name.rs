@@ -3,14 +3,15 @@
 //! short in its tile, or whole on the item with the keyboard while it is
 //! selected, as Windows 11 File Explorer shows it.
 //!
-//! Windows 11's rows make room for two lines of name (Large icons' rows
-//! are 129 pixels apart, the icon, two lines and 2 pixels above and
-//! below; Extra large's 289), and an unselected name is cut with "..."
-//! after its second line, so it never runs into the row under it. The
+//! Windows 11's rows (build 26200) are as tall as the longest name in them
+//! needs, up to four lines (Large icons' rows are 117 pixels apart with
+//! one line and 15 more with each further one), and an unselected name is
+//! cut with "..." after its fourth line, so it never runs into the row
+//! under it. The
 //! item with the keyboard shows its whole name while it is selected, and
-//! its selection grows down around the lines past the second, over the
+//! its selection grows down around the lines past the fourth, over the
 //! items under it ([`WHOLE_NAME_LINES`]). This frame asks the tile for at
-//! most two lines, so the rows keep Windows' pitch, and gives the name
+//! most four lines, so the rows keep Windows' pitch, and gives the name
 //! its whole height to draw in. In the last row, where no items are under
 //! it and the view would end before the name, the row grows to hold it.
 
@@ -19,12 +20,12 @@ use gtk::pango;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use crate::folder_view::icon_size::TILE_BOX_PADDING;
+use crate::folder_view::icon_size::{NAME_LINES, TILE_BOX_PADDING};
 use crate::window::widget_tree::toggle_class;
 
 /// Lines of name the tile makes room for, and shows of an unselected
 /// item's name; the rest of a whole name draws below it.
-const ROOM_LINES: i32 = 2;
+const ROOM_LINES: i32 = NAME_LINES;
 
 /// Lines a whole name may take: every line of the longest name a folder
 /// holds, 255 bytes, wrapped a character to a line.
@@ -171,13 +172,8 @@ fn room_for(label: &gtk::Label, width: i32, natural: i32) -> i32 {
     if lines < ROOM_LINES {
         return natural;
     }
-    // Windows' box around two lines runs 2 pixels past its row; the
-    // name's second line does here instead, so the rows keep their pitch.
-    natural * ROOM_LINES / lines - SPILL
+    natural * ROOM_LINES / lines
 }
-
-/// Pixels of a two-line name's box past the row Windows spaces it in.
-const SPILL: i32 = 2;
 
 /// Whether an item widget in `state` shows its whole name: selected, and
 /// with the keyboard on it, as Windows shows only the focused item's.

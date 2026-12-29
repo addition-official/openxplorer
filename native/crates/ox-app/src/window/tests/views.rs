@@ -604,8 +604,7 @@ fn closing_a_window_disconnects_it_from_the_shared_skin() {
 /// icons stand as Windows 11's do (measured on its Large icons capture at
 /// 100%): columns 109 pixels apart, as many as fit, with the rest of the
 /// width free at the right; each item's box 101 pixels wide, 8 from the
-/// next; rows as tall as the icon, two lines of name and 2 pixels above
-/// and below (129); the name right under the icon, as Windows 11's
+/// next; rows as tall as the icon, a line of name and 6 pixels (117); the name right under the icon, as Windows 11's
 /// (measured on its Large icons capture).
 ///
 /// parity: VIEW-005, LOOK-014
@@ -640,7 +639,11 @@ fn a_window_that_opens_in_the_icon_view_lays_tiles_out_as_render_rows() {
         "columns are 109 pixels apart"
     );
     let next_row = boxes.iter().find(|tile| tile.y != first.y).expect("a second row");
-    assert_eq!(next_row.y, first.y + 129, "rows are 129 pixels apart");
+    assert_eq!(
+        next_row.y,
+        first.y + 117,
+        "rows of one-line names are 117 pixels apart"
+    );
     let first_cell = descendants::<FileCell>(&grid).into_iter().next().expect("a tile");
     let name = descendants::<gtk::Label>(&first_cell)
         .into_iter()
@@ -904,4 +907,116 @@ fn descending_sort_puts_files_before_folders_like_windows() {
         test.names(),
         ["old.txt", "new.txt", "03 - Year End", "01 - Accounts"]
     );
+}
+
+/// Large and Medium icons show up to four lines of a long name, and the
+/// row grows with the longest one in it, 15 pixels a line: in Medium icons
+/// 84 pixels with two lines, as measured on Windows 11 (build 26200).
+///
+/// parity: VIEW-005
+#[gtk::test]
+fn icon_rows_grow_with_their_longest_name_up_to_four_lines() {
+    let fixture = Fixture::empty();
+    fixture.write("Harbour.txt");
+    fixture.write(&format!(
+        "{}.txt",
+        "Quarterly planning notes for the summer ".repeat(5)
+    ));
+    let test = TestWindow::open(&fixture.uri());
+    for (size, icon) in [(IconSize::LARGE, 96), (IconSize::MEDIUM, 48)] {
+        test.window.show_view(FolderView::Icons(size));
+        test.window.folder_model().select_none();
+        wait_for_frames(&test.window, 4);
+        // Each box, a clear pixel from the next row's.
+        let grid = test.window.folder_pane().icon_view().grid().clone();
+        let heights: Vec<i32> = descendants::<FileCell>(&grid)
+            .iter()
+            .filter_map(|cell| cell.compute_bounds(&grid))
+            .map(|rect| pixels(rect.height()))
+            .collect();
+        assert_eq!(
+            heights.iter().max(),
+            Some(&(icon + 4 * 15 + 5)),
+            "{size:?}: {heights:?}"
+        );
+        assert_eq!(
+            heights.iter().min(),
+            Some(&(icon + 15 + 5)),
+            "{size:?}: {heights:?}"
+        );
+    }
+}
+
+/// List's rows are 33 pixels apart, as measured on Windows 11 (build
+/// 26200), however tall the window is.
+///
+/// parity: VIEW-008
+#[gtk::test]
+fn list_rows_keep_their_distance_at_every_window_height() {
+    let fixture = Fixture::empty();
+    for number in 0..60 {
+        fixture.write(&format!("Note {number:02}.txt"));
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.window.show_view(FolderView::Compact);
+    let mut heights = Vec::new();
+    for height in [690, 700, 705, 710] {
+        let before = test.window.height();
+        test.window.set_default_size(1100, height);
+        wait_until("a new height", || test.window.height() != before);
+        wait_for_frames(&test.window, 6);
+        heights.push(test.window.height());
+        let grid = test.window.folder_pane().icon_view().grid().clone();
+        let mut tops: Vec<i32> = descendants::<FileCell>(&grid)
+            .iter()
+            .filter(|cell| cell.is_mapped())
+            .filter_map(|cell| cell.parent()?.compute_bounds(&grid))
+            .map(|rect| pixels(rect.y()))
+            .collect();
+        tops.sort_unstable();
+        tops.dedup();
+        assert!(tops.len() > 10, "{height}: {tops:?}");
+        assert!(
+            tops.windows(2).all(|pair| pair[1] - pair[0] == 33),
+            "{height}: {tops:?}"
+        );
+    }
+    heights.dedup();
+    assert_eq!(heights.len(), 4, "four window heights: {heights:?}");
+}
+
+/// Grouped List shows every row of its columns at every window height,
+/// each group's title at the top of its own column.
+///
+/// parity: VIEW-008, VIEW-022
+#[gtk::test]
+fn grouped_list_hides_no_row_at_any_window_height() {
+    let fixture = Fixture::empty();
+    for letter in ["b", "k", "r"] {
+        for number in 0..30 {
+            fixture.write(&format!("{letter} {number:02}.txt"));
+        }
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("name"));
+    test.window.show_view(FolderView::Compact);
+    // A row is 33 pixels, so these heights leave every kind of rest.
+    for height in (680..=712).step_by(4) {
+        let before = test.window.height();
+        test.window.set_default_size(1100, height);
+        wait_until("a new height", || test.window.height() != before);
+        wait_for_frames(&test.window, 6);
+        let icons = test.window.folder_pane().icon_view().clone();
+        let [down, _] = icons.both_scroll_adjustments();
+        let hidden = down.upper() - down.page_size();
+        assert!(hidden < 0.5, "{height}: {hidden} pixels of rows are out of sight");
+        let tops: Vec<i32> = descendants::<FileCell>(icons.grid())
+            .iter()
+            .filter(|cell| cell.is_mapped() && cell.group_heading().is_some())
+            .filter_map(|cell| cell.parent()?.compute_bounds(icons.grid()))
+            .map(|rect| pixels(rect.y()))
+            .collect();
+        assert!(tops.len() >= 2, "{height}: {tops:?}");
+        assert!(tops.iter().all(|top| *top == tops[0]), "{height}: {tops:?}");
+    }
 }

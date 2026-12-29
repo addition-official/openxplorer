@@ -149,6 +149,10 @@ fn the_details_pane_drops_an_item_scrolled_away_from_a_resting_pointer() {
     for number in 0..200 {
         fs::write(folder.join(format!("File {number:03}.txt")), b"text").expect("a file");
     }
+    // A long name makes the first row taller than File 001's box, which
+    // leaves blank space under it.
+    let long = "File 000 with a name that takes several lines under its icon.txt";
+    fs::write(folder.join(long), b"text").expect("a file");
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri_of("Many"));
     super::support::show_file_name_extensions(&test);

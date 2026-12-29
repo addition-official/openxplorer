@@ -752,7 +752,7 @@ fn ctrl_f_moves_focus_to_the_box_and_selects_its_text() {
 fn typing_clears_the_selection_and_scrolls_to_the_top() {
     // Enough to scroll in all three: down in Details and Large icons,
     // sideways in List.
-    let fixture = Fixture::with_files(150);
+    let fixture = Fixture::with_files(400);
     for view in ["details", "compact", "large"] {
         let test = TestWindow::open(&fixture.uri());
         test.activate("view", Some(view));

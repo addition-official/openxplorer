@@ -34,8 +34,8 @@ use super::landing::Capacity;
 use super::window_action::WindowAction;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::icon_size::{
-    cell_size, cell_size_with_spacing, compact_density_details_row, content_row, tile_vertical_margin,
-    tiles_cell, CellSize,
+    cell_size, cell_size_with_spacing, compact_density_details_row, content_row, drive_tiles_cell,
+    tile_vertical_margin, CellSize,
 };
 use crate::folder_view::sort_roles::{SortBy, SortRole};
 use crate::folder_view::sorting::{SortColumn, SortDirection};
@@ -193,7 +193,7 @@ impl ThisPcLayout {
     /// The shape of a tile in this layout at `text_size`.
     pub(super) fn shape(self, text_size: TextSize) -> Shape {
         match self.view {
-            FolderView::Tiles => Shape::Tile(tiles_cell(text_size)),
+            FolderView::Tiles => Shape::Tile(drive_tiles_cell(text_size)),
             FolderView::Content => Shape::Content(content_row(text_size)),
             FolderView::Details => {
                 Shape::Details(self.details_row(text_size), text_size::metrics(text_size).scale)

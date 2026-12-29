@@ -81,7 +81,9 @@ fn a_heading_has_windows_11_s_larger_regular_title_and_no_line() {
                         .find(|label| label.is_mapped() && label.text() == "Notes 1")
                 })
                 .expect("an item's name");
-            assert_eq!(font_of(&name).0, 12, "{view:?}: the items' names");
+            // Content's names are larger, as Windows 11's.
+            let size = if view == FolderView::Content { 15 } else { 12 };
+            assert_eq!(font_of(&name).0, size, "{view:?}: the items' names");
             let lines: Vec<gtk::Separator> = descendants::<gtk::Separator>(&shown)
                 .into_iter()
                 .filter(WidgetExt::is_mapped)
