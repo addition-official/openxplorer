@@ -240,18 +240,6 @@ fn new_view_column(column: SortColumn, cells: &CellContext) -> gtk::ColumnViewCo
     view_column
 }
 
-/// The details columns a window has room for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum DetailsColumns {
-    /// Name, Date modified (or Folder path), Type and Size.
-    #[default]
-    All,
-    /// Name and Size only, in a compact window (the 680-pixel rules in
-    /// `style.css` hide Date modified and Type); a search keeps Name and
-    /// Folder path.
-    NameAndSize,
-}
-
 /// What the view lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum DetailsListing {
@@ -319,30 +307,21 @@ fn saves_width(column: SortColumn, listing: DetailsListing) -> bool {
     owner == Some(column)
 }
 
-/// Whether `column` is shown in a window with room for `columns` while it
-/// lists `listing` (the `.searching` rules of `style.css` included), when
+/// Whether `column` is shown while the view lists `listing` (the `.searching` rules of `style.css` included), when
 /// the user chose to show the columns in `chosen`; Git status shows only
 /// while `in_git` says the folder is in a Git repository.
-fn is_column_shown(
-    column: SortColumn,
-    columns: DetailsColumns,
-    listing: DetailsListing,
-    chosen: &[SortColumn],
-    in_git: bool,
-) -> bool {
-    let is_roomy = matches!(columns, DetailsColumns::All);
-    let is_search = matches!(listing, DetailsListing::SearchResults);
+fn is_column_shown(column: SortColumn, listing: DetailsListing, chosen: &[SortColumn], in_git: bool) -> bool {
     lists_column(listing, column)
         && match column {
-            SortColumn::Name | SortColumn::FolderPath | SortColumn::OriginalLocation => true,
-            SortColumn::Deleted
+            SortColumn::Name
+            | SortColumn::FolderPath
+            | SortColumn::OriginalLocation
+            | SortColumn::Deleted
             | SortColumn::CompressedSize
             | SortColumn::PasswordProtected
-            | SortColumn::Ratio => is_roomy,
-            SortColumn::GitStatus => is_roomy && in_git,
-            _ if !chosen.contains(&column) => false,
-            SortColumn::Size => is_roomy || !is_search,
-            _ => is_roomy,
+            | SortColumn::Ratio => true,
+            SortColumn::GitStatus => in_git,
+            _ => chosen.contains(&column),
         }
 }
 
@@ -355,7 +334,7 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{DetailsColumns, DetailsListing, COLUMNS_CHOSEN, COLUMNS_RESIZED};
+    use super::{DetailsListing, COLUMNS_CHOSEN, COLUMNS_RESIZED};
     use crate::folder_view::first_layout::place_after_first_layout;
     use crate::folder_view::sorting::SortColumn;
 
@@ -381,8 +360,6 @@ mod imp {
         /// The check box before the Name title that selects every item
         /// or none (SEL-014).
         pub(super) select_all: OnceCell<gtk::CheckButton>,
-        /// The columns the window has room for.
-        pub(super) columns: Cell<DetailsColumns>,
         /// Whether the view lists a folder or search results.
         pub(super) listing: Cell<DetailsListing>,
         /// The columns the user chose to show after Name, in their order.
@@ -429,7 +406,6 @@ mod imp {
         fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             formatter
                 .debug_struct("DetailsView")
-                .field("columns", &self.columns)
                 .field("listing", &self.listing)
                 .field("grouped", &self.group_title.borrow().is_some())
                 .finish_non_exhaustive()
@@ -975,12 +951,6 @@ impl DetailsView {
             .filter_map(|column| Some((column, self.column(column)?)))
     }
 
-    /// Shows the columns a window with room for `columns` has.
-    pub(crate) fn show_columns(&self, columns: DetailsColumns) {
-        self.imp().columns.set(columns);
-        self.show_fitting_columns();
-    }
-
     /// Shows the columns of `listing`: Folder path in place of Date
     /// modified for search results, Original location and Date deleted in
     /// the Recycle Bin. A view sorted by a column only another listing
@@ -1048,14 +1018,13 @@ impl DetailsView {
     /// Shows the columns the room and the listing call for, and hides the
     /// others.
     fn show_fitting_columns(&self) {
-        let columns = self.imp().columns.get();
         let listing = self.imp().listing.get();
         let chosen = self.imp().chosen.borrow().clone();
         let in_git = self.imp().in_git.get();
         let changes: Vec<(gtk::ColumnViewColumn, bool)> = self
             .view_columns()
             .map(|(column, view_column)| {
-                let shown = is_column_shown(column, columns, listing, &chosen, in_git);
+                let shown = is_column_shown(column, listing, &chosen, in_git);
                 (view_column, shown)
             })
             .filter(|(view_column, shown)| view_column.is_visible() != *shown)
@@ -1452,23 +1421,19 @@ mod tests {
         reported
     }
 
-    /// The columns shown with room for `columns` while listing `listing`.
-    fn shown_columns(columns: DetailsColumns, listing: DetailsListing) -> Vec<SortColumn> {
+    /// The columns shown while listing `listing`.
+    fn shown_columns(listing: DetailsListing) -> Vec<SortColumn> {
         let chosen = column_choice::default_chosen();
         let shown = SortColumn::ALL
             .into_iter()
-            .filter(|column| is_column_shown(*column, columns, listing, &chosen, false));
+            .filter(|column| is_column_shown(*column, listing, &chosen, false));
         shown.collect()
     }
 
     #[test]
-    fn a_compact_window_keeps_only_name_and_size() {
-        let compact = shown_columns(DetailsColumns::NameAndSize, DetailsListing::Folder);
-        let roomy = shown_columns(DetailsColumns::All, DetailsListing::Folder);
-
-        assert_eq!(compact, [SortColumn::Name, SortColumn::Size]);
+    fn a_folder_shows_windows_columns() {
         assert_eq!(
-            roomy,
+            shown_columns(DetailsListing::Folder),
             [
                 SortColumn::Name,
                 SortColumn::Modified,
@@ -1481,11 +1446,8 @@ mod tests {
     /// parity: VIEW-042
     #[test]
     fn search_results_show_folder_path_in_place_of_date_modified() {
-        let roomy = shown_columns(DetailsColumns::All, DetailsListing::SearchResults);
-        let compact = shown_columns(DetailsColumns::NameAndSize, DetailsListing::SearchResults);
-
         assert_eq!(
-            roomy,
+            shown_columns(DetailsListing::SearchResults),
             [
                 SortColumn::Name,
                 SortColumn::FolderPath,
@@ -1493,7 +1455,6 @@ mod tests {
                 SortColumn::Size
             ]
         );
-        assert_eq!(compact, [SortColumn::Name, SortColumn::FolderPath]);
     }
 
     /// parity: VIEW-014

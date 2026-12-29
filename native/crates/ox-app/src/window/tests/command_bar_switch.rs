@@ -248,8 +248,8 @@ fn search_options_and_view_open_from_each_other_with_one_click() {
     session.expect_only_open(None, "View open, a click on View");
 }
 
-/// In a narrow window, where the bar keeps fewer commands, See more and
-/// the other menus open from each other the same way.
+/// In a narrow window, where Sort and View are in See more, that menu and
+/// New open from each other the same way.
 ///
 /// parity: CMD-005
 #[gtk::test]
@@ -258,7 +258,7 @@ fn the_menus_of_a_narrow_window_open_from_each_other_with_one_click() {
     assert!(session.test.window.width() <= 680, "a compact window");
     session.open_by_click("See more");
     let mut open = "See more";
-    for next in ["New", "View", "Sort", "See more"] {
+    for next in ["New", "See more", "New", "See more"] {
         session.click_button(next);
         session.expect_only_open(Some(next), &format!("{open} open, one click on {next}"));
         open = next;

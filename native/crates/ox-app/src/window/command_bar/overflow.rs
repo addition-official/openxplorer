@@ -24,11 +24,8 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-/// The gap between two commands, in pixels, as `.command-group`'s
-/// `border-spacing` was: 4, and 1 in a window 1190 pixels or narrower.
-pub(super) const GAP: i32 = 4;
-/// The gap in a window 1190 pixels wide or narrower.
-pub(super) const NARROW_GAP: i32 = 1;
+/// The gap between two commands, in pixels, at every window width.
+const GAP: i32 = 4;
 
 /// Whether `widget` always stays in the bar: New and "…".
 fn always_shown(widget: &gtk::Widget) -> bool {
@@ -106,7 +103,7 @@ fn fit(children: &[(gtk::Widget, i32)], width: i32, gap: i32) -> Vec<bool> {
 }
 
 mod imp {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     use gtk::glib;
     use gtk::prelude::*;
@@ -117,8 +114,6 @@ mod imp {
     /// Private state of [`super::OverflowLayout`].
     #[derive(Default)]
     pub(crate) struct OverflowLayout {
-        /// The gap between two commands.
-        pub(super) gap: Cell<i32>,
         /// The commands left out at the last allocation, in the bar's
         /// order.
         pub(super) left_out: RefCell<Vec<gtk::Widget>>,
@@ -130,7 +125,6 @@ mod imp {
         fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             formatter
                 .debug_struct("OverflowLayout")
-                .field("gap", &self.gap)
                 .field("left_out", &self.left_out)
                 .finish_non_exhaustive()
         }
@@ -141,13 +135,6 @@ mod imp {
         const NAME: &'static str = "OxCommandOverflowLayout";
         type Type = super::OverflowLayout;
         type ParentType = gtk::LayoutManager;
-
-        fn new() -> Self {
-            Self {
-                gap: Cell::new(GAP),
-                ..Self::default()
-            }
-        }
     }
 
     impl ObjectImpl for OverflowLayout {}
@@ -171,7 +158,7 @@ mod imp {
                 });
                 return (minimum, natural, -1, -1);
             }
-            let gap = self.gap.get();
+            let gap = GAP;
             let all: Vec<bool> = vec![true; children.len()];
             // The least: New and "…" alone.
             let least: Vec<bool> = children.iter().map(|(child, _)| always_shown(child)).collect();
@@ -185,7 +172,7 @@ mod imp {
 
         fn allocate(&self, group: &gtk::Widget, width: i32, height: i32, _baseline: i32) {
             let children = laid_out_children(group);
-            let gap = self.gap.get();
+            let gap = GAP;
             let shown = fit(&children, width, gap);
             let rtl = group.direction() == gtk::TextDirection::Rtl;
             let mut left = 0;
@@ -248,13 +235,6 @@ impl OverflowLayout {
         })));
         group.set_layout_manager(Some(layout.clone()));
         layout
-    }
-
-    /// Sets the gap between two commands.
-    pub(super) fn set_gap(&self, gap: i32) {
-        if self.imp().gap.replace(gap) != gap {
-            self.layout_changed();
-        }
     }
 
     /// The commands left out at the last allocation, in the bar's order.
