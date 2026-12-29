@@ -1,1 +1,60 @@
-STATUS: IN WORK
+STATUS: BLOCKED
+Only on one thing: the user's OK to push the new branch. The work itself is finished.
+QUESTION: may I push wheel-smooth-setting to the fork? (My standing instructions let me create a new branch there only with the user's own yes.)
+Branch wheel-smooth-setting, head f5fabcfd1f1abebfb3382f46f1e33f66a6a63682, one commit on wheel-whole-rows 74a743675 (head checked first). COMMITTED LOCALLY ONLY. Author and committer addition-official, no trailers.
+
+WHAT YOU NOTICE
+With the new setting on, the list glides to its new row in about 0.15 s instead of jumping: fast at first, then slowing. It ends exactly where the jump ends.
+
+WHAT YOU CLICK (Pure Windows mode stays on)
+1. The gear (Settings) > Appearance > "Window and layout" > turn on "Smooth scrolling with the mouse wheel". It works at once, also in windows that are already open.
+2. On the General page the switch of Pure Windows mode STAYS ON and now reads "Custom"; the line under it says: "Custom: 1 setting was changed since this was turned on." (one more than before, if it already read Custom). Nothing else changes.
+3. It stays on after a restart, also when the mode had been turned on by an older version.
+4. Careful: turning Pure Windows mode OFF puts back what was before, so smooth scrolling goes off (if it was off when the mode was turned on). Turning the mode ON again sets it off too. Then click the setting once more.
+
+NEW TEXTS, WORD FOR WORD
+- Title: "Smooth scrolling with the mouse wheel"
+- Description: "Lists glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
+- Search words of Settings (not shown): "smooth scrolling scroll wheel mouse glide animation motion rows jump windows"
+- Guide (docs/interface.md, docs.json): "With Settings → Appearance → Window and layout → Smooth scrolling with the mouse wheel on, the list glides there instead of jumping, unless your desktop turns animations off."
+.pot regenerated, no .po file touched: English until translated. Also in step: ui-spec M09, features.toml VIEW-078, settings export test, WINDOWS_SETTINGS (off).
+
+HOW IT BEHAVES
+- More notches on the way go further from where the list is. The list is never more than one glide behind the wheel.
+- The other way turns it round at once: back to where the jump would be, or, if that is still ahead, three rows back from where it is.
+- A click, a key, the scroll bar, Back, another tab or another folder end it where it is, so a row may then be cut at the top. Nothing moves the list afterwards.
+- A click during a glide: GTK sends it to the file that was under the pointer a frame earlier. The list now goes back those few pixels, so the file selected is the one under the pointer. Only for the left button.
+- Touchpads, fine-step wheels, Ctrl+wheel, Shift+wheel and Gallery: unchanged.
+
+MEASURED (real app, optimised build, real wheel events, filmed at 60 pictures a second, moves read from the pictures; machine without a graphics card, so drawing itself is slow)
+Details, 10,000 files:
+                           ends at    X11 (GTK 4.14.5)   KWin 6.6.4 + GTK 4.22.2   Weston + GTK 4.14.5
+  one notch from the top   100 px     yes                yes                       yes
+  the next notch            96 px     yes                yes                       yes
+  10 notches, 50 ms apart  960 px     yes                yes                       yes
+  20 notches, 12 ms apart  1920 px    yes                yes                       yes
+  down, 50 ms, up            0 px     yes                yes                       yes
+  A typical notch: 30, 40, 13, 8, 8, 1 px. No notch lost. After the last of the fast ones it was there within about 0.15 s.
+- Smoothness: longest pause 2 pictures on KWin in Details, 2 to 4 on X11, 3 to 4 on Weston; up to 6 in List with 10,000 files and in Large icons under fast turning. My own code takes 1.2 ms per picture in the middle, 4.7 ms at 95 %, 13 ms at most (Details, Small icons, List). So most of the pauses are this machine's drawing. How it looks on a real graphics card I cannot say: please judge the 150 ms by eye.
+- Large icons: single notches 391 and 387 px, as the jump, also with 300 pictures and thumbnails. List 246 and 234 (274 and 262 with KWin's font). Fast turning in these two was too far per picture for my measuring; there the tests below check the end.
+- Clicks in the middle of a glide, Details: the pointer was on the selected file 12 of 12 on X11 and 12 of 12 on KWin; nothing moved afterwards.
+- Setting off: one single jump per notch, as before.
+- Curve: 1 - (1 - t)^3 over 150 ms, started again by every notch. I did not compare other lengths.
+
+TESTS (touched parts only)
+- New, window/tests/wheel_glide.rs, 8 with a real wheel: same end as the jump in all eight views, also grouped in Compact view; notches on the way; turning back; click, key, scroll bar moved, another folder, Back, a new tab; files that appear meanwhile; setting switched while the window is open and in the middle of a glide; desktop animations off; Home.
+- New, small ones: the curve, falling behind, turning back, the pressed file; the switch saves; stays on after a restart in Pure Windows mode.
+- 312 app tests (wheel, settings page, lists, history, rubber band, groups, command bar, Home, selection, single click) and 172 settings tests: all pass. fmt, clippy (Rust 1.95.0), parity, i18n, sync-docs, public-data audit: pass.
+
+NOT TESTED
+- A real mouse, a graphics card, a screen faster than 60 Hz, GNOME, a full Plasma session (KWin ran alone inside a virtual X display, the app being my build made for GTK 4.14.5).
+- The automatic tests on GTK 4.22 (only the real app there).
+- The Open and Save windows, search results, Recycle Bin, ZIPs, This PC and Network with a wheel: they use the same code, but I did not turn the wheel in them. Another tab: a new one was opened, not switched to and back.
+- Dragging the scroll bar with the mouse during a glide (the test moves its position). A drag of files during a glide. Right and middle click during a glide.
+
+MERGING WITH test-combined-79 (2829f6b5): four files conflict, all because both sides added something in the same place. Keep both sides:
+- native/crates/ox-core/src/settings/windows_mode.rs: only new tests next to each other.
+- native/parity/features.toml: VIEW-078 next to VIEW-076.
+- apps/web/lib/docs.json: the sentence above goes into the paragraph "View offers Details, List, ...", next to that side's changes.
+- apps/web/public/assets/markdown.json: made by a tool; run python3 tools/sync-docs.py afterwards.
+Run python3 native/tools/i18n.py extract too. I looked at the conflicts only; I did not build or test the merge.
