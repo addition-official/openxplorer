@@ -187,6 +187,7 @@ impl BrowserWindow {
                             tab.renames_selection = true;
                         }
                     }
+                    self.put_new_item_at_end(&created.folder_uri);
                     self.reload_selecting(vec![created.folder_uri]);
                 } else {
                     self.mark_changed(&folder);
@@ -389,9 +390,18 @@ impl BrowserWindow {
                 if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
                     tab.renames_selection = true;
                 }
+                self.put_new_item_at_end(&created.uri);
                 self.reload_selecting(vec![created.uri]);
             }
             Err(error) => self.show_message(&error.to_string()),
+        }
+    }
+
+    /// Keeps the item just made at `uri` at the end of the list while
+    /// Settings' "Put new items at the end of the list" is on (VIEW-076).
+    pub(in crate::window) fn put_new_item_at_end(&self, uri: &str) {
+        if self.context().settings_data().preferences.new_items_at_end {
+            self.folder_pane().model().put_at_end(uri);
         }
     }
 }

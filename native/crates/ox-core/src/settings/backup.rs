@@ -458,7 +458,7 @@ mod tests {
             "detailsPaneOptionsMenu": false, "searchOptionsInBox": true, "openWithSearchField": false,
             "middleClickDuplicatesTab": true, "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
-            "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "lightProperties": true, "emptySpaceDoubleClick": "go-up",
+            "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "newItemsAtEnd": true, "lightProperties": true, "emptySpaceDoubleClick": "go-up",
             "showGitStatus": false,
             "lockEmblems": false, "colourTags": true,
             "hiddenSidebarSections": ["network"],

@@ -246,6 +246,7 @@ impl BrowserWindow {
                 Ok(link) => {
                     dialog.finish();
                     self.context().record_operation(link.undo_record());
+                    self.put_new_item_at_end(&link.uri);
                     self.reload_selecting(vec![link.uri]);
                     return WizardEnd::Done;
                 }

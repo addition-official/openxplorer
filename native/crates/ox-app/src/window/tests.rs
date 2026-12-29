@@ -100,6 +100,7 @@ mod network;
 mod network_captures;
 mod network_shares;
 mod new_folder;
+mod new_items_at_end;
 mod new_text_document;
 mod opening;
 mod organizer;

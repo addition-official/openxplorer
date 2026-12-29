@@ -694,6 +694,9 @@ impl BrowserWindow {
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
                 tab.waits_to_mount = false;
             }
+            if let Some(folder) = self.current_uri() {
+                self.folder_pane().model().sort_new_items(&folder);
+            }
             self.load_tab(id, LoadMode::Reload);
         }
     }

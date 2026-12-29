@@ -2394,9 +2394,12 @@ impl BrowserWindow {
     /// a renamed folder, under its new name, as Windows' Home follows a
     /// renamed file. Favorites follow with the other saved places, as the
     /// operation is recorded.
-    pub(super) fn follow_renamed_item(from: &str, to: &str) {
+    pub(super) fn follow_renamed_item(&self, from: &str, to: &str) {
         if from == to {
             return;
+        }
+        for pane in self.folder_panes() {
+            pane.model().follow_rename(from, to);
         }
         recent_list::change(ListChange::Rename {
             from: from.to_owned(),

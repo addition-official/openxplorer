@@ -4774,6 +4774,10 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A new folder or file stays at the end while you name it and after that, until you sort or refresh the list, as in Windows 11. Off, it goes to its sorted place at once."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Add “ - Shortcut” to new shortcuts"
 msgstr ""
 
@@ -4995,6 +4999,10 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Put new items at the end of the list"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Quick (size and date)"
 msgstr ""
 
@@ -5188,6 +5196,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "new folder file zip create bottom last end list sort order place position windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
