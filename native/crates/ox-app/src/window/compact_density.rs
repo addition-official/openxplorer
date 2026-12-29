@@ -43,6 +43,8 @@ impl BrowserWindow {
     /// Draws the rows closer, or at their usual spacing.
     fn show_compact_density(&self, compact: bool) {
         toggle_class(self, DENSITY_CLASS, compact);
+        // Compact view hides the navigation pane's arrows until it is used.
+        self.follow_expand_arrows_preference();
         // List fits its rows to Compact view's closer items.
         for pane in self.folder_panes() {
             pane.icon_view().fit_lines();
@@ -66,8 +68,7 @@ impl BrowserWindow {
         }
     }
 
-    /// Whether the rows are drawn close together, for tests.
-    #[cfg(test)]
+    /// Whether the window is in Compact view.
     pub(crate) fn shows_compact_density(&self) -> bool {
         self.has_css_class(DENSITY_CLASS)
     }

@@ -17,6 +17,8 @@
 //! * A setting registered by a release since it was turned on has no
 //!   remembered value; it joins in when the settings are read
 //!   ([`add_late_settings`]).
+//! * A setting whose Windows value a release corrected takes the new one
+//!   then too, once ([`CORRECTED_SETTINGS`]).
 //!
 //! Off by default, so the owner's defaults stay untouched.
 //!
@@ -39,7 +41,7 @@ pub const STORED_KEY: &str = "behaveLikeWindows";
 
 /// The most earlier values kept, which is well above the registry's size.
 const MAX_REMEMBERED: usize = 128;
-const _: () = assert!(WINDOWS_SETTINGS.len() <= MAX_REMEMBERED);
+const _: () = assert!(WINDOWS_SETTINGS.len() + CORRECTED_SETTINGS.len() <= MAX_REMEMBERED);
 /// The longest key of a remembered value, such as
 /// `"viewOptions.countFolderItems"`.
 const MAX_KEY: usize = 64;
@@ -132,7 +134,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("menuStripPosition", strip_position, StripPosition::Pointer, "Buttons in the right-click menu"),
     like_windows!("shiftF10Classic", shift_f10_classic, true, "Shift+F10 opens the classic menu"),
     like_windows!("f6LikeWindows", f6_like_windows, true, "F6 moves like Windows"),
-    like_windows!("hideExpandArrows", hide_expand_arrows, true, "Hide expand arrows in the sidebar"),
+    like_windows!("hideExpandArrows", hide_expand_arrows, false, "Hide expand arrows in the sidebar"),
     like_windows!("moreNavigationPaneItems", more_navigation_pane_items, false, "Show more items in the navigation pane"),
     like_windows!("moreNavigationPaneMenuItems", more_navigation_pane_menu_items, false, "Show more items in the navigation pane menus"),
     like_windows!("showPlacesButton", show_places_button, false, "Show a Places button while the navigation pane is hidden"),
@@ -206,6 +208,30 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!(menu "hiddenSidebarPlaces", hidden_sidebar_places, Vec::<String>::new(), "Hidden navigation pane items"),
 ];
 
+/// A setting whose Windows value in [`WINDOWS_SETTINGS`] was another one in
+/// an earlier release, which the mode saved.
+struct CorrectedSetting {
+    /// Its key in [`WINDOWS_SETTINGS`].
+    key: &'static str,
+    /// The value the earlier release set.
+    earlier: fn() -> Value,
+    /// Remembered among the earlier values once the setting has the
+    /// corrected one, so a change the user makes later stays.
+    mark: &'static str,
+}
+
+/// The corrected settings, so a mode turned on in an earlier release does
+/// not read [`WindowsMode::Custom`] and keep the wrong value.
+const CORRECTED_SETTINGS: &[CorrectedSetting] = &[
+    // Windows hides the arrows only in Compact view, which the navigation
+    // pane does by itself (SIDE-032).
+    CorrectedSetting {
+        key: "hideExpandArrows",
+        earlier: || json(true),
+        mark: "hideExpandArrowsCorrected",
+    },
+];
+
 /// A change of the switch, as an update carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowsModeChange {
@@ -257,6 +283,10 @@ pub fn turn_on(preferences: &Preferences) -> PreferencesUpdate {
         let before = WINDOWS_SETTINGS
             .iter()
             .map(|setting| (setting.key.to_owned(), (setting.read)(preferences)));
+        let marks = CORRECTED_SETTINGS
+            .iter()
+            .map(|corrected| (corrected.mark.to_owned(), Value::Bool(true)));
+        let before = before.chain(marks);
         values.insert(STORED_KEY.to_owned(), Value::Object(before.collect()));
     }
     update_from(preferences, values)
@@ -289,6 +319,9 @@ pub fn turn_off(preferences: &Preferences) -> PreferencesUpdate {
 ///
 /// A value the file remembers but this build cannot use does not make its
 /// setting a late one: the setting stays as it is, and that is remembered.
+///
+/// A setting of [`CORRECTED_SETTINGS`] that still has the value an earlier
+/// release set takes the corrected one, once.
 pub(super) fn add_late_settings(stored: &Value, preferences: &mut Preferences) -> bool {
     let Some(mut before) = preferences.windows_mode_before.clone() else {
         return false;
@@ -296,6 +329,22 @@ pub(super) fn add_late_settings(stored: &Value, preferences: &mut Preferences) -
     let remembered = before.len();
     let defaults = Preferences::default();
     let mut values = Map::new();
+    for corrected in CORRECTED_SETTINGS {
+        if before.contains_key(corrected.mark) || before.len() >= MAX_REMEMBERED {
+            continue;
+        }
+        // Remembered: the mode set it, so it takes the corrected value. Not
+        // remembered: it is a late one, below, and what it has is the
+        // user's; the mark keeps it from being corrected at the next start.
+        let was_set = before.contains_key(corrected.key);
+        let settings = WINDOWS_SETTINGS.iter();
+        for setting in settings.filter(|setting| was_set && setting.key == corrected.key) {
+            if (setting.read)(preferences) == (corrected.earlier)() {
+                values.insert(setting.key.to_owned(), (setting.windows)());
+            }
+        }
+        before.insert(corrected.mark.to_owned(), Value::Bool(true));
+    }
     for setting in WINDOWS_SETTINGS {
         let current = (setting.read)(preferences);
         if before.contains_key(setting.key) || !is_remembered_value(&current) {
@@ -498,7 +547,7 @@ mod tests {
         );
         assert!(matches!(
             read_before(&stored[STORED_KEY]),
-            Some(WindowsModeChange::On(before)) if before.len() == WINDOWS_SETTINGS.len()
+            Some(WindowsModeChange::On(before)) if before.len() == WINDOWS_SETTINGS.len() + CORRECTED_SETTINGS.len()
         ));
 
         let off = after(&on, &turn_off(&on));
@@ -678,6 +727,102 @@ mod tests {
         folder
     }
 
+    /// Pure Windows mode turned on by a release that hid the navigation
+    /// pane's arrows in every view shows them again, once: hiding them by
+    /// hand later stays, and off brings back the choice from before.
+    #[test]
+    fn a_corrected_windows_value_replaces_the_earlier_one_once() {
+        for mine in [false, true] {
+            let mine = Preferences {
+                hide_expand_arrows: mine,
+                ..Preferences::default()
+            };
+            let mut stored = json(after(&mine, &turn_on(&mine)));
+            stored["hideExpandArrows"] = json!(true);
+            stored[STORED_KEY]
+                .as_object_mut()
+                .unwrap()
+                .remove("hideExpandArrowsCorrected");
+            let folder = folder_with(&stored);
+            let mut settings = Settings::open(folder.path());
+            let read = settings.data().preferences.clone();
+            assert!(!read.hide_expand_arrows);
+            assert_eq!(windows_mode(&read), WindowsMode::On);
+            assert_eq!(
+                after(&read, &turn_off(&read)).hide_expand_arrows,
+                mine.hide_expand_arrows
+            );
+
+            let by_hand = PreferencesUpdate {
+                hide_expand_arrows: Some(true),
+                ..PreferencesUpdate::default()
+            };
+            settings.update_preferences(&by_hand).unwrap();
+            let again = Settings::open(folder.path()).data().preferences.clone();
+            assert!(again.hide_expand_arrows, "the user's own choice stays");
+            assert_eq!(windows_mode(&again), WindowsMode::Custom);
+        }
+    }
+
+    /// The arrows as an exported file says them, however old it is, also
+    /// after the app starts again: a user's own choice as it was, with the
+    /// mode off or on; one the mode of an earlier release made becomes
+    /// Windows' and turning the mode off brings back the user's own.
+    #[test]
+    fn an_exported_arrows_choice_comes_back_as_it_was() {
+        let mode = json!({"hideExpandArrows": false});
+        let late = json!({"pastePicturesAsFiles": true});
+        let marked = json!({"hideExpandArrows": false, "hideExpandArrowsCorrected": true});
+        for (what, stored, hides, hides_after_off) in [
+            ("the mode off", json!({"hideExpandArrows": true}), true, true),
+            ("never chosen", json!({}), false, false),
+            (
+                "by an earlier release's mode",
+                json!({"hideExpandArrows": true, "behaveLikeWindows": mode}),
+                false,
+                false,
+            ),
+            (
+                "by hand, before the mode knew it",
+                json!({"hideExpandArrows": true, "behaveLikeWindows": late}),
+                true,
+                true,
+            ),
+            (
+                "by hand, with the mode on",
+                json!({"hideExpandArrows": true, "behaveLikeWindows": marked}),
+                true,
+                false,
+            ),
+        ] {
+            let file = json!({"kind": "openxplorer-settings", "format": 1, "preferences": stored});
+            let folder = tempfile::tempdir().unwrap();
+            let mut settings = Settings::open(folder.path());
+            settings.import(&file.to_string()).unwrap();
+            assert_eq!(settings.data().preferences.hide_expand_arrows, hides, "{what}");
+
+            // Started twice more, then exported and imported again.
+            Settings::open(folder.path());
+            let again = Settings::open(folder.path());
+            assert_eq!(
+                again.data().preferences.hide_expand_arrows,
+                hides,
+                "{what}, later"
+            );
+            let exported = crate::settings::backup::export_text(again.data());
+            let elsewhere = tempfile::tempdir().unwrap();
+            let mut other = Settings::open(elsewhere.path());
+            other.import(&exported).unwrap();
+            assert_eq!(
+                other.data().preferences.hide_expand_arrows,
+                hides,
+                "{what}, elsewhere"
+            );
+            let off = other.set_windows_mode(false).unwrap();
+            assert_eq!(off.hide_expand_arrows, hides_after_off, "{what}, mode off");
+        }
+    }
+
     /// The preferences of `settings.json` after Pure Windows mode was
     /// turned on by a release that lacked the settings `late`, with
     /// `changed` stored since.
@@ -717,7 +862,7 @@ mod tests {
         assert!(!on.view_options.show_previews, "not a Windows setting");
         let before = on.windows_mode_before.as_ref().unwrap();
         assert_eq!(before["ownMenuCommands"], json!(true));
-        assert_eq!(before.len(), WINDOWS_SETTINGS.len());
+        assert_eq!(before.len(), WINDOWS_SETTINGS.len() + CORRECTED_SETTINGS.len());
 
         let off = settings.set_windows_mode(false).unwrap();
         assert!(off.own_menu_commands && off.ask_to_make_default && !off.f6_like_windows);
