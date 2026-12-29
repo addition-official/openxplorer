@@ -6,7 +6,7 @@ BEFORE YOU PASTE ONE
 - "CLA: I agree" accepts the project's contributor agreement (CLA.md) for this and all your later contributions, and cannot be withdrawn. It is your statement: keep the line only if you mean it.
 - "with main merged" means: tested on upstream main 627e2230 plus the branch.
 - After a later update from main, run the tests again and change the numbers.
-- busy-across-windows and tab-follows-parent: read the question in the report first.
+- tab-follows-parent and busy-across-windows are two pull requests. Whichever is merged second needs the patch at the end of the report.
 
 ================================================================
 1. undo-honest   (head 7ed3ed93)
@@ -121,7 +121,7 @@ The list now has GTK find its place again after its first layout, and tells it o
 No change to saved data, desktop integration, dependencies or license notices. No new text. Test files have made-up names.
 
 ================================================================
-5. true-texts   (head 9d881e86)
+5. true-texts   (head 86131bd4)
 ================================================================
 Title: fix(text): Correct texts that are untrue on Linux
 
@@ -136,7 +136,7 @@ These, Map network drive's link, the network bar, Network Error's button, drive 
 
 ## Validation
 
-- `cargo test -p ox-core --lib` for the settings and system messages: 175 pass. `cargo test -p ox-app --lib` for Folder Options, network, drives, sharing, Settings, Extract and Properties: 420 of 421 pass; `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails in the same way on main in a large group and passes alone.
+- `cargo test -p ox-core --lib` for the settings and system messages: 175 pass. `cargo test -p ox-app --lib` for Folder Options, network, drives, sharing, Settings, Extract and Properties: 420 of 421 pass, and the Previous Versions, Properties width and Settings tests again after the last text change, 159 pass; `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails in the same way on main in a large group and passes alone.
 - Checked in the app under Xvfb before main was merged: Folder Options, the Sharing and Customize tabs, Map network drive and the network bar.
 - Not run: the full suite, Wayland, other languages; the messages of rare errors were not seen on screen.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
@@ -173,7 +173,7 @@ The description of "Open archives as folders" in Settings said that archives are
 One changed text, which needs a translation. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-7. menu-missing-entries   (head d897ac45)
+7. menu-missing-entries   (head 18ee0b2a)
 ================================================================
 Title: feat(menus): Offer Rotate, desktop background and Favorites for files as Windows 11 does
 
@@ -184,13 +184,13 @@ CLA: I agree
 
 The right-click menu of pictures lacked Rotate and Set as desktop background, files could not be added to Favorites from every menu, and Open was offered for files of different types.
 
-The menu now has these entries where they work. Rotate shows for JPEG and PNG. A JPEG only gets a new orientation mark; a PNG is turned without loss and no longer loses color depth or metadata. A picture that cannot be turned safely (animated, or with parts a turn could make wrong) is refused. Set as desktop background uses the desktop's own dialog, or KDE Plasma directly, and is left out where neither exists. As in Windows, files of different types have no Open; Enter still opens them.
+The menu now has these entries where they work. Rotate shows for JPEG and PNG. A JPEG only gets a new orientation mark; a PNG is turned without loss and no longer loses color depth or metadata. A picture that cannot be turned safely (animated, or with parts a turn could make wrong) is refused, and one that may not be changed says whether it is read-only or access is denied. Set as desktop background uses the desktop's own dialog, or KDE Plasma directly, and is left out where neither exists. As in Windows, files of different types have no Open; Enter still opens them.
 
 Two things to decide: leaving Open out has no setting, and Favorites hold 500 files, so a larger selection is cut without a message.
 
 ## Validation
 
-- `cargo test -p ox-core --lib` for pictures and Favorites: 10 pass. A new test adds 3,000 files to Favorites at once and fails without the last commit.
+- `cargo test -p ox-core --lib` for pictures and Favorites: 10 pass. A new test adds 3,000 files to Favorites at once. After the last commit, on the refusals: the picture tests of ox-core 5 and of ox-app 14 pass.
 - `cargo test -p ox-app --lib`, the rotate, picture menu, Gallery, Home and context menu tests, with main merged: 112 pass.
 - Tried in the app under Xvfb.
 - Not run: the full suite, a real GNOME or KDE desktop, real photos.
@@ -541,7 +541,7 @@ Windows has no Security tab for several files. The app keeps its own, which chan
 Four new messages and one changed title. The several files are still read together, as #675 made it. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-21. window-bars-like-windows   (head 3e3ee2a0)
+21. window-bars-like-windows   (head ebd9dc8e)
 ================================================================
 Title: fix(chrome): Size and shade the bars at the top as Windows 11 does
 
@@ -554,11 +554,11 @@ The bars at the top differ from Windows 11 in height and shade. Read by script f
 
 The app now uses these values. New has a plus in a circle (Fluent's add_circle_20_regular). ui-spec 1.1 calls the 42 px title bar and the recessed dark field the app's own identity. As issue #464 makes Windows' look the default, we propose the measured values; if you would rather keep one of them, we will take it out or make it a setting.
 
-The light theme was not measured and keeps its colors. In dark the address and search boxes have no edge any more, in high contrast too, where only the fill (1.19:1) separates them from their row; an edge there would be a small addition.
+The light theme was not measured and keeps its colors. In dark the address and search boxes have no edge any more; high contrast draws one, as the fill alone is 1.2:1 against the row.
 
 ## Validation
 
-- `cargo test -p ox-app --lib`, the frame, tab, address bar, search, layout and theme tests, with main merged: 464 pass. The look test holds all bars together to 135 px.
+- `cargo test -p ox-app --lib`, the frame, tab, address bar, search, layout and theme tests, with main merged: 464 pass. The look test holds all bars together to 135 px. After the last commit, the edge in high contrast: the look and theme tests, 70 pass; a new one reads the edge from the painted pixels.
 - Seen in the app under Xvfb: normal and maximized window (128 px), 12 tabs, focus on a tab, dragging the window, the system's title bar, light theme, 150 % text.
 - Not run: the full suite, Wayland.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
@@ -600,7 +600,7 @@ Known limits: a folder pasted with Replace onto one of the same name also stays 
 New messages and column names need translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-23. busy-across-windows   (head b99b3b65)
+23. busy-across-windows   (head 97e7b876)
 ================================================================
 Title: fix(transfers): Keep a running operation's files from every window
 
@@ -611,7 +611,7 @@ CLA: I agree
 
 The check for overlapping jobs saw only the jobs of its own window. A second window could rename or delete the folder a copy was writing into. The copy then failed with a message that named the original, which was still there, and a hidden `.winspace-transfer-*.part` folder stayed behind and was reported under its old address.
 
-- The application keeps the places of every running operation, and each window asks before a copy, move, delete, rename, Undo, restore, duplicate, extraction, compression or archive change starts. While an operation runs, no window can start another one on its files, its destination folder or anything inside that folder, a copy of other files into the same folder included, as within one window before. The refusal is the existing "Wait for the operation using these files or folders to finish."
+- The application keeps the places of every running operation, and each window asks before a copy, move, delete, rename, Undo, restore, duplicate, extraction, compression or archive change starts. Kept from the others are the items an operation reads, moves or changes, the names it writes, and the folder it writes into with those around it, which may not be renamed, moved or deleted. Anything else in that folder stays free, as in Windows Explorer: another window, or the same one, can copy other files into it or delete unrelated ones. The refusal is the existing "Wait for the operation using these files or folders to finish."
 - When another program takes the destination away, "Item Not Found" names the destination folder and where it was.
 - The staging folder is held open (`O_PATH`) while the item is copied, so it is found where it is now and removed there, only while device and inode are those of the folder the engine made. If it cannot be removed, the message gives its real place.
 
@@ -620,8 +620,9 @@ While a question about a failed item is open, the held folder should keep its dr
 ## Validation
 
 - `cargo test -p ox-core`: transfer 171 and the unit tests of ops, transfer and the held folder 240: pass.
-- `cargo test -p ox-app --lib`, the job, question, rename, extraction, archive, restore and Undo tests: 272 of 273 pass; `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails in the same way on main in a large group.
-- By hand under Xvfb before main was merged: rename of the destination in a second window and by another program during a copy, and a delete in the second window.
+- `cargo test -p ox-app --lib`, the job, question, rename, extraction, archive, restore, clipboard, drop and Undo tests: 440 of 441 pass; `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails in the same way on main in a large group.
+- Two new tests run real copies in two windows: other files copied, moved and deleted in the folder a copy writes into; the same name, and a rename or delete of that folder or the one around it, refused; Cancel in one window leaves the other's copy alone.
+- By hand under Xvfb, before the rule was limited to the names and the folder itself: rename of the destination in a second window and by another program during a copy, and a delete in the second window.
 - Not run: the full suite, Wayland, SMB, MTP, a removable drive.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 
@@ -630,7 +631,32 @@ While a question about a failed item is open, the held folder should keep its dr
 No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-24. tab-follows-parent   (head 6f3c4b7b)
+24. narrow-window   (head b10753e0)
+================================================================
+Title: fix(window): Keep the columns and the search box in a narrow window
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+At 680 px and below the app hides the search box, two columns, Cut, Rename, Share and the Details button. Windows 11 (26200.9974) hides nothing: the search box gets shorter, the list scrolls sideways, and the commands that do not fit move into "...", View first, then Sort, then Delete.
+
+The app now does the same, with the overflow it already has. At its smallest window, still 670 x 470, View and Sort are in "...". This replaces the 680 px breakpoint of ui-spec 1.1 and LOOK-022.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the narrow window, command bar, search, share, details and split view tests, with main merged: 320 pass.
+- Seen in the app under Xvfb at 1000, 800 and 670 px.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+25. tab-follows-parent   (head 6f3c4b7b)
 ================================================================
 Title: fix(tabs): Follow or leave a folder that moved with one further up
 
@@ -656,31 +682,6 @@ The monitor thread also watches each local folder on the way with `IN_MOVE_SELF`
 ## Compatibility and release impact
 
 No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
-
-================================================================
-25. narrow-window   (head b10753e0)
-================================================================
-Title: fix(window): Keep the columns and the search box in a narrow window
-
-Model: <the model that wrote this change, or none>
-CLA: I agree
-
-## Problem and resulting behavior
-
-At 680 px and below the app hides the search box, two columns, Cut, Rename, Share and the Details button. Windows 11 (26200.9974) hides nothing: the search box gets shorter, the list scrolls sideways, and the commands that do not fit move into "...", View first, then Sort, then Delete.
-
-The app now does the same, with the overflow it already has. At its smallest window, still 670 x 470, View and Sort are in "...". This replaces the 680 px breakpoint of ui-spec 1.1 and LOOK-022.
-
-## Validation
-
-- `cargo test -p ox-app --lib`, the narrow window, command bar, search, share, details and split view tests, with main merged: 320 pass.
-- Seen in the app under Xvfb at 1000, 800 and 670 px.
-- Not run: the full suite, Wayland.
-- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
-
-## Compatibility and release impact
-
-No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
 
 ================================================================
 26. sidebar-arrows   (head 6c9f1b5d)
