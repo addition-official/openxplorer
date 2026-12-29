@@ -385,21 +385,19 @@ fn shortcut_text_of(menu: &MenuPopover, label: &str) -> Option<String> {
         .map(|text| text.text().to_string())
 }
 
-/// Windows 11's menu shows no key beside "Show more options" (checked on
-/// a Windows 11 VM), and Shift+F10 opens this same menu as it comes, so
-/// the row shows no key on the file list or the navigation pane. With
-/// "Shift+F10 opens the classic menu" on, Shift+F10 is the key that opens
-/// what the row opens, and the row shows "Shift+F10".
+/// Windows 11's menu shows no key beside "Show more options" (build
+/// 26200.9974), so the row shows none on the file list or the navigation
+/// pane, whatever Shift+F10 opens.
 ///
 /// parity: CMD-008, CMD-013
 #[gtk::test]
-fn show_more_options_shows_shift_f10_only_when_it_opens_the_classic_menu() {
+fn show_more_options_shows_no_key() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     choose_menu_style(&test, ContextMenu::Win11);
     for on in [false, true] {
         choose_shift_f10_classic(&test, on);
-        let expected = on.then(|| "Shift+F10".to_owned());
+        let expected = None::<String>;
 
         test.window.right_click(Some(test.position_of("Notes 2.txt")));
         let menu = test.window.context_menu();

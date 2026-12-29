@@ -336,6 +336,54 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     );
 }
 
+/// Open of a ZIP that the app shows in its own window has no program's
+/// icon, as no program starts; with "Open archives as folders" off it has
+/// the icon of the ZIP's default program.
+///
+/// parity: CMD-010
+#[gtk::test]
+fn open_of_an_archive_the_app_shows_has_no_programs_icon() {
+    let data = std::path::PathBuf::from(
+        std::env::var_os("XDG_DATA_HOME").expect("the test session has its own data folder"),
+    );
+    let folder = data.join("applications");
+    fs::create_dir_all(&folder).expect("the data folder is writable");
+    let id = "ox-test-archiver.desktop";
+    let _cleanup = TestEntries(vec![folder.join(id)]);
+    let entry = "[Desktop Entry]\nType=Application\nName=Fictional Archiver\nIcon=package-x-generic\n\
+                 Exec=true %U\nMimeType=application/zip;\n";
+    fs::write(folder.join(id), entry).expect("the data folder is writable");
+    wait_until("GIO to list it", || {
+        crate::integration::installed_application(id).is_some()
+    });
+    crate::integration::installed_application(id)
+        .expect("installed")
+        .set_as_default_for_type("application/zip")
+        .expect("the private mimeapps.list takes the default");
+    let fixture = super::archives::fixture_with_zip();
+    let test = super::archives::opening_zips_in_the_window(&fixture);
+    let icon_of_open = || {
+        test.window.right_click(Some(position_of(&test, "Bundle.zip")));
+        let menu = test.window.context_menu();
+        let mut items = menu.items().into_iter();
+        let open = items.find(|item| item.label == "Open").expect("Open");
+        menu.popdown();
+        open.application_icon
+    };
+    assert_eq!(icon_of_open(), None, "the app's own window opens");
+
+    let update = PreferencesUpdate {
+        browse_archives: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(update, |result| result.expect("saved"));
+    wait_until("the preference", || {
+        !test.context.settings_data().preferences.browse_archives
+    });
+    assert_eq!(icon_of_open().as_deref(), Some("package-x-generic"));
+}
+
 /// The keyboard starts on the first enabled item, Up and Down wrap
 /// around, and closing the menu gives the keyboard back to the file pane.
 ///
@@ -702,8 +750,7 @@ fn a_folder_without_write_permission_keeps_new_and_paste_and_shows_the_error() {
     );
 }
 
-/// The folder menu's "Sort by" opens the command bar's Sort menu beside
-/// it, and a choice there sorts the folder.
+/// The folder menu's "Sort by" opens Windows' choices beside it, and a choice there sorts the folder.
 ///
 /// parity: CMD-012
 #[gtk::test]
@@ -719,10 +766,7 @@ fn the_folder_menu_sorts_and_changes_the_view_in_submenus() {
 
     let sort = menu.open_submenu_of("Sort by");
     assert_eq!(sort.row_labels().first().map(String::as_str), Some("Name"));
-    // Size is under More, as in Explorer's Sort menu, beside it.
-    let more = sort.open_submenu_of("More");
-    assert_eq!(more.row_labels().first().map(String::as_str), Some("Size"));
-    more.row("Size").emit_activate();
+    sort.row("Size").emit_activate();
     wait_until("the menus to close", || !menu.is_visible());
 
     let sorted = test
@@ -769,6 +813,84 @@ fn the_compact_folder_menu_opens_its_submenus_beside_it() {
         "no file actions strip in a submenu"
     );
     assert!(menu.is_visible(), "the folder menu stays open");
+}
+
+/// Without the app's own items, View, Sort by and Group by of a folder's
+/// menu list what Windows 11's do: the eight views with their keys, the
+/// four columns and the direction, and the four groups, with (None) once
+/// the folder is grouped. The keys start in one column.
+///
+/// parity: CMD-010, CMD-012
+#[gtk::test]
+fn the_folder_menus_submenus_list_windows_entries() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let update = PreferencesUpdate {
+        own_menu_commands: Some(false),
+        more_sort_and_column_items: Some(false),
+        offer_split_view: Some(false),
+        folder_tree_and_terminal_in_view_menu: Some(false),
+        text_size_in_view_menu: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("saved");
+    test.context.reload_settings();
+    wait_until("the choice", || !test.window.own_menu_commands());
+    test.window.right_click(None);
+    let menu = test.window.context_menu();
+    let labels = |submenu: &str| menu.open_submenu_of(submenu).row_labels();
+    let view = menu.open_submenu_of("View");
+    assert_eq!(
+        view.row_labels(),
+        [
+            "Extra large icons",
+            "Large icons",
+            "Medium icons",
+            "Small icons",
+            "List",
+            "Details",
+            "Tiles",
+            "Content"
+        ]
+    );
+    wait_until("the submenu to be laid out", || view.row("Details").width() > 0);
+    let keys: Vec<(String, i32)> = crate::window::widget_tree::descendants::<gtk::Label>(&view)
+        .into_iter()
+        .filter(|label| label.has_css_class("shortcut"))
+        .map(|label| {
+            let start = label
+                .compute_point(&view, &gtk::graphene::Point::zero())
+                .expect("in the menu");
+            #[expect(clippy::cast_possible_truncation, reason = "a menu is small")]
+            (label.text().to_string(), start.x() as i32)
+        })
+        .collect();
+    let texts: Vec<&str> = keys.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(texts.len(), 8);
+    assert_eq!((texts[0], texts[7]), ("Ctrl+Shift+1", "Ctrl+Shift+8"));
+    assert!(keys.iter().all(|(_, start)| *start == keys[0].1), "{keys:?}");
+    assert_eq!(
+        labels("Sort by"),
+        [
+            "Name",
+            "Date modified",
+            "Type",
+            "Size",
+            "-",
+            "Ascending",
+            "Descending"
+        ]
+    );
+    assert_eq!(labels("Group by"), ["Name", "Date modified", "Type", "Size"]);
+    menu.popdown();
+    test.activate("group-by", Some("type"));
+    test.window.right_click(None);
+    assert_eq!(
+        labels("Group by"),
+        ["Name", "Date modified", "Type", "Size", "(None)"]
+    );
 }
 
 /// Shift+F10 (`win.context-menu`) and the Menu key both open the

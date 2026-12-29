@@ -32,7 +32,8 @@ use crate::integration::{self, ApplicationChoice, Tool};
 use crate::locations::Page;
 
 use super::actions::{plain_action, text_action};
-use super::command_bar::{group_by_menu, new_menu, sort_menu};
+use super::activation::{activation_for, Activation};
+use super::command_bar::{folder_group_by_menu, folder_sort_menu, new_menu, sort_menu};
 use super::disk_tools::is_installed;
 use super::group_headings::heading_at;
 use super::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuPopover, MenuStyle};
@@ -334,8 +335,8 @@ impl BrowserWindow {
                     &self.folder_applications(),
                     BackgroundSubmenus {
                         view: self.background_view_menu(),
-                        sort: sort_menu(self.menu_extras()),
-                        group: group_by_menu(),
+                        sort: folder_sort_menu(self.menu_extras()),
+                        group: folder_group_by_menu(self.menu_extras(), self.shown_grouping()),
                         new: new_menu(self.template_menu_entries()),
                     },
                     self.own_menu_commands(),
@@ -404,6 +405,12 @@ impl BrowserWindow {
         }
     }
 
+    /// How the folder shown is grouped, as the Group by action says.
+    fn shown_grouping(&self) -> Option<ox_core::grouping::GroupBy> {
+        let state = self.action_state(WindowAction::GroupBy.name())?;
+        ox_core::grouping::GroupBy::from_key(state.str()?)
+    }
+
     /// The folder menus' View, Sort by, Group by and New submenus.
     fn background_submenus(&self) -> BackgroundSubmenus {
         self.refresh_template_menu();
@@ -414,12 +421,12 @@ impl BrowserWindow {
             sort: if on_this_pc {
                 super::command_bar::this_pc_sort_menu()
             } else {
-                sort_menu(self.menu_extras())
+                folder_sort_menu(self.menu_extras())
             },
             group: if on_this_pc {
                 super::command_bar::this_pc_group_by_menu()
             } else {
-                group_by_menu()
+                folder_group_by_menu(self.menu_extras(), self.shown_grouping())
             },
             new: new_menu(self.template_menu_entries()),
         }
@@ -463,6 +470,13 @@ impl BrowserWindow {
             } else {
                 None
             },
+            opened_with: self
+                .starts_a_program(entry)
+                .then(|| {
+                    let content_type = entry.content_type.as_deref();
+                    integration::menu_applications(entry.item_uri(), content_type, false, 1)
+                })
+                .and_then(|applications| applications.into_iter().next()?.icon),
             applications: if is_single {
                 let content_type = entry.content_type.as_deref();
                 integration::menu_applications(
@@ -493,6 +507,17 @@ impl BrowserWindow {
                 self.colour_tags_for_menu(entry)
             },
             compress_dialog: self.compress_to_opens_dialog(),
+        }
+    }
+
+    /// Whether Open starts the default program of `entry`: not for a
+    /// folder, an archive the app shows itself, in the tab or in its own
+    /// window, or a Google Docs file, which opens in the browser.
+    fn starts_a_program(&self, entry: &Entry) -> bool {
+        match activation_for(entry) {
+            Activation::File => entry.meta.web_target.is_none(),
+            Activation::Archive => !self.context().settings_data().preferences.browse_archives,
+            Activation::Folder(_) | Activation::Refused(_) => false,
         }
     }
 

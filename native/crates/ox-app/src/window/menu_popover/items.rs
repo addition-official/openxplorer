@@ -123,6 +123,9 @@ pub(in crate::window) struct MenuItem {
     /// ([`ox_core::integration::ApplicationInfo::icon`]), which replaces
     /// the glyph.
     pub application_icon: Option<String>,
+    /// The file icon it shows instead of its glyph, as Windows 11's New
+    /// menu shows the icon of what each item makes.
+    pub art: Option<crate::icons::Art>,
     /// The entries of the submenu it opens beside the menu, such as a
     /// Templates subfolder's in the New menu (OPS-003); empty for an item
     /// that runs its action.
@@ -176,6 +179,7 @@ impl MenuItem {
             emphasised: false,
             disabled_reason: None,
             application_icon: None,
+            art: None,
             submenu: Vec::new(),
             glyph_look: GlyphLook::default(),
             dot_mark: false,
@@ -361,6 +365,14 @@ impl MenuItem {
         Self {
             disabled_reason: Some(reason),
             ..self.disabled_when(true)
+        }
+    }
+
+    /// The same item showing the file icon `art` instead of its glyph.
+    pub(in crate::window) fn with_art(self, art: crate::icons::Art) -> Self {
+        Self {
+            art: Some(art),
+            ..self
         }
     }
 

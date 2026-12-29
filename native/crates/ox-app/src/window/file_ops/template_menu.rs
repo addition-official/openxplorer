@@ -20,7 +20,7 @@ use ox_core::ops::{list_templates, Template, TemplateList};
 use ox_core::places::{FolderLocations, KnownFolder};
 use ox_core::transfer::Cancellation;
 
-use crate::icons::Icon;
+use crate::icons::{Art, Icon};
 use crate::window::menu_popover::{MenuEntry, MenuItem};
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
@@ -54,7 +54,8 @@ fn entries_within(list: &TemplateList, within: &[&str]) -> Vec<MenuEntry> {
                     Icon::Document,
                     WindowAction::NewFromUserTemplate,
                     &target,
-                );
+                )
+                .with_art(Art::for_file_name(&template.suggested_name));
                 files.push(item.into());
             }
             Some(folder) if !folders.contains(folder) => folders.push(folder),
@@ -64,7 +65,11 @@ fn entries_within(list: &TemplateList, within: &[&str]) -> Vec<MenuEntry> {
     for folder in folders {
         let inner: Vec<&str> = within.iter().copied().chain([folder]).collect();
         let submenu = entries_within(list, &inner);
-        files.push(MenuItem::submenu(folder, Icon::Folder, WindowAction::ShowNewMenu, submenu).into());
+        files.push(
+            MenuItem::submenu(folder, Icon::Folder, WindowAction::ShowNewMenu, submenu)
+                .with_art(Art::Folder)
+                .into(),
+        );
     }
     files
 }
