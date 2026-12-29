@@ -405,3 +405,76 @@ fn an_original_is_kept_when_another_item_took_the_copys_place() {
     assert_eq!(failed.errors.len(), 1, "{failed:?}");
     assert!(failed.errors[0].contains("the original was kept"), "{failed:?}");
 }
+
+/// The source folder as a share whose server goes away once the first item
+/// was looked at.
+struct ShareGoingAway {
+    looked: std::sync::Mutex<Vec<String>>,
+}
+
+impl Provider for ShareGoingAway {
+    fn info(
+        &self,
+        node: &LocalNode,
+        cancel: Option<&Cancellation>,
+    ) -> Result<ox_core::transfer::NodeInfo, TransferError> {
+        let name = node.name().to_string_lossy().into_owned();
+        if name == "b.txt" {
+            self.looked.lock().unwrap().push(name);
+            return Err(TransferError::failed("The server is away."));
+        }
+        node.local_info(cancel)
+    }
+
+    fn move_native(
+        &self,
+        _node: &LocalNode,
+        _target: &dyn Node,
+        _cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        Err(TransferError::NotSupported("Another share.".into()))
+    }
+}
+
+/// After No to "Move by copying?" the rest of a share's items are not even
+/// looked at: with its server gone, each would ask what to do.
+///
+/// parity: XFER-011
+#[test]
+fn a_declined_move_does_not_ask_about_each_item_of_a_server_that_is_away() {
+    let fixture = Fixture::new();
+    let (first, second) = (
+        fixture.source_folder.join("a.txt"),
+        fixture.source_folder.join("b.txt"),
+    );
+    write(&first, "a");
+    write(&second, "b");
+    let provider = Arc::new(ShareGoingAway {
+        looked: std::sync::Mutex::default(),
+    });
+    let nodes = LocalNode::factory(Arc::clone(&provider) as Arc<dyn Provider>);
+    let on_disk = |uri: &str| uri.replace("smb://nas/share", "file://");
+    let mut engine = TransferEngine::new(Arc::new(move |uri: &str| nodes(&on_disk(uri))))
+        .with_move_by_copying_question(|_| false)
+        .with_failure_question(|item| panic!("asked about {item:?}"));
+    let on_share = |path: &std::path::Path| file_uri(path).replace("file://", "smb://nas/share");
+
+    let result = engine
+        .run(
+            ox_core::transfer::Operation::Move {
+                destination_folder: &file_uri(&fixture.destination_folder),
+                policy: ConflictPolicy::Skip,
+            },
+            &[on_share(&first), on_share(&second)],
+            &fixture.cancel,
+        )
+        .expect("the run is accepted");
+
+    assert!(result.done.is_empty(), "{result:?}");
+    assert_eq!(result.errors.len(), 2, "{result:?}");
+    assert_eq!(result.presented, result.errors, "nothing more is said");
+    // The free-space check measures it; the move itself does not look.
+    let looked = provider.looked.lock().unwrap().len();
+    assert!(looked <= 1, "looked {looked} times");
+    assert!(first.exists() && second.exists());
+}
