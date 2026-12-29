@@ -1,0 +1,4 @@
+STATUS: RUNNING
+Area: OpenXplorer on Ubuntu 26.04 with its own GTK 4.22, on Wayland (KWin or Weston) and X11. Started 2026-12-29.
+Setting up: an Ubuntu 26.04 root made with debootstrap from archive.ubuntu.com inside the cloud machine.
+No findings yet.
