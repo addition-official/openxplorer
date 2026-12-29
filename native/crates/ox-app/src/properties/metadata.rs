@@ -302,7 +302,8 @@ pub(super) fn property_attributes() -> String {
 /// the item at `uri`, without following a link. What only one item's
 /// Properties show is left out: the default application, the mount, a
 /// picture's dimensions, what a link's item allows, whether the item is on
-/// this PC and whether its folder lists it as hidden. `cancel` stops the question where a link leads.
+/// this PC and whether its folder lists it as hidden. `cancel` stops the
+/// question where a link leads.
 pub(super) fn properties_from_info(
     uri: &str,
     file: &gio::File,
