@@ -180,7 +180,7 @@ fn io_error(error: glib::Error) -> io::Error {
 
 /// The user walked away from a call to a server, as an I/O error; the
 /// engine sees the cancellation behind it.
-fn left_error(error: TransferError) -> io::Error {
+fn left_error(error: &TransferError) -> io::Error {
     io::Error::other(error.to_string())
 }
 
@@ -223,7 +223,7 @@ impl Read for GioReader {
                 .read(&mut block, Some(&cancellable))
                 .map(|read| (block, read))
         });
-        let (block, read) = read.map_err(left_error)?.map_err(io_error)?;
+        let (block, read) = read.map_err(|error| left_error(&error))?.map_err(io_error)?;
         buffer[..read].copy_from_slice(&block[..read]);
         Ok(read)
     }
@@ -265,7 +265,7 @@ impl Write for GioWriter {
             .with(&self.cancel, move |stream| {
                 stream.write(&block, Some(&cancellable))
             })
-            .map_err(left_error)?
+            .map_err(|error| left_error(&error))?
             .map_err(io_error)?;
         usize::try_from(written).map_err(|_| io::Error::other("negative write"))
     }
@@ -274,7 +274,7 @@ impl Write for GioWriter {
         let cancellable = self.cancel.cancellable().clone();
         self.stream
             .with(&self.cancel, move |stream| stream.flush(Some(&cancellable)))
-            .map_err(left_error)?
+            .map_err(|error| left_error(&error))?
             .map_err(io_error)
     }
 }
