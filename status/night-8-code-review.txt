@@ -1,4 +1,4 @@
 STATUS: RUNNING
-Night 8: strict reading of our own branches and their pull request texts. Started 2026-12-29.
-Upstream main has moved while the branches waited: it is now 627e2230 (25 commits after 25c3bc2e; #674 to #704 are in, except #683). The branches are read against 25c3bc2e as asked; the order and the clashes are worked out against 627e2230 too.
-No verdict yet.
+Night 8: strict reading of our own branches and their pull request texts.
+Upstream main is 627e2230. All 20 branches that git merges cleanly with it also compile there. The other ten, and three whose generated guide file clashes, are being brought up to date; heads follow once their tests are through.
+Pushed so far (review fixes): menu-missing-entries d897ac45, menu-details 339c7750, menu-text-14 68dfa318, blue-icon-parts 5ef3af09, window-bars-like-windows 3e3ee2a0.
