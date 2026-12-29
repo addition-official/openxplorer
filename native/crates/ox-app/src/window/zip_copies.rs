@@ -143,6 +143,21 @@ fn written_out(uri: &str) -> bool {
     GioNode::new(uri).write_out().is_ok()
 }
 
+thread_local! {
+    /// The archive each folder of copies was taken from, by this process:
+    /// what the user knows the copies by.
+    static COPIED_FROM: std::cell::RefCell<std::collections::HashMap<PathBuf, String>> =
+        std::cell::RefCell::default();
+}
+
+/// The archive the copies at or below `uri` were taken from, to name it
+/// instead of the folder in the cache they are in; `None` for anything
+/// else, and for copies another run of the app made.
+pub(crate) fn copied_from_archive(uri: &str) -> Option<String> {
+    let path = gio::File::for_uri(uri).path()?;
+    COPIED_FROM.with_borrow(|known| path.ancestors().find_map(|folder| known.get(folder).cloned()))
+}
+
 /// Extracts the copies of a drag when the drop asks for them.
 type Materialise = Rc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<Vec<String>, CopiesFailure>>>>>;
 
@@ -187,6 +202,7 @@ impl BrowserWindow {
         // The copies' folder is prepared before the panel shows (DEV-012).
         let _writing = self.context().hold_write();
         let archive_uri = first.archive_uri.clone();
+        let first_archive = archive_uri.clone();
         let root = copies_root();
         let prepared_root = root.clone();
         let folder_name = gio::spawn_blocking(move || {
@@ -218,6 +234,7 @@ impl BrowserWindow {
         let folder: PathBuf = gio::File::for_uri(&extracted.uri)
             .path()
             .unwrap_or_else(|| root.join(folder_name));
+        COPIED_FROM.with_borrow_mut(|known| known.insert(folder.clone(), first_archive));
         let copies = members
             .iter()
             .map(|member| file_uri(&copied_member(&folder, member)))

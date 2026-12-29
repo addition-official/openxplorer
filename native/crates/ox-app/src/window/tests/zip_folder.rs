@@ -471,6 +471,17 @@ fn a_drop_in_the_app_copies_out_of_a_zip_and_never_links() {
     });
     wait_until("the copies", || copies.borrow().is_some());
     let copies = copies.take().expect("made").expect("the copies");
+    // The progress window names the archive they come from, and links to
+    // it, not the hidden folder the copies are in.
+    let downloads = fixture.uri_of("Documents");
+    let action = crate::window::transfer_panel::Action::of(
+        crate::window::transfer_panel::Verb::Copying,
+        &copies,
+        Some(&downloads),
+    )
+    .expect("an action");
+    assert_eq!(action.source, fixture.uri_of("Bundle.zip"));
+    assert!(action.markup().contains(">Bundle.zip</a>"), "{}", action.markup());
     test.window.end_file_drag();
     test.window
         .navigate(&fixture.uri_of("Documents"))
