@@ -1,4 +1,4 @@
-STATUS: RUNNING (one small fix is being tested)
+STATUS: DONE
 
 Night review 2: OpenXplorer on a system like the user's. 2026-12-29.
 Tested: deb 77 (openxplorer 2.1.11+test77) and its source c8171175, deb 78 (2.1.11+test78), upstream main 627e2230 (fetched directly from upstream).
@@ -6,11 +6,12 @@ Tested: deb 77 (openxplorer 2.1.11+test77) and its source c8171175, deb 78 (2.1.
 RESULT
 - Deb 78 runs well on Ubuntu 26.04 with GTK 4.22.4: no crash, no freeze, no critical message (G_DEBUG=fatal-criticals was on), every file action correct on disk.
 - One serious bug in deb 77 and in upstream main: a blank file list after changing tabs. Deb 78 already has the cure (icon-view-blank). I brought it to the new main with a test for tabs: night2-blank-tab.
+- One small drawing fault of the app, fixed: the item check box on tiles was cut off in the first row (night2-check-box-cut). It is still in deb 78.
 - Two drawing faults come from GTK or KWin, not from OpenXplorer. For the first one, cut letters, a setting that already exists helps.
 - No security problem found.
 
 QUESTION
-- Should "Sharp text" be on by default with GTK 4.16 and newer? See finding 2. Not changed by me, because it changes how all text looks.
+- Should "Sharp text" be on by default with GTK 4.16 and newer? See finding 3. Not changed by me, because it changes how all text looks.
 
 THE SYSTEM
 - Ubuntu 26.04 "resolute", made with debootstrap from archive.ubuntu.com (main, universe, updates, security), inside the cloud machine. GTK 4.22.4+ds-0ubuntu0.2 (the user's version), KWin 6.6.7, Weston 14.0.2, GVfs 1.60.0, GStreamer 1.28.2, gdk-pixbuf 2.44.5, Noto Sans, the KDE and GTK desktop portals.
@@ -31,7 +32,19 @@ BUGS
    New texts: none.
    Tests: a_tab_gone_back_to_draws_the_files_where_it_was_left (seven views, three times each) fails without the fix on GTK 4.22.4 and 4.14.5 ("drawn []") and passes with it on both. The three tests of icon-view-blank pass on both. The lists, views, tabs, history, selection, split view, search and drag tests on 4.22.4: 514 passed, 0 failed; without the fix only the new test fails. fmt, clippy (Rust 1.95.0), parity and i18n check: pass.
 
-2. NOT FIXED, GTK. The top edge of some letters is missing.
+2. FIXED. The item check box on tiles is cut off in the first row.
+   Steps: View > Item check boxes on. Medium, Large or Extra large icons. Hold Ctrl and point at a file in the first row.
+   What happened: The top edge of the check box is missing.
+   What should happen: The whole box, in the tile's corner.
+   How often: every time, in deb 78 and main 627e2230 on GTK 4.22.4, and in build 77 on GTK 4.14.5 (Medium and Large looked at in 77 and 78, Medium in main).
+   Cause: ox-app/resources/skin/folder-views.css line 408 pulled the box up by a fixed amount made for wider tiles. Tiles have only 2 pixels above the icon now, so the box stood 5 pixels above its tile.
+   Fix: The place follows the tile's own padding (tile_check_rule in ox-app/src/theme/fonts.rs): 5 pixels inside the corner, the distance the project's stylesheet already named. In Spacious spacing, where it stood too far in, it moves to the corner too.
+   Branch: night2-check-box-cut, head 437d7540, from main 627e2230. Merges without conflict into test-combined-78 and night5-icon-name-width (tried as a merge only, not built).
+   In plain words: The check box on the icons in the top row is no longer cut off.
+   New texts: none.
+   Tests: the_box_on_a_tile_is_drawn_whole_inside_its_corner (three sizes, four spacings) fails without the fix ("drawn at (0.0, -5.0)") and passes with it. Check boxes, views, selection, focus, gallery, look and theme tests: 360 passed, 0 failed, on GTK 4.22.4 and on 4.14.5. fmt, clippy (Rust 1.95.0), parity and i18n check: pass. Looked at in the real app.
+
+3. NOT FIXED, GTK. The top edge of some letters is missing.
    Steps: Screen at 150 %. Look at a right-click menu ("ZIP File", "TAR File", "Add to Favorites") or the address bar ("Documents").
    What happened: The top line of Z, T, F, 7, P and D is almost gone. At 100 % the dots on the i are very pale ("picture" looks like "pıcture"). 125 % looked right.
    How often: every start, in Cairo and in Vulkan. A small GTK window without OpenXplorer shows the same.
@@ -39,15 +52,15 @@ BUGS
    What helps today: Settings, Appearance, "Sharp text" on. With it the letters are whole at 100, 125 and 150 % (one comparison each).
    GTK 4.14.5: not compared at 150 %, it was only run on X11 at 100 %.
 
-3. NOT FIXED, GTK or KWin. A thin gray line at the right edge of a menu.
+4. NOT FIXED, GTK or KWin. A thin gray line at the right edge of a menu.
    Steps: Screen at 150 %, right-click a file, open "Compress to...".
    What happened: One column of pixels at the menu's right edge is gray, and it gets darker each time the menu is drawn again. Only where the edge falls on half a pixel. Not at 100 or 125 %, not with animations off.
    How often: in most openings with a submenu; not in all. Main has it too. A bare GTK popover without OpenXplorer showed the same line in 1 of 7 tries at 150 %.
    Only seen with KWin drawing in software; on a real graphics card it may not happen.
 
-4. ALREADY FOUND BY SESSIONS 5 AND 6. GTK warns "OxOverflowName ... reported min width -2" in Medium icons, up to -5 in other views. No visible effect. I dropped my own fix.
+5. ALREADY FOUND BY SESSIONS 5 AND 6. GTK warns "OxOverflowName ... reported min width -2" in Medium icons, up to -5 in other views. No visible effect. I dropped my own fix.
 
-5. NOT FIXED, HARMLESS. The warning "Tried to unmap the parent of a popup" came once in each of 2 of 7 random runs on Wayland: something that had a menu open was closed before the menu. I did not find the exact steps. GTK closes the menu itself; nothing visible.
+6. NOT FIXED, HARMLESS. The warning "Tried to unmap the parent of a popup" came once in each of 2 of 7 random runs on Wayland: something that had a menu open was closed before the menu. I did not find the exact steps. GTK closes the menu itself; nothing visible.
 
 THINGS TO KNOW, NOT BUGS
 - Installing the deb on a system that never had it turns on "Install updates without asking for a password" (postinst). It does this in main too, and on purpose. If the user turned it off, it stays off when a newer deb is installed (checked: 76 to 77, 77 to 78).
