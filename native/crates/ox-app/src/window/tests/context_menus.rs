@@ -336,6 +336,54 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     );
 }
 
+/// Open of a ZIP that the app shows in its own window has no program's
+/// icon, as no program starts; with "Open archives as folders" off it has
+/// the icon of the ZIP's default program.
+///
+/// parity: CMD-010
+#[gtk::test]
+fn open_of_an_archive_the_app_shows_has_no_programs_icon() {
+    let data = std::path::PathBuf::from(
+        std::env::var_os("XDG_DATA_HOME").expect("the test session has its own data folder"),
+    );
+    let folder = data.join("applications");
+    fs::create_dir_all(&folder).expect("the data folder is writable");
+    let id = "ox-test-archiver.desktop";
+    let _cleanup = TestEntries(vec![folder.join(id)]);
+    let entry = "[Desktop Entry]\nType=Application\nName=Fictional Archiver\nIcon=package-x-generic\n\
+                 Exec=true %U\nMimeType=application/zip;\n";
+    fs::write(folder.join(id), entry).expect("the data folder is writable");
+    wait_until("GIO to list it", || {
+        crate::integration::installed_application(id).is_some()
+    });
+    crate::integration::installed_application(id)
+        .expect("installed")
+        .set_as_default_for_type("application/zip")
+        .expect("the private mimeapps.list takes the default");
+    let fixture = super::archives::fixture_with_zip();
+    let test = super::archives::opening_zips_in_the_window(&fixture);
+    let icon_of_open = || {
+        test.window.right_click(Some(position_of(&test, "Bundle.zip")));
+        let menu = test.window.context_menu();
+        let mut items = menu.items().into_iter();
+        let open = items.find(|item| item.label == "Open").expect("Open");
+        menu.popdown();
+        open.application_icon
+    };
+    assert_eq!(icon_of_open(), None, "the app's own window opens");
+
+    let update = PreferencesUpdate {
+        browse_archives: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(update, |result| result.expect("saved"));
+    wait_until("the preference", || {
+        !test.context.settings_data().preferences.browse_archives
+    });
+    assert_eq!(icon_of_open().as_deref(), Some("package-x-generic"));
+}
+
 /// The keyboard starts on the first enabled item, Up and Down wrap
 /// around, and closing the menu gives the keyboard back to the file pane.
 ///

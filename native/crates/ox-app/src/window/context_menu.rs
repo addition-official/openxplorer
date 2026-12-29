@@ -32,6 +32,7 @@ use crate::integration::{self, ApplicationChoice, Tool};
 use crate::locations::Page;
 
 use super::actions::{plain_action, text_action};
+use super::activation::{activation_for, Activation};
 use super::command_bar::{folder_group_by_menu, folder_sort_menu, new_menu, sort_menu};
 use super::disk_tools::is_installed;
 use super::group_headings::heading_at;
@@ -445,7 +446,8 @@ impl BrowserWindow {
             } else {
                 None
             },
-            opened_with: (!entry.is_dir && !self.opens_zip_as_folder(entry))
+            opened_with: self
+                .starts_a_program(entry)
                 .then(|| {
                     let content_type = entry.content_type.as_deref();
                     integration::menu_applications(entry.item_uri(), content_type, false, 1)
@@ -479,6 +481,17 @@ impl BrowserWindow {
                 self.colour_tags_for_menu(entry)
             },
             compress_dialog: self.compress_to_opens_dialog(),
+        }
+    }
+
+    /// Whether Open starts the default program of `entry`: not for a
+    /// folder, an archive the app shows itself, in the tab or in its own
+    /// window, or a Google Docs file, which opens in the browser.
+    fn starts_a_program(&self, entry: &Entry) -> bool {
+        match activation_for(entry) {
+            Activation::File => entry.meta.web_target.is_none(),
+            Activation::Archive => !self.context().settings_data().preferences.browse_archives,
+            Activation::Folder(_) | Activation::Refused(_) => false,
         }
     }
 
