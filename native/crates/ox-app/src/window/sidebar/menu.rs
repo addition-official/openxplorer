@@ -500,7 +500,7 @@ impl Sidebar {
                 pinned: true,
                 own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
                 disk_usage: false,
-                can_unmount: false,
+                removal: None,
                 compress_dialog: window
                     .as_ref()
                     .is_some_and(BrowserWindow::compress_to_opens_dialog),

@@ -1292,3 +1292,135 @@ fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() 
     menu.popdown();
     assert!(labels.contains(&"Disconnect".to_owned()), "{labels:?}");
 }
+
+/// With "Show more items in the navigation pane" off no row has an eject
+/// button, a USB drive's and a disc's no more than a network share's, and
+/// the name takes its room, as in Windows 11's pane. The row's right-click
+/// menu ends the drive or share in every case: compact, classic and opened
+/// from the keyboard, with the app's own commands or without them.
+///
+/// parity: SIDE-034, DEV-007
+#[gtk::test]
+fn no_row_has_an_eject_button_in_windows_pane_and_every_menu_can_remove_it() {
+    use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
+
+    let removable = MountControls {
+        can_eject: true,
+        can_stop: true,
+        ..MountControls::UNMOUNTABLE
+    };
+    let fixture = Fixture::standard();
+    let usb = fixture.uri_of("Documents");
+    let rows = [
+        ("USB stick", usb.as_str(), removable, "Eject"),
+        (
+            "Card",
+            "file:///media/demo/Card",
+            MountControls::UNMOUNTABLE,
+            "Disconnect",
+        ),
+        (
+            "Media",
+            "smb://nas.example/media",
+            MountControls::UNMOUNTABLE,
+            "Disconnect",
+        ),
+        (
+            "Photos",
+            "sftp://nas.example/photos",
+            MountControls::UNMOUNTABLE,
+            "Disconnect",
+        ),
+    ];
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("volume monitor ready", || {
+        crate::volume_monitor::ready().is_some()
+    });
+    wait_for_frames(&test.window, 3);
+    let volumes = rows.map(|(label, uri, controls, _)| VolumeRow {
+        label: label.to_owned(),
+        kind: VolumeKind::Drive,
+        state: VolumeState::Mounted {
+            uri: uri.to_owned(),
+            controls,
+        },
+    });
+    test.window.imp().volumes.replace(volumes.to_vec());
+    test.window.render_places();
+    let sidebar = test.window.sidebar();
+    // The shares are rows of their computer.
+    if sidebar.section_is_collapsed("network") {
+        sidebar.toggle_section("network");
+    }
+    assert!(test.window.expand_computer("smb://nas.example/", true));
+    wait_for_frames(&test.window, 3);
+    let row_of = |uri: &str| {
+        let entries = sidebar.entries_for_tests();
+        let is_row = |entry: &SidebarEntry| {
+            matches!(&entry.target, RowTarget::Location(target) if same_location(target, uri))
+                && !entry.pinned
+        };
+        let index = entries.iter().position(is_row);
+        let index = index.unwrap_or_else(|| panic!("{uri} has a row: {:?}", sidebar.labels()));
+        let index = i32::try_from(index).expect("a few rows");
+        sidebar.list().row_at_index(index).expect("the row")
+    };
+    let buttons = |row: &gtk::ListBoxRow| {
+        let buttons = descendants::<gtk::Button>(row).into_iter();
+        buttons
+            .filter(|button| button.has_css_class("side-eject"))
+            .count()
+    };
+    let name_width = |row: &gtk::ListBoxRow| {
+        let names = descendants::<gtk::Label>(row).into_iter();
+        let mut names = names.filter(|label| label.has_css_class("name"));
+        names.next().expect("a name").width()
+    };
+    let widths = rows.map(|(label, uri, _, _)| {
+        assert_eq!(buttons(&row_of(uri)), 1, "{label}: a button by default");
+        name_width(&row_of(uri))
+    });
+
+    test.set_more_navigation_pane_items(false);
+    wait_until("the buttons to go", || {
+        rows.iter().all(|(_, uri, _, _)| buttons(&row_of(uri)) == 0)
+    });
+    wait_for_frames(&test.window, 3);
+    for ((label, uri, _, _), before) in rows.into_iter().zip(widths) {
+        let now = name_width(&row_of(uri));
+        assert!(now >= before + 24, "{label}: {now} pixels after {before}");
+    }
+
+    for own_commands in [true, false] {
+        let update = PreferencesUpdate {
+            own_menu_commands: Some(own_commands),
+            ..PreferencesUpdate::default()
+        };
+        test.change_preferences(&update);
+        for (label, uri, _, removal) in rows {
+            for style in [MenuStyle::Compact, MenuStyle::Classic] {
+                let case = format!("{label}, {style:?}, own commands {own_commands}");
+                let row = row_of(uri);
+                let bounds = row.compute_bounds(sidebar.list()).expect("the row is laid out");
+                let middle = f64::from(bounds.y() + bounds.height() / 2.0);
+                let (entries, _) = sidebar.menu_at(middle, style).expect("a menu");
+                let offered =
+                    |entry: &MenuEntry| matches!(entry, MenuEntry::Item(item) if item.label == removal);
+                assert!(entries.iter().any(offered), "{case}: {removal} by pointer");
+
+                assert!(row.grab_focus(), "{case}");
+                assert!(sidebar.show_focused_row_menu(style), "{case}: opened by key");
+                let menu = sidebar.menu_for_tests();
+                let labels = menu.row_labels();
+                assert!(labels.iter().any(|shown| shown == removal), "{case}: {labels:?}");
+                menu.popdown();
+                wait_for_frames(&test.window, 3);
+            }
+        }
+    }
+
+    test.set_more_navigation_pane_items(true);
+    wait_until("the buttons to come back", || {
+        rows.iter().all(|(_, uri, _, _)| buttons(&row_of(uri)) == 1)
+    });
+}

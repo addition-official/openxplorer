@@ -104,8 +104,9 @@ fn name_label(text: &str) -> gtk::Label {
 pub(super) struct RowLook {
     /// The icon size in pixels, 0 for automatic (SIDE-012).
     pub icon_size: u32,
-    /// Mounted drives show a capacity bar (SIDE-018); off, as Windows 11's
-    /// navigation pane draws them (SIDE-034).
+    /// Mounted drives show a capacity bar (SIDE-018), and those that can
+    /// be removed their eject button (DEV-007); off, neither, as Windows
+    /// 11's navigation pane draws them (SIDE-034).
     pub capacity_bars: bool,
 }
 
@@ -170,12 +171,9 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
         pin.add_css_class("pin");
         content.append(&pin);
     }
-    // Network controls follow “Show more items in the navigation pane”.
-    if let Some(eject) = entry
-        .eject
-        .as_ref()
-        .filter(|_| look.capacity_bars || !matches!(entry.menu, Some(PlaceMenu::Network(_))))
-    {
+    // Windows 11's pane has no such button: with "Show more items in the
+    // navigation pane" off, the row's menu alone offers it (SIDE-034).
+    if let Some(eject) = entry.eject.as_ref().filter(|_| look.capacity_bars) {
         content.append(&eject_button(eject));
     }
     content

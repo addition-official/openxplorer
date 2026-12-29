@@ -3452,7 +3452,7 @@ msgid "Adds Add entry…, Show all entries and the icon sizes to the menu of the
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, and a bar under each drive that shows how full it is. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders."
+msgid "Adds Recent files, Recent locations, the Recycle Bin, saved searches, a Pin to Quick access row while Quick access is empty, a bar under each drive that shows how full it is, and an Eject button on drives and network locations you can disconnect. Off, the navigation pane looks like Windows 11's: saved searches are listed with the pinned folders."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3859,7 +3859,7 @@ msgid "navigation pane sidebar menu right-click add entry show all entries hide 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar extra more rows saved searches pin quick access drop windows"
+msgid "navigation pane sidebar recent files locations recycle bin trash drive space capacity usage bar eject button disconnect extra more rows saved searches pin quick access drop windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
