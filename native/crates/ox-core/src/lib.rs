@@ -12,6 +12,7 @@
 //! | [`location`] | Parse, validate and display locations | `core.py`, `ui/app.js` |
 //! | [`settings`] | The settings file shared with the Python app | `core.py`, `private_storage.py` |
 //! | [`entry`] | Folder listings, single items and Quick access pins | `entry_model.py`, `gio_backend.py` |
+//! | [`pictures`] | Turning a PNG and replacing a picture file without losing any of it | (new) |
 //! | [`places`] | The Quick access and Network sidebar sections | `winspace.py`, `network_locations.py` |
 //! | [`network`] | SMB sign-in, credentials, mounts, sign-out and discovery | `session_credentials.py`, `auth_bridge.py`, `mount_support.py`, `winspace.py` |
 //! | [`clipboard`] | File clipboard formats shared with GNOME and KDE | `file_clipboard.py` |
@@ -62,6 +63,7 @@ pub mod location;
 pub mod network;
 pub mod ops;
 pub mod permissions;
+pub mod pictures;
 pub mod places;
 pub mod recently_used;
 pub(crate) mod safe_walk;

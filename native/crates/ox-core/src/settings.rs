@@ -52,6 +52,7 @@ mod view_options;
 mod view_properties;
 mod windows_mode;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub use crate::private_storage::{StorageError, StorageRefusal};
@@ -325,16 +326,35 @@ impl Settings {
     ///
     /// Every error of [`update_preferences`](Self::update_preferences).
     pub fn set_favorite(&mut self, uri: &str, favorite: bool) -> Result<Preferences, SettingsError> {
+        self.set_favorites(&[uri], favorite)
+    }
+
+    /// Adds the files at `uris` to Favorites, at the end in their order, or
+    /// removes them, in one change of the file, as
+    /// [`set_favorite`](Self::set_favorite) does for one. A file that is a
+    /// favorite already keeps its place when several are added.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn set_favorites(&mut self, uris: &[&str], favorite: bool) -> Result<Preferences, SettingsError> {
         self.mutate(|data| {
             // Compared and kept in the canonical form, so the address
             // GIO gives the file finds the favorite it added (HOME-014).
-            let Some(key) = favorite_key(uri) else {
+            let keys: Vec<String> = uris.iter().filter_map(|uri| favorite_key(uri)).collect();
+            if keys.is_empty() {
                 return Ok(data.preferences.clone());
-            };
+            }
             let mut favorites = data.preferences.favorites.clone();
-            favorites.retain(|kept| favorite_key(kept).as_ref() != Some(&key));
+            if !favorite || keys.len() == 1 {
+                let changed: HashSet<&String> = keys.iter().collect();
+                favorites.retain(|kept| favorite_key(kept).is_none_or(|kept| !changed.contains(&kept)));
+            }
             if favorite {
-                favorites.push(key);
+                // Looked up in a set: a whole folder may be selected.
+                let mut kept: HashSet<String> =
+                    favorites.iter().filter_map(|kept| favorite_key(kept)).collect();
+                favorites.extend(keys.into_iter().filter(|key| kept.insert(key.clone())));
             }
             let update = PreferencesUpdate {
                 favorites: Some(favorites),

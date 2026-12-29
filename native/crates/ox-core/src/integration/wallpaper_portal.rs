@@ -9,6 +9,12 @@
 //! implements it, so reading its `version` tells whether the desktop can
 //! set a background. The answer is matched by the request's own object
 //! path, from any sender, as Share's is ([`super::compose_email`]).
+//!
+//! KDE's portal serves the interface only in recent versions, so KDE
+//! Plasma is asked directly where it does not: Plasma's shell runs the
+//! same script as KDE's own "Set as Wallpaper" in Dolphin
+//! (plasma-workspace, `wallpaperfileitemaction.cpp`). Plasma keeps the
+//! picture's address, not a copy, and changes the background at once.
 
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
@@ -164,4 +170,91 @@ pub async fn set_wallpaper_file(
     glib::future_with_timeout(ANSWER_TIMEOUT, answer)
         .await
         .unwrap_or(Err(WallpaperError::Failed))
+}
+
+/// Plasma's shell on the session bus.
+pub const PLASMA_SHELL: &str = "org.kde.plasmashell";
+/// The object and interface its scripts are run through.
+pub const PLASMA_SHELL_PATH: &str = "/PlasmaShell";
+/// See [`PLASMA_SHELL_PATH`].
+pub const PLASMA_SHELL_INTERFACE: &str = "org.kde.PlasmaShell";
+
+/// Whether Plasma's shell runs as `shell` on this session bus, so that
+/// [`set_plasma_wallpaper`] can ask it. Starts nothing.
+pub async fn plasma_shell_runs(connection: &gio::DBusConnection, shell: &str) -> bool {
+    connection
+        .call_future(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameHasOwner",
+            Some(&(shell,).to_variant()),
+            Some(&<(bool,)>::static_variant_type()),
+            gio::DBusCallFlags::NO_AUTO_START,
+            CALL_TIMEOUT_MS,
+        )
+        .await
+        .is_ok_and(|reply| reply.child_value(0).get() == Some(true))
+}
+
+/// The script that makes the picture at `uri` the background of every
+/// screen, as KDE's "Set as Wallpaper" does.
+fn plasma_script(uri: &str) -> String {
+    // A JSON string is a JavaScript string, so no name ends it early.
+    let uri = serde_json::Value::from(uri);
+    format!(
+        "for (const d of desktopsForActivity(currentActivity())) {{ \
+         d.wallpaperPlugin = \"org.kde.image\"; \
+         d.currentConfigGroup = Array(\"Wallpaper\", \"org.kde.image\", \"General\"); \
+         d.writeConfig(\"Image\", {uri}); }}"
+    )
+}
+
+/// Makes the picture at `path` the background of KDE Plasma, whose shell
+/// is `shell` on the bus.
+///
+/// # Errors
+///
+/// [`WallpaperError::Unavailable`] when the shell cannot be asked or
+/// refuses, as with a locked desktop.
+pub async fn set_plasma_wallpaper(
+    connection: &gio::DBusConnection,
+    shell: &str,
+    path: &Path,
+) -> Result<(), WallpaperError> {
+    let script = plasma_script(&gio::File::for_path(path).uri());
+    connection
+        .call_future(
+            Some(shell),
+            PLASMA_SHELL_PATH,
+            PLASMA_SHELL_INTERFACE,
+            "evaluateScript",
+            Some(&(script,).to_variant()),
+            None,
+            gio::DBusCallFlags::NO_AUTO_START,
+            CALL_TIMEOUT_MS,
+        )
+        .await
+        .map(|_| ())
+        .map_err(WallpaperError::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No file name can end the script's text and run as a script.
+    ///
+    /// parity: CMD-028
+    #[test]
+    fn a_name_cannot_break_out_of_the_plasma_script() {
+        let uri = gio::File::for_path("/home/demo/a\"); quit(); ('x.png").uri();
+        let script = plasma_script(&uri);
+        assert!(
+            script.contains("d.writeConfig(\"Image\", \"file:///home/demo/a%22"),
+            "{script}"
+        );
+        assert_eq!(script.matches('"').count(), 12, "{script}");
+        assert!(plasma_script("a\"b\\").contains(r#""a\"b\\""#));
+    }
 }

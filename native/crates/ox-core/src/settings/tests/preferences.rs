@@ -922,6 +922,31 @@ fn favorites_change_whatever_home_shows() {
     assert!(!preferences.home_quick_access);
 }
 
+/// A whole folder's files join Favorites, and leave it, at once: one that
+/// is a favorite already keeps its place, the first 500 are kept, and the
+/// time does not grow with the square of their number.
+///
+/// parity: HOME-014
+#[test]
+fn a_large_selection_joins_favorites_quickly() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    let files: Vec<String> = (0..3000)
+        .map(|number| format!("file:///home/ana/Pictures/Harbour%20{number}.jpg"))
+        .collect();
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    store.set_favorite(files[7], true).expect("added");
+
+    let start = std::time::Instant::now();
+    let favorites = store.set_favorites(&files, true).expect("added").favorites;
+    assert_eq!(favorites.len(), 500);
+    assert_eq!(favorites[..3], [files[7], files[0], files[1]]);
+    let favorites = store.set_favorites(&files, false).expect("removed").favorites;
+    assert!(favorites.is_empty(), "{favorites:?}");
+    let taken = start.elapsed();
+    assert!(taken < std::time::Duration::from_secs(5), "{taken:?}");
+}
+
 /// A renamed favorite, or a favorite inside a renamed folder, keeps its
 /// place in Favorites under its new address; the others stay as they are
 /// (HOME-036).

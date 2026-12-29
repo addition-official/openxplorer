@@ -23,9 +23,11 @@ use ox_core::places::KnownFolder;
 use ox_core::settings::SettingsError;
 
 use super::actions::{choice_action, plain_action};
+use super::context_menu::PictureFacts;
 use super::folder_pane::{FolderPane, FolderView};
 use super::menu_popover::{MenuEntry, MenuItem};
 use super::session::TabId;
+use super::share::BackgroundSetter;
 use super::view_style::group_pane;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -127,8 +129,8 @@ impl BrowserWindow {
             plain_action(WindowAction::RotateLeft, |window| window.rotate_selection(false)),
             plain_action(WindowAction::RotateRight, |window| window.rotate_selection(true)),
             // Through the desktop's Wallpaper portal, which shows its own
-            // preview and asks before anything changes; where the desktop
-            // has none, a click says so.
+            // preview and asks before anything changes, or KDE Plasma;
+            // where the desktop has neither, a click says so.
             plain_action(
                 WindowAction::SetAsBackground,
                 BrowserWindow::set_selection_as_background,
@@ -222,6 +224,19 @@ impl BrowserWindow {
         self.set_action_enabled(WindowAction::SetAsBackground, background);
     }
 
+    /// What a menu offers for the selected pictures: Set as desktop
+    /// background for one picture where the desktop can set it, and Rotate
+    /// for pictures it can turn; neither in an Open or Save dialog.
+    pub(super) fn picture_facts(&self) -> PictureFacts {
+        if self.is_picking() {
+            return PictureFacts::default();
+        }
+        PictureFacts {
+            background: self.background_setter().is_some() && self.selected_pictures().len() == 1,
+            rotate: !self.rotatable_selection().is_empty(),
+        }
+    }
+
     /// The local paths of the selected pictures; empty unless something is
     /// selected and every selected item is a picture on this computer.
     fn selected_pictures(&self) -> Vec<std::path::PathBuf> {
@@ -237,14 +252,14 @@ impl BrowserWindow {
     }
 
     /// Set as background: hands the one selected picture to the desktop's
-    /// Wallpaper portal, which shows its preview and asks the user; a
-    /// failure says why.
+    /// Wallpaper portal, which shows its preview and asks the user, or to
+    /// KDE Plasma, which shows it at once; a failure says why.
     fn set_selection_as_background(&self) {
         let pictures = self.selected_pictures();
         let [path] = pictures.as_slice() else {
             return;
         };
-        let Some(portal) = self.wallpaper_portal() else {
+        let Some(setter) = self.background_setter() else {
             self.show_result_dialog(
                 &ox_core::i18n::gettext("Set as background"),
                 &ox_core::i18n::gettext(
@@ -257,6 +272,15 @@ impl BrowserWindow {
         let window = self.downgrade();
         glib::spawn_future_local(async move {
             let result = async {
+                let connection = gio::bus_get_future(gio::BusType::Session)
+                    .await
+                    .map_err(ox_core::integration::WallpaperError::Unavailable)?;
+                let portal = match setter {
+                    BackgroundSetter::Portal(portal) => portal,
+                    BackgroundSetter::Plasma(shell) => {
+                        return ox_core::integration::set_plasma_wallpaper(&connection, &shell, &path).await;
+                    }
+                };
                 let picture = gio::spawn_blocking(move || ox_core::integration::open_picture(&path))
                     .await
                     .unwrap_or_else(|_| {
@@ -264,9 +288,6 @@ impl BrowserWindow {
                             std::io::ErrorKind::Other.into(),
                         ))
                     })?;
-                let connection = gio::bus_get_future(gio::BusType::Session)
-                    .await
-                    .map_err(ox_core::integration::WallpaperError::Unavailable)?;
                 ox_core::integration::set_wallpaper_file(&connection, &portal, &picture).await
             }
             .await;

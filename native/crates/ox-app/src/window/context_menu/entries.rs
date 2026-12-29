@@ -99,9 +99,14 @@ pub(crate) struct ItemFacts {
     pub(crate) send_to: SendToTargets,
     /// The desktop can share files, so the menus offer Share (CMD-037).
     pub(crate) can_share: bool,
-    /// For one file (HOME-014): the file it adds or removes and whether it
-    /// is a favorite already; `None` offers neither.
+    /// For files (HOME-014): the files it adds or removes, one address a
+    /// line, and whether all are favorites already; `None` offers neither.
     pub(crate) favorite: Option<(String, bool)>,
+    /// The selection offers Open: one item, or several unless they are
+    /// files of different types.
+    pub(crate) can_open: bool,
+    /// What the menu offers for selected pictures.
+    pub(crate) pictures: PictureFacts,
     /// It is a row of Recent files, which may be copied and shared, not
     /// cut, renamed or deleted.
     pub(crate) is_recent: bool,
@@ -133,6 +138,17 @@ pub(crate) struct ItemFacts {
     /// compact menu's Compress to… opens it at once instead of Windows
     /// 11's submenu.
     pub(crate) compress_dialog: bool,
+}
+
+/// The picture commands a menu offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PictureFacts {
+    /// Set as desktop background: one picture, where the desktop can set
+    /// it (CMD-028).
+    pub(crate) background: bool,
+    /// Rotate right and Rotate left: pictures that can be turned without
+    /// losing anything (HOME-032).
+    pub(crate) rotate: bool,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -253,6 +269,43 @@ fn open_item(facts: &ItemFacts) -> MenuEntry {
             ox_core::i18n::gettext_static(READ_ONLY_VERSION),
         )
         .into()
+}
+
+/// Set as desktop background, Rotate right and Rotate left, each where it
+/// can work, in the order of Windows 11's menu of a picture.
+fn picture_items(facts: &ItemFacts) -> Vec<MenuEntry> {
+    let mut entries = Vec::new();
+    // A previous version's picture may go with its snapshot.
+    if facts.is_read_only {
+        return entries;
+    }
+    if facts.pictures.background {
+        entries.push(
+            item(
+                ox_core::i18n::gettext_static("Set as desktop background"),
+                Icon::Image,
+                WindowAction::SetAsBackground,
+            )
+            .into(),
+        );
+    }
+    if facts.pictures.rotate {
+        entries.extend([
+            item(
+                ox_core::i18n::gettext_static("Rotate right"),
+                Icon::RotateRight,
+                WindowAction::RotateRight,
+            )
+            .into(),
+            item(
+                ox_core::i18n::gettext_static("Rotate left"),
+                Icon::RotateLeft,
+                WindowAction::RotateLeft,
+            )
+            .into(),
+        ]);
+    }
+    entries
 }
 
 /// Mount disk image, for a local disk image where the tool is installed
@@ -1270,7 +1323,8 @@ pub(crate) fn item_menu(facts: &ItemFacts, style: MenuStyle) -> ContextMenu {
 /// The Windows 11 style, in the order of Explorer's compact menu on a
 /// file: Cut, Copy, Rename, Share and Delete in the strip (and Paste on a
 /// folder while there is something to paste), then Open, Open with,
-/// Share with, Add to Favorites, Compress to, Copy as path and
+/// Share with, a picture's Set as desktop background, Rotate right and
+/// Rotate left, Add to Favorites, Compress to, Copy as path and
 /// Properties; the applications' own commands (Windows' "Edit in
 /// Notepad", here "Edit in <editor>" and "Open in <editor>", and a
 /// folder's Open in Terminal); then "Show more options" (CMD-010). A
@@ -1303,12 +1357,13 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
             strip: Vec::new(),
         };
     }
-    let mut entries = vec![open_item(facts)];
+    let mut entries: Vec<MenuEntry> = facts.can_open.then(|| open_item(facts)).into_iter().collect();
     entries.extend(extraction_items(facts));
     entries.extend(mount_item(facts));
     entries.extend(compact_open_with(facts));
     entries.extend(folder_open_items(facts));
     entries.extend(share_with_item(facts));
+    entries.extend(picture_items(facts));
     // One Open file location, as Windows 11's Gallery and Home list it:
     // its "in new tab" and "in new window" are in the classic menu.
     entries.extend(file_location_items(facts).into_iter().take(1));
@@ -1341,38 +1396,15 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
 
 /// A photo's menu in Gallery, as Windows 11 File Explorer's Gallery shows
 /// it (HOME-022): Cut, Copy, Share and Delete in the strip, then Open,
-/// Open with, Share with, Set as desktop background (grayed: the app has
-/// no way to set it yet), Rotate right, Rotate left, Open file location,
+/// Open with, Share with, Set as desktop background, Rotate right and
+/// Rotate left ([`picture_items`]), Open file location,
 /// Add to Favorites, Compress to, Copy as path, Properties and Show more
 /// options. Windows-only applications' commands are left out.
 pub(crate) fn gallery_photo_menu(facts: &ItemFacts) -> ContextMenu {
     let mut entries = vec![open_item(facts)];
     entries.extend(compact_open_with(facts));
     entries.extend(share_with_item(facts));
-    entries.push(
-        item(
-            ox_core::i18n::gettext_static("Set as desktop background"),
-            Icon::Image,
-            WindowAction::SetAsBackground,
-        )
-        .into(),
-    );
-    entries.push(
-        item(
-            ox_core::i18n::gettext_static("Rotate right"),
-            Icon::RotateRight,
-            WindowAction::RotateRight,
-        )
-        .into(),
-    );
-    entries.push(
-        item(
-            ox_core::i18n::gettext_static("Rotate left"),
-            Icon::RotateLeft,
-            WindowAction::RotateLeft,
-        )
-        .into(),
-    );
+    entries.extend(picture_items(facts));
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
     entries.push(compress_submenu(facts));
@@ -1439,10 +1471,11 @@ fn bulk_rename_item(facts: &ItemFacts) -> Option<MenuEntry> {
 /// Properties.
 fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     let [cut, copy, paste, rename, delete] = edit_items(facts);
-    let mut entries = vec![open_item(facts)];
+    let mut entries: Vec<MenuEntry> = facts.can_open.then(|| open_item(facts)).into_iter().collect();
     entries.extend(file_location_items(facts));
     entries.extend(extraction_items(facts));
     entries.extend(mount_item(facts));
+    entries.extend(picture_items(facts));
     entries.extend(editor_items(facts));
     entries.extend(folder_open_items(facts));
     entries.extend(favorite_item(facts));
@@ -2021,6 +2054,8 @@ mod tests {
             send_to: SendToTargets::default(),
             can_share: false,
             favorite: None,
+            can_open: true,
+            pictures: PictureFacts::default(),
             is_recent: false,
             own_commands: true,
             disk_usage: false,
@@ -3033,6 +3068,68 @@ mod tests {
         assert_eq!(strip, ["Cut", "Copy", "Rename", "Share", "Delete"]);
         let unshared = labels(&item_menu(&file(), MenuStyle::Compact).entries);
         assert!(!unshared.contains(&"Share with".to_owned()), "{unshared:?}");
+    }
+
+    /// A ZIP's menu and that of several files list Share with as a file's
+    /// does; files of different types have no Open, in either style; and
+    /// pictures get the commands that can work, after Share with.
+    ///
+    /// parity: CMD-010, CMD-028, HOME-032
+    #[test]
+    fn zips_several_files_and_pictures_get_their_windows_entries() {
+        let shared = ItemFacts {
+            send_to: SendToTargets {
+                mail: true,
+                ..SendToTargets::default()
+            },
+            ..file()
+        };
+        let compact = |facts: &ItemFacts| labels(&item_menu(facts, MenuStyle::Compact).entries);
+        let zip = ItemFacts {
+            shape: ItemShape::ZipArchive,
+            ..shared.clone()
+        };
+        assert!(compact(&zip).contains(&"Share with".to_owned()));
+        let several = ItemFacts {
+            is_single: false,
+            favorite: Some(("file:///a\nfile:///b".to_owned(), false)),
+            ..shared.clone()
+        };
+        assert_eq!(
+            compact(&several)[..4],
+            ["Open", "Share with", "Add to Favorites", "Compress to…"]
+        );
+        let mixed = ItemFacts {
+            can_open: false,
+            ..several
+        };
+        assert_eq!(compact(&mixed)[0], "Share with");
+        assert!(!labels(&item_menu(&mixed, MenuStyle::Classic).entries).contains(&"Open".to_owned()));
+
+        let picture = |background, rotate| ItemFacts {
+            pictures: PictureFacts { background, rotate },
+            ..shared.clone()
+        };
+        assert_eq!(
+            compact(&picture(true, true))[2..7],
+            [
+                "Share with",
+                "Set as desktop background",
+                "Rotate right",
+                "Rotate left",
+                "Compress to…"
+            ]
+        );
+        let unset = compact(&picture(false, true));
+        assert!(
+            !unset.contains(&"Set as desktop background".to_owned()),
+            "{unset:?}"
+        );
+        let old_version = ItemFacts {
+            is_read_only: true,
+            ..picture(true, true)
+        };
+        assert!(!compact(&old_version).contains(&"Rotate right".to_owned()));
     }
 
     /// With Settings' "Compress to opens the Create archive dialog" on,
