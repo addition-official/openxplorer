@@ -106,8 +106,9 @@ and does not "improve" them away.
      archives too, in Pure Windows mode as well, as a common-sense extension
      of what Windows does for ZIP (the owner's decision, 2026-12-08). RAR,
      ISO and `.tar.zst` archives, and archives on shares and devices, stay
-     read-only. Every change writes the archive again under a private
-     staging name and replaces it in one rename, and Delete always asks
+     read-only. Items dropped on a ZIP, TAR or 7z in the file list are added
+     to it as they are to an opened one, always as copies. Every change
+     writes the archive again under a private staging name and replaces it in one rename, and Delete always asks
      first, as nothing removed from an archive goes to the Recycle Bin.
    - Copying a folder's small files several at a time is not a setting: it
      stays on in Pure Windows mode as a quality-of-life gain that changes

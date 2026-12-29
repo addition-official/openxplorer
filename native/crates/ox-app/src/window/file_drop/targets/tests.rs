@@ -996,11 +996,53 @@ fn the_folder_tree_drop_outline_and_the_open_zip_note_are_captured() {
         test.activate("theme", Some(theme));
         wait_for_frames(&test.window, 3);
         test.window
-            .explain_refused_drop(&FakeDrop::from_another_app(gdk::DragAction::COPY));
+            .explain_refused_drop(&FakeDrop::from_another_app(gdk::DragAction::COPY), false);
         assert_eq!(
             test.window.shown_message(),
             "An archive is read-only. Extract it to add items."
         );
         capture(&test.window, &format!("native-drop-open-zip-{theme}.png"));
+    }
+}
+
+/// Into an archive a drag copies whatever keys narrowed what it offers;
+/// another program's drag that would move is refused, as that program may
+/// delete what it is told was moved. Onto a folder both go on as before.
+///
+/// parity: ARC-030, DND-009
+#[gtk::test]
+fn a_drag_onto_an_archive_only_ever_copies() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let archive = ox_core::location::ArchiveLocation::root(&fixture.uri_of("Bundle.zip")).uri();
+    let archive = DropDestination::Folder(archive);
+    let folder = DropDestination::Folder(fixture.uri_of("Documents"));
+    let both = gdk::DragAction::COPY | gdk::DragAction::MOVE;
+    for (origin, narrowed, into_archive) in [
+        (DragOrigin::ThisApp, both, Some(DropAction::Copy)),
+        (DragOrigin::ThisApp, gdk::DragAction::MOVE, Some(DropAction::Copy)),
+        (DragOrigin::OtherApp, both, Some(DropAction::Copy)),
+        (DragOrigin::OtherApp, gdk::DragAction::MOVE, None),
+    ] {
+        let drop = FakeDrop {
+            origin,
+            ..FakeDrop::from_another_app(both)
+        };
+        let _first_offer = test.window.drop_run(&drop);
+        drop.offered.set(narrowed);
+        let run = test.window.drop_run_into(&drop, &archive);
+        assert_eq!(run.map(DropRun::shown), into_archive, "{origin:?} {narrowed:?}");
+        if let Some(run) = run {
+            assert!(
+                narrowed.contains(run.protocol_action(narrowed)),
+                "an offered action"
+            );
+            assert_ne!(run.protocol_action(narrowed), gdk::DragAction::empty());
+        }
+        assert_eq!(
+            test.window.drop_run_into(&drop, &folder),
+            test.window.drop_run(&drop),
+            "a folder"
+        );
     }
 }

@@ -40,6 +40,7 @@ use ox_core::entry::Entry;
 use ox_core::integration::{command_in_terminal, session_command_terminal, spawn_program, Sandbox, Terminal};
 use ox_core::network::local_path;
 
+use super::archive::ArchiveTarget;
 use super::launcher;
 use crate::dialog::Dialog;
 use crate::window::BrowserWindow;
@@ -129,6 +130,20 @@ enum ProgramCheck {
 #[derive(Debug, Default)]
 pub(crate) struct ProgramChecks {
     answers: HashMap<String, ProgramCheck>,
+    /// What a drop on each archive the drag passed does.
+    archives: HashMap<String, ArchiveTarget>,
+}
+
+impl ProgramChecks {
+    /// What a drop on the archive at `uri` does, once known.
+    pub(super) fn archive(&self, uri: &str) -> Option<ArchiveTarget> {
+        self.archives.get(uri).cloned()
+    }
+
+    /// Keeps what a drop on the archive at `uri` does while the drag lasts.
+    pub(super) fn record_archive(&mut self, uri: &str, answer: ArchiveTarget) {
+        self.archives.insert(uri.to_owned(), answer);
+    }
 }
 
 /// The program `entry` is, going by GIO's answer `info` about it.
@@ -267,9 +282,10 @@ impl BrowserWindow {
         checks.answers.insert(uri.to_owned(), check);
     }
 
-    /// Forgets which files were programs, when a drag ends.
+    /// Forgets which files were programs, and which archives take items,
+    /// when a drag ends.
     pub(super) fn forget_program_checks(&self) {
-        self.imp().program_checks.borrow_mut().answers.clear();
+        self.imp().program_checks.take();
     }
 
     /// Gives `items` to `program` once the drop handler has returned:
