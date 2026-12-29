@@ -143,29 +143,27 @@ pub(super) fn shared_sections(
         .map(|(at, item)| detail_sections(item, kind, media.get(at), locations))
         .collect();
     for sections in &all {
+        // A heading or row not listed yet goes after the one before it in
+        // this file, so all stay in the order one file has them.
+        let mut next = 0;
         for section in sections {
-            let at = shared.iter().position(|kept| kept.heading == section.heading);
-            let at = at.unwrap_or_else(|| {
-                // File ends the list, whatever a later file adds.
-                let before_file = if kind.is_some() {
-                    shared.len().saturating_sub(1)
-                } else {
-                    shared.len()
-                };
-                let at = if shared.is_empty() { 0 } else { before_file };
-                shared.insert(
-                    at,
-                    DetailSection {
-                        heading: section.heading.clone(),
-                        rows: Vec::new(),
-                    },
-                );
-                at
+            let known = shared.iter().position(|kept| kept.heading == section.heading);
+            let at = known.unwrap_or_else(|| {
+                let heading = section.heading.clone();
+                let rows = Vec::new();
+                shared.insert(next, DetailSection { heading, rows });
+                next
             });
-            for row in &section.rows {
-                if row.name != name && !shared[at].rows.iter().any(|kept| kept.name == row.name) {
-                    shared[at].rows.push(row.clone());
-                }
+            next = at + 1;
+            let rows = &mut shared[at].rows;
+            let mut next_row = 0;
+            for row in section.rows.iter().filter(|row| row.name != name) {
+                let known = rows.iter().position(|kept| kept.name == row.name);
+                let at = known.unwrap_or_else(|| {
+                    rows.insert(next_row, row.clone());
+                    next_row
+                });
+                next_row = at + 1;
             }
         }
     }
@@ -735,6 +733,52 @@ mod tests {
 
     fn text(sections: &[DetailSection], name: &str) -> Option<String> {
         row(sections, name).map(DetailValue::text)
+    }
+
+    /// Several photos' shared rows keep the headings and rows in the order
+    /// one photo has them, whichever photo adds one.
+    ///
+    /// parity: PROP-034
+    #[test]
+    fn several_photos_keep_the_order_of_one() {
+        let plain = MediaDetails {
+            width: Some(4000),
+            height: Some(3000),
+            bit_depth: Some(24),
+            ..MediaDetails::default()
+        };
+        let full = MediaDetails {
+            title: Some("Harbour at dusk".to_owned()),
+            authors: Some("A. Example".to_owned()),
+            resolution: Some((72.0, 72.0)),
+            camera_maker: Some("Fictional Optics".to_owned()),
+            ..plain.clone()
+        };
+        let kind = Some(MediaKind::Picture);
+        let locations = LocationContext::default();
+        let items = [
+            properties("Harbour.jpg", 0o100_644),
+            properties("Pier.jpg", 0o100_644),
+        ];
+        let one = detail_sections(&items[0], kind, Some(&full), &locations);
+        let order = |sections: &[DetailSection]| -> Vec<(String, Vec<String>)> {
+            let rows = |section: &DetailSection| {
+                let names = section.rows.iter().map(|row| row.name.clone());
+                names.filter(|name| name != "Name").collect()
+            };
+            let sections = sections.iter();
+            sections
+                .map(|section| (section.heading.clone(), rows(section)))
+                .collect()
+        };
+        for media in [
+            [full.clone(), full.clone()],
+            [plain.clone(), full.clone()],
+            [full, plain],
+        ] {
+            let shared = shared_sections(&items, kind, &media, &locations);
+            assert_eq!(order(&shared), order(&one));
+        }
     }
 
     /// A photo's rows come under Windows' headings in its order, with its
