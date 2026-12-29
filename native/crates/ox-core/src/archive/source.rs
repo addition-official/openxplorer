@@ -36,6 +36,9 @@ const MAX_KEPT_BYTES: u64 = 256 * 1024 * 1024;
 /// A plain TAR says `ustar` just before this offset.
 const TAR_SIGNATURE_END: usize = 262;
 
+/// The last second of the year 9999.
+const LATEST_SECONDS: u64 = 253_402_300_799;
+
 /// A seekable stream of archive bytes. Reading a ZIP starts at its end, so
 /// every source must be able to seek.
 pub trait ArchiveStream: Read + Seek {}
@@ -105,6 +108,24 @@ pub(super) enum OpenedArchive {
 }
 
 impl OpenedArchive {
+    /// When the member at `index` was last modified, in seconds since the
+    /// Unix epoch, exactly as the archive records it: only a ZIP has the
+    /// two-second steps and the years from 1980 to 2107 of
+    /// [`ZipMember::modified`]. `None` where it records no time; a TAR's 0
+    /// is a time that was stripped.
+    pub(super) fn modified_seconds(&self, index: usize) -> Option<u64> {
+        let recorded = match self {
+            Self::Tar(archive) => Some(archive.modified_seconds(index)).filter(|&seconds| seconds != 0),
+            Self::SevenZip(archive) => archive.modified_seconds(index),
+            Self::Zip(_) | Self::Rar(_) | Self::Iso(_) => None,
+        };
+        // A damaged time may be one no file can have.
+        recorded.filter(|&seconds| seconds <= LATEST_SECONDS).or_else(|| {
+            let member = self.members().get(index)?;
+            member.modified.to_unix_seconds()
+        })
+    }
+
     /// Every member, in archive order.
     pub(super) fn members(&self) -> &[ZipMember] {
         match self {

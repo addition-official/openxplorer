@@ -565,3 +565,74 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// A TAR and a 7z record exact times of any year. The list shows them,
+/// extracted files get them, and a change to the archive keeps them; a 7z
+/// member without a time stays without one instead of getting 1970.
+///
+/// parity: ARC-018, ARC-030
+#[test]
+fn exact_times_and_missing_times_survive() {
+    // An odd second, and a year a ZIP cannot record.
+    for seconds in [1_700_000_001_u64, 160_000_001] {
+        for name in ["box.tar", "box.tar.gz", "box.7z"] {
+            let root = tempfile::tempdir().unwrap();
+            let uris = sources(root.path());
+            let notes = fs::File::open(root.path().join("items/notes.txt")).unwrap();
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            notes.set_modified(time).unwrap();
+            let request = CompressionRequest {
+                uris,
+                destination_uri: file_uri(root.path()),
+                archive_name: name.to_owned(),
+            };
+            let cancel = Cancellation::new();
+            let uri = ZipCompressor::new().compress(&request, &cancel).unwrap().uri;
+            let edit = ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "New folder".to_owned(),
+            };
+            ArchiveEditor::new().edit(&uri, &edit, &cancel).unwrap();
+
+            let previews = root.path().join("previews");
+            let browser = crate::archive::ArchiveBrowser::new(Arc::new(GioArchiveOpener), previews);
+            let listed = browser.list(&uri, "", &cancel).unwrap().entries;
+            let listed = listed.iter().find(|entry| entry.name == "notes.txt").unwrap();
+            assert_eq!(listed.modified, Some(seconds), "{name}");
+            let factory: crate::transfer::NodeFactory = Arc::new(|uri: &str| {
+                Ok(Box::new(crate::gio_node::GioNode::new(uri)) as Box<dyn crate::transfer::Node>)
+            });
+            let output = Arc::new(crate::archive::GioExtractionOutput);
+            let request = crate::archive::ExtractionRequest {
+                archive_uri: uri,
+                destination_uri: file_uri(root.path()),
+                folder_name: "Unpacked".to_owned(),
+            };
+            crate::archive::ZipExtractor::new(Arc::new(GioArchiveOpener), factory, output)
+                .extract(&request, &cancel)
+                .unwrap();
+            let extracted = fs::metadata(root.path().join("Unpacked/notes.txt")).unwrap();
+            assert_eq!(extracted.modified().unwrap(), time, "{name}");
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let uris = sources(root.path());
+    let notes = fs::File::open(root.path().join("items/notes.txt")).unwrap();
+    notes.set_modified(std::time::UNIX_EPOCH).unwrap();
+    let request = CompressionRequest {
+        uris,
+        destination_uri: file_uri(root.path()),
+        archive_name: "box.7z".to_owned(),
+    };
+    ZipCompressor::new()
+        .compress(&request, &Cancellation::new())
+        .unwrap();
+    let mut file = fs::File::open(root.path().join("box.7z")).unwrap();
+    let archive = sevenz_rust2::Archive::read(&mut file, &sevenz_rust2::Password::empty()).unwrap();
+    let times: BTreeMap<&str, bool> = archive
+        .files
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.has_last_modified_date))
+        .collect();
+    assert!(!times["notes.txt"] && times["Photos/a.jpg"], "{times:?}");
+}

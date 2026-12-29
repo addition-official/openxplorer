@@ -991,7 +991,7 @@ fn keep_member(
     if let OpenedArchive::Tar(tar) = &*archive {
         sink.set_owner(tar.owner(index).cloned());
     }
-    let modified = exact_modified(archive, index, member);
+    let modified = archive.modified_seconds(index).unwrap_or(0);
     let recorded = (member.external_attributes >> 16) & 0o7777;
     if member.is_directory() {
         let mode = if recorded == 0 { FOLDER_MODE } else { recorded };
@@ -1020,17 +1020,6 @@ fn keep_member(
     match (written, content.failure) {
         (Err(_), Some(failure)) => Err(failure),
         (written, _) => written,
-    }
-}
-
-/// The member's modification time, exactly as a TAR or 7z records it.
-fn exact_modified(archive: &OpenedArchive, index: usize, member: &ZipMember) -> u64 {
-    match archive {
-        OpenedArchive::Tar(tar) => tar.modified_seconds(index),
-        OpenedArchive::SevenZip(seven_zip) => seven_zip.modified_seconds(index).unwrap_or(0),
-        OpenedArchive::Zip(_) | OpenedArchive::Rar(_) | OpenedArchive::Iso(_) => {
-            member.modified.to_unix_seconds().unwrap_or(0)
-        }
     }
 }
 
