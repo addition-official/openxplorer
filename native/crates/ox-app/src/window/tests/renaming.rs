@@ -1219,7 +1219,9 @@ fn a_rename_refused_by_an_unreadable_folder_inside_names_it() {
         let named = format!("{} is not accessible.\n\nAccess is denied.", inside.display());
         assert!(text.ends_with(&named), "{text}");
         dialog.press("Cancel");
-        wait_until("the field to come back", || field.is_sensitive());
+        // Cancel after a rename the system refused ends it with the old
+        // name (fix-undo-copy, finding 6).
+        wait_until("the rename to end", || !is_renaming_in_place(&test));
         assert!(fixture.path("Documents").is_dir(), "not renamed");
     }
     fs::set_permissions(&inside, fs::Permissions::from_mode(0o755)).expect("mode");
