@@ -28,6 +28,10 @@ use super::error::CacheError;
 /// second).
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
 
+/// How long it waits instead while changed folders are left over from the
+/// last tick.
+const CONTINUE_INTERVAL: Duration = Duration::from_millis(100);
+
 /// How often the frequently opened folders are brought up to date while
 /// nothing is opened (SRCH-041), so a folder no longer opened is not kept
 /// until the next one is.
@@ -257,12 +261,33 @@ fn tick_until_stopped(
                 }
             }
         }
-        match updates.recv_timeout(TICK_INTERVAL) {
+        match wait_for_next_tick(service, updates) {
             Ok(changed) => settings = changed,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Waits [`TICK_INTERVAL`] for new settings, and meanwhile goes on with the
+/// changed folders the last tick left waiting, if any.
+fn wait_for_next_tick(
+    service: &IndexService,
+    updates: &Receiver<IndexSettings>,
+) -> Result<IndexSettings, RecvTimeoutError> {
+    let next_tick = Instant::now() + TICK_INTERVAL;
+    // An error is left to the next tick, which meets it too and reports it.
+    while service.continue_updates().unwrap_or(false) {
+        let left = next_tick.saturating_duration_since(Instant::now());
+        if left <= CONTINUE_INTERVAL {
+            break;
+        }
+        match updates.recv_timeout(CONTINUE_INTERVAL) {
+            Err(RecvTimeoutError::Timeout) => {}
+            answer => return answer,
+        }
+    }
+    updates.recv_timeout(next_tick.saturating_duration_since(Instant::now()))
 }
 
 #[cfg(test)]

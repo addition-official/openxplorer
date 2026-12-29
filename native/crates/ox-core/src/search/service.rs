@@ -26,6 +26,7 @@ use super::error::SearchError;
 use super::index::SearchIndex;
 use super::limits::ServiceLimits;
 use super::ownership::Ownership;
+use super::policy::RootStorage;
 use super::reader::FolderReader;
 use super::requests::IndexRequest;
 use super::root::IndexRoot;
@@ -346,20 +347,84 @@ impl Drop for IndexService {
     }
 }
 
+/// How long the worker updates local folders before it rests.
+const UPDATE_SLICE: Duration = Duration::from_millis(200);
+
+/// How long it rests then. `SQLite` lets a writer that finds the cache locked
+/// look again at least every 100 ms, so other processes get their turn, and
+/// thousands of changed folders take no more than two thirds of a processor.
+const UPDATE_REST: Duration = Duration::from_millis(110);
+
+/// Spaces the live updates of many local folders.
+#[derive(Debug, Default)]
+struct UpdatePacer {
+    /// The time worked since the last rest.
+    worked: Duration,
+}
+
+impl UpdatePacer {
+    /// The worker waited `idle` for its next job.
+    fn waited(&mut self, idle: Duration) {
+        if idle >= UPDATE_REST {
+            self.worked = Duration::ZERO;
+        }
+    }
+
+    /// How long to rest before the next update.
+    fn take_rest(&mut self) -> Duration {
+        if self.worked < UPDATE_SLICE {
+            return Duration::ZERO;
+        }
+        self.worked = Duration::ZERO;
+        UPDATE_REST
+    }
+}
+
 /// The worker thread: runs queued jobs until the service is dropped.
 fn run_jobs(shared: &Shared, queue: &Receiver<Job>) {
+    let mut pacer = UpdatePacer::default();
+    let mut idle_since = Instant::now();
     for job in queue {
+        pacer.waited(idle_since.elapsed());
         match job {
             Job::Scan(scan) => run_scan(shared, &scan),
-            Job::Update(update) => run_update(shared, &update),
+            Job::Update(update) => {
+                let rest = pacer.take_rest();
+                if !shared.is_closed() {
+                    thread::sleep(rest);
+                }
+                let began = Instant::now();
+                // A network folder is mostly waited for, which holds up
+                // nobody else.
+                if run_update(shared, &update) == RootStorage::Local {
+                    pacer.worked += began.elapsed();
+                }
+            }
             Job::StopWatch(watch) => drop(watch),
         }
+        idle_since = Instant::now();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Thousands of changed folders leave other writers of the cache, and
+    /// the processor, a turn; a few changes in a row are not held up.
+    #[test]
+    fn the_worker_rests_after_each_slice_of_updates() {
+        let mut pacer = UpdatePacer::default();
+        pacer.worked += UPDATE_SLICE / 2;
+        assert_eq!(pacer.take_rest(), Duration::ZERO);
+        pacer.worked += UPDATE_SLICE / 2;
+        assert_eq!(pacer.take_rest(), UPDATE_REST);
+        assert_eq!(pacer.take_rest(), Duration::ZERO, "a new slice begins");
+
+        pacer.worked += UPDATE_SLICE;
+        pacer.waited(UPDATE_REST);
+        assert_eq!(pacer.take_rest(), Duration::ZERO, "waiting for work was a rest");
+    }
 
     /// parity: SRCH-026, SRCH-030
     #[test]
