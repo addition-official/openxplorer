@@ -244,7 +244,7 @@ fn privacy_check_boxes_say_when_another_switch_leaves_them_without_effect() {
     let test = TestWindow::open(&fixture.uri());
     let options = open_folder_options(&test);
     let files = option_check(&options, "General", "Show recently used files");
-    let folders = option_check(&options, "General", "Show frequently used folders");
+    let folders = option_check(&options, "General", "Show recently visited folders");
     let save = |update: ox_core::settings::PreferencesUpdate| {
         ox_core::settings::Settings::open(test.settings_directory())
             .update_preferences(&update)
