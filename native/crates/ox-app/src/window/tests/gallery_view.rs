@@ -10,6 +10,7 @@
 
 use std::fs;
 
+use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 
 use super::gallery::{gallery_window, month_groups, set_modified, PicturesHome};
@@ -837,4 +838,33 @@ fn gallery_shows_what_it_read_and_keeps_the_rows_on_screen_still() {
         test.window.gallery_scroll() > 300.0,
         "the view followed the photos above"
     );
+}
+
+/// Right after Gallery opens, with the keyboard on no photo yet, End goes
+/// to the last photo and Home to the first, as they do afterwards.
+///
+/// parity: HOME-019
+#[gtk::test]
+fn end_reaches_the_last_photo_at_the_first_press() {
+    let home = PicturesHome::new();
+    for day in 1..=20 {
+        let name = format!("{day:02}.png");
+        photo(&home.pictures().join(name), 64, 48, &format!("2026-11-{day:02}"));
+    }
+    for (key, name) in [(gtk::gdk::Key::End, "01.png"), (gtk::gdk::Key::Home, "20.png")] {
+        let test = gallery_window(&home);
+        wait_until("every photo", || test.names().len() == 20);
+        tiles(&test);
+        let pane = test.window.folder_pane();
+        let canvas = pane.gallery().canvas();
+        assert_eq!(canvas.focused(), None, "the keyboard is on no photo yet");
+        for controller in super::address_input::controllers::<gtk::EventControllerKey>(canvas) {
+            let (code, modifiers) = (0_u32, gtk::gdk::ModifierType::empty());
+            if controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &code, &modifiers]) {
+                break;
+            }
+        }
+        let focused = canvas.focused().map(|at| test.names()[at as usize].clone());
+        assert_eq!(focused.as_deref(), Some(name));
+    }
 }

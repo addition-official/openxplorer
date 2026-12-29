@@ -1627,14 +1627,19 @@ impl GalleryCanvas {
         let count = self.n_items();
         let rtl = self.direction() == gtk::TextDirection::Rtl;
         let Some(current) = current else {
+            // Home and End go to the first and the last photo from anywhere;
+            // the other keys give the first one on screen the keyboard.
+            match key {
+                gdk::Key::Home | gdk::Key::KP_Home => return Some(0),
+                gdk::Key::End | gdk::Key::KP_End => return Some(count.saturating_sub(1)),
+                _ => {}
+            }
             return matches!(
                 key,
                 gdk::Key::Left
                     | gdk::Key::Right
                     | gdk::Key::Up
                     | gdk::Key::Down
-                    | gdk::Key::Home
-                    | gdk::Key::End
                     | gdk::Key::Page_Up
                     | gdk::Key::Page_Down
                     | gdk::Key::KP_Left

@@ -24,7 +24,9 @@ use crate::window::address_bar::AddressMode;
 use crate::window::menu_popover::MenuPopover;
 
 /// The controllers of type `T` that `widget` has.
-fn controllers<T: IsA<gtk::EventController> + IsA<glib::Object>>(widget: &impl IsA<gtk::Widget>) -> Vec<T> {
+pub(super) fn controllers<T: IsA<gtk::EventController> + IsA<glib::Object>>(
+    widget: &impl IsA<gtk::Widget>,
+) -> Vec<T> {
     widget
         .observe_controllers()
         .iter::<glib::Object>()
