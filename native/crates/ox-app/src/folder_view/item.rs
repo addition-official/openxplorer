@@ -14,6 +14,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gtk::glib;
+use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
 use ox_core::location::{
@@ -185,6 +186,10 @@ mod imp {
         /// Whether a view holds on to the item's row while many items
         /// change ([`super::FileItem::set_held`]).
         pub(super) held: Cell<bool>,
+        /// The field its name is edited in, in its row or tile.
+        pub(super) name_editor: glib::WeakRef<gtk::Entry>,
+        /// Whether a listing said something new of it meanwhile.
+        pub(super) missed_change: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -234,6 +239,33 @@ impl FileItem {
     /// The listed entry.
     pub(crate) fn entry(&self) -> &Entry {
         &self.prepared().entry
+    }
+
+    /// Keeps the item in the list while its name is edited in its row or
+    /// tile (OPS-010): another item in its place would end the rename and
+    /// lose the name typed, as when a file grows that is being downloaded.
+    pub(crate) fn begin_rename(&self, editor: &gtk::Entry) {
+        self.imp().name_editor.set(Some(editor));
+    }
+
+    /// The name is no longer edited. Returns whether a listing said
+    /// something new of the item meanwhile, which another listing shows.
+    pub(crate) fn end_rename(&self) -> bool {
+        self.imp().name_editor.set(None);
+        self.imp().missed_change.take()
+    }
+
+    /// Whether the item stays in the list though a listing now has `entry`
+    /// for it: the same one, or a new one while its name is being edited.
+    pub(crate) fn stays_with(&self, entry: &Entry) -> bool {
+        let is_same = entry == self.entry();
+        // A field that left the window with its view ended the rename too.
+        let editor = self.imp().name_editor.upgrade();
+        let is_being_renamed = editor.is_some_and(|editor| editor.root().is_some());
+        if is_being_renamed {
+            self.imp().missed_change.set(!is_same);
+        }
+        is_same || is_being_renamed
     }
 
     /// The item's address in the canonical form

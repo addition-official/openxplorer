@@ -309,7 +309,9 @@ impl BrowserWindow {
         let was_refused = target.refused.borrow().as_deref() == Some(editor.text().as_str());
         if was_refused && editor.is_sensitive() && editor.parent().is_some() {
             // The keyboard stays where the user took it.
-            cell.hide_name_editor();
+            if cell.hide_name_editor() {
+                self.list_active_folder_again();
+            }
         } else {
             self.commit_name(cell, editor, target);
         }
@@ -613,7 +615,9 @@ impl BrowserWindow {
     /// leaves the field before it goes, so GTK tells the field.
     fn close_name_editor(&self, cell: &FileCell) {
         self.folder_pane().focus_view();
-        cell.hide_name_editor();
+        if cell.hide_name_editor() {
+            self.list_active_folder_again();
+        }
     }
 }
 

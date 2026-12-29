@@ -476,6 +476,8 @@ mod imp {
         /// The item the cell shows, so binding it again keeps a rename in
         /// place going.
         pub(super) bound: glib::WeakRef<crate::folder_view::item::FileItem>,
+        /// The item whose name is edited, which stays listed meanwhile.
+        pub(super) renamed_file: glib::WeakRef<crate::folder_view::item::FileItem>,
         /// The row or tile marked `.renaming` while the name is edited.
         pub(super) renaming_item: glib::WeakRef<gtk::Widget>,
         /// The list item that holds the cell, whose position an icon tile's
@@ -1461,6 +1463,10 @@ impl FileCell {
         self.name_box().insert_child_after(editor, Some(&name));
         name.set_visible(false);
         imp.name_editor.replace(Some(editor.clone()));
+        if let Some(item) = imp.bound.upgrade() {
+            item.begin_rename(editor);
+            imp.renamed_file.set(Some(&item));
+        }
     }
 
     /// Whether `point`, in the cell's coordinates, is on the name's text
@@ -1503,14 +1509,19 @@ impl FileCell {
     }
 
     /// Shows the name again in place of the text field, if one shows.
-    pub(crate) fn hide_name_editor(&self) {
+    /// Returns whether the folder was listed meanwhile with a change of the
+    /// item that is not shown yet ([`FileItem::end_rename`]).
+    pub(crate) fn hide_name_editor(&self) -> bool {
         let imp = self.imp();
         let Some(editor) = imp.name_editor.take() else {
-            return;
+            return false;
         };
+        let renamed = imp.renamed_file.upgrade();
+        imp.renamed_file.set(None);
         self.name_box().remove(&editor);
         self.name_widget().set_visible(true);
         self.mark_item_being_renamed(false);
+        renamed.is_some_and(|item| item.end_rename())
     }
 
     /// Marks the row or tile that holds the cell while its name is edited
