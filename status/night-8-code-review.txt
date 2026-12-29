@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (second round: busy-across-windows, menu-missing-entries, true-texts, window-bars-like-windows)
 Night 8: strict reading of our 30 branches, and the pull requests made ready. Texts: status/night-8-pr-texts.txt.
 
 IN SHORT
