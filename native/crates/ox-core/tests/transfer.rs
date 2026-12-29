@@ -8,6 +8,7 @@
 //! | `operations` | Copy, move and delete on local files |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
+//! | `retry_after_disconnect` | Try Again once the server a copy goes to is back |
 //! | `replace` | Replace: overwriting files and merging folders |
 //! | `cross_moves` | Moves finished by a staged copy and removing what was copied |
 //! | `failures` | Failures injected at every step of a copy or replacement |
@@ -69,6 +70,8 @@ mod operations;
 mod parallel;
 #[path = "transfer_cases/replace.rs"]
 mod replace;
+#[path = "transfer_cases/retry_after_disconnect.rs"]
+mod retry_after_disconnect;
 #[path = "transfer_cases/same_device.rs"]
 mod same_device;
 #[path = "transfer_cases/silent_server.rs"]
