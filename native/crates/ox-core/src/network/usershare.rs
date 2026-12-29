@@ -6,7 +6,8 @@
 //! `net usershare`; so does this module. User shares let a member of the
 //! `sambashare` group share their own folders without administrator
 //! rights; where Samba is missing or user shares are not permitted,
-//! `net usershare info` fails and sharing is reported as unavailable.
+//! `net usershare info` fails, and the error says in plain words what is
+//! missing ([`unavailable`]).
 //!
 //! The command runs with an argument list, never through a shell, and only
 //! ever shares or stops sharing a folder on this computer: it never
@@ -40,15 +41,38 @@ pub struct Usershare {
 /// Why a sharing request failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UsershareError {
-    /// Samba is missing or user shares are not permitted for this user.
-    #[error("{}", unavailable_text(sharing_group().as_deref(), .0))]
+    /// The shares could not be listed for another reason than the four
+    /// below; the text is Samba's.
+    #[error("{}", crate::i18n::format_message("Samba could not list the shared folders: {error}", &[("error", .0.as_str())]))]
     Unavailable(String),
     /// Samba's `net` command is not installed.
     #[error(
         "{}",
-        crate::i18n::gettext("Folder sharing needs Samba, and its net command is not installed.")
+        crate::i18n::gettext(
+            "Samba, which shares folders on the network, is not installed. Install the samba package, then open Properties again."
+        )
     )]
     NotInstalled,
+    /// Samba's `net` is there, but not the folder that holds user shares,
+    /// as with only a part of Samba's packages installed.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "Samba is not set up for sharing folders yet. Install the samba package. If it is installed, user shares must be turned on in Samba."
+        )
+    )]
+    NotSetUp,
+    /// Samba's settings allow no user shares.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "User shares are turned off in Samba. To turn them on, set usershare max shares in smb.conf to a number above 0."
+        )
+    )]
+    TurnedOff,
+    /// The user is not in the group that may share folders.
+    #[error("{}", not_allowed_text(sharing_group().as_deref()))]
+    NotAllowed,
     /// The share name is empty, too long or has a character Samba refuses.
     #[error(
         "{}",
@@ -93,12 +117,36 @@ fn group_named(gid: u32, groups: &str) -> Option<String> {
     })
 }
 
-/// Why folders cannot be shared, `error`, naming the `group` that may.
-fn unavailable_text(group: Option<&str>, error: &str) -> String {
+/// What [`UsershareError::NotAllowed`] says, naming the `group` that may
+/// share folders when the system tells it.
+fn not_allowed_text(group: Option<&str>) -> String {
     match group {
-        Some(group) => crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}", &[("group", group), ("error", error)]),
-        None => crate::i18n::format_message("Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}", &[("error", error)]),
+        Some(group) => crate::i18n::format_message(
+            "Your account is not allowed to share folders. Add it to the {group} group, then log out and back in.",
+            &[("group", group)],
+        ),
+        None => crate::i18n::gettext(
+            "Your account is not allowed to share folders. Add it to the group that Samba lets share folders, then log out and back in.",
+        ),
     }
+}
+
+/// Why `net usershare info` failed, from what it `said` in English (it
+/// runs with `LC_ALL=C`): Samba 4.19's words for a missing folder, a
+/// refused one and user shares turned off.
+fn unavailable(said: String) -> UsershareError {
+    if said.contains("usershares are currently disabled") {
+        return UsershareError::TurnedOff;
+    }
+    if said.contains("cannot open usershare directory") {
+        if said.contains("No such file or directory") {
+            return UsershareError::NotSetUp;
+        }
+        if said.contains("Permission denied") {
+            return UsershareError::NotAllowed;
+        }
+    }
+    UsershareError::Unavailable(said)
 }
 
 /// Why running `net` failed.
@@ -143,14 +191,15 @@ impl Usershares {
     ///
     /// # Errors
     ///
-    /// [`UsershareError::Unavailable`] when Samba is missing or user shares
-    /// are not permitted.
+    /// What is missing: [`UsershareError::NotInstalled`],
+    /// [`UsershareError::NotSetUp`], [`UsershareError::TurnedOff`] or
+    /// [`UsershareError::NotAllowed`], else [`UsershareError::Unavailable`].
     pub fn list(&self) -> Result<Vec<Usershare>, UsershareError> {
         let listed = self
             // `--long`, not `-l`: Samba 4.15 and newer read `-l` as
             // `--log-basename`, which wants a value.
             .run(["usershare", "info", "--long"])
-            .map_err(|error| error.into_error(UsershareError::Unavailable))?;
+            .map_err(|error| error.into_error(unavailable))?;
         Ok(parse_info(&listed))
     }
 
@@ -376,22 +425,40 @@ mod tests {
         assert_eq!(group_named(978, groups).as_deref(), Some("usershares"));
         assert_eq!(group_named(0, groups), None);
         assert_eq!(group_named(5, groups), None);
-        assert!(
-            unavailable_text(Some("usershares"), "Refused.").contains("in the usershares group. Refused.")
-        );
-        assert!(unavailable_text(None, "Refused.").contains("the group that may share folders. Refused."));
+        assert!(not_allowed_text(Some("usershares")).contains("to the usershares group, then"));
+        assert!(not_allowed_text(None).contains("to the group that Samba lets share folders, then"));
     }
 
+    /// What Samba 4.19 says when folders cannot be shared becomes what is
+    /// missing.
+    ///
     /// parity: NET-035
     #[test]
     fn sharing_is_unavailable_without_permitted_user_shares() {
         let folder = tempfile::tempdir().expect("a temporary folder");
-        let refusal = "net usershare: cannot open usershare directory. Error Permission denied";
-        let net = fake_net(folder.path(), "", refusal);
-
-        let listed = net.list();
-
-        assert_eq!(listed, Err(UsershareError::Unavailable(refusal.to_owned())));
+        let cases = [
+            (
+                "net usershare: cannot open usershare directory /var/lib/samba/usershares. Error No such \
+                 file or directory\nPlease ask your system administrator to enable user sharing.",
+                UsershareError::NotSetUp,
+            ),
+            (
+                "net usershare: cannot open usershare directory /var/lib/samba/usershares. Error Permission \
+                 denied\nYou do not have permission to create a usershare.",
+                UsershareError::NotAllowed,
+            ),
+            (
+                "net usershare: usershares are currently disabled",
+                UsershareError::TurnedOff,
+            ),
+            (
+                "Something else.",
+                UsershareError::Unavailable("Something else.".to_owned()),
+            ),
+        ];
+        for (said, expected) in cases {
+            assert_eq!(fake_net(folder.path(), "", said).list(), Err(expected), "{said}");
+        }
         let missing = Usershares::with_program(folder.path().join("no-such-net"));
         assert_eq!(missing.list(), Err(UsershareError::NotInstalled));
     }

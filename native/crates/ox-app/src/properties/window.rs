@@ -18,7 +18,7 @@
 //! it can. Closing the window while OK or Apply runs waits for the change:
 //! the window closes once it is made, and stays open with the message when
 //! it fails. The same window, modal and without tabs, is the Security tab's
-//! Edit and Advanced dialogs and Advanced Sharing.
+//! Edit and Advanced dialogs and Share Folder.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -250,7 +250,7 @@ impl PropertiesWindow {
     }
 
     /// A modal dialog of `parent` (the Security tab's Edit and Advanced,
-    /// Advanced Sharing): the same frame, without a tab row when it has one
+    /// Share Folder): the same frame, without a tab row when it has one
     /// tab.
     pub(crate) fn dialog_of(parent: &PropertiesWindow, title: &str) -> Self {
         let dialog = Self::new(title, None, parent.opener().as_ref());

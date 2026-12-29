@@ -154,7 +154,7 @@ window.ox.ox-properties:backdrop .properties-titlebar { color: @ox_text_tertiary
 .ox-properties .properties-footer { border-spacing: 8px; margin: 10px 11px 11px 11px; }
 .ox-properties .properties-button-row { border-spacing: 10px; margin: 5px 0; }
 
-/* Group boxes (Sharing, Customize, Advanced Sharing). */
+/* Group boxes (Sharing, Customize, Share Folder). */
 .ox-properties frame.properties-group {
   border: 1px solid @ox_border;
   border-radius: 0;
@@ -252,7 +252,7 @@ window.ox-properties:not(.ox-folder-options) frame.properties-group > label {
 .ox-properties .folder-picture-preview { margin: 0 8px 0 0; }
 
 /* Forms inside a tab or a Properties dialog (Snapshot source, Location,
-   the mount assistant, Advanced Sharing, several items' Security): the
+   the mount assistant, Share Folder, several items' Security): the
    captions, notes, check rows and name-value grids the dialogs share
    (dialog/fields.rs), spaced as the tab pages are. */
 .ox-properties .field-label { margin: 10px 0 4px 0; }

@@ -3,13 +3,15 @@
 //! over Samba user shares.
 //!
 //! "Network File and Folder Sharing" shows the folder, whether it is
-//! shared and its network path, with Share...; "Advanced Sharing" opens the
-//! dialog where the share is set up: Share this folder, the share name,
-//! comments, guest access and read-only access, applied by its OK or
-//! Apply. "Password Protection" says who may connect. The tab reads the
+//! shared and its network path, with Share..., which opens the dialog where
+//! the share is set up: Share this folder, the share name, comments, guest
+//! access and read-only access, applied by its OK or Apply. Windows has a
+//! second box, "Advanced Sharing", whose button would open the same dialog
+//! here, so it is left out. "Password Protection" says who may connect. The tab reads the
 //! folder's share when it is first shown and again after each change,
 //! always off the main thread ([`ox_core::network::Usershares`]). Where
-//! Samba or user shares are missing, it says why and its buttons are off.
+//! Samba or user shares are missing, Share... is off and the line under it
+//! says what is missing.
 //! The Flatpak has no tab: Samba's `net` on the host cannot be run from the
 //! sandbox. `OpenXplorer` never changes permissions on another server.
 
@@ -28,6 +30,10 @@ use crate::icons::{self, Art, ArtImage, Icon};
 
 /// The size of the folder's picture in the first group.
 const FOLDER_ART: i32 = 32;
+/// The room between "Share this folder" and the Settings box.
+const SETTINGS_GAP: i32 = 8;
+/// The size of the glyph before what is missing.
+const REASON_GLYPH: i32 = 16;
 
 /// Samba's `net`, which the Sharing tab runs; `None` in the Flatpak,
 /// which cannot run the host's. The app's own tests never read the
@@ -56,8 +62,15 @@ struct SharingState {
     is_available: Cell<bool>,
     state: gtk::Label,
     path: gtk::Label,
-    /// Share... and Advanced Sharing..., weakly: their handlers hold this.
-    buttons: [glib::WeakRef<gtk::Button>; 2],
+    /// The Network Path row, hidden while sharing is unavailable.
+    path_rows: gtk::Widget,
+    /// Under Share..., what is missing, shown while sharing is unavailable.
+    reason: gtk::Box,
+    reason_text: gtk::Label,
+    /// The line that sends to Share..., hidden while it is off.
+    guests_hint: gtk::Label,
+    /// Share..., weakly: its handler holds this.
+    button: glib::WeakRef<gtk::Button>,
 }
 
 /// The Sharing tab of the local folder `folder`, using `usershares`, and
@@ -95,37 +108,33 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
     let path_rows = Rows::new();
     let path = path_rows.add(&ox_core::i18n::gettext("Network Path"), "");
     content.append(path_rows.widget());
+    content.append(&paragraph(&ox_core::i18n::gettext(
+        "Share... sets the share name, comments, guest access and whether others can only read.",
+    )));
     let share = push_button(&ox_core::i18n::gettext("Share..."));
     super::window::give_access_key(&share, 's');
     content.append(&share);
+    let reason = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    reason.set_visible(false);
+    let glyph = icons::image(Icon::Info, REASON_GLYPH);
+    glyph.set_valign(gtk::Align::Start);
+    reason.append(&glyph);
+    let reason_text = paragraph("");
+    reason_text.set_hexpand(true);
+    reason.append(&reason_text);
+    content.append(&reason);
+    share.update_relation(&[gtk::accessible::Relation::DescribedBy(
+        &[reason_text.upcast_ref()],
+    )]);
     page.append(&network);
-
-    let (advanced_group, content) = group(&ox_core::i18n::gettext("Advanced Sharing"));
-    content.append(&paragraph(&ox_core::i18n::gettext(
-        "Set the share name, comments, guest access and whether others can only read.",
-    )));
-    let advanced = gtk::Button::builder()
-        .halign(gtk::Align::Start)
-        .css_classes(["properties-button"])
-        .build();
-    let advanced_label = ox_core::i18n::gettext("Advanced Sharing...");
-    let advanced_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    advanced_content.append(&icons::image(Icon::ShieldLock, 16));
-    advanced_content.append(&gtk::Label::new(Some(&advanced_label)));
-    advanced.set_child(Some(&advanced_content));
-    super::window::give_access_key(&advanced, 'd');
-    advanced.update_property(&[gtk::accessible::Property::Label(&advanced_label)]);
-    content.append(&advanced);
-    page.append(&advanced_group);
 
     let (password, content) = group(&ox_core::i18n::gettext("Password Protection"));
     content.append(&paragraph(&ox_core::i18n::gettext(
         "People need a Samba user name and password on this computer to open shared folders, unless the share \
          allows guests.",
     )));
-    content.append(&paragraph(&ox_core::i18n::gettext(
-        "To change this setting, use Advanced Sharing.",
-    )));
+    let guests_hint = paragraph(&ox_core::i18n::gettext("To allow guests, use Share..."));
+    content.append(&guests_hint);
     page.append(&password);
 
     let sharing = Rc::new(SharingState {
@@ -136,17 +145,19 @@ pub(super) fn sharing_panel(folder: PathBuf, usershares: Usershares) -> (gtk::Bo
         is_available: Cell::new(false),
         state,
         path,
-        buttons: [share.downgrade(), advanced.downgrade()],
+        path_rows: path_rows.widget().clone().upcast(),
+        reason,
+        reason_text,
+        guests_hint,
+        button: share.downgrade(),
     });
-    sharing.set_sensitive(false);
-    for button in [&share, &advanced] {
-        let sharing = Rc::clone(&sharing);
-        button.connect_clicked(move |button| {
-            if let Some(window) = PropertiesWindow::of(button) {
-                open_advanced_sharing(&window, &sharing);
-            }
-        });
-    }
+    share.set_sensitive(false);
+    let shared = Rc::clone(&sharing);
+    share.connect_clicked(move |button| {
+        if let Some(window) = PropertiesWindow::of(button) {
+            open_share_folder(&window, &shared);
+        }
+    });
     // Read when first shown, so Properties of any folder runs no `net`
     // until the tab is opened.
     let first_shown = Rc::new(Cell::new(false));
@@ -190,6 +201,8 @@ impl SharingState {
 
     /// Shows the folder's share, or why sharing is unavailable.
     fn show(&self, read: Result<Option<Usershare>, UsershareError>) {
+        self.reason_text
+            .set_text(&read.as_ref().err().map(ToString::to_string).unwrap_or_default());
         match read {
             Ok(Some(share)) => {
                 self.state.set_text(&ox_core::i18n::gettext("Shared"));
@@ -206,23 +219,23 @@ impl SharingState {
                 self.share.replace(None);
                 self.is_available.set(true);
             }
-            Err(error) => {
-                self.state.set_text(&error.to_string());
-                self.path.set_text("");
+            Err(_) => {
+                self.state
+                    .set_text(&ox_core::i18n::gettext("Sharing is not available"));
                 self.is_available.set(false);
             }
         }
-        self.set_sensitive(self.is_available.get());
-    }
-
-    fn set_sensitive(&self, is_sensitive: bool) {
-        for button in self.buttons.iter().filter_map(glib::WeakRef::upgrade) {
-            button.set_sensitive(is_sensitive);
+        let is_available = self.is_available.get();
+        self.path_rows.set_visible(is_available);
+        self.guests_hint.set_visible(is_available);
+        self.reason.set_visible(!is_available);
+        if let Some(button) = self.button.upgrade() {
+            button.set_sensitive(is_available);
         }
     }
 }
 
-/// Advanced Sharing's controls, held until OK or Apply.
+/// The controls of Share...'s dialog, held until OK or Apply.
 struct ShareSettings {
     sharing: Rc<SharingState>,
     /// The share as the dialog opened on it, or as its last Apply made it.
@@ -275,9 +288,9 @@ impl Pending for ShareSettings {
     }
 }
 
-/// Opens Advanced Sharing over `parent`, on the share as last read.
-fn open_advanced_sharing(parent: &PropertiesWindow, sharing: &Rc<SharingState>) -> PropertiesWindow {
-    let dialog = PropertiesWindow::dialog_of(parent, &ox_core::i18n::gettext("Advanced Sharing"));
+/// Opens Share...'s dialog over `parent`, on the share as last read.
+fn open_share_folder(parent: &PropertiesWindow, sharing: &Rc<SharingState>) -> PropertiesWindow {
+    let dialog = PropertiesWindow::dialog_of(parent, &ox_core::i18n::gettext("Share Folder"));
     let page = super::window::page();
     let initial = sharing.share.borrow().clone();
     let folder_name = sharing
@@ -288,6 +301,8 @@ fn open_advanced_sharing(parent: &PropertiesWindow, sharing: &Rc<SharingState>) 
         .to_string_lossy()
         .into_owned();
     let share = check_row(&ox_core::i18n::gettext("Share this folder"), initial.is_some());
+    // Clear of the title on the box's top line.
+    share.set_margin_bottom(SETTINGS_GAP);
     page.append(&share);
     let (settings, content) = group(&ox_core::i18n::gettext("Settings"));
     let rows = Rows::new();
@@ -312,11 +327,7 @@ fn open_advanced_sharing(parent: &PropertiesWindow, sharing: &Rc<SharingState>) 
     content.append(&guests);
     content.append(&read_only);
     page.append(&settings);
-    dialog.add_tab(
-        "advanced-sharing",
-        &ox_core::i18n::gettext("Advanced Sharing"),
-        &page,
-    );
+    dialog.add_tab("share-folder", &ox_core::i18n::gettext("Share Folder"), &page);
     let settings = Rc::new(ShareSettings {
         sharing: Rc::clone(sharing),
         initial: RefCell::new(initial),
@@ -405,12 +416,12 @@ mod tests {
         Usershares::with_program(program)
     }
 
-    /// The tab shows the share as Windows does, and Advanced Sharing
-    /// changes it on OK.
+    /// The tab shows the share as Windows does, and Share..., its one
+    /// button, changes it on OK.
     ///
     /// parity: NET-035
     #[gtk::test]
-    fn the_tab_shows_the_share_and_advanced_sharing_changes_it() {
+    fn the_tab_shows_the_share_and_the_share_button_changes_it() {
         let temporary = tempfile::tempdir().expect("a temporary folder");
         let listing = "[Projects]\npath=/srv/Projects\ncomment=Team\nusershare_acl=Everyone:R,\nguest_ok=n";
         let (panel, _) = sharing_panel("/srv/Projects".into(), fake_net(temporary.path(), listing));
@@ -431,18 +442,15 @@ mod tests {
             shown()
         );
 
-        let advanced = descendants::<gtk::Button>(&panel)
-            .into_iter()
-            .find(|button| {
-                button.accessible_role() == gtk::AccessibleRole::Button && button.label().is_none()
-            })
-            .expect("Advanced Sharing...");
-        advanced.emit_clicked();
+        let buttons = descendants::<gtk::Button>(&panel);
+        assert_eq!(buttons.len(), 1, "one button opens the dialog");
+        assert!(shown().contains(&"To allow guests, use Share...".to_owned()));
+        buttons[0].emit_clicked();
         let dialog = gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|toplevel| toplevel.downcast::<PropertiesWindow>().ok())
-            .find(|dialog| dialog.title_text() == "Advanced Sharing")
-            .expect("Advanced Sharing opened");
+            .find(|dialog| dialog.title_text() == "Share Folder")
+            .expect("Share Folder opened");
         let entries = descendants::<gtk::Entry>(&dialog);
         assert_eq!(entries[1].text().as_str(), "Team");
         let read_only = descendants::<gtk::CheckButton>(&dialog)
@@ -464,12 +472,54 @@ mod tests {
 
         // OK after Apply has nothing left to change.
         dialog.ok_button().emit_clicked();
-        wait_until("Advanced Sharing to close", || dialog.is_closed());
+        wait_until("Share Folder to close", || dialog.is_closed());
         assert_eq!(
             calls().matches("usershare add").count(),
             1,
             "the change is made once"
         );
+        window.destroy();
+    }
+
+    /// Without Samba, Share... is gray and the line under it says what is
+    /// missing; the lines that need a share are not shown.
+    ///
+    /// parity: NET-035
+    #[gtk::test]
+    fn without_samba_the_tab_says_what_is_missing_under_the_button() {
+        let missing = Usershares::with_program("/nonexistent/openxplorer-test-net");
+        let (panel, _) = sharing_panel("/srv/Projects".into(), missing);
+        let window = PropertiesWindow::new("Projects Properties", None, None);
+        window.add_tab("sharing", "Sharing", &panel);
+        window.present();
+        let shown = || {
+            descendants::<gtk::Label>(&panel)
+                .iter()
+                .filter(|label| label.is_mapped())
+                .map(|label| label.text().to_string())
+                .collect::<Vec<_>>()
+        };
+        wait_until("the reason", || {
+            shown()
+                .iter()
+                .any(|text| text.contains("Install the samba package"))
+        });
+
+        let shown = shown();
+        assert!(
+            shown.contains(&"Sharing is not available".to_owned()),
+            "{shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|text| text.starts_with("Network Path")),
+            "{shown:?}"
+        );
+        assert!(
+            !shown.iter().any(|text| text.starts_with("To allow guests")),
+            "{shown:?}"
+        );
+        let button = descendants::<gtk::Button>(&panel).remove(0);
+        assert!(!button.is_sensitive());
         window.destroy();
     }
 }
