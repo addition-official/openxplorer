@@ -4908,7 +4908,8 @@ bridge = ["preferences"]
 native = "done"
 native_note = "native/crates/ox-app/src/folder_view/model/sorters.rs (NewItems), native/crates/ox-app/src/folder_view/model.rs (put_at_end, follow_rename, sort_new_items), native/crates/ox-app/src/window/file_ops/new_items.rs (put_new_item_at_end). Tests: native/crates/ox-app/src/window/tests/new_items_at_end.rs. Items pasted, dropped or extracted go to their sorted places: Windows was not measured there."
 
-[[feature]]id = "VIEW-077"
+[[feature]]
+id = "VIEW-077"
 area = "VIEW"
 title = "The mouse wheel scrolls by whole rows"
 behaviour = "One notch of the mouse wheel moves the list by whole rows, at once and without an animation, and a row then starts at the list's top edge, as in Windows 11 File Explorer: three rows in Details, Large, Medium and Small icons, Tiles and Content, two in Extra large icons. In List it moves one column sideways, and a column then starts at the edge. Notches in quick succession add up. From a place inside a row (the end of the list, after the scroll bar, the keyboard or a touchpad) the first notch ends at the nearest row's edge, up to half a row more or less far. A group's heading counts as a row. A view too low for three rows moves by as many as it shows whole, at least one, so none is skipped. Home, This PC and Network move by their rows and headings. Touchpads, and wheels that report parts of a notch, scroll smoothly by the finger; Ctrl with the wheel changes the view (VIEW-011) and Shift scrolls sideways."
