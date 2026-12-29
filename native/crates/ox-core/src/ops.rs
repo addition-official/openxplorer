@@ -136,7 +136,7 @@ pub use delete_plan::{
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;
-pub use journal::{JournalDirection, JournalEntry, UndoJournal, UNDO_LIMIT};
+pub use journal::{JournalDirection, JournalEntry, KeptCopies, UndoJournal, UNDO_LIMIT};
 pub use links::{
     create_link, create_links, shortcut_location, suggested_name, CreatedLink, LinkRequest, NewLink,
     ShortcutLocation,

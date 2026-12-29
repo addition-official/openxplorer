@@ -18,11 +18,13 @@
 //!
 //! Cut (Ctrl+X) works in an archive the app can change (ARC-030). It puts
 //! the copies on the clipboard too, and the archive is not touched before
-//! the paste: a paste in this app copies them in, so Undo takes them to the
-//! Recycle Bin as it does any copy, and only then deletes from the archive
-//! the items that arrived whole and are written out to their drive
-//! ([`remove_pasted_members`]), and only if the archive is still the file
-//! it was. Pasted into another folder of the same archive, the items move in
+//! the paste: a paste in this app copies them in, and only then deletes from
+//! the archive the items that arrived whole and are written out to their
+//! drive ([`remove_pasted_members`]), and only if the archive is still the
+//! file it was. What is pasted is then the only copy, so Undo never takes it
+//! away: it says that it can't take back the change of the archive, and goes
+//! on with the step before the paste. The copy of an item that stays in the
+//! archive is undone as any copy. Pasted into another folder of the same archive, the items move in
 //! one rewrite of it; pasted into another archive, they leave theirs once
 //! that one is written and, read back, holds the same bytes
 //! ([`BrowserWindow::paste_cut_into_archive`]). Everything else stays in the
@@ -340,33 +342,59 @@ impl BrowserWindow {
     /// that arrived whole, if the archive did not change since the cut.
     pub(super) async fn remove_pasted_members(&self, token: &str, landed: Vec<(String, String)>) {
         let wanted = landed.len();
+        let places: Vec<String> = landed.iter().map(|(_, target)| target.clone()).collect();
+        let paste = self.context().step_copying_to(&places);
         let whole = gio::spawn_blocking(move || {
             let whole = landed.into_iter().filter(|(copy, target)| {
                 arrived_whole(&gio::File::for_uri(copy), &gio::File::for_uri(target)) && written_out(target)
             });
-            whole.map(|(copy, _)| copy).collect()
+            whole.collect()
         })
         .await
         .unwrap_or_default();
-        self.remove_cut_members(token, whole, wanted).await;
+        self.remove_cut_members(token, whole, wanted, || {
+            // Undone while they were looked at: the archive keeps the items.
+            self.context().step_copying_to(&places) == paste
+        })
+        .await;
     }
 
     /// Deletes from the archive the members of the cut `token` whose copies
-    /// `whole` lists, of `wanted` pasted ones, if the archive did not change
-    /// since the cut. Says so when any stays.
-    async fn remove_cut_members(&self, token: &str, whole: Vec<String>, wanted: usize) {
+    /// `whole` lists, each with where it is now, of `wanted` pasted ones, if
+    /// the archive did not change since the cut and the paste still
+    /// `stands`. Says so when any stays; whether any left the archive.
+    async fn remove_cut_members(
+        &self,
+        token: &str,
+        whole: Vec<(String, String)>,
+        wanted: usize,
+        stands: impl Fn() -> bool,
+    ) -> bool {
         let Some(cut) = cut_from_archive(token) else {
-            return;
+            return false;
         };
-        let members = cut.members_of(&whole);
+        // Only a cut item's own copy: one inside a folder that joined
+        // another stays in the archive as well.
+        let whole = whole
+            .into_iter()
+            .filter(|(copy, _)| cut.members.iter().any(|(cut, _)| cut == copy));
+        let (copies, places): (Vec<String>, Vec<String>) = whole.unzip();
+        let members = cut.members_of(&copies);
         let is_unchanged = cut.archive_is_unchanged().await;
+        if !stands() {
+            return false;
+        }
         if !is_unchanged || members.len() < wanted {
             self.show_message(&ox_core::i18n::gettext(ITEMS_STAY));
         }
         if !is_unchanged || members.is_empty() {
-            return;
+            return false;
         }
-        if self.delete_cut_members(&cut.archive_uri, members).await {
+        // Before they leave the archive, so no Undo, in any window, finds
+        // the only copies among those it takes away.
+        let kept = self.context().keep_copies(&places);
+        let is_removed = self.delete_cut_members(&cut.archive_uri, members).await;
+        if is_removed {
             // The rest of the cut can still be pasted.
             let stamp = archive_stamp(&cut.archive_uri);
             CUT.with_borrow_mut(|cut| match (cut.as_mut(), stamp) {
@@ -374,8 +402,10 @@ impl BrowserWindow {
                 _ => {}
             });
         } else {
+            self.context().release_copies(kept);
             self.show_message(&ox_core::i18n::gettext(ITEMS_NOT_REMOVED));
         }
+        is_removed
     }
 
     /// Paste of `files`, cut inside an archive, into the folder `folder` of
@@ -411,8 +441,14 @@ impl BrowserWindow {
         })
         .await
         .unwrap_or_default();
-        let (whole, wanted) = (if is_whole { uris.clone() } else { Vec::new() }, uris.len());
-        self.remove_cut_members(files.token(), whole, wanted).await;
+        let whole = uris.iter().filter(|_| is_whole).cloned();
+        let whole = whole.map(|copy| (copy, folder.to_owned())).collect();
+        if self
+            .remove_cut_members(files.token(), whole, uris.len(), || true)
+            .await
+        {
+            self.context().join_archive_changes(&cut.archive_uri);
+        }
         self.consume_cut(files, &uris).await;
     }
 }

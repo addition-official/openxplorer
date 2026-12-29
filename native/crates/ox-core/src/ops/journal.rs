@@ -16,7 +16,7 @@
 use std::collections::VecDeque;
 
 use super::run_transfer::unix_seconds_now;
-use super::undo::{Operation, UndoRecord};
+use super::undo::{FinalChange, Operation, UndoRecord};
 
 /// How many operations the journal remembers; older ones are dropped.
 pub const UNDO_LIMIT: usize = 100;
@@ -76,6 +76,13 @@ impl JournalEntry {
     pub fn label(&self, direction: JournalDirection) -> String {
         self.operation.label(direction).to_owned()
     }
+}
+
+/// The steps [`UndoJournal::keep_copies`] changed: each one's place, oldest
+/// first, the step as it was, and what was left of it.
+#[derive(Debug, Default)]
+pub struct KeptCopies {
+    steps: Vec<(usize, JournalEntry, Option<JournalEntry>)>,
 }
 
 /// The steps Undo and Redo can take, newest last.
@@ -147,6 +154,78 @@ impl UndoJournal {
     /// so; nothing happens when it is not the step Undo takes next any more.
     pub fn forget(&mut self, entry: &JournalEntry) {
         if self.undo.back() == Some(entry) {
+            self.undo.pop_back();
+        }
+    }
+
+    /// The newest step whose Undo would take away a copy at one of `places`
+    /// or inside it.
+    pub fn step_copying_to(&self, places: &[String]) -> Option<&JournalEntry> {
+        self.undo.iter().rev().find(|step| {
+            step.operation == Operation::Copy
+                && step.record.clone().without_copies_at(places).as_ref() != Some(&step.record)
+        })
+    }
+
+    /// Takes the copies at `places`, or inside them, out of the copies
+    /// Undo would take back: they are about to be the only ones, as what
+    /// they were cut from leaves its archive. Every step that copied there
+    /// lets go of them, also an older one. What changed, for
+    /// [`Self::release_copies`] when nothing left the archive after all.
+    #[must_use]
+    pub fn keep_copies(&mut self, places: &[String]) -> KeptCopies {
+        let mut kept = KeptCopies::default();
+        let steps = std::mem::take(&mut self.undo);
+        for (place, step) in steps.into_iter().enumerate() {
+            if step.operation != Operation::Copy {
+                self.undo.push_back(step);
+                continue;
+            }
+            let left = step
+                .record
+                .clone()
+                .without_copies_at(places)
+                .map(|record| JournalEntry {
+                    record,
+                    ..step.clone()
+                });
+            self.undo.extend(left.clone());
+            if left.as_ref() != Some(&step) {
+                kept.steps.push((place, step, left));
+            }
+        }
+        kept
+    }
+
+    /// Lets Undo take back again what [`Self::keep_copies`] took out of its
+    /// steps. A step Undo took meanwhile stays gone.
+    pub fn release_copies(&mut self, kept: KeptCopies) {
+        for (place, step, left) in kept.steps {
+            match left {
+                None if self.undo.len() == UNDO_LIMIT => {}
+                None => self.undo.insert(place.min(self.undo.len()), step),
+                Some(left) => {
+                    if let Some(now) = self.undo.iter_mut().rev().find(|now| **now == left) {
+                        *now = step;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Makes the newest step, a change of `archive_uri` nothing can take
+    /// back, one with the one below it, when that is such a change too: a
+    /// move from one archive into another, which Undo speaks of once.
+    pub fn join_archive_changes(&mut self, archive_uri: &str) {
+        let is_final = |step: Option<&JournalEntry>| {
+            step.is_some_and(|step| matches!(step.record, UndoRecord::Final { .. }))
+        };
+        let newest = UndoRecord::Final {
+            change: FinalChange::InArchive {
+                archive_uri: archive_uri.to_owned(),
+            },
+        };
+        if self.last() == Some(&newest) && is_final(self.undo.iter().rev().nth(1)) {
             self.undo.pop_back();
         }
     }
@@ -224,7 +303,6 @@ fn push_bounded(stack: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
 mod tests {
     use super::*;
     use crate::location::ItemKind;
-    use crate::ops::FinalChange;
 
     fn rename(number: usize) -> UndoRecord {
         UndoRecord::Rename {
@@ -395,6 +473,78 @@ mod tests {
             journal.forget(&told);
         }
         assert_eq!(journal.last(), Some(&rename(2)), "the older step waits");
+    }
+
+    fn copies(uris: &[&str]) -> UndoRecord {
+        UndoRecord::Copy {
+            copies: uris.iter().map(|uri| (*uri).to_owned()).collect(),
+        }
+    }
+
+    /// Items cut out of an archive, once pasted, leave the step that would
+    /// take them away: whole folders too, older steps too, and with them
+    /// the files they replaced. What stays in the archive is undone as
+    /// before, and everything is when nothing left the archive.
+    ///
+    /// parity: OPS-029, ARC-030
+    #[test]
+    fn the_only_copies_of_items_cut_from_an_archive_are_never_undone() {
+        let deleted = |path: &str| crate::ops::DeletedItem::from(std::path::PathBuf::from(path));
+        let replacing = |copy: &[&str], replaced: Vec<_>, overwritten: Vec<String>| UndoRecord::Replace {
+            operation: Operation::Copy,
+            steps: if copy.is_empty() {
+                Vec::new()
+            } else {
+                vec![copies(copy)]
+            },
+            replaced,
+            replaced_since: 5,
+            overwritten,
+        };
+        let mut journal = UndoJournal::new();
+        journal.record(rename(1));
+        journal.record(copies(&["file:///t/a.txt"]));
+        journal.record(replacing(
+            &["file:///t/a.txt", "file:///t/Docs/b.txt", "file:///t/Docs2/c.txt"],
+            vec![deleted("/t/a.txt"), deleted("/t/d.txt")],
+            vec!["file:///t/Docs/o.txt".into()],
+        ));
+        let before = journal.clone();
+        let places = ["file:///t/a.txt".to_owned(), "file:///t/Docs".to_owned()];
+        assert!(journal.step_copying_to(&places).is_some());
+
+        let kept = journal.keep_copies(&places);
+        assert_eq!(journal.len(), 2, "the older copy has nothing left to undo");
+        assert_eq!(
+            journal.last(),
+            Some(&replacing(
+                &["file:///t/Docs2/c.txt"],
+                vec![deleted("/t/d.txt")],
+                Vec::new()
+            ))
+        );
+        assert!(journal.step_copying_to(&places).is_none());
+
+        journal.release_copies(kept);
+        assert_eq!(journal, before);
+        assert!(journal
+            .keep_copies(&["file:///elsewhere".into()])
+            .steps
+            .is_empty());
+        assert_eq!(journal, before);
+    }
+
+    /// parity: OPS-029, ARC-030
+    #[test]
+    fn a_move_between_two_archives_is_one_step() {
+        let mut journal = UndoJournal::new();
+        journal.record(rename(1));
+        journal.record(change_in("into.zip"));
+        journal.record(change_in("from.zip"));
+        journal.join_archive_changes("file:///tmp/from.zip");
+        assert_eq!(journal.last(), Some(&change_in("into.zip")));
+        journal.join_archive_changes("file:///tmp/into.zip");
+        assert_eq!(journal.len(), 2, "a rename below it is a step of its own");
     }
 
     #[test]

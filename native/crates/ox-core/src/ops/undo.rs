@@ -564,6 +564,58 @@ impl UndoRecord {
         }
     }
 
+    /// This copy's record without what it put at `places` or inside them,
+    /// which stays there whatever Undo does, as the only copy of what was
+    /// cut from an archive: neither the copies nor a file they replaced,
+    /// whose place stays taken. `None` when nothing is left to undo;
+    /// any other operation's record stays as it is.
+    #[must_use]
+    pub(super) fn without_copies_at(self, places: &[String]) -> Option<Self> {
+        let stays = |uri: &str| {
+            places
+                .iter()
+                .any(|place| crate::network::is_at_or_inside(uri, place))
+        };
+        match self {
+            UndoRecord::Copy { mut copies } => {
+                copies.retain(|copy| !stays(copy));
+                (!copies.is_empty()).then_some(UndoRecord::Copy { copies })
+            }
+            UndoRecord::Replace {
+                operation: Operation::Copy,
+                steps,
+                mut replaced,
+                replaced_since,
+                mut overwritten,
+            } => {
+                let steps: Vec<_> = steps
+                    .into_iter()
+                    .filter_map(|step| step.without_copies_at(places))
+                    .collect();
+                replaced.retain(|item| !stays(&crate::location::file_uri(&item.original_path)));
+                overwritten.retain(|uri| !stays(uri));
+                let is_left = steps
+                    .iter()
+                    .any(|step| !matches!(step, UndoRecord::Expects { .. }))
+                    || !replaced.is_empty()
+                    || !overwritten.is_empty();
+                is_left.then_some(UndoRecord::Replace {
+                    operation: Operation::Copy,
+                    steps,
+                    replaced,
+                    replaced_since,
+                    overwritten,
+                })
+            }
+            // Items the same copy replaced come back where another landed.
+            UndoRecord::Recycled { mut items } => {
+                items.retain(|item| !stays(&crate::location::file_uri(&item.original_path)));
+                (!items.is_empty()).then_some(UndoRecord::Recycled { items })
+            }
+            other => Some(other),
+        }
+    }
+
     /// The label of the Undo command for this operation, for example
     /// `Undo Rename`.
     pub fn undo_label(&self) -> String {

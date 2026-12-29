@@ -12,7 +12,8 @@ use ox_core::settings::{Column, PreferencesUpdate};
 
 use super::archives::fixture_with_zip;
 use super::context_menus::position_of;
-use super::file_ops_support::{is_enabled, select_names};
+use super::file_ops_support::{is_enabled, require_private_trash, select_names};
+use super::undo_cancelled::undo_stops_and_says;
 use crate::folder_view::column_widths;
 use crate::folder_view::details::DetailsListing;
 use crate::folder_view::sorting::SortColumn;
@@ -207,6 +208,114 @@ fn cut_items_leave_the_zip_once_they_are_pasted() {
     wait_until("only the other item", || test.names() == ["readme.txt"]);
 }
 
+/// What Undo says at a change inside the ZIP `name`.
+fn changed_inside(name: &str) -> String {
+    format!("Undo can't take back the changes inside “{name}”.")
+}
+
+/// Deletes "Notes 10.txt" in the folder shown, an older step for Undo.
+fn delete_a_note(test: &TestWindow) {
+    select_names(test, &["Notes 10.txt"]);
+    test.activate("trash", None);
+    wait_until("the note to go", || {
+        !test.names().contains(&"Notes 10.txt".to_owned())
+    });
+    wait_until("the delete to end", || !test.window.is_writing_files());
+}
+
+/// Once cut items left the ZIP, the pasted ones are the only copies: Undo
+/// says that it can't take the cut back, and then goes on with the step
+/// before the paste, never moving the pasted items away. A plain copy out
+/// of the ZIP is undone as any copy.
+///
+/// parity: ARC-030, OPS-029
+#[gtk::test]
+fn undo_never_takes_away_what_was_cut_out_of_a_zip() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let zip = fixture.path("Bundle.zip");
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    test.window.navigate(&fixture.uri()).expect("the folder");
+    wait_until("the folder", || test.names().contains(&"Notes 10.txt".to_owned()));
+    delete_a_note(&test);
+
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    test.wait_for_listing("the ZIP");
+    cut_and_go_to_uri(&test, &["Docs", "readme.txt"], &fixture.uri_of("Documents"));
+    test.activate("paste", None);
+    wait_until("the items to leave the ZIP", || {
+        !test.window.is_writing_files() && members_of(&zip).is_empty()
+    });
+
+    undo_stops_and_says(&test, &changed_inside("Bundle.zip"), Some("Undo Delete"));
+    test.activate("undo", None);
+    wait_until("the older delete undone", || {
+        fixture.path("Notes 10.txt").is_file()
+    });
+    wait_until("the Undo to end", || !test.window.is_writing_files());
+    assert!(!is_enabled(&test, "undo"), "nothing else to undo");
+    for (name, text) in [("Docs/a.txt", "first"), ("readme.txt", "read me")] {
+        let pasted = fs::read_to_string(fixture.path(&format!("Documents/{name}")));
+        assert_eq!(pasted.expect("still there"), text, "{name}");
+    }
+}
+
+/// parity: ARC-026, OPS-029
+#[gtk::test]
+fn a_copy_out_of_a_zip_is_undone_as_any_copy() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let before = fs::read(fixture.path("Bundle.zip")).expect("the ZIP");
+    select_names(&test, &["readme.txt"]);
+    test.window.copy_selection(ClipboardMode::Copy);
+    wait_until("the copy on the clipboard", || is_enabled(&test, "paste"));
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("Documents");
+    test.activate("paste", None);
+    let pasted = fixture.path("Documents/readme.txt");
+    wait_until("the pasted file", || {
+        pasted.is_file() && !test.window.is_writing_files()
+    });
+    assert_eq!(
+        test.window.journal_label(ox_core::ops::JournalDirection::Undo),
+        "Undo Copy"
+    );
+    test.activate("undo", None);
+    wait_until("the copy to go", || !pasted.exists());
+    assert_eq!(fs::read(fixture.path("Bundle.zip")).expect("the ZIP"), before);
+}
+
+/// A move from one ZIP into another is one step for Undo, which says once
+/// that it can't take it back.
+///
+/// parity: ARC-030, OPS-029
+#[gtk::test]
+fn undo_speaks_once_of_a_move_from_one_zip_into_another() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let (zip, other) = (fixture.path("Bundle.zip"), fixture.path("Other.zip"));
+    fs::copy(&zip, &other).expect("another ZIP");
+    let other_docs = ArchiveLocation::root(&fixture.uri_of("Other.zip")).member("Docs/");
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    test.window.navigate(&fixture.uri()).expect("the folder");
+    wait_until("the folder", || test.names().contains(&"Notes 10.txt".to_owned()));
+    delete_a_note(&test);
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    test.wait_for_listing("the ZIP");
+    cut_and_go_to(&test, "readme.txt", &other_docs);
+    test.activate("paste", None);
+    wait_until("the item to leave the first ZIP", || {
+        members_of(&zip) == ["Docs/", "Docs/a.txt"]
+    });
+    undo_stops_and_says(&test, &changed_inside("Other.zip"), Some("Undo Delete"));
+    assert!(members_of(&other).contains(&"Docs/readme.txt".to_owned()));
+}
+
 /// An archive another program changed after the cut keeps everything.
 ///
 /// parity: ARC-030
@@ -266,12 +375,15 @@ fn members_of(path: &std::path::Path) -> Vec<String> {
 /// Cuts `name` in the ZIP the window shows and goes to `folder`, a folder
 /// inside an archive.
 fn cut_and_go_to(test: &TestWindow, name: &str, folder: &ArchiveLocation) {
-    select_names(test, &[name]);
+    cut_and_go_to_uri(test, &[name], &folder.uri());
+}
+
+/// Cuts `names` in the ZIP the window shows and goes to the folder `uri`.
+fn cut_and_go_to_uri(test: &TestWindow, names: &[&str], uri: &str) {
+    select_names(test, names);
     test.window.copy_selection(ClipboardMode::Cut);
     wait_until("the cut on the clipboard", || is_enabled(test, "paste"));
-    test.window
-        .navigate(&folder.uri())
-        .expect("a folder in an archive");
+    test.window.navigate(uri).expect("the other folder");
     test.wait_for_listing("the other folder");
 }
 
