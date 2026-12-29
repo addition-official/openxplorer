@@ -2,3 +2,14 @@ STATUS: RUNNING
 
 Night review 4: archives. Base: test-combined-77 (c8171175) until test-combined-78 is on the fork. Compared with upstream main 25c3bc2e.
 2026-12-29. Started; no finding written down yet.
+
+BASE FOR FIXES: upstream main moved to 627e2230 (25 commits after 25c3bc2e). It could be fetched through the fork. Findings are checked on it before a fix, and fix branches start there. The test build stays test-combined-77.
+
+FOUND SO FAR (details follow; all of them also on 25c3bc2e, being rechecked on 627e2230)
+- A damaged .tar.gz, .tar.xz or .tar.zst is extracted with wrong contents and no warning. Changing it from inside turns it into a "healthy" archive with wrong contents.
+- Changing a TAR from inside replaces names in an old encoding by question marks for good. In a ZIP such names change too.
+- Deleting the last item of a plain .tar leaves an archive the app cannot open any more.
+- Changing an archive drops its color tags and other extra attributes.
+- An app killed during a job leaves hidden files behind and never mentions them.
+- The app refuses archives it made itself: very compressible files, README next to readme.
+No damaged archive so far after cancel, kill, full disk or a change by another program.
