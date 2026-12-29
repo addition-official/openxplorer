@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 
 use ox_core::entry::Entry;
 use ox_core::search::{
-    matches_by_contents, other_disks, walk_search, LiveSearch, LiveSearchEnd, NamePattern, SearchError,
-    SearchIn,
+    home_left_out, matches_by_contents, other_disks, walk_search, LiveSearch, LiveSearchEnd, NamePattern,
+    SearchError, SearchIn,
 };
 
 use crate::folder_view::filter::Visibility;
@@ -56,15 +56,36 @@ fn searched_entries(store: &gio::ListStore, shows_hidden: bool) -> impl Iterator
 }
 
 /// [`walk_search`], then with `whole_computer` the same search of every
-/// other disk mounted on this computer. One that cannot be read is left
-/// out, as a subfolder is.
+/// other disk mounted on this computer, after the user's own folder where
+/// none of them reaches it. One that cannot be read is left out, as a
+/// subfolder is.
 fn walk_with_disks(
     search: &LiveSearch,
     whole_computer: bool,
     cancellable: &gio::Cancellable,
     found: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<LiveSearchEnd, SearchError> {
+    let home = if whole_computer {
+        home_left_out(&glib::home_dir(), search.system_directories).unwrap_or_default()
+    } else {
+        None
+    };
+    let mut is_truncated = false;
+    if let Some(folder) = home {
+        let search = LiveSearch {
+            folder,
+            // What is inside it is the user's, not the system's.
+            system_directories: true,
+            ..search.clone()
+        };
+        match walk_search(&search, cancellable, found) {
+            Ok(home) => is_truncated = home.is_truncated,
+            Err(SearchError::Cancelled) => return Err(SearchError::Cancelled),
+            Err(_) => {}
+        }
+    }
     let mut end = walk_search(search, cancellable, found)?;
+    end.is_truncated |= is_truncated;
     let disks = if whole_computer {
         other_disks().unwrap_or_default()
     } else {

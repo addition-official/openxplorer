@@ -43,9 +43,9 @@ use gio::prelude::*;
 use super::contents::{lowercase_text, SearchIn};
 use super::error::{check_cancelled, SearchError};
 use super::facets::FacetMatcher;
-use super::mounts::{read_mounts, Mount};
+use super::mounts::{mount_for_path, read_mounts, Mount};
 use super::pattern::NamePattern;
-use super::policy::IndexScope;
+use super::policy::{IndexScope, RootStorage};
 use super::root::HiddenItems;
 use crate::archive::ArchiveBrowser;
 use crate::entry::Entry;
@@ -171,6 +171,38 @@ const DISK_FILE_SYSTEMS: [&str; 15] = [
 /// [`SearchError::Io`] when the mount table cannot be read.
 pub fn other_disks() -> Result<Vec<String>, SearchError> {
     Ok(disks_among(&read_mounts()?))
+}
+
+/// The user's folder `home`, when a walk of `/` and of [`other_disks`]
+/// passes it by: below `/var`, as Fedora Silverblue's, while
+/// `system_directories` are left out, in a folder no walk enters, or on a
+/// file system of its own that is no disk's, as an encrypted home. `None`
+/// for one that is walked with the others, or on a network drive.
+///
+/// # Errors
+///
+/// [`SearchError::Io`] when the mount table cannot be read.
+pub fn home_left_out(
+    home: &std::path::Path,
+    system_directories: bool,
+) -> Result<Option<String>, SearchError> {
+    // A walk follows no link, such as `/home` to `/var/home`.
+    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    Ok(home_beside(&home, &read_mounts()?, system_directories))
+}
+
+fn home_beside(home: &std::path::Path, mounts: &[Mount], system_directories: bool) -> Option<String> {
+    let uri = file_uri(home);
+    let disk = mount_for_path(home, mounts)?;
+    if RootStorage::of(&uri, Some(mounts)) == RootStorage::Network {
+        return None;
+    }
+    let disk_uri = file_uri(&disk.path);
+    let is_walked = disk.path.parent().is_none() || disks_among(mounts).contains(&disk_uri);
+    let is_reached = is_walked
+        && IndexScope::for_walk(&disk_uri, mounts).admits(&uri)
+        && (system_directories || !is_os_folder(&uri));
+    (!is_reached).then_some(uri)
 }
 
 fn disks_among(mounts: &[Mount]) -> Vec<String> {
@@ -692,6 +724,33 @@ mod tests {
 #[cfg(test)]
 mod disk_tests {
     use super::*;
+
+    /// The user's own folder is never passed by, wherever it is, and never
+    /// walked twice; on a network drive it is left out as any other.
+    ///
+    /// parity: HOME-041
+    #[test]
+    fn a_home_the_disks_do_not_reach_is_walked_too() {
+        let left_out = |home: &str, mounts: &[(&str, &str)], system_directories: bool| {
+            let mounts: Vec<Mount> = [("/", "ext4")]
+                .iter()
+                .chain(mounts)
+                .map(|(path, kind)| Mount::new(*path, *kind))
+                .collect();
+            home_beside(std::path::Path::new(home), &mounts, system_directories).is_some()
+        };
+        assert!(!left_out("/home/demo", &[], false));
+        assert!(!left_out("/home/demo", &[("/home", "ext4")], false));
+        assert!(!left_out("/home/demo", &[("/home", "nfs")], false));
+        assert!(
+            !left_out("/var/home/demo", &[], true),
+            "with the system's folders"
+        );
+        assert!(left_out("/var/home/demo", &[], false));
+        assert!(left_out("/var/home/demo", &[("/var", "btrfs")], true));
+        assert!(left_out("/home/demo", &[("/home/demo", "ecryptfs")], false));
+        assert!(left_out("/tmp/checks/home", &[], true));
+    }
 
     /// parity: HOME-041
     #[test]
