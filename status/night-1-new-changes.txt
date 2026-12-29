@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: RUNNING (second round: ZIP to ZIP move, rotate messages, tests still open; the first round below is finished)
 
 Night review 1: everything that changed since upstream main 25c3bc2e, data loss first. 2026-12-29.
 Tested: test-combined-77 (c8171175), then test-combined-78 (89f71480), compared with upstream main 25c3bc2e and the new main 627e2230 (both built here; the public upstream repository could be fetched).
