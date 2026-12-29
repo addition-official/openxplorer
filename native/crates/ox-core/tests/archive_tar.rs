@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use ox_core::archive::{ArchiveBrowser, ArchiveError};
+use ox_core::archive::{ArchiveBrowser, ArchiveError, ExtractionLimits};
 
 use archive_support::{file_uri, opener, ExtractionFixture};
 
@@ -122,11 +122,19 @@ fn a_tar_bomb_is_refused_before_anything_is_written() {
     let packed = fs::metadata(&fixture.archive).expect("written").len();
     assert!(packed * 1000 < 64 * 1024 * 1024, "{packed} bytes is no bomb");
 
-    let refused = fixture.extract("Unpacked");
+    // Smaller than the archives that may do harm, to keep the test quick.
+    let limits = ExtractionLimits {
+        ratio_free_bytes: 32 * 1024 * 1024,
+        ..ExtractionLimits::default()
+    };
+    let refused = fixture.extract_with(&mut fixture.extractor().with_limits(limits), "Unpacked");
 
     assert_eq!(refused.unwrap_err(), ArchiveError::MemberTooLarge);
     fixture.assert_no_output();
     let cancel = ox_core::transfer::Cancellation::new();
-    let inspected = fixture.extractor().inspect(&fixture.archive_uri(), &cancel);
+    let inspected = fixture
+        .extractor()
+        .with_limits(limits)
+        .inspect(&fixture.archive_uri(), &cancel);
     assert_eq!(inspected.unwrap_err(), ArchiveError::MemberTooLarge);
 }
