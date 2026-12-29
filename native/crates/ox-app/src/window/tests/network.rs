@@ -1308,6 +1308,33 @@ fn sign_out_and_disconnect_wait_for_a_running_file_operation() {
     );
 }
 
+/// "Network Error" about an SFTP or WebDAV address names its server: the
+/// path alone would read as a folder of this computer.
+///
+/// parity: NET-003
+#[gtk::test]
+fn network_error_names_the_server_of_every_kind_of_address() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.network().answer_mounts_with(|| {
+        Err(NetworkError::Gio(gtk::glib::Error::new(
+            gtk::gio::IOErrorEnum::HostUnreachable,
+            "No route to host",
+        )))
+    });
+
+    for address in ["sftp://192.0.2.250/srv/plans", "dav://192.0.2.250/plans"] {
+        test.window.navigate(address).expect("a server address");
+        let dialog = super::file_ops_support::open_dialog(&test);
+        assert_eq!(
+            dialog.title_text(),
+            format!("OpenXplorer cannot access {address}")
+        );
+        dialog.press("Cancel");
+        super::file_ops_support::wait_for_no_dialog(&test);
+    }
+}
+
 /// A share that cannot be reached, gone to from a folder, says so as
 /// Windows 11 does (checked on a Windows 11 VM with
 /// `\\192.168.1.250\Projects`): "Network Error", "`OpenXplorer` cannot
