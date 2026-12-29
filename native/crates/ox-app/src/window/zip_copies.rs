@@ -287,6 +287,7 @@ impl BrowserWindow {
     /// extracted only when the drop asks for them.
     pub(super) fn zip_drag_content(&self, locations: Vec<ArchiveLocation>) -> gdk::ContentProvider {
         let window = self.downgrade();
+        let dragged = locations.clone();
         let materialise: Materialise = Rc::new(move || {
             let window = window.clone();
             let locations = locations.clone();
@@ -307,7 +308,7 @@ impl BrowserWindow {
                 Ok(copies)
             })
         });
-        ZipDragContent::new(materialise).upcast()
+        ZipDragContent::new(materialise, dragged).upcast()
     }
 }
 
@@ -474,6 +475,8 @@ mod imp {
     /// Private state of [`super::ZipDragContent`].
     #[derive(Default)]
     pub(crate) struct ZipDragContent {
+        /// The items being dragged, inside their archive.
+        pub(super) dragged: RefCell<Vec<super::ArchiveLocation>>,
         /// Extracts the copies; set by [`super::ZipDragContent::new`].
         pub(super) materialise: RefCell<Option<Materialise>>,
         /// One extraction for every request of the drop.
@@ -544,9 +547,28 @@ glib::wrapper! {
 }
 
 impl ZipDragContent {
+    /// Whether the folder at `folder` is the one the dragged items are in,
+    /// where dropping them changes nothing.
+    pub(crate) fn comes_from(&self, folder: &str) -> bool {
+        let dragged = self.imp().dragged.borrow();
+        !dragged.is_empty()
+            && dragged.iter().all(|item| {
+                item.parent()
+                    .is_some_and(|parent| ox_core::location::same_location(&parent.uri(), folder))
+            })
+    }
+
+    /// Whether the folder at `folder` is one of the dragged items.
+    pub(crate) fn holds(&self, folder: &str) -> bool {
+        let dragged = self.imp().dragged.borrow();
+        dragged
+            .iter()
+            .any(|item| ox_core::location::same_location(&item.uri(), folder))
+    }
     /// Content whose file list `materialise` makes.
-    fn new(materialise: Materialise) -> Self {
+    fn new(materialise: Materialise, dragged: Vec<ArchiveLocation>) -> Self {
         let content: Self = glib::Object::new();
+        content.imp().dragged.replace(dragged);
         content.imp().materialise.replace(Some(materialise));
         content
     }
