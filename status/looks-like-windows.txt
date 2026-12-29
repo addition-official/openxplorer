@@ -1,5 +1,5 @@
 STATUS: DONE
-HEAD: hover-and-text-colors 12227b33 | row-height-28 128955fa | size-column-like-windows 7b6a2317 | menu-text-14 dd941bf6
+HEAD: hover-and-text-colors 12227b33 | row-height-28 5092f304 | size-column-like-windows 7b6a2317 | menu-text-14 dd941bf6
 All four are finished and pushed, each from upstream main 0e6f9ca9 (upstream has moved on by one commit, #696, which touches none of these parts). No pull request opened.
 
 The user then agreed to six more branches. They are finished and pushed too: see SECOND PART.
@@ -51,6 +51,7 @@ Group headings keep their 30 px box, as Windows' was not measured there; they st
 Text is not cut off at any size above, also with umlauts, Thai, Arabic and Japanese names. A script with taller letters makes its row taller, as before.
 This PC's Details view follows (it uses the same height). Its highlight fills the row, as before.
 Tests: compact_spacing (with a new test that counts the highlight's pixels), look, theme, text_size, group_heading, renaming, drag_and_drop, selection, this_pc, screen_reader, accessibility: 304 of 305 passed; the last one (animations_stay_off_when_the_desktop_turns_them_off) reads the source folder, which my test user may not read here.
+Added later (5092f304, tests only): details_rows_stand_as_far_apart_as_windows_without_dead_pixels failed in the deb builder's container with "the widget paints something". Reason: GTK draws nothing for a row that waits for its next layout, which selecting it causes. If the test looked before that frame, it stopped at the empty snapshot instead of looking again. It now waits (up to the usual limit) and still asks for a highlight of exactly 24 pixels. Forcing that state gave the same error with the old test and a pass with the new one. compact_spacing: 6 of 6, three times in a row. fmt, parity clean, clippy exit 0 without new kinds of warnings. Not run in the deb builder's own container.
 Not tested: item check boxes in a picture (only by the selection tests), a real drag with the mouse, picture thumbnails other than one PNG.
 
 ================ 3. size-column-like-windows ================
