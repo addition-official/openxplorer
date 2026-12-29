@@ -583,7 +583,9 @@ impl BrowserWindow {
     /// leaves the field before it goes, so GTK tells the field.
     fn close_name_editor(&self, cell: &FileCell) {
         self.folder_pane().focus_view();
-        cell.hide_name_editor();
+        if cell.hide_name_editor() {
+            self.list_active_folder_again();
+        }
     }
 }
 

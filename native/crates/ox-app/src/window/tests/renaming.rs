@@ -1109,3 +1109,52 @@ fn a_refused_rename_in_place_asks_to_try_again_in_windows_words() {
     dialog.press("Try Again");
     wait_until("the rename", || fixture.path("Plan.txt").is_file());
 }
+
+/// A file that changes while its name is typed, as a download that grows
+/// does, keeps the field and what was typed in it; Enter then renames the
+/// file instead of opening it. After Escape its new size shows.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn a_file_that_grows_while_it_is_renamed_keeps_the_name_being_typed() {
+    let fixture = Fixture::empty();
+    fixture.write("Download.bin");
+    fixture.write("Other.txt");
+    let test = TestWindow::open(&fixture.uri());
+    let size = |name: &str| {
+        let model = test.window.folder_pane().model();
+        let item = (0..model.n_items())
+            .filter_map(|position| model.item(position))
+            .find(|item| item.entry().name == name);
+        item.and_then(|item| item.entry().size)
+    };
+    select_names(&test, &["Download.bin"]);
+    test.activate("rename", None);
+    let editor = name_editor(&test);
+    editor.set_text("Rep");
+
+    std::fs::write(fixture.path("Download.bin"), [0; 3000]).expect("the file grows");
+    // Listed after the change: the listing that has it has the new size.
+    fixture.write("Arrived.txt");
+    wait_until("the new file to be listed", || {
+        test.names().contains(&"Arrived.txt".to_owned())
+    });
+    assert!(editor.root().is_some(), "the field is still there");
+    assert_eq!(edited_name(&test).as_deref(), Some("Rep"), "with what was typed");
+    editor.set_text("Report.bin");
+    editor.emit_activate();
+    wait_until("the file to be renamed", || fixture.path("Report.bin").is_file());
+    wait_until("the new name and size to be listed", || {
+        size("Report.bin") == Some(3000)
+    });
+
+    select_names(&test, &["Report.bin"]);
+    test.activate("rename", None);
+    std::fs::write(fixture.path("Report.bin"), [0; 5000]).expect("the file grows");
+    fixture.write("Arrived 2.txt");
+    wait_until("the second new file to be listed", || {
+        test.names().contains(&"Arrived 2.txt".to_owned())
+    });
+    press_in(&name_editor(&test), gdk::Key::Escape, gdk::ModifierType::empty());
+    wait_until("the new size to show", || size("Report.bin") == Some(5000));
+}
