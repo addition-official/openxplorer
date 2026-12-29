@@ -1,4 +1,17 @@
 STATUS: RUNNING
 
-Night review 1: everything that changed since upstream main 25c3bc2e. Working on test-combined-77 (c8171175) until test-combined-78 is on the fork.
-Findings follow here as they are confirmed.
+Night review 1: everything that changed since upstream main 25c3bc2e, data loss first.
+Tested: test-combined-77 (c8171175); now moving to test-combined-78 (89f71480). "New main" below is upstream main 627e2230 (fetched and built here).
+How: the real app under Xvfb with Openbox, as an ordinary user, throwaway home, made-up files, real clicks and keys. Files compared by SHA-256 before and after.
+
+FINDINGS SO FAR
+
+1. A name being typed is lost when the file itself changes meanwhile. FIXED: night1-rename-keeps-name, head 0f27d7bd (from new main).
+   Steps: F2 on a file that is still growing, as a download does, or make a new folder; type a few letters; the file changes; type the rest, Enter.
+   What happened: the name box closes by itself, the typed letters are gone, the old name stays, and Enter opens the file or folder instead (LibreOffice started).
+   What should happen: the box stays open with what was typed, and Enter renames.
+   How often: 7 of 9 tries on 77; 4 of 4 on new main. So on main too. After the fix 0 of 5 (Details and Large icons).
+   Cause: ox-app/src/folder_view/reconcile.rs replaces the item once its details change; the row then closes the box (ox-app/src/folder_view/cells.rs, bind()).
+   In plain words: while you type a new name, the box no longer disappears when the file changes, for example during a download.
+   New texts: none.
+   This probably also explains the "seen once" name loss in bug-hunt-75.txt.
