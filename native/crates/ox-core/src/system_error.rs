@@ -248,6 +248,9 @@ impl SystemError {
         if let Some(found) = errno_in_message(error.message()) {
             return found;
         }
+        if is_dropped_connection(error.message()) {
+            return NETNAME_DELETED;
+        }
         if let Some(code) = error.kind::<gio::IOErrorEnum>() {
             return Self::from_gio_code(code);
         }
@@ -354,7 +357,7 @@ impl SystemError {
             Errno::CONNREFUSED => CONNECTION_REFUSED,
             Errno::HOSTUNREACH | Errno::HOSTDOWN => HOST_UNREACHABLE,
             Errno::NETUNREACH | Errno::NETDOWN => NETWORK_UNREACHABLE,
-            Errno::CONNRESET | Errno::PIPE | Errno::STALE => NETNAME_DELETED,
+            Errno::CONNRESET | Errno::NETRESET | Errno::PIPE | Errno::STALE => NETNAME_DELETED,
             Errno::CONNABORTED => CONNECTION_ABORTED,
             // A FUSE file system whose process died, or a USB drive pulled
             // out: "Transport endpoint is not connected", "No such device".
@@ -394,7 +397,7 @@ impl SystemError {
             Io::HostNotFound => BAD_NETPATH,
             Io::TooManyOpenFiles => TOO_MANY_OPEN_FILES,
             Io::NotInitialized => INVALID_FUNCTION,
-            Io::InvalidData | Io::PartialInput => INVALID_DATA,
+            Io::InvalidData => INVALID_DATA,
             Io::HostUnreachable => HOST_UNREACHABLE,
             Io::NetworkUnreachable
             | Io::ProxyFailed
@@ -403,7 +406,9 @@ impl SystemError {
             | Io::ProxyNotAllowed => NETWORK_UNREACHABLE,
             Io::ConnectionRefused => CONNECTION_REFUSED,
             // `CONNECTION_CLOSED` is `BROKEN_PIPE` by another name.
-            Io::BrokenPipe => NETNAME_DELETED,
+            // A file whose end never came is a transfer the server
+            // stopped (WebDAV); its data is not to blame.
+            Io::BrokenPipe | Io::PartialInput => NETNAME_DELETED,
             Io::NotConnected | Io::NoSuchDevice => DEVICE_NOT_CONNECTED,
             _ => UNSPECIFIED,
         }
@@ -465,6 +470,14 @@ impl SystemError {
             ],
         )
     }
+}
+
+/// Whether `message` is one of the two `GVfs` has for a server that hung
+/// up, with an error code that says nothing: WebDAV's "HTTP Error: (null)"
+/// (no reply, so no reason to put there), and SFTP's "The connection is
+/// closed (the underlying SSH process exited)".
+fn is_dropped_connection(message: &str) -> bool {
+    message.ends_with(": (null)") || message.contains("underlying SSH process exited")
 }
 
 /// The message of the GIO error `error` in Windows' words: what the
@@ -676,5 +689,28 @@ mod tests {
             describe_io(&std::io::Error::from_raw_os_error(28)),
             "There is not enough space on the disk."
         );
+    }
+
+    /// parity: OPS-047
+    #[test]
+    fn a_server_that_hung_up_is_said_to_be_gone() {
+        let network_reset =
+            std::io::Error::from_raw_os_error(rustix::io::Errno::NETRESET.raw_os_error()).to_string();
+        let network_reset = network_reset.split(" (os error").next().unwrap_or_default();
+        for (code, message) in [
+            (gio::IOErrorEnum::Failed, "HTTP Error: (null)"),
+            (
+                gio::IOErrorEnum::Failed,
+                "The connection is closed (the underlying SSH process exited)",
+            ),
+            (
+                gio::IOErrorEnum::PartialInput,
+                "Connection terminated unexpectedly",
+            ),
+            (gio::IOErrorEnum::Failed, network_reset),
+        ] {
+            let error = glib::Error::new(code, message);
+            assert_eq!(SystemError::from_glib(&error), NETNAME_DELETED, "{message}");
+        }
     }
 }
