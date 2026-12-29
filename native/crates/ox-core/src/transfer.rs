@@ -80,6 +80,7 @@ mod engine;
 mod error;
 mod gone_drive;
 mod guard;
+mod held_staging;
 mod item_failure;
 mod item_mark;
 mod journal;

@@ -29,7 +29,7 @@ impl BrowserWindow {
     /// Duplicate, or a copy dropped back in the items' own folder, as
     /// Windows Explorer makes then (DND-027).
     pub(crate) async fn duplicate_uris(&self, uris: &[String]) {
-        let Some(context) = self.begin_operation(starting_label(TransferMode::Copy)) else {
+        let Some(context) = self.begin_operation_on(starting_label(TransferMode::Copy), uris) else {
             return;
         };
         let progress = self.progress_reporter(&context.cancel);

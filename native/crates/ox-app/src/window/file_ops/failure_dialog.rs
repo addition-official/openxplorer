@@ -12,6 +12,7 @@
 //! | The destination folder may not be written | Destination Folder Access Denied | You'll need to provide administrator permission to copy to this folder | Continue (shield) · Skip · Cancel |
 //! | Another program holds it | File In Use (Folder …) | The action can't be completed because the file is open in another program · Close the file and try again. | Try Again · Skip · Cancel |
 //! | It is gone | Item Not Found | Could not find this item · This is no longer located in <folder>. Verify the item's location and try again. | Try Again · Skip · Cancel |
+//! | The destination folder is gone, the item is not | Item Not Found | the same about the destination folder | Try Again · Skip · Cancel |
 //! | A folder would go into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. | Skip · Cancel |
 //! | Another error of the system | Interrupted Action | The file could not be copied. · The device is not connected. | Try Again · Skip · Cancel |
 //! | A failure the app itself explains | Interrupted Action | The file could not be copied. · what happened | Try Again · Skip · Cancel |
@@ -435,6 +436,19 @@ async fn read_entry(uri: &str) -> Option<Entry> {
     Some(entry_from_info(&file, &info))
 }
 
+/// Whether nothing is at `uri` for certain; a place that cannot be asked
+/// counts as there.
+async fn is_gone(uri: &str) -> bool {
+    gio::File::for_uri(uri)
+        .query_info_future(
+            gio::FILE_ATTRIBUTE_STANDARD_TYPE,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            glib::Priority::DEFAULT,
+        )
+        .await
+        .is_err_and(|error| error.matches(gio::IOErrorEnum::NotFound))
+}
+
 /// Whether the folder at `uri` may be written to; true when that cannot be
 /// read, so an unknown answer never blames the destination.
 async fn can_write(uri: &str) -> bool {
@@ -689,11 +703,14 @@ impl BrowserWindow {
         let (question, shown_uri) = self.question_about(item).await;
         let entry = read_entry(&shown_uri).await;
         let is_folder = entry.as_ref().is_some_and(|entry| entry.is_dir);
-        let folder = parent_location(&item.uri)
+        let destination_gone = question == Question::NotFound && shown_uri != item.uri;
+        let located = if destination_gone { &shown_uri } else { &item.uri };
+        let folder = parent_location(located)
             .map(|folder| self.imp().locations.borrow().display_location(&folder))
             .unwrap_or_default();
         let wording = wording(question, item, is_folder, &folder);
         let name = match (question, &entry) {
+            _ if destination_gone => location_name(&shown_uri),
             (Question::DestinationDenied, Some(entry)) => entry.name.clone(),
             (Question::DestinationDenied, None) => location_name(&shown_uri),
             _ => last_name(&item.name).to_owned(),
@@ -708,7 +725,14 @@ impl BrowserWindow {
             .as_ref()
             .map(|entry| facts_lines_of(entry, dimensions))
             .unwrap_or_default();
-        let card = || item_card(&name, icon_of(entry.as_ref(), &name), &lines).upcast::<gtk::Widget>();
+        let icon = || {
+            if destination_gone {
+                Icon::FileFolder
+            } else {
+                icon_of(entry.as_ref(), &name)
+            }
+        };
+        let card = || item_card(&name, icon(), &lines).upcast::<gtk::Widget>();
         let panel = self.panel_for_operation(cancel);
         // Windows asks about a write-protected drive without "Do this for
         // all current items", and with More details greyed.
@@ -915,7 +939,17 @@ impl BrowserWindow {
                 (question, item.uri.clone())
             }
             FailureCause::InUse => (Question::InUse, item.uri.clone()),
-            FailureCause::NotFound => (Question::NotFound, item.uri.clone()),
+            FailureCause::NotFound => {
+                // The folder the item goes into may be what is gone, as
+                // when another program renamed it: that one is named, not
+                // the item, which is still where it was.
+                if let Some(destination) = &item.destination_folder {
+                    if is_gone(destination).await && !is_gone(&item.uri).await {
+                        return (Question::NotFound, destination.clone());
+                    }
+                }
+                (Question::NotFound, item.uri.clone())
+            }
             FailureCause::InsideSource => (Question::InsideSource, item.uri.clone()),
             FailureCause::Other | FailureCause::Renaming if is_write_protected(&item.error) => {
                 (Question::WriteProtected, item.uri.clone())

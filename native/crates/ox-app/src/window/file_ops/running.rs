@@ -23,8 +23,9 @@ use ox_core::ops::{
 };
 use ox_core::transfer::{Cancellation, CopyOptions, Progress, TransferMode, TransferResult};
 
-use crate::app_context::WriteHold;
+use crate::app_context::{BusyPlaces, WriteHold};
 
+use super::jobs::IN_USE;
 use super::unfinished::mark_unfinished;
 use crate::dialog;
 use crate::search::changed_folders;
@@ -128,6 +129,21 @@ impl BrowserWindow {
         Ok((OperationContext::new(self.context().write_protection()), hold))
     }
 
+    /// [`Self::admit_write`] for a write that changes the items at `uris`,
+    /// as a rename does: refused too while an operation of any window uses
+    /// one of them, and no other operation does until the write ends.
+    pub(super) fn admit_write_on(
+        &self,
+        uris: &[String],
+    ) -> Result<(OperationContext, (WriteHold, BusyPlaces)), String> {
+        let (context, hold) = self.admit_write()?;
+        let places = self
+            .context()
+            .use_places(uris)
+            .ok_or_else(|| ox_core::i18n::gettext_static(IN_USE).to_owned())?;
+        Ok((context, (hold, places)))
+    }
+
     /// What Replace does with the file it replaces: by default it goes to
     /// the Recycle Bin; with Settings > Files & folders' "When replacing a
     /// file, move the old one to the Recycle Bin" off, it is overwritten,
@@ -157,6 +173,17 @@ impl BrowserWindow {
     /// an archive operation included, or once an application update
     /// waits for its restart, which the message line says (UPD-006).
     pub(crate) fn begin_operation(&self, label: &str) -> Option<OperationContext> {
+        self.begin_operation_on(label, &[])
+    }
+
+    /// [`Self::begin_operation`] on the files and folders at `places`:
+    /// refused too, with a message, while an operation of any window uses
+    /// one of them, and no other operation does until this one ends.
+    pub(in crate::window) fn begin_operation_on(
+        &self,
+        label: &str,
+        places: &[String],
+    ) -> Option<OperationContext> {
         if self.is_writing_files() {
             return None;
         }
@@ -175,7 +202,7 @@ impl BrowserWindow {
         context.item_failure = Some(self.failure_asker(&context.cancel));
         context.replaced_files = self.replaced_files();
         context.copy_options = self.copy_options();
-        if !self.claim_transfer_panel(TransferKind::Files, label, &context.cancel) {
+        if !self.claim_transfer_panel(TransferKind::Files, label, &context.cancel, places) {
             return None;
         }
         self.imp().file_operations.borrow_mut().running = Some(context.cancel.clone());
@@ -248,7 +275,9 @@ impl BrowserWindow {
     /// The one way an operation that runs alone (a file operation, an
     /// extraction, a compression or a restored copy) takes the primary
     /// panel. Refuses, leaving the panel to its owner, while this window
-    /// writes files; otherwise shows the panel reading `label`, whose
+    /// writes files, and, with a message, while an operation of any window
+    /// uses one of `places`, the files and folders this one works on, which
+    /// are kept from the others until it ends; otherwise shows the panel reading `label`, whose
     /// Cancel stops `cancel`. Callers that check and then await must
     /// claim after the await, so nothing started meanwhile loses its
     /// panel. Transfer jobs take their panels in `begin_transfer`, and a
@@ -258,16 +287,28 @@ impl BrowserWindow {
         kind: TransferKind,
         label: &str,
         cancel: &Cancellation,
+        places: &[String],
     ) -> bool {
         if self.is_writing_files() {
             return false;
         }
+        let Some(places) = self.context().use_places(places) else {
+            self.show_message(ox_core::i18n::gettext_static(IN_USE));
+            return false;
+        };
+        self.imp().file_operations.borrow_mut().places = Some(places);
         self.transfer_panel().start(kind, label, cancel.clone());
         true
     }
 
+    /// Lets other operations use the places of the one that ran alone.
+    pub(in crate::window) fn release_places(&self) {
+        self.imp().file_operations.borrow_mut().places = None;
+    }
+
     /// Forgets the running operation and hides its panel.
     pub(crate) fn end_operation(&self) {
+        self.release_places();
         self.imp().file_operations.borrow_mut().running = None;
         self.transfer_panel().finish();
         self.update_file_commands();
