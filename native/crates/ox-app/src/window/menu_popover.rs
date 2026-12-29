@@ -457,7 +457,7 @@ fn strip_box() -> gtk::Box {
 /// The list of rows of `popover`.
 /// The widest a menu's rows grow to fit their text, in pixels; a longer
 /// row ends in an ellipsis.
-const MOST_MENU_WIDTH: i32 = 560;
+const MOST_MENU_WIDTH: i32 = 654;
 
 fn item_list(popover: &MenuPopover) -> gtk::ListBox {
     let list = gtk::ListBox::builder()
