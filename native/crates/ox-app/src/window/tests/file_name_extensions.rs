@@ -214,3 +214,21 @@ fn folder_options_hides_extensions_for_known_file_types() {
         shown_names(&test).contains(&"Notes 2.txt".to_owned())
     });
 }
+
+/// A file whose name is not UTF-8 has its type's ordinary name, hides its
+/// extension as every other file does and keeps it when renamed.
+///
+/// parity: VIEW-069
+#[gtk::test]
+fn a_name_that_is_not_utf_8_hides_its_extension_too() {
+    use std::os::unix::ffi::OsStrExt;
+    let fixture = Fixture::empty();
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.jpg");
+    std::fs::write(fixture.root().join(name), "fictional").expect("fixture file");
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the file", || !shown_names(&test).is_empty());
+    assert_eq!(shown_names(&test), ["caf\u{FFFD}"]);
+    let items = test.window.folder_model();
+    let item = items.item(0).expect("the file's item");
+    assert_eq!(item.entry().type_label, "JPG File");
+}

@@ -244,7 +244,7 @@ fn file_kind(info: &gio::FileInfo) -> EntryKind {
 /// as in the Python backend. Empty values are skipped.
 fn display_name(uri: &str, info: &gio::FileInfo, fallback_name: impl FnOnce() -> Option<String>) -> String {
     if let Some(name) = string_attribute(info, "standard::display-name") {
-        return name;
+        return without_encoding_note(name, info);
     }
     if info.has_attribute("standard::name") {
         let name = info.name();
@@ -255,6 +255,32 @@ fn display_name(uri: &str, info: &gio::FileInfo, fallback_name: impl FnOnce() ->
     fallback_name()
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| uri.to_owned())
+}
+
+/// `shown`, the display name of `info`'s item, without the note GIO adds to
+/// a name that is not UTF-8, " (invalid encoding)" in the user's language,
+/// which would be read as the end of its extension. The bytes that cannot
+/// be shown stay marked with U+FFFD. An item of the Recycle Bin shows the
+/// name it had before it was deleted.
+fn without_encoding_note(shown: String, info: &gio::FileInfo) -> String {
+    if !shown.contains(char::REPLACEMENT_CHARACTER) {
+        return shown;
+    }
+    let deleted = path_attribute(info, "trash::orig-path");
+    let named = || info.has_attribute("standard::name").then(|| info.name());
+    let Some(name) = deleted.or_else(named) else {
+        return shown;
+    };
+    let name = name.file_name().unwrap_or(name.as_os_str());
+    if name.to_str().is_some() {
+        return shown;
+    }
+    let plain = glib::filename_display_name(name);
+    if shown.contains(plain.as_str()) {
+        plain.into()
+    } else {
+        shown
+    }
 }
 
 /// `standard::size`; `None` when the backend reports none, which is unknown
@@ -599,6 +625,32 @@ mod tests {
             "Read me.txt"
         );
         assert_eq!(entry_for_uri("smb://nas/", &bare).name, "smb://nas/");
+    }
+
+    /// A file whose name is not UTF-8 is named by its readable part: the
+    /// words GIO adds to such a name, " (invalid encoding)" in English,
+    /// are no part of its extension or of its type.
+    ///
+    /// parity: VIEW-002
+    #[test]
+    fn a_name_that_is_not_utf_8_keeps_its_extension_and_type() {
+        use std::os::unix::ffi::OsStrExt;
+        let named = |name: &[u8], display: &str| {
+            let info = file_info(gio::FileType::Regular, display, Some("image/jpeg"));
+            info.set_name(std::ffi::OsStr::from_bytes(name));
+            info
+        };
+        let listed = named(b"caf\xe9.jpg", "caf\u{FFFD}.jpg (invalid encoding)");
+        let entry = entry_for_uri("file:///srv/caf%E9.jpg", &listed);
+        assert_eq!(
+            (entry.name.as_str(), entry.type_label.as_str()),
+            ("caf\u{FFFD}.jpg", "JPG File")
+        );
+
+        // A name that is UTF-8 is shown as it is, whatever it says.
+        let honest = "\u{FFFD}.jpg (invalid encoding)";
+        let entry = entry_for_uri("file:///srv/x", &named(honest.as_bytes(), honest));
+        assert_eq!(entry.name, honest);
     }
 
     /// A Recently used files row keeps the file it stands for, which `GVfs`
