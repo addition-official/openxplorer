@@ -54,6 +54,7 @@
 //! | `actions` | The window actions of these commands |
 
 mod actions;
+mod archive_step;
 mod availability;
 mod batch_rename;
 mod bulk_rename;

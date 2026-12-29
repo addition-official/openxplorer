@@ -1,0 +1,466 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Tests of Undo and Redo inside archives, on archives in temporary folders.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+use std::sync::Arc;
+
+use super::*;
+use crate::archive::source::open_archive;
+use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
+use crate::location::file_uri;
+use crate::ops::{JournalDirection, Operation, UndoJournal, UndoRecord};
+
+/// Every format the app changes.
+const FORMATS: [&str; 4] = ["box.zip", "box.tar", "box.tar.gz", "box.7z"];
+
+/// An archive in a folder of its own, changed and undone as the window does.
+struct TestBox {
+    root: tempfile::TempDir,
+    name: &'static str,
+    journal: UndoJournal,
+}
+
+impl TestBox {
+    /// `name` holding `kept.txt` and `Docs/plan.txt`, beside the files
+    /// `added.txt` and `Photos/one.jpg`.
+    fn new(name: &'static str) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| root.path().join(name);
+        fs::create_dir_all(path("first/Docs")).unwrap();
+        fs::write(path("first/Docs/plan.txt"), "plan").unwrap();
+        fs::write(path("first/kept.txt"), "kept").unwrap();
+        fs::create_dir(path("Photos")).unwrap();
+        fs::write(path("Photos/one.jpg"), "one ".repeat(5000)).unwrap();
+        fs::write(path("added.txt"), "added").unwrap();
+        let request = CompressionRequest {
+            uris: vec![file_uri(&path("first/Docs")), file_uri(&path("first/kept.txt"))],
+            destination_uri: file_uri(root.path()),
+            archive_name: name.to_owned(),
+        };
+        ZipCompressor::new()
+            .compress(&request, &Cancellation::new())
+            .unwrap();
+        Self {
+            root,
+            name,
+            journal: UndoJournal::new(),
+        }
+    }
+
+    fn uri(&self, name: &str) -> String {
+        file_uri(&self.root.path().join(name))
+    }
+
+    fn archive(&self) -> String {
+        self.uri(self.name)
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        fs::read(self.root.path().join(self.name)).unwrap()
+    }
+
+    /// The archive's files with what they hold, and its folders.
+    fn contents(&self) -> BTreeMap<String, Option<String>> {
+        let opener: Arc<dyn crate::archive::ArchiveOpener> = Arc::new(GioArchiveOpener);
+        let mut archive = open_archive(&opener, &self.archive(), &Cancellation::new()).unwrap();
+        let members = archive.members().to_vec();
+        let mut found = BTreeMap::new();
+        for (index, member) in members.iter().enumerate() {
+            let data = (!member.is_directory()).then(|| {
+                let mut text = Vec::new();
+                let mut data = archive.open_member(index, None).unwrap();
+                let mut buffer = [0; 4096];
+                loop {
+                    let count = data.read_chunk(&mut buffer).unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    text.extend_from_slice(&buffer[..count]);
+                }
+                String::from_utf8(text).unwrap()
+            });
+            found.insert(member.name.clone(), data);
+        }
+        found
+    }
+
+    fn edit(&mut self, edit: &ArchiveEdit) -> EditedArchive {
+        let cancel = Cancellation::new();
+        let edited = ArchiveEditor::new().edit(&self.archive(), edit, &cancel).unwrap();
+        match ArchiveStep::taking_back(edit, &edited) {
+            Some(step) => self.journal.record(UndoRecord::InArchive {
+                operation: Operation::Copy,
+                step,
+            }),
+            None => self.journal.archive_rewritten(edited.before, edited.after),
+        }
+        edited
+    }
+
+    fn add(&mut self, names: &[&str], folder: &str) -> EditedArchive {
+        self.edit(&ArchiveEdit::AddItems {
+            uris: names.iter().map(|name| self.uri(name)).collect(),
+            folder: folder.to_owned(),
+        })
+    }
+
+    fn next(&self, direction: JournalDirection) -> ArchiveStep {
+        match &self.journal.next(direction).expect("a step").record {
+            UndoRecord::InArchive { step, .. } => step.clone(),
+            other => panic!("a step in the archive: {other:?}"),
+        }
+    }
+
+    /// Takes the next step; a refusal uses it up, a failure does not.
+    fn walk(&mut self, direction: JournalDirection) -> Result<StepTaken, StepError> {
+        let step = self.next(direction);
+        let taken = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        self.walked(direction, &step, taken)
+    }
+
+    fn walked(
+        &mut self,
+        direction: JournalDirection,
+        step: &ArchiveStep,
+        taken: Result<StepTaken, StepError>,
+    ) -> Result<StepTaken, StepError> {
+        let entry = self.journal.take(direction).unwrap();
+        match &taken {
+            Ok(taken) => {
+                self.journal.archive_rewritten(step.before(), taken.edited.after);
+                let inverse = taken.inverse.clone().map(|step| UndoRecord::InArchive {
+                    operation: entry.operation,
+                    step,
+                });
+                self.journal.record_reversal(direction, entry.operation, inverse);
+            }
+            Err(StepError::Failed(_)) => self.journal.put_back(direction, entry),
+            Err(StepError::Refused(StepRefusal::ArchiveChanged)) => {}
+            Err(StepError::Refused(_)) => self.journal.archive_rewritten(step.before(), step.now()),
+        }
+        taken
+    }
+
+    /// No hidden file of an edit is left.
+    fn assert_tidy(&self) {
+        let names = fs::read_dir(self.root.path()).unwrap();
+        for name in names.map(|entry| entry.unwrap().file_name()) {
+            assert!(!name.to_string_lossy().starts_with('.'), "{name:?}");
+        }
+    }
+}
+
+/// Adding, a new folder, a rename and a move are taken back one by one, and
+/// done again, twice, in every format; the archive then holds exactly what it
+/// held at that point.
+///
+/// parity: ARC-030, OPS-029, OPS-031
+#[test]
+fn every_change_is_undone_and_redone_in_every_format() {
+    for name in FORMATS {
+        let mut test = TestBox::new(name);
+        let mut states = vec![test.contents()];
+        test.add(&["added.txt", "Photos"], "Docs/");
+        states.push(test.contents());
+        test.edit(&ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        });
+        states.push(test.contents());
+        test.edit(&ArchiveEdit::RenameMember {
+            member: "Docs/Photos/".to_owned(),
+            new_name: "Pictures".to_owned(),
+        });
+        states.push(test.contents());
+        test.edit(&ArchiveEdit::MoveMembers {
+            members: vec!["Docs/plan.txt".to_owned(), "Docs/added.txt".to_owned()],
+            folder: "New folder/".to_owned(),
+        });
+        states.push(test.contents());
+        assert_eq!(states[4]["New folder/plan.txt"].as_deref(), Some("plan"));
+
+        for _ in 0..2 {
+            for expected in states[..4].iter().rev() {
+                test.walk(JournalDirection::Undo).expect(name);
+                assert_eq!(test.contents(), *expected, "{name}: Undo");
+            }
+            assert!(test.journal.is_empty());
+            for expected in &states[1..] {
+                test.walk(JournalDirection::Redo).expect(name);
+                assert_eq!(test.contents(), *expected, "{name}: Redo");
+            }
+        }
+        test.assert_tidy();
+    }
+}
+
+/// An archive another program changed, replaced or took away is left as it
+/// is, by Undo and by Redo, and the step is used up.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn an_archive_changed_meanwhile_is_left_alone() {
+    let refused = Err(StepError::Refused(StepRefusal::ArchiveChanged));
+    for direction in [JournalDirection::Undo, JournalDirection::Redo] {
+        for case in ["touched", "replaced", "gone"] {
+            let mut test = TestBox::new("box.zip");
+            test.add(&["added.txt"], "");
+            if direction == JournalDirection::Redo {
+                test.walk(JournalDirection::Undo).unwrap();
+            }
+            let path = test.root.path().join("box.zip");
+            match case {
+                "touched" => fs::File::options()
+                    .append(true)
+                    .open(&path)
+                    .and_then(|file| file.set_modified(std::time::SystemTime::UNIX_EPOCH))
+                    .unwrap(),
+                "replaced" => {
+                    fs::copy(&path, test.root.path().join("copy")).unwrap();
+                    fs::rename(test.root.path().join("copy"), &path).unwrap();
+                }
+                _ => fs::rename(&path, test.root.path().join("elsewhere.zip")).unwrap(),
+            }
+            let before = fs::read(&path).ok();
+
+            assert_eq!(test.walk(direction).map(|_| ()), refused.clone(), "{case}");
+            assert_eq!(fs::read(&path).ok(), before, "{case}");
+            assert!(test.journal.next(direction).is_none(), "{case}: used up");
+            test.assert_tidy();
+        }
+    }
+}
+
+/// What was copied into the archive leaves it only while its original is
+/// there as it was: else it may be the only copy, which the app asks about.
+/// Once the user agreed it goes, and is not offered again.
+///
+/// parity: ARC-030, OPS-029, OPS-031
+#[test]
+fn the_only_copy_never_leaves_without_a_question() {
+    for case in ["gone", "edited", "edited inside"] {
+        let mut test = TestBox::new("box.zip");
+        test.add(&["added.txt", "Photos"], "Docs/");
+        assert!(test.next(JournalDirection::Undo).only_copies().is_empty());
+        let lost = match case {
+            "gone" => {
+                fs::remove_file(test.root.path().join("added.txt")).unwrap();
+                "added.txt"
+            }
+            "edited" => {
+                fs::write(test.root.path().join("added.txt"), "ADDED").unwrap();
+                "added.txt"
+            }
+            _ => {
+                fs::write(test.root.path().join("Photos/two.jpg"), "two").unwrap();
+                "Photos"
+            }
+        };
+        let with = test.contents();
+        let step = test.next(JournalDirection::Undo);
+        let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+        assert_eq!(named, [lost], "{case}");
+
+        // Not agreed, as when it changed after the question was skipped.
+        let refused = test.walk(JournalDirection::Undo);
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(StepError::Failed(ArchiveError::OriginalsChanged))
+        );
+        assert_eq!(test.contents(), with, "{case}: nothing left the archive");
+        test.assert_tidy();
+
+        let taken = step.take(ArchiveEditor::new(), true, &Cancellation::new());
+        let taken = test.walked(JournalDirection::Undo, &step, taken).unwrap();
+        assert_eq!(taken.inverse, None, "{case}: no Redo");
+        assert!(!test.contents().contains_key("Docs/added.txt"));
+    }
+}
+
+/// Redo adds the originals again only as they were.
+///
+/// parity: ARC-030, OPS-031
+#[test]
+fn redo_adds_only_what_was_added() {
+    let mut test = TestBox::new("box.tar.gz");
+    test.add(&["added.txt", "Photos"], "");
+    test.walk(JournalDirection::Undo).unwrap();
+    fs::write(test.root.path().join("Photos/one.jpg"), "another").unwrap();
+    let before = test.bytes();
+
+    assert_eq!(
+        test.walk(JournalDirection::Redo).map(|_| ()),
+        Err(StepError::Refused(StepRefusal::ItemChanged("Photos".to_owned())))
+    );
+    assert_eq!(test.bytes(), before);
+}
+
+/// The app's own temporary copies, as of items pasted from another archive,
+/// are no originals.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn a_temporary_copy_counts_as_no_original() {
+    let root = crate::archive::copies_root();
+    fs::create_dir_all(&root).unwrap();
+    let folder = tempfile::tempdir_in(&root).unwrap();
+    let copy = folder.path().join("a.txt");
+    fs::write(&copy, "a").unwrap();
+    assert!(!OutsideItem::now(&file_uri(&copy)).is_as_it_was());
+}
+
+/// Cancel in the middle of an Undo leaves the archive as it was, and the
+/// step to be taken again.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn cancel_leaves_the_archive_and_the_step() {
+    for name in ["box.zip", "box.7z"] {
+        let mut test = TestBox::new(name);
+        test.add(&["Photos"], "");
+        let before = test.bytes();
+        let step = test.next(JournalDirection::Undo);
+        let cancel = Cancellation::new();
+        let stopping = cancel.clone();
+        let editor = ArchiveEditor::new().with_progress(move |progress| {
+            if progress.fraction > 0.0 || progress.items.is_some() {
+                stopping.cancel();
+            }
+        });
+        let taken = step.take(editor, false, &cancel);
+
+        let taken = test.walked(JournalDirection::Undo, &step, taken);
+        assert_eq!(taken.map(|_| ()), Err(StepError::Failed(ArchiveError::Cancelled)));
+        assert_eq!(test.bytes(), before, "{name}");
+        test.assert_tidy();
+        test.walk(JournalDirection::Undo).unwrap();
+        assert!(!test.contents().contains_key("Photos/one.jpg"));
+    }
+}
+
+/// Items deleted from the archive by the app since are not taken for a
+/// change by another program: what is left of the older steps is undone, but
+/// an added folder that lost something stays.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn older_steps_go_on_after_a_delete() {
+    let mut test = TestBox::new("box.zip");
+    test.add(&["added.txt"], "");
+    test.add(&["Photos"], "");
+    let delete = |member: &str| ArchiveEdit::DeleteMembers {
+        members: vec![member.to_owned()],
+    };
+    test.edit(&delete("Photos/one.jpg"));
+    test.edit(&delete("kept.txt"));
+
+    assert_eq!(
+        test.walk(JournalDirection::Undo).map(|_| ()),
+        Err(StepError::Refused(StepRefusal::ContentsChanged)),
+        "not exactly what was added"
+    );
+    test.walk(JournalDirection::Undo).unwrap();
+    let left: Vec<String> = test.contents().into_keys().collect();
+    assert_eq!(left, ["Docs/", "Docs/plan.txt", "Photos/"]);
+}
+
+/// What was cut out goes back into the archive, byte for byte, before the
+/// copies may go; a copy that was changed stays, and the archive too.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn what_was_cut_out_is_put_back_before_its_copies_go() {
+    for name in FORMATS {
+        let test = TestBox::new(name);
+        let before = test.contents();
+        let members = vec!["Docs/".to_owned(), "kept.txt".to_owned()];
+        let copies = || {
+            ["first/Docs", "first/kept.txt"]
+                .map(|copy| OutsideItem::now(&test.uri(copy)))
+                .to_vec()
+        };
+        let cut = ArchiveEdit::DeleteMembers {
+            members: members.clone(),
+        };
+        let edited = ArchiveEditor::new()
+            .edit(&test.archive(), &cut, &Cancellation::new())
+            .unwrap();
+        assert!(test.contents().is_empty(), "{name}");
+        let step = ArchiveStep::putting_back(&members, copies(), &edited).expect(name);
+
+        // One changed since: nothing is done.
+        let kept = test.root.path().join("first/kept.txt");
+        fs::write(&kept, "changed").unwrap();
+        let refused = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(StepError::Refused(StepRefusal::ItemChanged(
+                "kept.txt".to_owned()
+            )))
+        );
+        assert!(test.contents().is_empty());
+
+        fs::write(&kept, "kept").unwrap();
+        let step = ArchiveStep::putting_back(&members, copies(), &edited).unwrap();
+        let taken = step
+            .take(ArchiveEditor::new(), false, &Cancellation::new())
+            .expect(name);
+        assert_eq!(test.contents(), before, "{name}");
+        assert_eq!(
+            taken.copies_to_recycle,
+            ["first/Docs", "first/kept.txt"].map(|copy| test.uri(copy))
+        );
+        assert!(kept.is_file(), "the app moves them to the Recycle Bin");
+
+        // Under another name it would not be what was there.
+        let renamed = vec!["Docs/".to_owned(), "other.txt".to_owned()];
+        assert_eq!(ArchiveStep::putting_back(&renamed, copies(), &edited), None);
+    }
+}
+
+/// Items on their way from one archive into another are not taken out of the
+/// second by any Undo; when they did not leave the first after all, Undo
+/// takes them out as before.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn an_undo_never_takes_what_leaves_its_first_archive() {
+    let mut test = TestBox::new("box.zip");
+    test.add(&["added.txt"], "");
+    let step = test.next(JournalDirection::Undo);
+    let whole = test.journal.clone();
+
+    assert!(test.journal.keep_added(&step, "file:///tmp/first.zip"));
+    assert!(matches!(test.journal.last(), Some(UndoRecord::Final { .. })));
+    assert_eq!(test.journal.len(), 1);
+    assert!(
+        !test.journal.keep_added(&step, "file:///tmp/first.zip"),
+        "taken already"
+    );
+    test.journal.release_added(step, "file:///tmp/first.zip");
+    assert_eq!(test.journal, whole);
+}
+
+/// A state tells another file, another size and another date apart, also of
+/// what is inside a folder.
+#[test]
+fn the_state_of_a_folder_covers_what_is_inside() {
+    let root = tempfile::tempdir().unwrap();
+    let inside: &Path = &root.path().join("Photos/deep");
+    fs::create_dir_all(inside).unwrap();
+    fs::write(inside.join("a"), "a").unwrap();
+    let folder = OutsideItem::now(&file_uri(&root.path().join("Photos")));
+    assert!(folder.is_as_it_was());
+    fs::write(inside.join("a"), "b").unwrap();
+    assert!(!folder.is_as_it_was());
+    let mut read = String::new();
+    fs::File::open(inside.join("a"))
+        .unwrap()
+        .read_to_string(&mut read)
+        .unwrap();
+    assert_eq!(read, "b");
+    assert!(!OutsideItem::now("file:///nowhere/at-all").is_as_it_was());
+}

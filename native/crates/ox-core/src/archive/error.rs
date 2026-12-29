@@ -529,6 +529,22 @@ pub enum ArchiveError {
         /// The name that is taken.
         name: String,
     },
+    /// ARC-030: the archive is not the one a step of Undo or Redo is for.
+    /// The window says that in its own words ([`super::StepRefusal`]).
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "Another program changed the archive while OpenXplorer was updating it. Your change was not saved."
+        )
+    )]
+    ArchiveChangedSince,
+    /// ARC-030: what Undo was about to take out of the archive lost its
+    /// original meanwhile, so it may be the only copy.
+    #[error(
+        "{}",
+        crate::i18n::gettext("The original files changed meanwhile. Nothing was done. Try again.")
+    )]
+    OriginalsChanged,
     /// ARC-030: a folder would go into itself or a folder inside it.
     #[error("{}", crate::i18n::gettext("Cannot place a folder inside itself."))]
     MoveIntoItself,

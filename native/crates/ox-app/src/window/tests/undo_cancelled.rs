@@ -5,18 +5,14 @@
 //! stops it, with a message (OPS-029, OPS-031, OPS-016, ARC-030).
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 
-use gtk::prelude::*;
 use ox_core::ops::JournalDirection;
 
-use super::archives::fixture_with_zip;
 use super::file_ops_support::{
-    assert_ended_without_a_message, dialog_over, failure_question, is_enabled, is_renaming_in_place,
-    name_editor, open_dialog, require_private_trash, select_names, wait_for_no_dialog,
+    assert_ended_without_a_message, dialog_over, failure_question, is_enabled, open_dialog,
+    require_private_trash, select_names, wait_for_no_dialog,
 };
 use super::name_conflicts::question_window;
-use super::zip_folder::{open_bundle, opening_zips_as_folders};
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
 
 /// The labels of Undo and Redo now.
@@ -138,95 +134,12 @@ fn cancel_at_a_taken_name_keeps_the_rest_of_a_delete() {
     assert!(!fixture.path("Notes 2.txt").exists() && !fixture.path("Notes 10.txt").exists());
 }
 
-/// Undo after any change inside a ZIP says that it cannot take it back,
-/// names the step before it, and does nothing else; only the next Undo
-/// goes on with that one. Undo reads plainly "Undo", and Redo has nothing
-/// to do.
-///
-/// parity: OPS-029, OPS-031, ARC-030
-#[gtk::test]
-fn undo_stops_at_a_change_inside_a_zip_and_says_so() {
-    require_private_trash();
-    let fixture = fixture_with_zip();
-    fs::set_permissions(fixture.path("Bundle.zip"), fs::Permissions::from_mode(0o644))
-        .expect("a ZIP that can be changed");
-    let test = opening_zips_as_folders(&fixture);
-    delete(&test, "Notes 10.txt");
-    delete(&test, "Notes 2.txt");
-    test.activate("undo", None);
-    wait_until("the second delete undone", || {
-        test.names().contains(&"Notes 2.txt".to_owned())
-    });
-    assert_ended_without_a_message(&test);
-    assert_eq!(labels(&test), ["Undo Delete", "Redo Delete"]);
-    let root = open_bundle(&test, &fixture);
-
-    // A rename, a new folder, an added file, a deleted one.
-    select_names(&test, &["readme.txt"]);
-    test.activate("rename", None);
-    let field = name_editor(&test);
-    field.set_text("read me first");
-    field.emit_activate();
-    wait_until("the rename", || {
-        test.names().contains(&"read me first.txt".to_owned())
-    });
-    said_and_older_step_kept(&test, &fixture);
-    test.activate("new-folder", None);
-    wait_until("the new folder", || {
-        test.names().contains(&"New folder".to_owned())
-    });
-    // Its name is being edited; the same name ends that.
-    name_editor(&test).emit_activate();
-    wait_until("the name to be left as it is", || !is_renaming_in_place(&test));
-    said_and_older_step_kept(&test, &fixture);
-    let (window, file) = (test.window.clone(), fixture.uri_of("Notes 2.txt"));
-    gtk::glib::spawn_future_local(async move { window.add_to_archive(vec![file], &root.uri()).await });
-    wait_until("the added file", || {
-        test.names().contains(&"Notes 2.txt".to_owned())
-    });
-    said_and_older_step_kept(&test, &fixture);
-    select_names(&test, &["Docs"]);
-    test.activate("trash", None);
-    open_dialog(&test).press("Yes");
-    wait_until("the deleted folder", || {
-        !test.names().contains(&"Docs".to_owned())
-    });
-    said_and_older_step_kept(&test, &fixture);
-
-    test.activate("undo", None);
-    wait_until("the older step", || fixture.path("Notes 10.txt").is_file());
-}
-
-/// Undo says that the ZIP's changes stay, and touches nothing else.
-fn said_and_older_step_kept(test: &TestWindow, fixture: &Fixture) {
-    wait_until("the change to end", || !test.window.is_writing_files());
-    let zip = fs::read(fixture.path("Bundle.zip")).unwrap();
-    assert_eq!(labels(test), ["Undo", "Redo"]);
-    assert!(is_enabled(test, "undo") && !is_enabled(test, "redo"));
-
-    test.activate("undo", None);
-    let dialog = open_dialog(test);
-    assert_eq!(dialog.title_text(), "Undo");
-    assert_eq!(
-        dialog.message_text(),
-        "Undo can't take back the changes inside “Bundle.zip”. \
-         Use Undo again to go on with the step before that: “Undo Delete”."
-    );
-    assert_eq!(dialog.button_labels(), ["OK"]);
-    dialog.press("OK");
-    wait_for_no_dialog(test);
-
-    assert_eq!(labels(test), ["Undo Delete", "Redo"]);
-    assert!(!fixture.path("Notes 10.txt").exists(), "the older delete stays");
-    assert_eq!(fs::read(fixture.path("Bundle.zip")).unwrap(), zip);
-}
-
 /// What Undo says at a permanent delete.
-pub(super) const DELETED: &str = "Undo can't bring back what was permanently deleted.";
+pub(super) const DELETED: &str = "Permanently deleted items are gone for good, so they can't come back.";
 /// What it says at changed properties.
-pub(super) const PROPERTIES: &str = "Undo can't take back changes to the properties of files or folders.";
+pub(super) const PROPERTIES: &str = "The old properties were not saved, so Undo can't bring them back. You can change them again in Properties.";
 /// What it says at rotated pictures.
-pub(super) const ROTATED: &str = "Undo can't take back the rotation of pictures.";
+pub(super) const ROTATED: &str = "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead.";
 
 /// Undo stops at the last change, says `said`, naming the step before it by
 /// its label `before`, and does nothing else.

@@ -55,6 +55,7 @@ use super::source::{
     open_archive_checked, open_archive_to_extract, ArchiveOpener, ArchiveStream, GioArchiveOpener,
     MemberData, OpenedArchive,
 };
+use super::step::OutsideItem;
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{
@@ -153,6 +154,97 @@ pub struct EditedArchive {
     /// Where the previous archive remains when it could not be removed
     /// after the new one replaced it.
     pub previous_left_at: Option<String>,
+    /// The archive's file as the edit found it.
+    pub before: ArchiveState,
+    /// The archive's file as the edit left it.
+    pub after: ArchiveState,
+    /// The items an [`ArchiveEdit::AddItems`] copied, as they were while
+    /// they were copied.
+    pub sources: Vec<OutsideItem>,
+    /// A digest of the names and sizes of all that was put in.
+    pub(super) held: [u8; 32],
+}
+
+/// One state of an archive's file: which file it is, its size and its date.
+/// Every change makes another one.
+#[derive(Debug, Clone, Copy)]
+pub struct ArchiveState(Fingerprint);
+
+impl PartialEq for ArchiveState {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.is_same(&other.0)
+    }
+}
+
+impl Eq for ArchiveState {}
+
+/// What a step of Undo or Redo expects of the archive.
+#[derive(Default)]
+struct Expected {
+    state: Option<ArchiveState>,
+    /// Members, and the digest of all they hold ([`held_digest`]).
+    held: Option<(Vec<String>, [u8; 32])>,
+    /// Asked right before the archive is replaced.
+    last: Option<Box<dyn Fn() -> bool + Send>>,
+    /// The new name of a rename is one an item of the archive had.
+    is_old_name: bool,
+}
+
+impl Expected {
+    /// Refuses an archive whose items are not the ones the step is for.
+    fn check_held(&self, members: &[ZipMember]) -> Result<(), ArchiveError> {
+        let Some((tops, held)) = &self.held else {
+            return Ok(());
+        };
+        let inside = members
+            .iter()
+            .filter(|member| tops.iter().any(|top| is_within(&member.name, top)))
+            .map(|member| (member.name.as_str(), member.size));
+        if held_digest(inside) == *held {
+            Ok(())
+        } else {
+            Err(ArchiveError::MemberMissing)
+        }
+    }
+}
+
+/// `sources` as the archive holds them now: changed while it was copied, an
+/// item is not the one that was added.
+fn known_sources(sources: Vec<OutsideItem>) -> Vec<OutsideItem> {
+    let known = sources.into_iter().map(|source| {
+        if OutsideItem::now(&source.uri) == source {
+            source
+        } else {
+            source.unknown()
+        }
+    });
+    known.collect()
+}
+
+/// The digest of what `plan` put into the archive ([`held_digest`]).
+fn held_after(plan: &EditPlan) -> [u8; 32] {
+    match &plan.added {
+        Some(added) => {
+            let entries = added.entries.iter();
+            held_digest(entries.map(|entry| (entry.name.as_str(), entry.size)))
+        }
+        None => held_digest(plan.changed.iter().map(|name| (name.as_str(), 0))),
+    }
+}
+
+/// A digest of the names and sizes of `items`, in any order.
+fn held_digest<'a>(items: impl Iterator<Item = (&'a str, u64)>) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    let mut items: Vec<_> = items.collect();
+    items.sort_unstable();
+    let mut digest = Sha256::new();
+    for (name, size) in items {
+        digest.update((name.len() as u64).to_le_bytes());
+        digest.update(name);
+        digest.update(size.to_le_bytes());
+    }
+    digest.finalize().into()
 }
 
 /// Whether the archive at `archive_uri` is one the editor changes: a
@@ -292,6 +384,7 @@ pub struct ArchiveEditor {
     /// Receives progress on the worker thread.
     emit: Box<dyn FnMut(Progress) + Send>,
     write_guard: Option<Box<WriteGuard>>,
+    expected: Expected,
 }
 
 impl std::fmt::Debug for ArchiveEditor {
@@ -315,7 +408,38 @@ impl ArchiveEditor {
         Self {
             emit: Box::new(|_| {}),
             write_guard: None,
+            expected: Expected::default(),
         }
+    }
+
+    /// Changes the archive only while its file is `state`.
+    #[must_use]
+    pub(super) fn expecting(mut self, state: ArchiveState) -> Self {
+        self.expected.state = Some(state);
+        self
+    }
+
+    /// Changes the archive only while `members` hold what `held` is the
+    /// digest of, no more and no less.
+    #[must_use]
+    pub(super) fn expecting_held(mut self, members: Vec<String>, held: [u8; 32]) -> Self {
+        self.expected.held = Some((members, held));
+        self
+    }
+
+    /// Replaces the archive only if `check` still says so at the end.
+    #[must_use]
+    pub(super) fn checking_last(mut self, check: impl Fn() -> bool + Send + 'static) -> Self {
+        self.expected.last = Some(Box::new(check));
+        self
+    }
+
+    /// Takes the new name of a rename as it is: an item of the archive had
+    /// it before.
+    #[must_use]
+    pub(super) fn with_old_name(mut self) -> Self {
+        self.expected.is_old_name = true;
+        self
     }
 
     /// Receives progress; it is called on the thread the edit runs on.
@@ -333,6 +457,50 @@ impl ArchiveEditor {
     ) -> Self {
         self.write_guard = Some(Box::new(guard));
         self
+    }
+
+    /// The file the archive at `uri` is, its folder and its state, once
+    /// the edit may replace it.
+    fn original(
+        &self,
+        uri: &str,
+        expected: Option<&ArchiveState>,
+    ) -> Result<(PathBuf, PathBuf, Fingerprint), ArchiveError> {
+        let path = local_path(uri)
+            .filter(|path| has_editable_name(path))
+            .ok_or(ArchiveError::EditNotSupported)?;
+        let folder = path
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or(ArchiveError::EditNotSupported)?;
+        self.check_writable(&file_uri(&folder))?;
+        self.check_writable(uri)?;
+        // A link to an archive stays, and the file it leads to is changed,
+        // where that file is. It is looked up once: from here on only that
+        // file is read and replaced, whatever becomes of the link.
+        let path = path.canonicalize().map_err(|error| {
+            if expected.is_some() && error.kind() == io::ErrorKind::NotFound {
+                ArchiveError::ArchiveChangedSince
+            } else {
+                error.into()
+            }
+        })?;
+        let folder = path
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or(ArchiveError::EditNotSupported)?;
+        self.check_writable(&file_uri(&folder))?;
+        self.check_writable(&file_uri(&path))?;
+        let original = Fingerprint::at(&path)?;
+        if expected.is_some_and(|state| !state.0.is_same(&original)) {
+            return Err(ArchiveError::ArchiveChangedSince);
+        }
+        // A file the user made read-only is not replaced, though its
+        // folder would let it be.
+        if !is_writable(&path) {
+            return Err(ArchiveError::ArchiveReadOnly);
+        }
+        Ok((path, folder, original))
     }
 
     /// Applies `edit` to the archive at `archive_uri`. Blocking; see
@@ -357,31 +525,8 @@ impl ArchiveEditor {
         cancel: &Cancellation,
     ) -> Result<EditedArchive, ArchiveError> {
         let uri = normalise_item(archive_uri)?;
-        let path = local_path(&uri)
-            .filter(|path| has_editable_name(path))
-            .ok_or(ArchiveError::EditNotSupported)?;
-        let folder = path
-            .parent()
-            .map(Path::to_path_buf)
-            .ok_or(ArchiveError::EditNotSupported)?;
-        self.check_writable(&file_uri(&folder))?;
-        self.check_writable(&uri)?;
-        // A link to an archive stays, and the file it leads to is changed,
-        // where that file is. It is looked up once: from here on only that
-        // file is read and replaced, whatever becomes of the link.
-        let path = path.canonicalize()?;
-        let folder = path
-            .parent()
-            .map(Path::to_path_buf)
-            .ok_or(ArchiveError::EditNotSupported)?;
-        self.check_writable(&file_uri(&folder))?;
-        self.check_writable(&file_uri(&path))?;
-        let original = Fingerprint::at(&path)?;
-        // A file the user made read-only is not replaced, though its
-        // folder would let it be.
-        if !is_writable(&path) {
-            return Err(ArchiveError::ArchiveReadOnly);
-        }
+        let expected = std::mem::take(&mut self.expected);
+        let (path, folder, original) = self.original(&uri, expected.state.as_ref())?;
         let opener: Arc<dyn ArchiveOpener> = Arc::new(PinnedOpener {
             path: path.clone(),
             fingerprint: original,
@@ -397,11 +542,20 @@ impl ArchiveEditor {
         let mut archive = open_archive_checked(&opener, &uri, cancel)?;
         let format = Format::of(&archive)?;
         check_keepable(&archive, format)?;
-        let added = match edit {
-            ArchiveEdit::AddItems { uris, .. } => Some(plan_items(uris, cancel)?),
-            _ => None,
+        expected.check_held(archive.members())?;
+        let (added, sources) = match edit {
+            ArchiveEdit::AddItems { uris, .. } => {
+                let sources: Vec<OutsideItem> = uris.iter().map(|uri| OutsideItem::now(uri)).collect();
+                (Some(plan_items(uris, cancel)?), sources)
+            }
+            _ => (None, Vec::new()),
         };
-        let plan = plan_edit(archive.members(), edit, added, now_seconds())?;
+        let plan = match edit {
+            ArchiveEdit::RenameMember { member, new_name } if expected.is_old_name => {
+                plan_rename_to(archive.members(), member, new_name)?
+            }
+            _ => plan_edit(archive.members(), edit, added, now_seconds())?,
+        };
         if plan.is_unchanged {
             return Ok(EditedArchive {
                 uri,
@@ -409,6 +563,10 @@ impl ArchiveEditor {
                 left_out: Vec::new(),
                 is_changed: false,
                 previous_left_at: None,
+                before: ArchiveState(original),
+                after: ArchiveState(original),
+                sources,
+                held: held_digest(std::iter::empty()),
             });
         }
         let (staging, output) = Staging::create(&folder, cancel)?;
@@ -422,9 +580,19 @@ impl ArchiveEditor {
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);
-        if let Err(error) = written.and_then(|()| Ok(cancel.check()?)) {
-            return Err(staging.discard(error.unless_cancelled(cancel)));
-        }
+        let written = written.and_then(|()| {
+            let sources = known_sources(sources);
+            let after = Fingerprint::at(&staging.path)?;
+            cancel.check()?;
+            if expected.last.as_ref().is_some_and(|check| !check()) {
+                return Err(ArchiveError::OriginalsChanged);
+            }
+            Ok((sources, after))
+        });
+        let (sources, after) = match written {
+            Ok(written) => written,
+            Err(error) => return Err(staging.discard(error.unless_cancelled(cancel))),
+        };
         let previous_left_at = publish(&staging, &path, original)?;
         sync_folder(&folder);
         let files_total = plan.file_count();
@@ -437,6 +605,10 @@ impl ArchiveEditor {
         );
         Ok(EditedArchive {
             uri,
+            before: ArchiveState(original),
+            after: ArchiveState(after),
+            sources,
+            held: held_after(&plan),
             is_changed: !matches!(edit, ArchiveEdit::AddItems { .. }) || !plan.changed.is_empty(),
             changed: plan.changed,
             left_out: plan.added.map(|added| added.left_out).unwrap_or_default(),
@@ -900,7 +1072,11 @@ fn plan_edit(
 
 /// Plans renaming `member` to `new_name` in its folder.
 fn plan_rename(members: &[ZipMember], member: &str, new_name: &str) -> Result<EditPlan, ArchiveError> {
-    let new_name = validate_name(new_name)?;
+    plan_rename_to(members, member, validate_name(new_name)?)
+}
+
+/// [`plan_rename`] to a name taken as it is, in the same folder.
+fn plan_rename_to(members: &[ZipMember], member: &str, new_name: &str) -> Result<EditPlan, ArchiveError> {
     if !members.iter().any(|kept| is_within(&kept.name, member)) {
         return Err(ArchiveError::MemberMissing);
     }

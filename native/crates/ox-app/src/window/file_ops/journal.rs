@@ -8,8 +8,9 @@
 //! runs, so two windows can never take the same one; a reversal refused
 //! before it changed anything goes back, and Cancel leaves what was not
 //! reversed as the next step, beside what was, which the other command
-//! takes back. A change nothing can take back, as a permanent delete
-//! or one inside an archive, is a step too: Undo stops at it and says so, and only the next Undo goes on with the step before it.
+//! takes back. A change inside an archive is taken back by the opposite one
+//! (`archive_step`). One nothing can take back, as a permanent delete, is a
+//! step too: Undo stops at it and says so, and only the next Undo goes on with the step before it.
 //! Each reversal runs as the
 //! window's one operation, with the transfer panel and Cancel, and reuses
 //! the safety rules of the operation that reverses it (see
@@ -139,6 +140,11 @@ impl BrowserWindow {
         let Some(step) = self.context().take_journal_step(direction) else {
             return;
         };
+        if let UndoRecord::InArchive { step: change, .. } = &step.record {
+            let change = change.clone();
+            self.walk_archive_step(direction, step, change).await;
+            return;
+        }
         let mut delete_permanently = Vec::new();
         if direction == JournalDirection::Undo {
             match self.tell_what_undo_cannot_bring_back(&step).await {
@@ -308,43 +314,60 @@ impl BrowserWindow {
         let Some((step, change, before)) = self.context().final_change_ahead(direction) else {
             return false;
         };
-        let mut said = self.final_change_text(&change);
-        if let Some(before) = before {
+        let said = self.final_change_text(&change);
+        self.say_and_go_on(&step.label(direction), said, before, direction)
+            .await;
+        self.context().forget_journal_step(&step);
+        true
+    }
+
+    /// Says why a step was not taken, with OK alone, under `title`, and
+    /// names the step `before` it, which only the next Undo or Redo takes.
+    pub(super) async fn say_and_go_on(
+        &self,
+        title: &str,
+        mut said: String,
+        before: Option<String>,
+        direction: JournalDirection,
+    ) {
+        if let Some(before) = before.filter(|_| direction == JournalDirection::Undo) {
             said.push(' ');
             said.push_str(&ox_core::i18n::format_message(
                 "Use Undo again to go on with the step before that: “{step}”.",
                 &[("step", &before)],
             ));
         }
-        let dialog = Dialog::message_box(self, &step.label(direction), &said);
+        let dialog = Dialog::message_box(self, title, &said);
         dialog.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent);
         dialog.open();
         dialog.next_response().await;
         dialog.finish();
-        self.context().forget_journal_step(&step);
-        true
     }
 
     /// What Undo says of `change`.
     fn final_change_text(&self, change: &FinalChange) -> String {
+        let name = |archive_uri: &str| self.imp().locations.borrow().base_name(archive_uri);
         match change {
-            FinalChange::InArchive { archive_uri } => {
-                let name = self.imp().locations.borrow().base_name(archive_uri);
-                ox_core::i18n::format_message(
-                    "Undo can't take back the changes inside “{name}”.",
-                    &[("name", &name)],
-                )
-            }
+            FinalChange::DeletedInArchive { archive_uri } => ox_core::i18n::format_message(
+                "What you deleted from “{name}” is gone for good, because an archive has no Recycle Bin.",
+                &[("name", &name(archive_uri))],
+            ),
+            FinalChange::MovedOutOfArchive { archive_uri } => ox_core::i18n::format_message(
+                "What you moved out of “{name}” is now only in its new place, so Undo leaves it there.",
+                &[("name", &name(archive_uri))],
+            ),
             FinalChange::Deleted => {
-                ox_core::i18n::gettext("Undo can't bring back what was permanently deleted.")
+                ox_core::i18n::gettext("Permanently deleted items are gone for good, so they can't come back.")
             }
             FinalChange::Formatted => {
-                ox_core::i18n::gettext("Undo can't take back the formatting of a drive.")
+                ox_core::i18n::gettext("Formatting erased everything on the drive, so there is nothing to bring back.")
             }
-            FinalChange::Properties => {
-                ox_core::i18n::gettext("Undo can't take back changes to the properties of files or folders.")
-            }
-            FinalChange::Rotated => ox_core::i18n::gettext("Undo can't take back the rotation of pictures."),
+            FinalChange::Properties => ox_core::i18n::gettext(
+                "The old properties were not saved, so Undo can't bring them back. You can change them again in Properties.",
+            ),
+            FinalChange::Rotated => ox_core::i18n::gettext(
+                "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead.",
+            ),
         }
     }
 

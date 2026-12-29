@@ -21,9 +21,10 @@
 //! the paste: a paste in this app copies them in, and only then deletes from
 //! the archive the items that arrived whole and are written out to their
 //! drive ([`remove_pasted_members`]), and only if the archive is still the
-//! file it was. What is pasted is then the only copy, so Undo never takes it
-//! away: it says that it can't take back the change of the archive, and goes
-//! on with the step before the paste. The copy of an item that stays in the
+//! file it was. What is pasted is then the only copy, so Undo never just
+//! takes it away: it puts the items back into the archive first, reads them
+//! back, and only then moves the copies to the Recycle Bin. Where it cannot,
+//! as between two archives, it says so. The copy of an item that stays in the
 //! archive is undone as any copy. Pasted into another folder of the same archive, the items move in
 //! one rewrite of it; pasted into another archive, they leave theirs once
 //! that one is written and, read back, holds the same bytes
@@ -44,12 +45,13 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::archive::{
     archive_holds, copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies,
-    ExtractionRequest, COPY_LIFETIME,
+    ArchiveStep, ExtractionRequest, OutsideItem, COPY_LIFETIME,
 };
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::gio_node::GioNode;
 use ox_core::location::{file_uri, ArchiveLocation};
 
+use super::archive_edit::Remember;
 use super::BrowserWindow;
 
 /// Shown when pasted items stay in the archive they were cut from.
@@ -344,15 +346,24 @@ impl BrowserWindow {
         let wanted = landed.len();
         let places: Vec<String> = landed.iter().map(|(_, target)| target.clone()).collect();
         let paste = self.context().step_copying_to(&places);
-        let whole = gio::spawn_blocking(move || {
+        // Undo puts them back into the archive only where the copies can go
+        // to a Recycle Bin then.
+        let can_go_back = self.all_can_be_recycled(&places).await;
+        let (whole, copies) = gio::spawn_blocking(move || {
             let whole = landed.into_iter().filter(|(copy, target)| {
                 arrived_whole(&gio::File::for_uri(copy), &gio::File::for_uri(target)) && written_out(target)
             });
-            whole.collect()
+            let whole: Vec<(String, String)> = whole.collect();
+            let copies = whole
+                .iter()
+                .filter(|_| can_go_back)
+                .map(|(_, target)| OutsideItem::now(target));
+            let copies = copies.collect();
+            (whole, copies)
         })
         .await
         .unwrap_or_default();
-        self.remove_cut_members(token, whole, wanted, || {
+        self.remove_cut_members(token, whole, wanted, GoneTo::Folder(copies), || {
             // Undone while they were looked at: the archive keeps the items.
             self.context().step_copying_to(&places) == paste
         })
@@ -368,6 +379,7 @@ impl BrowserWindow {
         token: &str,
         whole: Vec<(String, String)>,
         wanted: usize,
+        gone_to: GoneTo,
         stands: impl Fn() -> bool,
     ) -> bool {
         let Some(cut) = cut_from_archive(token) else {
@@ -378,8 +390,13 @@ impl BrowserWindow {
         let whole = whole
             .into_iter()
             .filter(|(copy, _)| cut.members.iter().any(|(cut, _)| cut == copy));
-        let (copies, places): (Vec<String>, Vec<String>) = whole.unzip();
-        let members = cut.members_of(&copies);
+        let whole: Vec<(String, String)> = whole.collect();
+        // Each cut item that arrived, with where it is now.
+        let arrived = cut.members.iter().filter_map(|(cut, member)| {
+            let (_, place) = whole.iter().find(|(copy, _)| copy == cut)?;
+            Some((member.clone(), place.clone()))
+        });
+        let (members, places): (Vec<String>, Vec<String>) = arrived.unzip();
         let is_unchanged = cut.archive_is_unchanged().await;
         if !stands() {
             return false;
@@ -393,7 +410,22 @@ impl BrowserWindow {
         // Before they leave the archive, so no Undo, in any window, finds
         // the only copies among those it takes away.
         let kept = self.context().keep_copies(&places);
-        let is_removed = self.delete_cut_members(&cut.archive_uri, members).await;
+        let (remember, added) = match gone_to {
+            GoneTo::Folder(copies) => {
+                let copy_at = |place: &String| copies.iter().find(|copy| copy.uri == *place).cloned();
+                let copies = places.iter().map_while(copy_at).collect();
+                (Remember::CutOut(copies), None)
+            }
+            GoneTo::Archive(step) => {
+                // Taken out again meanwhile: the items stay where they were.
+                if !self.context().keep_added(&step, &cut.archive_uri) {
+                    self.context().release_copies(kept);
+                    return false;
+                }
+                (Remember::PartOfAnother, Some(step))
+            }
+        };
+        let is_removed = self.delete_cut_members(&cut.archive_uri, members, remember).await;
         if is_removed {
             // The rest of the cut can still be pasted.
             let stamp = archive_stamp(&cut.archive_uri);
@@ -403,6 +435,9 @@ impl BrowserWindow {
             });
         } else {
             self.context().release_copies(kept);
+            if let Some(step) = added {
+                self.context().release_added(step, &cut.archive_uri);
+            }
             self.show_message(&ox_core::i18n::gettext(ITEMS_NOT_REMOVED));
         }
         is_removed
@@ -431,7 +466,7 @@ impl BrowserWindow {
                 return;
             }
         }
-        let Some(target) = self.added_to_archive(uris.clone(), folder).await else {
+        let Some((target, added)) = self.added_to_archive(uris.clone(), folder).await else {
             return;
         };
         let copies: Option<Vec<PathBuf>> = uris.iter().map(|uri| gio::File::for_uri(uri).path()).collect();
@@ -443,14 +478,18 @@ impl BrowserWindow {
         .unwrap_or_default();
         let whole = uris.iter().filter(|_| is_whole).cloned();
         let whole = whole.map(|copy| (copy, folder.to_owned())).collect();
-        if self
-            .remove_cut_members(files.token(), whole, uris.len(), || true)
-            .await
-        {
-            self.context().join_archive_changes(&cut.archive_uri);
-        }
+        self.remove_cut_members(files.token(), whole, uris.len(), GoneTo::Archive(added), || true)
+            .await;
         self.consume_cut(files, &uris).await;
     }
+}
+
+/// Where cut items went, for Undo.
+enum GoneTo {
+    /// Into a folder, as these copies; none when Undo cannot put them back.
+    Folder(Vec<OutsideItem>),
+    /// Into another archive, by the change this step takes back.
+    Archive(ArchiveStep),
 }
 
 /// The last Cut in an archive, if its clipboard token is `token`.

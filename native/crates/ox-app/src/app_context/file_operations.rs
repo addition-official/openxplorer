@@ -11,6 +11,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use ox_core::archive::{ArchiveState, ArchiveStep};
 use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, KeptCopies, Operation, UndoRecord};
 
 use super::{AppContext, ITEMS_MOVED, JOURNAL_CHANGED};
@@ -57,6 +58,14 @@ impl AppContext {
         Some((step.clone(), change.clone(), journal.label_after_next(direction)))
     }
 
+    /// The label of the step `direction` takes next, when it can be
+    /// reversed.
+    pub(crate) fn reversible_label(&self, direction: JournalDirection) -> Option<String> {
+        let journal = self.imp().undo_journal.borrow();
+        let step = journal.next(direction)?;
+        (step.operation != Operation::Final).then(|| step.label(direction))
+    }
+
     /// Forgets the change the user was told Undo cannot take back.
     pub(crate) fn forget_journal_step(&self, step: &JournalEntry) {
         self.imp().undo_journal.borrow_mut().forget(step);
@@ -83,14 +92,25 @@ impl AppContext {
         self.notify_journal_changed();
     }
 
-    /// Undo speaks once of the move out of the archive at `archive_uri`
-    /// into the one changed right before.
-    pub(crate) fn join_archive_changes(&self, archive_uri: &str) {
-        self.imp()
-            .undo_journal
-            .borrow_mut()
-            .join_archive_changes(archive_uri);
+    /// The items `step` added to an archive stay there whatever Undo does,
+    /// as they leave the archive at `from`; false when they were taken out
+    /// again already ([`ox_core::ops::UndoJournal::keep_added`]).
+    pub(crate) fn keep_added(&self, step: &ArchiveStep, from: &str) -> bool {
+        let is_kept = self.imp().undo_journal.borrow_mut().keep_added(step, from);
         self.notify_journal_changed();
+        is_kept
+    }
+
+    /// Undo takes `step` again: nothing left the archive at `from`.
+    pub(crate) fn release_added(&self, step: ArchiveStep, from: &str) {
+        self.imp().undo_journal.borrow_mut().release_added(step, from);
+        self.notify_journal_changed();
+    }
+
+    /// The app wrote the archive `from` anew as `to`: older steps about it
+    /// go on from there.
+    pub(crate) fn archive_rewritten(&self, from: ArchiveState, to: ArchiveState) {
+        self.imp().undo_journal.borrow_mut().archive_rewritten(from, to);
     }
 
     /// Returns a step whose reversal was refused before anything changed,

@@ -3,8 +3,10 @@
 //! Explorer changes a "Compressed (zipped) Folder": New ▸ Folder, Paste
 //! and dropped items copy in, Rename (F2) renames in place, and Delete
 //! removes members after asking, always, since what leaves an archive
-//! goes to no Recycle Bin and no Undo brings it back. Undo after any of
-//! these says so, and never reverses an older operation instead.
+//! goes to no Recycle Bin and no Undo brings it back. Undo takes back the
+//! others, and a move out of the archive into a folder; after a delete it
+//! says why it cannot, and never reverses an older operation instead
+//! ([`ox_core::archive::ArchiveStep`]).
 //!
 //! Windows does this for ZIP files; the app does it for TAR (plain,
 //! gzip, bzip2, XZ) and 7z archives as well, the owner's decision (rule
@@ -16,10 +18,12 @@
 
 use gtk::subclass::prelude::*;
 
-use ox_core::archive::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive};
+use ox_core::archive::{
+    can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, ArchiveStep, EditedArchive, OutsideItem,
+};
 use ox_core::entry::EntryKind;
 use ox_core::location::{parent_location, ArchiveLocation};
-use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange};
+use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange, Operation, UndoRecord};
 use ox_core::transfer::Cancellation;
 
 use super::file_ops::mark_unfinished;
@@ -30,7 +34,7 @@ use crate::dialog::Dialog;
 use crate::window::ButtonStyle;
 
 /// The title of the message that says an edit failed.
-const NOT_CHANGED: &str = crate::i18n::message_id("The archive was not changed");
+pub(super) const NOT_CHANGED: &str = crate::i18n::message_id("The archive was not changed");
 
 /// Said when a drive is pasted or dropped into an archive.
 const DRIVE_REFUSED: &str = crate::i18n::message_id(
@@ -63,6 +67,18 @@ fn free_name(base: &str, taken: &[String]) -> String {
         .unwrap_or_else(|| base.to_owned())
 }
 
+/// What becomes of an edit in the undo journal.
+pub(super) enum Remember {
+    /// Undo takes it back, or says why it cannot.
+    Step,
+    /// The deleted items were cut and are now in a folder as these copies,
+    /// in the order of the edit's members; none when Undo could not send the
+    /// copies to a Recycle Bin.
+    CutOut(Vec<OutsideItem>),
+    /// It belongs to a step that is in the journal already.
+    PartOfAnother,
+}
+
 impl BrowserWindow {
     /// The folder inside an archive the tab shows, when the app can change
     /// that archive.
@@ -87,7 +103,7 @@ impl BrowserWindow {
             folder: inside.listing_prefix(),
             name,
         };
-        if let Some(edited) = self.run_archive_edit(&inside, edit).await {
+        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step).await {
             if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
                 tab.renames_selection = true;
             }
@@ -104,8 +120,13 @@ impl BrowserWindow {
     }
 
     /// [`Self::add_to_archive`]; the folder inside the archive once any of
-    /// the items went in, `None` when nothing was changed.
-    pub(super) async fn added_to_archive(&self, uris: Vec<String>, folder: &str) -> Option<ArchiveLocation> {
+    /// the items went in, with the step that takes them out again; `None`
+    /// when nothing was changed.
+    pub(super) async fn added_to_archive(
+        &self,
+        uris: Vec<String>,
+        folder: &str,
+    ) -> Option<(ArchiveLocation, ArchiveStep)> {
         let inside = ArchiveLocation::from_uri(folder).filter(|_| is_editable_archive_folder(folder))?;
         if uris.is_empty() {
             return None;
@@ -121,7 +142,9 @@ impl BrowserWindow {
             uris,
             folder: inside.listing_prefix(),
         };
-        let edited = self.run_archive_edit(&inside, edit).await?;
+        let edited = self
+            .run_archive_edit(&inside, edit.clone(), Remember::Step)
+            .await?;
         self.show_archive_changes(&inside, &edited);
         if !edited.left_out.is_empty() {
             let created = ox_core::archive::CreatedArchive {
@@ -137,7 +160,7 @@ impl BrowserWindow {
                 );
             }
         }
-        (!edited.changed.is_empty()).then_some(inside)
+        Some(inside).zip(ArchiveStep::taking_back(&edit, &edited))
     }
 
     /// Moves `members` of the archive that `folder` is in into `folder`, by
@@ -147,7 +170,7 @@ impl BrowserWindow {
             members,
             folder: folder.listing_prefix(),
         };
-        let Some(edited) = self.run_archive_edit(folder, edit).await else {
+        let Some(edited) = self.run_archive_edit(folder, edit, Remember::Step).await else {
             return false;
         };
         let is_changed = !edited.changed.is_empty();
@@ -181,20 +204,25 @@ impl BrowserWindow {
         }
         let members = selected.into_iter().map(|(member, _)| member).collect();
         let edit = ArchiveEdit::DeleteMembers { members };
-        if let Some(edited) = self.run_archive_edit(&inside, edit).await {
+        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step).await {
             self.show_archive_changes(&inside, &edited);
         }
     }
 
     /// Deletes `members`, cut and pasted elsewhere, from the archive at
     /// `archive_uri`, without a question; whether it was done.
-    pub(super) async fn delete_cut_members(&self, archive_uri: &str, members: Vec<String>) -> bool {
+    pub(super) async fn delete_cut_members(
+        &self,
+        archive_uri: &str,
+        members: Vec<String>,
+        remember: Remember,
+    ) -> bool {
         let shown = self.current_uri().as_deref().and_then(ArchiveLocation::from_uri);
         let inside = shown
             .filter(|shown| shown.archive_uri == archive_uri)
             .unwrap_or_else(|| ArchiveLocation::root(archive_uri));
         let edit = ArchiveEdit::DeleteMembers { members };
-        match self.run_archive_edit(&inside, edit).await {
+        match self.run_archive_edit(&inside, edit, remember).await {
             Some(edited) => {
                 self.show_archive_changes(&inside, &edited);
                 true
@@ -237,7 +265,7 @@ impl BrowserWindow {
             member: item.member.clone(),
             new_name: name.to_owned(),
         };
-        match self.archive_edit_result(&inside, edit).await {
+        match self.archive_edit_result(&inside, edit, Remember::Step).await {
             Some(Ok(edited)) => {
                 let renamed = edited.changed.first().cloned().unwrap_or(item.member);
                 self.reload_tabs_showing_archive(&inside.archive_uri);
@@ -251,8 +279,13 @@ impl BrowserWindow {
     /// Runs `edit` on the archive `inside` is in, with the progress window;
     /// the finished edit, or `None` after a failure the user was told
     /// about, a cancellation or a refusal to start.
-    async fn run_archive_edit(&self, inside: &ArchiveLocation, edit: ArchiveEdit) -> Option<EditedArchive> {
-        match self.archive_edit_result(inside, edit).await? {
+    async fn run_archive_edit(
+        &self,
+        inside: &ArchiveLocation,
+        edit: ArchiveEdit,
+        remember: Remember,
+    ) -> Option<EditedArchive> {
+        match self.archive_edit_result(inside, edit, remember).await? {
             Ok(edited) => Some(edited),
             // Windows Explorer says nothing after Cancel.
             Err(ArchiveError::Cancelled) => {
@@ -273,6 +306,7 @@ impl BrowserWindow {
         &self,
         inside: &ArchiveLocation,
         edit: ArchiveEdit,
+        remember: Remember,
     ) -> Option<Result<EditedArchive, ArchiveError>> {
         if !self.may_start_archive_operation() {
             return None;
@@ -293,19 +327,54 @@ impl BrowserWindow {
         let folder = parent_location(&inside.archive_uri);
         let mark = mark_unfinished(folder.as_deref());
         let result = editor
-            .edit_in_background(inside.archive_uri.clone(), edit, cancel)
+            .edit_in_background(inside.archive_uri.clone(), edit.clone(), cancel)
             .await;
         drop(mark);
         self.finish_archive_operation();
         self.update_file_commands();
-        // Undo cannot take the change back, and must not take an older step
-        // for it: it stops here and says so.
-        if result.as_ref().is_ok_and(|edited| edited.is_changed) {
-            self.context().record_final(FinalChange::InArchive {
-                archive_uri: inside.archive_uri.clone(),
-            });
+        if let Some(edited) = result.as_ref().ok().filter(|edited| edited.is_changed) {
+            self.remember_archive_edit(&edit, edited, remember);
         }
         Some(result)
+    }
+
+    /// Has Undo take `edit` back, which made `edited`, or say why it cannot
+    /// rather than take an older step for it.
+    fn remember_archive_edit(&self, edit: &ArchiveEdit, edited: &EditedArchive, remember: Remember) {
+        let archive_uri = edited.uri.clone();
+        let (operation, step, otherwise) = match (edit, remember) {
+            (ArchiveEdit::DeleteMembers { members }, Remember::CutOut(copies)) => (
+                Operation::Move,
+                ArchiveStep::putting_back(members, copies, edited),
+                Some(FinalChange::MovedOutOfArchive { archive_uri }),
+            ),
+            (ArchiveEdit::DeleteMembers { .. }, Remember::Step) => (
+                Operation::Move,
+                None,
+                Some(FinalChange::DeletedInArchive { archive_uri }),
+            ),
+            (_, Remember::PartOfAnother) => (Operation::Move, None, None),
+            (edit, _) => {
+                let operation = match edit {
+                    ArchiveEdit::AddItems { .. } => Operation::Copy,
+                    ArchiveEdit::CreateFolder { .. } => Operation::New,
+                    ArchiveEdit::RenameMember { .. } => Operation::Rename,
+                    ArchiveEdit::MoveMembers { .. } | ArchiveEdit::DeleteMembers { .. } => Operation::Move,
+                };
+                let otherwise = FinalChange::MovedOutOfArchive { archive_uri };
+                (operation, ArchiveStep::taking_back(edit, edited), Some(otherwise))
+            }
+        };
+        if let Some(step) = step {
+            self.context()
+                .record_operation(UndoRecord::InArchive { operation, step });
+            return;
+        }
+        // Older steps about the archive go on from what the app left.
+        self.context().archive_rewritten(edited.before, edited.after);
+        if let Some(change) = otherwise {
+            self.context().record_final(change);
+        }
     }
 
     /// Lists the archive's folders again, selecting what the edit added or
@@ -348,7 +417,7 @@ impl BrowserWindow {
     /// `archive_uri`, in every window, but this window's active one, which
     /// reloads with its selection. Nothing watches the inside of an
     /// archive, so no other window would hear of the change.
-    fn reload_tabs_showing_archive(&self, archive_uri: &str) {
+    pub(in crate::window) fn reload_tabs_showing_archive(&self, archive_uri: &str) {
         for window in self.browser_windows() {
             let is_this = window == *self;
             let tabs: Vec<_> = {
