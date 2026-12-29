@@ -49,6 +49,12 @@ impl MoveByCopying {
         self.elevated = elevated;
     }
 
+    /// True when the user answered Yes: moves the backend cannot do are
+    /// finished by copying.
+    pub(crate) fn agreed(&self) -> bool {
+        self.answer == Some(true)
+    }
+
     /// True when the user answered No: a move it then refuses was the
     /// user's own answer.
     pub(crate) fn declined(&self) -> bool {
