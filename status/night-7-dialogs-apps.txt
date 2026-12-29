@@ -49,7 +49,7 @@ FIXED
    What happened: the window moved up to the nearest folder that exists and said "Current location changed, <path> is no longer accessible." for a moment. Save or Select folder then answered with that folder, in one setup the whole Home folder. On main, Select folder after a rename answered with a folder that does not exist any more.
    Correction: the first version of this report said the window moves "with no message". That was wrong: the message is there, my script could not read it.
    What should happen: the window stays, says that the folder is gone, and waits until the user opens another place.
-   How often, without the fix: delete, 5 of 5 on main and 5 of 5 on 78. Rename outside: on 78 always (5 of 5) the folder above; on main Save was refused (3 of 3), and Select folder answered with the vanished folder once and with Home once.
+   How often, without the fix: delete, 4 of 4 on main and 5 of 5 on 78. Rename outside: on 78 always (5 of 5) the folder above; on main Save was refused (3 of 3), and Select folder answered with the vanished folder once and with Home once.
    Why 78 differs from main: tab-follows-parent. It notices that a folder further up was renamed; main does not, stays on the old list, and Save then refuses. Shown by comparing the two builds and by its code (window/loading/moved_folder.rs), not by building that branch alone.
    Cause: native/crates/ox-app/src/window/loading/removed_folder.rs, leave_removed_folder, used the main window's rule in these windows too; and picker.rs, work_out_choice, never checked that a chosen folder exists.
    Branch: night7-dialog-folder-gone, 30de36ea, from 627e2230.
