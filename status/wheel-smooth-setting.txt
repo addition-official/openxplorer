@@ -1,7 +1,7 @@
-STATUS: BLOCKED
-Only on one thing: the user's OK to push the new branch. The work itself is finished.
-QUESTION: may I push wheel-smooth-setting to the fork? (My standing instructions let me create a new branch there only with the user's own yes.)
-Branch wheel-smooth-setting, head f5fabcfd1f1abebfb3382f46f1e33f66a6a63682, one commit on wheel-whole-rows 74a743675 (head checked first). COMMITTED LOCALLY ONLY. Author and committer addition-official, no trailers.
+STATUS: DONE
+Branch wheel-smooth-setting, head f5fabcfd1f1abebfb3382f46f1e33f66a6a63682, one commit on wheel-whole-rows 74a743675 (head checked first). Pushed to the fork with the user's OK. No pull request.
+Author and committer addition-official, no trailers.
+QUESTIONS: none.
 
 WHAT YOU NOTICE
 With the new setting on, the list glides to its new row in about 0.15 s instead of jumping: fast at first, then slowing. It ends exactly where the jump ends.
