@@ -42,7 +42,7 @@ Details, 10,000 files:
 - Curve: 1 - (1 - t)^3 over 150 ms, started again by every notch. I did not compare other lengths.
 
 TESTS (touched parts only)
-- New, window/tests/wheel_glide.rs, 8 with a real wheel: same end as the jump in all eight views, also grouped in Compact view; notches on the way; turning back; click, key, scroll bar moved, another folder, Back, a new tab; files that appear meanwhile; setting switched while the window is open and in the middle of a glide; desktop animations off; Home.
+- New, window/tests/wheel_glide.rs, 7 with a real wheel: same end as the jump in all eight views, also grouped in Compact view; notches on the way; turning back; click, key, scroll bar moved, another folder, Back, a new tab; files that appear meanwhile; setting switched while the window is open and in the middle of a glide; desktop animations off; Home.
 - New, small ones: the curve, falling behind, turning back, the pressed file; the switch saves; stays on after a restart in Pure Windows mode.
 - 312 app tests (wheel, settings page, lists, history, rubber band, groups, command bar, Home, selection, single click) and 172 settings tests: all pass. fmt, clippy (Rust 1.95.0), parity, i18n, sync-docs, public-data audit: pass.
 
