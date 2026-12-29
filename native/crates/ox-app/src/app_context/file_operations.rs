@@ -11,7 +11,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
+use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, KeptCopies, Operation, UndoRecord};
 
 use super::{AppContext, ITEMS_MOVED, JOURNAL_CHANGED};
 
@@ -60,6 +60,36 @@ impl AppContext {
     /// Forgets the change the user was told Undo cannot take back.
     pub(crate) fn forget_journal_step(&self, step: &JournalEntry) {
         self.imp().undo_journal.borrow_mut().forget(step);
+        self.notify_journal_changed();
+    }
+
+    /// The step whose Undo would take away a copy at one of `places`.
+    pub(crate) fn step_copying_to(&self, places: &[String]) -> Option<JournalEntry> {
+        let journal = self.imp().undo_journal.borrow();
+        journal.step_copying_to(places).cloned()
+    }
+
+    /// The copies at `places` stay whatever Undo does: they are about to
+    /// be the only ones ([`ox_core::ops::UndoJournal::keep_copies`]).
+    pub(crate) fn keep_copies(&self, places: &[String]) -> KeptCopies {
+        let kept = self.imp().undo_journal.borrow_mut().keep_copies(places);
+        self.notify_journal_changed();
+        kept
+    }
+
+    /// Undo takes back `kept` again: what they were copied from stays.
+    pub(crate) fn release_copies(&self, kept: KeptCopies) {
+        self.imp().undo_journal.borrow_mut().release_copies(kept);
+        self.notify_journal_changed();
+    }
+
+    /// Undo speaks once of the move out of the archive at `archive_uri`
+    /// into the one changed right before.
+    pub(crate) fn join_archive_changes(&self, archive_uri: &str) {
+        self.imp()
+            .undo_journal
+            .borrow_mut()
+            .join_archive_changes(archive_uri);
         self.notify_journal_changed();
     }
 
