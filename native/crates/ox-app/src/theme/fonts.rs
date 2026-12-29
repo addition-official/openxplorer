@@ -35,6 +35,7 @@ pub(crate) fn css_for_text_size_with_spacing(text_size: TextSize, icon_spacing: 
     rules.push(details_row_rule(metrics.detail_row));
     rules.push(menu_rules(scale));
     rules.extend(IconSize::levels().map(|icon_size| tile_rule(icon_size, text_size, icon_spacing)));
+    rules.extend(IconSize::levels().filter_map(|icon_size| tile_check_rule(icon_size, icon_spacing)));
     rules.push(compact_rule(text_size));
     rules.extend(tiles_and_content_rules(text_size));
     rules.extend(compact_density_rules(scale, text_size));
@@ -546,6 +547,31 @@ fn tile_rule(icon_size: IconSize, text_size: TextSize, icon_spacing: IconSpacing
          gridview.files.{class} > child .icon-name {{ margin: 0 -{wider}px; }}\n\
          gridview.files.{class} > child label {{ line-height: {line}px; }}"
     )
+}
+
+/// Pixels between a tile's edges and its check box in the tile's top left
+/// corner.
+const CHECK_INSET_IN_TILE: i32 = 5;
+
+/// Pixels an item check box takes clicks around the box it draws, its
+/// padding in `folder-views.css`.
+const CHECK_REACH: i32 = 4;
+
+/// Where the check box on a tile of `icon_size` goes: into the tile's top
+/// left corner, whatever room the tile leaves around its icon, so it stays
+/// inside its tile and the first row's is not cut off at the view's edge.
+/// `None` for Small icons, whose check box stands before the icon.
+fn tile_check_rule(icon_size: IconSize, icon_spacing: IconSpacing) -> Option<String> {
+    if icon_size == IconSize::SMALL {
+        return None;
+    }
+    let from_edge = CHECK_INSET_IN_TILE - CHECK_REACH;
+    let top = from_edge - icon_size::tile_box_padding(icon_spacing);
+    let left = from_edge - icon_size::icon_side_padding_for(icon_size, icon_spacing);
+    let class = icon_size.css_class();
+    Some(format!(
+        "gridview.files.{class} checkbutton.item-check.on-icon {{ margin: {top}px -4px -4px {left}px; }}"
+    ))
 }
 
 /// Pixels of a Small icons item outside its content box: 2 pixels of

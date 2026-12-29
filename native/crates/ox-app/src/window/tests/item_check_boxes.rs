@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{PreferencesUpdate, Settings};
+use ox_core::settings::{IconSpacing, PreferencesUpdate, Settings};
 
 use super::geometry::laid_out;
 use super::icons::pixel_rows;
@@ -540,6 +540,44 @@ fn a_click_just_outside_the_box_still_hits_it() {
             "({x}, {y}) hits the box, not {}",
             picked.type_().name()
         );
+    }
+}
+
+/// On a tile the box is drawn 5 pixels inside the tile's top left corner in
+/// every icon size and spacing, so that the first row's box is whole: above
+/// its tile it was cut off at the view's edge.
+///
+/// parity: SEL-014
+#[gtk::test]
+fn the_box_on_a_tile_is_drawn_whole_inside_its_corner() {
+    /// How far the box reaches past what it draws (folder-views.css).
+    const REACH: f32 = 4.0;
+    const INSET: f32 = 5.0;
+    let fixture = Fixture::standard();
+    let test = with_check_boxes(laid_out(&fixture.uri()));
+    for spacing in [
+        IconSpacing::Windows,
+        IconSpacing::Comfortable,
+        IconSpacing::Spacious,
+        IconSpacing::ExtraSpacious,
+    ] {
+        test.change_preferences(&PreferencesUpdate {
+            icon_spacing: Some(spacing),
+            ..PreferencesUpdate::default()
+        });
+        for view in ["extra-large", "large", "medium"] {
+            test.activate("view", Some(view));
+            wait_for_frames(&test.window, 4);
+            let cell = cell_at(&test, 0);
+            let bounds = cell.item_check().compute_bounds(&cell).expect("laid out");
+            // The tile with its padding, which GTK counts from inside.
+            let tile = cell.compute_bounds(&cell).expect("laid out");
+            let drawn = (bounds.x() - tile.x() + REACH, bounds.y() - tile.y() + REACH);
+            assert!(
+                (drawn.0 - INSET).abs() < 0.5 && (drawn.1 - INSET).abs() < 0.5,
+                "{view}, {spacing:?}: the box is drawn at {drawn:?} in its tile"
+            );
+        }
     }
 }
 
