@@ -984,3 +984,39 @@ fn list_rows_keep_their_distance_at_every_window_height() {
     heights.dedup();
     assert_eq!(heights.len(), 4, "four window heights: {heights:?}");
 }
+
+/// Grouped List shows every row of its columns at every window height,
+/// each group's title at the top of its own column.
+///
+/// parity: VIEW-008, VIEW-022
+#[gtk::test]
+fn grouped_list_hides_no_row_at_any_window_height() {
+    let fixture = Fixture::empty();
+    for letter in ["b", "k", "r"] {
+        for number in 0..30 {
+            fixture.write(&format!("{letter} {number:02}.txt"));
+        }
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("name"));
+    test.window.show_view(FolderView::Compact);
+    // A row is 33 pixels, so these heights leave every kind of rest.
+    for height in (680..=712).step_by(4) {
+        let before = test.window.height();
+        test.window.set_default_size(1100, height);
+        wait_until("a new height", || test.window.height() != before);
+        wait_for_frames(&test.window, 6);
+        let icons = test.window.folder_pane().icon_view().clone();
+        let [down, _] = icons.both_scroll_adjustments();
+        let hidden = down.upper() - down.page_size();
+        assert!(hidden < 0.5, "{height}: {hidden} pixels of rows are out of sight");
+        let tops: Vec<i32> = descendants::<FileCell>(icons.grid())
+            .iter()
+            .filter(|cell| cell.is_mapped() && cell.group_heading().is_some())
+            .filter_map(|cell| cell.parent()?.compute_bounds(icons.grid()))
+            .map(|rect| pixels(rect.y()))
+            .collect();
+        assert!(tops.len() >= 2, "{height}: {tops:?}");
+        assert!(tops.iter().all(|top| *top == tops[0]), "{height}: {tops:?}");
+    }
+}

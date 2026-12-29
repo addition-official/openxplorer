@@ -716,12 +716,16 @@ impl IconView {
                 // Compact view packs List's items 21 pixels apart at 100%,
                 // as Windows 11's (theme/fonts.rs); GTK stretches them to
                 // share the column's height between the rows set here.
-                let row = if self.in_compact_density() {
-                    compact_density_details_row(text_size)
+                // The usual rows are as tall as they are apart, so only
+                // those that fit inside the grid's padding count: grouped
+                // List holds exactly as many, and one more would be out of
+                // sight.
+                let height = self.room(gtk::Orientation::Vertical);
+                let rows = if self.in_compact_density() {
+                    height / compact_density_details_row(text_size).max(1)
                 } else {
-                    compact_row(text_size)
+                    (height - LIST_TOP_PADDING - LIST_BOTTOM_PADDING) / compact_row(text_size).max(1)
                 };
-                let rows = self.room(gtk::Orientation::Vertical) / row.max(1);
                 u32::try_from(rows.max(1)).unwrap_or(1)
             }
             GridLayout::Icons(size) => {
