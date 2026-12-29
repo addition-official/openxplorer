@@ -1,3 +1,94 @@
-STATUS: IN WORK
+STATUS: DONE
 
-Undo inside archives, branch undo-inside-zip from test-combined-79 (2829f6b5). Started 2026-12-29, nothing to test yet.
+Undo inside archives, 2026-12-29.
+Branch: undo-inside-zip, one commit on test-combined-79 (2829f6b5)
+Head:   9853d7b79db97c9b7256f136b3886e1f0fdd2101
+
+WHAT WORKS NOW (ZIP, TAR, .tar.gz, .tar.bz2, .tar.xz and 7z, all the same code)
+1. Adding (drop on an archive in the list, paste into an opened one): Ctrl+Z
+   removes exactly the added items. Redo adds them again only if the
+   originals are still there and unchanged.
+   If an added item has no unchanged original any more, the one in the archive
+   may be the only copy. Then Undo first asks the app's existing question
+   "Are you sure you want to permanently delete this file?", whatever the
+   settings say. No keeps the item and the step. Yes removes it, and there is
+   no Redo. The original is checked once more right before the archive is
+   replaced.
+2. Rename and New folder: Ctrl+Z reverses them, Redo does them again. If
+   something was put into the new folder outside the app's steps, it stays.
+   A tab showing a folder that Undo takes away moves to the folder above.
+3. Cut out of an archive into a folder: Ctrl+Z puts the items back into the
+   archive, reads them back and compares them byte by byte, and only then
+   moves the copies to the Recycle Bin. No Redo.
+   This is offered only when every copy is on a local drive, kept its name and
+   can go to a Recycle Bin, and all came from one folder of the archive.
+   Otherwise Undo leaves everything and says so (second new text below).
+   night2-undo-after-zip-cut holds: Undo never takes away the only copy.
+
+Safety: each step belongs to one exact state of the archive file (which file,
+size, date). Changed by another program, moved or gone: nothing is changed and
+a message says so. The steps of all windows share one order. Each Undo writes a
+finished new file that takes the old one's place, so a cancel or a failure
+leaves the old archive whole. Encrypted archives are never changed by the app,
+as before, so no password is needed or stored.
+
+WHAT STILL CAN'T BE UNDONE, AND WHY
+- Delete inside an archive. The app asks "permanently delete?" and an archive
+  has no Recycle Bin. Undo would need a hidden copy of something the user was
+  told is gone for good, up to the size of the archive in extra disk space,
+  and that copy would be left behind if the app crashes.
+- Move from one archive into another. The second archive holds the only copy,
+  and Undo would have to change two archives that can each fail on their own.
+- An add that replaced something does not exist: the app never replaces inside
+  an archive, it refuses a name that is taken.
+- Undo steps are forgotten when the app closes, as before.
+- Permanent delete, formatting, properties, rotated pictures: as before, with
+  new wording.
+
+NEW TEXTS (word for word; .pot regenerated, no .po file touched)
+Where Undo stops:
+  What you deleted from “{name}” is gone for good, because an archive has no Recycle Bin.
+  What you moved out of “{name}” is now only in its new place, so Undo leaves it there.
+  Permanently deleted items are gone for good, so they can't come back.
+  Formatting erased everything on the drive, so there is nothing to bring back.
+  The old properties were not saved, so Undo can't bring them back. You can change them again in Properties.
+  Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead.
+When something changed meanwhile:
+  “{name}” was changed or moved in the meantime, so Undo left it as it is.
+  “{name}” was changed or moved in the meantime, so Redo left it as it is.
+  “{name}” was changed or moved in the meantime, so Undo can't put it back into the archive.
+  “{name}” was changed or moved in the meantime, so Redo can't add it to the archive again.
+  The items are in “{name}” again. Their copies stay too, because they could not be compared.
+  The original files changed meanwhile. Nothing was done. Try again.
+Kept: Use Undo again to go on with the step before that: “{step}”.
+Removed: the five texts "Undo can't take back ..." and "Undo can't bring back ...".
+The new texts show in English until they are translated.
+
+TESTS (touched parts only, no full suite)
+- Core, on the final code: 45 tests of the archive steps, archive editing and
+  the undo journal, 14 of ops_undo, 11 of ops_undo_cancel: all passed.
+- Window tests, on the final code: 315 (undo, archives, ZIP menus, drop on ZIP,
+  clipboard, delete, Recycle Bin, properties, pictures): all passed.
+- New: 11 core tests and 8 window tests, among them every format undone and
+  redone twice, archive changed in between, cancel halfway, two windows, only
+  copy, cut items put back.
+- fmt, clippy with the project's flags, parity check, i18n check: clean.
+- Two old tests were removed because they checked the old behavior
+  (undo_stops_at_a_change_inside_a_zip_and_says_so and
+  undo_never_takes_away_what_was_cut_out_of_a_zip); new ones take their place.
+- Real app, private screen, throwaway home, real mouse and keyboard, made-up
+  names. ZIP: drop a file, drop a folder, paste inside, with Undo (Redo tried
+  for the file and the paste); only-copy question with No and Yes; cut out and
+  Undo; archive changed by another program. ZIP and .tar.gz: rename and new
+  folder with Undo and Redo. The archive's contents were read with other tools
+  after each step, and all were right.
+- Not tried in the real app: 7z, two windows, cancel halfway (tests cover them).
+
+MERGE
+- Merge after test-combined-79, or after these five: undo-honest, drop-on-zip,
+  zip-menu-tabs, night1-undo-order, night2-undo-after-zip-cut.
+- night7-name-end-space merges without conflicts. address-line-stuck and
+  eject-button-hidden conflict in the same files with plain test-combined-79,
+  so this branch adds no new conflict there.
+
+QUESTIONS: none.
