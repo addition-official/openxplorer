@@ -22,7 +22,7 @@
 //! list, which GTK puts right at the edge, and one further below than the
 //! view shows takes another frame.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -281,6 +281,17 @@ fn go_to(adjustment: &gtk::Adjustment, flipped: bool, offset: f64) {
     adjustment.set_value(if flipped { furthest - offset } else { offset });
 }
 
+/// What starts at the view's edge after a move.
+#[derive(Debug, Clone)]
+enum Meets {
+    /// The line with this widget.
+    Start(gtk::Widget),
+    /// The line after the one with this widget.
+    End(gtk::Widget),
+    /// The line GTK put right after the view's padding.
+    Padded,
+}
+
 /// The wheel of one view.
 struct RowWheel<V> {
     view: V,
@@ -292,6 +303,10 @@ struct RowWheel<V> {
     waits: Cell<bool>,
     /// When the wheel last turned by a part of a notch.
     last_fine: Cell<Option<u32>>,
+    /// What is to meet the edge once the last move is laid out.
+    meets: RefCell<Option<Meets>>,
+    /// Set while a layout is waited for to do so.
+    waits_for_layout: Cell<bool>,
 }
 
 /// Moves `view`, which `scroller` scrolls, by whole lines with the wheel.
@@ -302,6 +317,8 @@ pub(crate) fn scroll_by_rows(scroller: &gtk::ScrolledWindow, view: impl WheelVie
         owed: Cell::new(0),
         waits: Cell::new(false),
         last_fine: Cell::new(None),
+        meets: RefCell::new(None),
+        waits_for_layout: Cell::new(false),
     });
     // Added after the scroller's own controller, it hears of the wheel
     // first, and what it leaves alone goes on to GTK's.
@@ -377,13 +394,19 @@ impl<V: WheelView> RowWheel<V> {
         });
     }
 
-    /// GTK scrolls up until a line starts inside the padding: once it has
-    /// laid that out, the line goes on to the edge, still in this frame, as
-    /// GDK then lays it out again before it draws.
-    fn meet_the_edge_once_laid_out(self: &Rc<Self>, area: &gtk::Widget) {
+    /// Has `meets` meet the edge once GTK has laid the view out, still in
+    /// this frame, as GDK then lays it out again before it draws. GTK
+    /// scrolls up until a line starts inside the padding; and further down
+    /// it may only now make a line it took for longer or shorter, as a
+    /// group's heading among tiles, which moves the lines above it.
+    fn meet_the_edge_once_laid_out(self: &Rc<Self>, area: &gtk::Widget, meets: Meets) {
         let Some(clock) = area.frame_clock() else {
             return;
         };
+        self.meets.replace(Some(meets));
+        if self.waits_for_layout.replace(true) {
+            return;
+        }
         let row_wheel = Rc::downgrade(self);
         let area = area.downgrade();
         let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
@@ -395,28 +418,42 @@ impl<V: WheelView> RowWheel<V> {
                 if let Some(id) = own.take() {
                     clock.disconnect(id);
                 }
-                if let (Some(row_wheel), Some(area)) = (row_wheel.upgrade(), area.upgrade()) {
-                    row_wheel.meet_the_edge(&area);
+                let Some(row_wheel) = row_wheel.upgrade() else {
+                    return;
+                };
+                row_wheel.waits_for_layout.set(false);
+                let meets = row_wheel.meets.take();
+                if let (Some(area), Some(meets)) = (area.upgrade(), meets) {
+                    row_wheel.meet_the_edge(&area, &meets);
                 }
             }),
         );
         handler.set(Some(id));
     }
 
-    /// Moves the line that starts inside the padding to the edge.
-    fn meet_the_edge(&self, area: &gtk::Widget) {
+    /// Moves `meets` to the edge, if it is not there.
+    fn meet_the_edge(&self, area: &gtk::Widget, meets: &Meets) {
         let Some(adjustment) = self.view.adjustment() else {
             return;
         };
+        let (sideways, page) = (self.view.is_sideways(), adjustment.page_size());
         let flipped = is_flipped(&self.view, area);
-        let padding = padding_of(area, self.view.is_sideways(), flipped);
-        let lines = lines_of(&self.view, area, adjustment.page_size());
-        if lines
-            .iter()
-            .any(|line| padding > 0.0 && (line.start - padding).abs() <= SLACK)
-        {
+        let padding = padding_of(area, sideways, flipped);
+        let place = |item: &gtk::Widget| {
+            let bounds = item.compute_bounds(area).filter(|_| item.is_child_visible())?;
+            Some(extent(&bounds, margin_of(item), sideways, flipped, page))
+        };
+        let off = match meets {
+            Meets::Start(item) => place(item).map(|(start, _)| start + padding),
+            Meets::End(item) => place(item).map(|(_, end)| end + padding),
+            Meets::Padded => lines_of(&self.view, area, page)
+                .iter()
+                .find(|line| (line.start - padding).abs() <= SLACK)
+                .map(|line| line.start),
+        };
+        if let Some(off) = off.filter(|off| off.abs() > SLACK) {
             let (offset, _) = offset_of(&adjustment, flipped);
-            go_to(&adjustment, flipped, offset + padding);
+            go_to(&adjustment, flipped, offset + off);
         }
     }
 
@@ -424,6 +461,9 @@ impl<V: WheelView> RowWheel<V> {
     fn move_now(self: &Rc<Self>, area: &gtk::Widget) {
         let notches = self.notches.take();
         let owed = self.owed.take();
+        // At the end of a list nothing moves, so nothing was laid out: what
+        // was to meet the edge then is not what this move is for.
+        self.meets.take();
         let Some(adjustment) = self.view.adjustment().filter(|_| area.is_mapped()) else {
             return;
         };
@@ -454,11 +494,13 @@ impl<V: WheelView> RowWheel<V> {
         if let Some(there) = usize::try_from(line).ok().filter(|line| *line > 0) {
             if let Some(there) = lines.get(there) {
                 go_to(&adjustment, flipped, offset + there.start);
+                self.meet_the_edge_once_laid_out(area, Meets::Start(there.first.clone()));
             } else if offset + last.end >= furthest + page - 1.0 {
                 go_to(&adjustment, flipped, furthest);
             } else {
                 // The rows further on are laid out for the next frame.
                 go_to(&adjustment, flipped, offset + last.end);
+                self.meet_the_edge_once_laid_out(area, Meets::End(last.first.clone()));
                 let known = i64::try_from(lines.len()).unwrap_or(i64::MAX);
                 self.owed.set(line - known);
             }
@@ -474,7 +516,7 @@ impl<V: WheelView> RowWheel<V> {
             Some(before) if line < 0 => {
                 let line = u32::try_from(before + line).unwrap_or(0);
                 self.view.scroll_up_to(line, &lines);
-                self.meet_the_edge_once_laid_out(area);
+                self.meet_the_edge_once_laid_out(area, Meets::Padded);
             }
             Some(_) => go_to(&adjustment, flipped, offset + first.start),
             // Only headings on screen, all alike.

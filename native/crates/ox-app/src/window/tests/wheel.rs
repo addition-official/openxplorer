@@ -267,7 +267,7 @@ fn the_wheel_leaves_the_end_of_the_list_by_whole_rows() {
 fn group_headings_are_rows_to_the_wheel() {
     let fixture = Fixture::empty();
     for letter in ["b", "k", "r"] {
-        for number in 0..50 {
+        for number in 0..99 {
             fixture.write(&format!("{letter} {number:02}.txt"));
         }
     }
