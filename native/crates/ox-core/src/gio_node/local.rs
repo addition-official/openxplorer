@@ -319,7 +319,7 @@ fn copy_attributes(input: &File, output: &File, stat: &Stat) {
 
 /// Gives `output` the extended attributes of `input` that GIO's copy gives
 /// a copy: the user's own, colour tags among them.
-fn copy_extended_attributes(input: &File, output: &File) {
+pub(crate) fn copy_extended_attributes(input: &File, output: &File) {
     let Ok(names) = input.list_xattr() else {
         return;
     };

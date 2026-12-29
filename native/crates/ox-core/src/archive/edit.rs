@@ -54,6 +54,7 @@ use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
 use super::ArchiveError;
+use crate::gio_node::copy_extended_attributes;
 use crate::location::{file_uri, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
@@ -280,7 +281,7 @@ impl ArchiveEditor {
         let written = self
             .write(&mut archive, format, &plan, &output, (&name, cancel))
             .and_then(|()| Ok(cancel.check()?))
-            .and_then(|()| staging.finish(original.mode))
+            .and_then(|()| staging.finish(&path, original))
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);
@@ -1117,11 +1118,22 @@ impl Staging {
         Ok(file)
     }
 
-    /// Gives the finished staging file the archive's permissions and
-    /// writes it to the disk.
-    fn finish(&self, mode: u32) -> Result<(), ArchiveError> {
+    /// Gives the finished staging file the extended attributes (colour
+    /// tags among them) and permissions of the archive at `archive`, which
+    /// `original` describes, and writes it to the disk.
+    fn finish(&self, archive: &Path, original: Fingerprint) -> Result<(), ArchiveError> {
         let file = self.open_own()?;
-        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        // An archive replaced meanwhile refuses the edit when it is
+        // published; nothing of the other file is taken before.
+        let previous = OpenOptions::new()
+            .read(true)
+            .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
+            .open(archive)?;
+        if !original.is_same(&Fingerprint::of(&previous.metadata()?)) {
+            return Err(ArchiveError::ArchiveChangedDuringEdit);
+        }
+        copy_extended_attributes(&previous, &file);
+        file.set_permissions(std::fs::Permissions::from_mode(original.mode))?;
         file.sync_all()?;
         Ok(())
     }

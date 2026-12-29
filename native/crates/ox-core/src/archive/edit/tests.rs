@@ -565,3 +565,31 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// A changed archive is written as a new file, which takes over what the
+/// user attached to the old one: its colour tags and other attributes, and
+/// its permissions.
+///
+/// parity: ARC-030
+#[test]
+fn a_changed_archive_keeps_its_colour_tags() {
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "box.zip");
+    if xattr::set(&path, "user.xdg.tags", b"Red,Work").is_err() {
+        // A file system without extended attributes keeps no tags.
+        return;
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+
+    ArchiveEditor::new()
+        .edit(&file_uri(&path), &edit, &Cancellation::new())
+        .unwrap();
+
+    let tags = xattr::get(&path, "user.xdg.tags").unwrap();
+    assert_eq!(tags.as_deref(), Some(&b"Red,Work"[..]));
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
+}
