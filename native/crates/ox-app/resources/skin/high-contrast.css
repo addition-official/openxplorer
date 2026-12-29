@@ -34,6 +34,11 @@ gridview.files > child.file-drop-active,
 /* The separators between inactive tabs in the tertiary text colour, as
    strong as the breadcrumb dividers (src/window/tab_strip/edges.rs). */
 .ox-titlebar .tab-separator { background-color: @ox_text_tertiary; }
+/* The address and search boxes keep an edge: in dark their fill alone is
+   1.2 to 1 against their row. The accent line under the field in use
+   stays (skin/navigation.css). */
+.address, .search-wrap { border-color: @ox_text_tertiary; }
+.address:focus-within, .search-wrap:focus-within, .search-wrap.hinted { border-bottom-color: @ox_accent; }
 columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active),
 gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) { outline: 2px solid @ox_text; outline-offset: -2px; }
 gridview.files.tiles > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active) > .item-cell:not(.group-slot),
