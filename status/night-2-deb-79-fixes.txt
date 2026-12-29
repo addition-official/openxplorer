@@ -1,2 +1,4 @@
 STATUS: RUNNING
-Three fixes for deb 79, in this order: night2-undo-after-zip-cut, night2-key-after-back, night2-search-folder-name. Reading the code.
+1. night2-undo-after-zip-cut: READY, pushed. Head 8a5d138330ce5c2ff97d4f105fa29c7872baccc4, base test-combined-79 3c1f4f3d (it needs undo-honest and night1-undo-order together). Merges into test-combined-79 without conflict, as that is its base.
+2. night2-key-after-back: in work, from main 627e2230, which has the bug. It is more frequent than I first reported.
+3. night2-search-folder-name: no change. Matching the folder path is on purpose (parity SRCH-008). Description follows.
