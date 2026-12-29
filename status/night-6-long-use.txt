@@ -1,8 +1,9 @@
-STATUS: RUNNING (the long run goes on; its hours and steps follow at the end)
+STATUS: DONE
 
 Long everyday use, speed and memory. Session 6 of the night review.
 Tested: test-combined-77 c8171175 at first, then test-combined-78 89f71480.
 "Base" is upstream main 25c3bc2e, which our build stands on; speed is compared with it. "New main" is upstream main 627e2230, fetched from the fork with its full number (git fetch origin 627e223043c3094a43acb539148726aacab29797); every bug was also checked there before it was fixed.
+In short: about 18 hours of use, 36,000 steps, no crash, no lost, doubled or damaged file. One freeze for good found in our build and fixed, two smaller things fixed, one memory leak that the new main already cures.
 How: optimized builds of my own, used with real keys and clicks as an ordinary user on virtual X11 screens (Openbox, GTK 4.14.5, no graphics card), a throwaway home for each run, made-up files.
 
 BRANCHES
@@ -18,15 +19,15 @@ BUGS, WORST FIRST
    Steps: Open This PC, go to another folder, then Alt+Left (Back) and right after it End, Page Down or Down, within about 20 ms. A busy or slow computer gives you longer.
    What happened: The window never answers again and uses a full processor. Only ending the program helps.
    What should happen: The page opens and the key moves on it, or does nothing.
-   How often: found by the long run on 78 (seed 304, step 274, "someone in a hurry"). By itself 3 of 3 starts on 78, on the base and on the new main. So an old bug, not ours.
+   How often: found by a first try of the long run on 78 (seed 304, step 274, "someone in a hurry"). By itself 3 of 3 starts on 78, on the base and on the new main. So an old bug, not ours.
    Cause: GTK's tile grid (GtkFlowBox) does not know how many tiles a row has until it is drawn once, counts with 0 and never gets anywhere (seen in the machine code of GTK 4.14.5). This PC puts the keyboard on its first tile before that: ox-app/src/window/landing.rs, tile_group. Home and four smaller grids are built the same way.
    Fix: night6-page-keys-freeze. Until such a grid is drawn, those keys are ignored.
    In plain words: pressing a key right after going back to This PC no longer freezes the app.
-   Tests: the new one freezes without the fix and passes with it. landing_pages 25 of 25; home_page 30 of 31, the one that fails measures pixels and fails here without the fix too. Real app: 60 quick tries, no freeze.
+   Tests: the new one freezes without the fix and passes with it. landing_pages 25 of 25; home_page 30 of 31, the one that fails measures pixels and fails here without the fix too; settings_page 131 of 135, the four that fail need the old Python sources, which only the project's own test program brings along. Real app: 60 quick tries, no freeze.
 
 2. ALREADY FIXED IN OUR BUILD, still in the new main: another freeze for good, when a folder is shown at its old scroll position while its files are still coming in.
    What happened: One part of the app puts the list at the top, another back at the old position, without end.
-   How often: once in the long run on the new main (seed 303, step 353, going back and forward).
+   How often: once in a first try of the long run on the new main (seed 303, step 353, going back and forward). Not tried by itself.
    Cause: ox-app/src/folder_view/keep_top.rs:114 against ox-app/src/window/folder_pane.rs:694.
    icon-view-blank (in 78) already has the cure. Keep it when the build moves to the new main, and it is worth sending to upstream.
 
@@ -55,10 +56,41 @@ BUGS, WORST FIRST
    - After New > Text Document the typed name is lost, the file stays "New Text Document", and Enter opens another item instead. The usual trigger is the open preview pane: by itself 3 of 25 tries on 78 and 7 of 25 on the new main, and never with the pane closed (72 tries). night1-rename-keeps-name cures it: 50 of 50 names stayed with that branch.
    - "OxOverflowName reported min width -5" in the log: night5-icon-name-width.
 
-SEEN, NOT EXPLAINED (nothing was damaged)
-   - Ctrl+Z pressed in the very moment a copy or an Undo is still finishing does nothing and says nothing. From about 0.05 s later on it always works.
-   - Twice (Pure Windows mode, busy machine) the New menu was not there when Enter came, so Enter opened a file. By itself it worked 24 of 24 times.
-   - Once (Pure Windows mode) a copied file was no longer on the clipboard and Paste was gray. It has not come back since.
+7. NOT FIXED, ONLY DESCRIBED. On a very busy computer a key pressed right after a copy, move or Undo can be lost, and what is typed next lands in the file list.
+   Steps: Paste, and at once Ctrl+L, Ctrl+A, type an address, Enter.
+   What happened: Ctrl+L does nothing. Ctrl+A then selects all files, the address is typed into the list, and Enter asks "Are you sure you want to open 34 items?". Delete after such a Ctrl+A would hit the files. A single Ctrl+Z or Ctrl+F can be lost the same way.
+   How often: with the machine overloaded on purpose (3 to 5 waiting tasks for each processor) 1 to 5 times in about 140 pastes; our build, the base and the new main alike. By itself with less load 0 of 240. So on a normal computer it should be very rare.
+   Cause: after the operation the list is read again and the new item gets the keyboard (ox-app/src/window/loading.rs, restore_selection; window/folder_pane.rs, scroll_to). Its row is not laid out yet, and GTK drops every key sent to such a row. Seen in a build with extra notes: the key reaches the program but never the window.
+   Possible cure: give the row the keyboard only once it is laid out. Not done, because every operation goes through there and a mistake would be worse than this bug.
+
+SEEN ONCE, NOT EXPLAINED (nothing was damaged)
+   - New main only: a freeze in Extra large icons after going back and forward (seed 306, step 2086, ended after 40 seconds by the script). It is inside GTK's layout and looks different from 1 and 2. 38 minutes of provoking it on the new main and on 78 did not bring it back. Our build never showed it in the long run (about 12 hours).
+   - 78: one line "instance has no handler with id" in the log when a tab was closed right after the Recycle Bin opened. No visible effect.
+   - Pure Windows mode: once a copied file was no longer on the clipboard and Paste was gray. It never came back in 5,000 further pastes.
+   - Twice Enter came before the New menu was open and opened a file. By itself it worked 24 of 24 times.
+
+THE LONG RUN
+  copy  build                    seed  hours  steps   files changed by the other program
+  L1    78 with my three fixes   301   3.66   7,377   4,103
+  L2    the same, Pure Windows   302   3.67   6,824   4,184
+  L3    new main 627e2230        303   3.66   7,924   4,129
+  L4    78 with my three fixes   304   3.37   6,941   3,826
+  L5    78 with my three fixes   305   1.76   3,351   2,036
+  L6    new main 627e2230        306   1.76   3,612   1,977
+  together                             17.9   36,029
+These ran side by side. That is running time of the copies, not of one app: the longest single one was 3.7 hours. Shorter tries before that found bugs 1 and 2.
+In them: 5,300 copies and moves, 11,300 Undo, 2,150 Redo, 6,200 deletes, 1,300 restores, 2,900 renames, 1,300 new files, 1,900 new folders, 1,260 searches, 880 windows opened or closed. After every step all names, contents and dates, also in the Recycle Bin, were compared with what they should be.
+Planted faults: a removed file, a doubled file, a changed date, changed contents (in a folder and in the Recycle Bin), a stopped app and a killed app were all noticed.
+Result: no crash, no wrong or doubled file, no wrong date, no Undo that did the wrong thing.
+467 alarms:
+  - 334 new files or folders that kept the default name: finding 6, and on the busy machine also names typed before the name box was open.
+  - 68 restores and 18 renames that did not happen as asked. The ones I looked at were the script clicking or typing before a full Recycle Bin (up to 900 items) or the name box was ready, or finding 7. I did not look at each one; in none was a file lost or changed.
+  - 7 searches that never started (finding 7, or another program's window in front).
+  - 11 answers later than 2 seconds, up to 8.3, all while I had overloaded the machine. By itself, restoring 900 items never blocked the window for longer than 0.15 s.
+  - 2 freezes: one on the new main (above), one that I caused with a debugger (seed 303, step 4614).
+  - The rest: questions the app asked rightly ("Undo copy?"), log lines, and mistakes of the script.
+Memory over 3.7 hours: from about 50 to 380 to 430 MB of the app's own memory in 78, still slowly rising. A good part is the leak of finding 3 (80 to 107 windows had been opened in each copy after 1.9 hours); after 1.9 hours 180 to 230 MB were truly in use. The new main reached 270 MB. Threads, open files and watches went up and down with the open tabs and did not grow.
+Work per step: the same steps cost our build no more processor time than its base (542 and 595 ms); the new main needs less (381 ms).
 
 SPEED: 78 AGAINST ITS BASE (medians, nothing else running)
   milliseconds                                    base     78
@@ -95,3 +127,20 @@ Why the memory does not go down after closing: most of it is already free inside
   - Groups of 8 tabs with 10,000 files opened and closed: 70 MB after each time. No leak.
   - Windows: a leak in 78, see 3.
   - Pictures (night 5's question): 105 MB after 3,000 pictures in Gallery, 113 MB after the third time, 126 to 129 MB after three rounds through 6 folders with 6,000 pictures. So there is a limit; kept previews are capped at 64 MB. The system counts up to about 440 MB for the app. New main the same. No fix needed.
+
+RESTORING MANY FILES
+Restore all with 900 items takes 4.4 to 6.8 s on 78 and 5.5 to 6.5 s on the base, so no difference, and 0.2 s on the new main.
+
+NOT TESTED
+- A real screen, a graphics card, Wayland, GNOME or KDE, screen scaling, touch, languages other than English.
+- The packaged .deb; I built the same commits myself.
+- One app open for a whole day or longer, and the computer going to sleep in between. The longest was 3.7 hours.
+- Network drives, USB sticks, other drives (all files were on one disk), a full disk.
+- In the long run: ZIP and other archives, drag and drop, merging folders, split view, cancelling, the Preview of videos. Replacing in Pure Windows mode was checked, but not its Undo.
+- night 1's rename fix together with 78 (it does not go onto 78 without a conflict; tried on the new main only).
+- The whole test suite: only the parts named above.
+- A test of its own for finding 2: icon-view-blank brings its own; I did not run it.
+
+QUESTIONS
+- Finding 3: is the next build made on the new main? Then the leak is gone without further work. If it stays on the old one, should #677 be taken over alone?
+- Finding 7: should the possible cure be built after all, with time to test it?
