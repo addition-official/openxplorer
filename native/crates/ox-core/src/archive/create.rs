@@ -578,6 +578,12 @@ pub(super) fn fraction(done: u64, total: u64) -> f64 {
 
 /// Every entry the items at `uris` give, folders before their contents.
 pub(super) fn plan(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
+    // GIO aborts the call in progress with an error of its own.
+    walk(uris, cancel).map_err(|error| error.unless_cancelled(cancel))
+}
+
+/// [`plan`], with GIO's own error once cancelled.
+fn walk(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
     let mut plan = CompressionPlan::default();
     let mut top_names: Vec<String> = Vec::new();
     for uri in uris {
@@ -1256,6 +1262,20 @@ mod tests {
 
         assert_eq!(refused, Err(ArchiveError::Cancelled));
         assert_eq!(names_in(root.path()), ["large.bin"]);
+    }
+
+    /// Cancel while a large folder is still being counted is a Cancel like
+    /// any other, for which the window shows no error.
+    ///
+    /// parity: ARC-023
+    #[test]
+    fn cancelling_while_the_items_are_counted_is_no_error() {
+        let root = tempfile::tempdir().unwrap();
+        let uris = sources(root.path());
+        let cancel = Cancellation::new();
+        cancel.cancel();
+
+        assert_eq!(plan(&uris, &cancel).unwrap_err(), ArchiveError::Cancelled);
     }
 
     #[test]
