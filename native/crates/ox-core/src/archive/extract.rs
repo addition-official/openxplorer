@@ -55,7 +55,7 @@ use crate::transfer::{
     Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
 };
 use plan::{check_storable, plan, plan_selected, ExtractionPlan, PathKind};
-pub(super) use staging::is_staging_name;
+pub(super) use staging::{is_private_folder_name, is_staging_name};
 use staging::{ExtractionStaging, Output};
 use unpack::Unpacking;
 

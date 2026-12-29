@@ -34,7 +34,7 @@ use ox_core::transfer::{Cancellation, Node, TransferMode};
 use crate::archive_view::{extraction_failure_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED};
 
 use super::archive_actions::OPERATION_RUNNING;
-use super::file_ops::IncomingItems;
+use super::file_ops::{mark_unfinished, IncomingItems};
 use super::session::TabId;
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
@@ -165,6 +165,7 @@ impl BrowserWindow {
             .await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             .map_err(|error| ox_core::system_error::message_of(&error))?;
+        let _mark = mark_unfinished(Some(&parent));
         let request = ExtractionRequest {
             archive_uri: archive.uri.clone(),
             destination_uri: parent,
@@ -191,6 +192,8 @@ impl BrowserWindow {
     ) -> Result<Option<String>, String> {
         let target = choice.target_uri.clone();
         let private = private_extraction_name().map_err(|error| error.to_string())?;
+        // Held until the private folder is gone.
+        let _mark = mark_unfinished(Some(&target));
         let request = ExtractionRequest {
             archive_uri: archive.uri.clone(),
             destination_uri: target.clone(),

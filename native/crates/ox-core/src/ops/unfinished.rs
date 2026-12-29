@@ -32,6 +32,7 @@ use gio::prelude::*;
 
 use super::context::on_worker;
 use super::error::OpsError;
+use crate::archive::is_own_archive_staging_name;
 use crate::random::random_hex;
 use crate::transfer::{
     is_own_backup_name, is_own_staging_name, JournalFolder, ResumePoint, TransferError, TransferMode,
@@ -82,7 +83,8 @@ impl UnfinishedMarks {
         )
     }
 
-    /// Marks a copy or move into `destinations` as running.
+    /// Marks a copy, a move or work on an archive, which stages in
+    /// `destinations`, as running.
     ///
     /// # Errors
     ///
@@ -359,6 +361,14 @@ pub fn leftovers_message(leftovers: &[String]) -> String {
             &[("count", &(leftovers.len() - LISTED_LEFTOVERS).to_string())],
         ));
     }
+    let is_archive_staging = |uri: &String| {
+        let name = gio::File::for_uri(uri).basename();
+        name.is_some_and(|name| name.to_str().is_some_and(is_own_archive_staging_name))
+    };
+    // What an archive job leaves is never the only copy of anything.
+    if leftovers.iter().all(is_archive_staging) {
+        return crate::i18n::format_message("OpenXplorer stopped before it finished working on an archive. It left these temporary items:\n\n{items}\n\nYou can delete them. The archives and files they were made from are still in place.", &[("items", &lines.join("\n"))]);
+    }
     crate::i18n::format_message("OpenXplorer stopped before a copy or move finished. It left these private items:\n\n{items}\n\nInspect them before removing them: an interrupted move may have left the only copy of an item there.", &[("items", &lines.join("\n"))])
 }
 
@@ -389,9 +399,9 @@ fn own_leftovers_in(folder: &str) -> Vec<String> {
     let mut found = Vec::new();
     while let Ok(Some(info)) = listing.next_file(gio::Cancellable::NONE) {
         let name = info.name();
-        let is_own = name
-            .to_str()
-            .is_some_and(|name| is_own_staging_name(name) || is_own_backup_name(name));
+        let is_own = name.to_str().is_some_and(|name| {
+            is_own_staging_name(name) || is_own_backup_name(name) || is_own_archive_staging_name(name)
+        });
         if is_own {
             found.push(directory.child(&name).uri().to_string());
         }
@@ -438,6 +448,44 @@ mod tests {
         let message = leftovers_message(&after_crash);
         assert!(message.contains(&target.join(&staging).display().to_string()));
         assert!(message.ends_with("may have left the only copy of an item there."));
+    }
+
+    /// A killed change or extraction of an archive is told about too, in
+    /// words of its own: what it left is no only copy.
+    ///
+    /// parity: OPS-038, ARC-030
+    #[test]
+    fn what_a_killed_archive_job_left_is_reported() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let marks = UnfinishedMarks::new(temp.path().join("marks"));
+        let target = temp.path().join("target");
+        fs::create_dir(&target).expect("the target");
+        let digits = "0123456789abcdef".repeat(2);
+        let edited = format!(".openxplorer-edit-{digits}.part");
+        let extracted = format!(".openxplorer-extract-{digits}.part");
+        fs::write(target.join(&edited), b"half an archive").expect("a staging file");
+        fs::create_dir(target.join(&extracted)).expect("a staging folder");
+        fs::write(target.join(&extracted).join("a.txt"), b"a").expect("an extracted file");
+        fs::write(target.join(".openxplorer-edit-notes.part"), b"kept").expect("the user's file");
+        let target_uri = gio::File::for_path(&target).uri().to_string();
+        fs::create_dir_all(&marks.folder).expect("the marks");
+        fs::write(marks.folder.join("0123456789abcdef"), &target_uri).expect("a killed job's mark");
+
+        let mut leftovers = marks.collect_leftovers_blocking(&[]);
+
+        leftovers.sort();
+        assert_eq!(
+            leftovers,
+            [
+                format!("{target_uri}/{edited}"),
+                format!("{target_uri}/{extracted}")
+            ]
+        );
+        assert!(target.join(&edited).is_file(), "nothing is deleted");
+        let message = leftovers_message(&leftovers);
+        assert!(message.starts_with("OpenXplorer stopped before it finished working on an archive."));
+        leftovers.push(format!("{target_uri}/.winspace-transfer-{digits}.part"));
+        assert!(leftovers_message(&leftovers).contains("may have left the only copy"));
     }
 
     /// An empty staging folder a killed run left is removed and not told

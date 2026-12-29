@@ -107,6 +107,7 @@ pub(crate) use name_balloon::{allow_linux_name_characters, refuse_forbidden_char
 pub(crate) use names::trim_typed_name;
 pub(super) use shortcuts::file_key_bindings;
 pub(super) use transfer::IncomingItems;
+pub(super) use unfinished::mark_unfinished;
 
 /// What the window's file operations remember between commands.
 #[derive(Debug, Default)]

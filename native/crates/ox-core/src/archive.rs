@@ -108,3 +108,19 @@ pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME};
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
 pub use zip::{Zip64Field, ZipFormatError};
+
+/// True for the random digits of a staging name.
+fn is_generated_digits(digits: &str) -> bool {
+    digits.len() == 2 * crate::random::NAME_BYTES && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+}
+
+/// True only for a name this module gives what it builds beside an archive
+/// or in an extraction's destination. None of it is the only copy of
+/// anything: the archive, or the items being compressed, stay until the
+/// result is in place.
+pub(crate) fn is_own_archive_staging_name(name: &str) -> bool {
+    edit::is_staging_name(name)
+        || create::is_staging_name(name)
+        || extract::is_staging_name(name)
+        || extract::is_private_folder_name(name)
+}

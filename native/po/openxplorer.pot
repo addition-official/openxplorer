@@ -13563,6 +13563,11 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/ops/unfinished.rs
+msgid "OpenXplorer stopped before it finished working on an archive. It left these temporary items:\n\n{items}\n\nYou can delete them. The archives and files they were made from are still in place."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/unfinished.rs
 msgid "OpenXplorer stopped while copying {count} item to {folder}"
 msgid_plural "OpenXplorer stopped while copying {count} items to {folder}"
 msgstr[0] ""
