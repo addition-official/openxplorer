@@ -5,8 +5,17 @@ Texts I changed are in English until the translations follow (I may not edit the
 
 HEADS
 - no-windows-error-codes  78c7bebfa58fab966e065cdd14a39728a0d34576  (on the fork, unchanged)
-- true-texts              25045652b7dc5929a048a2ed4614c3aa60071a77  (on the fork, one more commit)
-- honest-controls         d16cca49b8452f37ec7166e765e8d43877cc7e52  (on the fork)
+- true-texts              4661afd95b4e03940a45d5a4da415a5609685374  (on the fork, one more commit after deb 77)
+- honest-controls         83bf772780ceb451a3bd2a87a4ecaee1f22858d2  (on the fork, one more commit after deb 77)
+
+AFTER DEB 77 (two tests of mine failed there; my earlier runs had left out these two modules)
+- true-texts: the new line on Properties > Customize made the tab too tall for the Properties of a drive. It is shorter now, two lines instead of three:
+    old: Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options.
+    new: Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings.
+  The test is unchanged and passes. Run: 19 tests (properties_width, custom_icon, i18n), all passed.
+- honest-controls: the reason of a failed format is now written as a sentence, so "refused" reads "OpenXplorer was unable to complete the format. Refused." and not "... format. refused". The test expects this now. Run: 80 tests (drive_format, disk_tools, Properties), all passed except the mount assistant test, which fails here only because the container runs as root.
+- Both: fmt, clippy (Rust 1.95.0), parity/check.py and i18n.py check passed.
+- Both: native/docs/ui-spec.md, rule 2 of section 1.2, now lists these differences from Windows, as AGENTS.md asks for things that stay different in Pure Windows mode. I had missed that rule. The branch no-windows-error-codes has no such line yet.
 
 
 ==== PART 3: WHAT BECAME OF THE 30 POINTS ====
@@ -33,7 +42,7 @@ HEADS
 17. done (true-texts): "this drive", and "If you choose to continue, the drive is disconnected while its files are in use, which might cause data to be lost."
 18. done: "... ALL data on this drive." (true-texts); a failed format also shows the system's reason (honest-controls).
 19. done (honest-controls): "Apply changes to this folder only" is grey. So is "Apply changes to the selected items only" when only folders are selected, because it would change nothing either.
-20. done, text only (true-texts): "Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options."
+20. done, text only (true-texts): "Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings."
 21. changed differently (true-texts): the sentence I had proposed already stands above the list. The tip now says what is useful: "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For others, click Snapshot source..."
 22. done (honest-controls): grey unless the app runs on GNOME with Wayland and GNOME ties such windows together.
 23. done (true-texts): "Always search file names and contents on this PC (this might take several minutes)".
@@ -128,8 +137,8 @@ No change to persisted data, desktop integration, dependencies or license notice
 
 
 ==== BRANCH 2: true-texts ====
-Head: 25045652b7dc5929a048a2ed4614c3aa60071a77
-Two commits on upstream main 25c3bc2e.
+Head: 4661afd95b4e03940a45d5a4da415a5609685374
+Three commits on upstream main 25c3bc2e.
 
 TEXTS, WORD FOR WORD (old -> new)
 First commit:
@@ -184,7 +193,7 @@ Second commit (from the list above):
     old: People must have a user account and password for this computer to access shared folders, unless the share allows guests.
     new: People need a Samba user name and password on this computer to open shared folders, unless the share allows guests.
 18. Properties > Customize, new line under the choices
-    new: Pictures and Videos show large icons, the others a list with details. This has an effect only while Remember each folder's view settings is on in Folder Options.
+    new: Pictures and Videos show large icons. Needs Folder Options > Remember each folder's view settings.
 19. Properties > Previous Versions, tip over the list
     old: Snapshots must already exist and be readable through your NAS. Built-in layouts include .snapshot, #snapshot, .zfs/snapshot, and Snapper .snapshots/<id>/snapshot. Restore a copy never overwrites the live item. A cached search result is not a previous version.
     new: Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper) are found by themselves. For others, click Snapshot source...
@@ -248,7 +257,7 @@ Some texts copied from Windows, or left from earlier versions, are untrue here. 
 
 ## Validation
 
-- 1181 matching native tests in isolated Xvfb and D-Bus sessions: passed. rustfmt, Clippy, parity/check.py, i18n.py check, sync-docs.py: passed.
+- 1181 matching native tests in isolated Xvfb and D-Bus sessions, and the 19 of the Properties window's size and Customize tab after the last text change: passed. rustfmt, Clippy, parity/check.py, i18n.py check, sync-docs.py: passed.
 - Checked in the app under Xvfb: Folder Options, the Sharing and Customize tabs, Map network drive and the network bar.
 - Not run: the full suite, Wayland.
 
@@ -258,8 +267,8 @@ No change to persisted data, desktop integration, dependencies or license notice
 
 
 ==== BRANCH 3: honest-controls ====
-Head: d16cca49b8452f37ec7166e765e8d43877cc7e52
-One commit on upstream main 25c3bc2e. Pushed to the fork with the owner's approval.
+Head: 83bf772780ceb451a3bd2a87a4ecaee1f22858d2
+Two commits on upstream main 25c3bc2e. Pushed to the fork with the owner's approval.
 
 WHAT CHANGED: points 2, 3, 4, 5, 6, 7, 13b, 18 (reason), 19, 22, 24 and 25 above.
 
@@ -275,7 +284,7 @@ Changed:
   new: Folder sharing needs Samba with user shares enabled, and your account in the {group} group. {error}
   or:  Folder sharing needs Samba with user shares enabled, and your account in the group that may share folders. {error}
   old: OpenXplorer was unable to complete the format.
-  new: OpenXplorer was unable to complete the format. {reason}
+  new: OpenXplorer was unable to complete the format. {reason}   (the reason as a sentence, for example "Refused.")
 Removed: Deny / Deny {permission} / Linux permissions have no deny entries. / Default save location
 
 TESTS RUN
@@ -294,11 +303,11 @@ Title: fix(ui): Gray or drop controls that have no effect on Linux
 
 Several controls copied from Windows did nothing here or always showed the same. Properties > Security had an always empty Deny column and an always equal Type column, showed a link's own meaningless permissions, and drew unknown permissions as "nothing allowed". Details gave every file the attribute A and missed files hidden with the Hidden box. The system drive's name could be typed but never saved, Home's views changed nothing, and some choices worked only while another setting was on.
 
-These columns and values are gone, and controls without an effect are gray, with a reason where the app has room for one. A link shows the permissions of the item it leads to. Sharing names the group the system uses, and a failed format gives the system's reason. An archive with names only Windows forbids (CON, a colon, a dot at the end) can be extracted to a Linux file system; shares, Windows drives and unknown file systems refuse it as before, and so do paths that lead out of the folder or name a drive (C:/file).
+These columns and values are gone, and controls without an effect are gray, with a reason where the app has room for one. A link shows the permissions of the item it leads to. Sharing names the group the system uses, and a failed format gives the system's reason as a sentence. An archive with names only Windows forbids (CON, a colon, a dot at the end) can be extracted to a Linux file system; shares, Windows drives and unknown file systems refuse it as before, and so do paths that lead out of the folder or name a drive (C:/file).
 
 ## Validation
 
-- About 1050 matching native tests in isolated Xvfb and D-Bus sessions: passed, except one that refuses to run as root and passes as a regular user. rustfmt, Clippy, parity/check.py, i18n.py check, sync-docs.py: passed.
+- About 1050 matching native tests in isolated Xvfb and D-Bus sessions, and the Properties and drive formatting tests after the last change: passed, except one that refuses to run as root and passes as a regular user. rustfmt, Clippy, parity/check.py, i18n.py check, sync-docs.py: passed.
 - Tried in the app under Xvfb: Properties of links, files, folders and the system drive, Home, and extracting such an archive.
 - Not run: the full suite, Wayland, real shares and phones, a failed format.
 
