@@ -1,0 +1,8 @@
+STATUS: RUNNING
+
+Night review 3: network folders and drives that misbehave.
+Based on test-combined-77 (c8171175) until test-combined-78 is on the fork; compared with upstream main 25c3bc2e.
+Lab: Samba, SFTP and WebDAV servers in the same container behind a small relay that can stop, slow down or freeze them. Loop drives: FAT32 (fusefat), exFAT (exfat-fuse), NTFS (ntfs-3g), ext4. This kernel has no built-in FAT, exFAT, NTFS or SMB drivers, so all three Windows formats run through FUSE drivers.
+
+FINDINGS
+None yet.
