@@ -196,6 +196,7 @@ fn unseen(result: &TransferResult) -> Vec<String> {
 fn cause_of(error: &OpsError) -> FailureCause {
     match error {
         OpsError::PermissionDenied(_) => FailureCause::AccessDenied,
+        OpsError::UnreadableFolder(_) => FailureCause::UnreadableFolder,
         OpsError::NotFound(_) => FailureCause::NotFound,
         _ => FailureCause::Other,
     }

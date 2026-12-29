@@ -40,6 +40,10 @@ pub enum FailureCause {
     /// "File Access Denied", or "Destination Folder Access Denied" when the
     /// destination folder is the one that may not be written.
     AccessDenied,
+    /// A folder inside the item may not be read, so the item is not moved,
+    /// renamed or deleted: "Folder Access Denied", naming that folder
+    /// (XFER-020).
+    UnreadableFolder,
     /// The destination's drive is full: "There is not enough space on …".
     NoSpace,
     /// Another program holds the item: "File In Use".
@@ -69,6 +73,7 @@ impl FailureCause {
     pub fn of(error: &TransferError) -> Self {
         match error {
             TransferError::PermissionDenied(_) => Self::AccessDenied,
+            TransferError::UnreadableFolder(_) => Self::UnreadableFolder,
             TransferError::NoSpace(_) => Self::NoSpace,
             TransferError::Busy(_) => Self::InUse,
             TransferError::NotFound(_) => Self::NotFound,

@@ -109,12 +109,14 @@ fn check_item(
     }
     // Asked without following links: a link to a protected folder is
     // checked as the link itself, and its target is never walked.
-    let kind = match kind {
-        Some(kind) => kind,
-        None => match check.readable(GioNode::new(&place.source).info(Some(check.cancel)))? {
-            Some(info) => info.kind,
-            None => return Ok(()),
-        },
+    let kind = if let Some(kind) = kind {
+        kind
+    } else {
+        let info = GioNode::new(&place.source).info(Some(check.cancel));
+        let Some(info) = check.readable(info, depth, || place.source.clone())? else {
+            return Ok(());
+        };
+        info.kind
     };
     if kind != NodeKind::Directory {
         return Ok(());
@@ -124,7 +126,7 @@ fn check_item(
     } else {
         // GIO lists it after all, or says why it cannot be listed.
         let listed = GioNode::new(&place.source).list_by_gio(Some(check.cancel));
-        match check.readable(listed)? {
+        match check.readable(listed, depth, || place.source.clone())? {
             Some(items) => items,
             None => return Ok(()),
         }

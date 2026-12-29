@@ -95,6 +95,9 @@ impl StagedName {
             TransferError::PermissionDenied(message) => {
                 TransferError::PermissionDenied(self.reword(&message))
             }
+            TransferError::UnreadableFolder(message) => {
+                TransferError::UnreadableFolder(self.reword(&message))
+            }
             TransferError::NoSpace(message) => TransferError::NoSpace(self.reword(&message)),
             TransferError::Busy(message) => TransferError::Busy(self.reword(&message)),
             TransferError::Failed(message) => TransferError::Failed(self.reword(&message)),

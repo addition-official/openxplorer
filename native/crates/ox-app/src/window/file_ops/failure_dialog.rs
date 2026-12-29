@@ -7,6 +7,7 @@
 //! | Cause | Caption | Says | Buttons |
 //! |---|---|---|---|
 //! | The item may not be read or written | File Access Denied (Folder …) | You need permission to perform this action | Try Again · Skip · Cancel |
+//! | A folder inside the item to move, rename or delete may not be read | Folder Access Denied | You need permission to perform this action · <that folder> is not accessible. · Access is denied. | Try Again · Skip · Cancel |
 //! | The folder that holds an item to delete may not be written | File Access Denied (Folder …) | You'll need to provide administrator permission to delete this file (folder) | Continue (shield) · Skip · Cancel |
 //! | The destination folder may not be written | Destination Folder Access Denied | You'll need to provide administrator permission to copy to this folder | Continue (shield) · Skip · Cancel |
 //! | Another program holds it | File In Use (Folder …) | The action can't be completed because the file is open in another program · Close the file and try again. | Try Again · Skip · Cancel |
@@ -84,6 +85,9 @@ const ITEM_ICON_SIZE: i32 = 48;
 enum Question {
     /// "File Access Denied", or "Folder Access Denied".
     AccessDenied,
+    /// "Folder Access Denied", naming the folder inside the item that may
+    /// not be read (XFER-020).
+    UnreadableFolder,
     /// "File Access Denied" for an item to delete in a folder only an
     /// administrator may change.
     AdminDelete,
@@ -126,6 +130,11 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
             },
             gettext("You need permission to perform this action"),
             String::new(),
+        ),
+        Question::UnreadableFolder => (
+            gettext("Folder Access Denied"),
+            gettext("You need permission to perform this action"),
+            item.error.clone(),
         ),
         Question::AdminDelete => (
             if is_folder {
@@ -259,6 +268,7 @@ fn rename_wording(error: &OpsError, is_folder: bool, folder: &str) -> Option<Wor
     let question = match error {
         OpsError::Cancelled | OpsError::Exists(_) => return None,
         OpsError::PermissionDenied(_) => Question::AccessDenied,
+        OpsError::UnreadableFolder(_) => Question::UnreadableFolder,
         OpsError::NotFound(_) => Question::NotFound,
         _ if in_use => Question::InUse,
         _ => Question::Unexpected,
@@ -483,6 +493,19 @@ async fn can_write(uri: &str) -> bool {
             info.boolean(gio::FILE_ATTRIBUTE_ACCESS_CAN_WRITE)
         }
         _ => true,
+    }
+}
+
+/// Whether `item` is to be deleted from a local folder the user may not
+/// change, which only an administrator can do.
+async fn needs_administrator_to_delete(item: &FailedItem) -> bool {
+    let removes = matches!(item.mode, TransferMode::Trash | TransferMode::Delete);
+    if !removes || !item.uri.starts_with("file:") {
+        return false;
+    }
+    match parent_location(&item.uri) {
+        Some(folder) => !can_write(&folder).await,
+        None => false,
     }
 }
 
@@ -918,17 +941,22 @@ impl BrowserWindow {
                         return (Question::DestinationDenied, destination.clone());
                     }
                 }
-                // An item to delete from a folder the user may not change.
-                let removes = matches!(item.mode, TransferMode::Trash | TransferMode::Delete);
-                let folder = parent_location(&item.uri);
-                if removes && item.uri.starts_with("file:") {
-                    if let Some(folder) = folder {
-                        if !can_write(&folder).await {
-                            return (Question::AdminDelete, item.uri.clone());
-                        }
-                    }
-                }
-                (Question::AccessDenied, item.uri.clone())
+                let question = if needs_administrator_to_delete(item).await {
+                    Question::AdminDelete
+                } else {
+                    Question::AccessDenied
+                };
+                (question, item.uri.clone())
+            }
+            // An administrator can read that folder too, so a delete that
+            // offers Continue goes on offering it.
+            FailureCause::UnreadableFolder => {
+                let question = if item.administrator && needs_administrator_to_delete(item).await {
+                    Question::AdminDelete
+                } else {
+                    Question::UnreadableFolder
+                };
+                (question, item.uri.clone())
             }
             FailureCause::InUse => (Question::InUse, item.uri.clone()),
             FailureCause::NotFound => (Question::NotFound, item.uri.clone()),
