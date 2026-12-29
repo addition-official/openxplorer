@@ -330,14 +330,14 @@ mod tests {
         // outline are inset shadows, which stay on the highlight.
         let row_rings = [
             "columnview.files > listview > row:focus-visible:not(.renaming) { box-shadow: inset 0 0 0 3px @ox_item_focus_inner, inset 0 0 0 2px @ox_item_focus_outer; }",
-            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { box-shadow: inset 0 0 0 1px @ox_item_focus_outer; }",
+            "columnview.files > listview > row.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming) { box-shadow: inset 0 0 0 1px @ox_item_outline; }",
         ]
         .map(str::to_owned);
         let item_outlines = [
             "gridview.files > child.keyboard-in:focus:not(:focus-visible):not(.file-drop-active):not(.renaming)",
         ]
         .map(|item| {
-            format!("{item} {{ outline: 1px solid @ox_item_focus_outer; outline-offset: -1px; }}")
+            format!("{item} {{ outline: 1px solid @ox_item_outline; outline-offset: -1px; }}")
         });
         let control_rings = [
             "window.ox button:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }",

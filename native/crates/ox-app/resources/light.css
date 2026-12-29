@@ -89,6 +89,9 @@
 @define-color ox_tab_separator alpha(black, .06);  /* C38: TabViewItemSeparator, DividerStrokeColorDefault */
 
 /* Lines and strokes */
+/* Not measured on Windows in light: as before. */
+@define-color ox_column_divider alpha(@ox_text, 0.32);
+@define-color ox_item_outline @ox_item_focus_outer;
 @define-color ox_border #e8e8e8;                   /* C22 */
 @define-color ox_control_stroke alpha(black, .06);         /* C23 */
 @define-color ox_control_stroke_top @ox_control_stroke;    /* C24: the strong */

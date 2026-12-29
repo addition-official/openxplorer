@@ -51,8 +51,9 @@ use crate::window::widget_tree::toggle_class;
 use heading_span::HeadingSpan;
 use marks::marked_words;
 
-/// Gap between a row's icon and its name (`.name-cell{gap:11px}`).
-const ROW_ICON_GAP: i32 = 11;
+/// Gap between a row's icon and its name, as measured on Windows 11 (build
+/// 26200; 11 in the Python app).
+const ROW_ICON_GAP: i32 = 4;
 
 /// Width of a row's check box: 14 pixels and its border
 /// (`.files checkbutton.item-check > check`).
@@ -381,6 +382,32 @@ pub(crate) struct ItemLines {
     pub kind: String,
     pub size: String,
     pub modified: String,
+}
+
+/// Pixels of a rename field beside its text: its padding and border
+/// (folder-views.css) and room for the text cursor.
+const EDITOR_CHROME: i32 = 6 + 6 + 2 + 2;
+
+/// The narrowest a rename field gets, so a name erased whole still leaves
+/// a field to type in.
+const LEAST_EDITOR_WIDTH: i32 = 32;
+
+/// Keeps `editor` as wide as the name in it while it is typed, as Windows
+/// 11's rename box, up to the `room` pixels the name had.
+fn fit_editor_to_name(editor: &gtk::Entry, room: i32) {
+    editor.set_hexpand(false);
+    editor.set_halign(gtk::Align::Start);
+    // Without these GTK gives a field 150 pixels at least.
+    editor.set_width_chars(1);
+    editor.set_max_width_chars(1);
+    let fit = move |editor: &gtk::Entry| {
+        let text = editor.create_pango_layout(Some(&editor.text())).pixel_size().0;
+        let most = room.max(LEAST_EDITOR_WIDTH);
+        editor.set_width_request((text + EDITOR_CHROME).clamp(LEAST_EDITOR_WIDTH, most));
+    };
+    editor.connect_changed(fit);
+    // Its font is known once it is in the row.
+    editor.connect_map(fit);
 }
 
 /// Whether Windows 11 shows `item` as a folder in Tiles and Content: a
@@ -1414,6 +1441,11 @@ impl FileCell {
             .unwrap_or_else(|| label.clone().upcast())
     }
 
+    /// Whether the name is laid out, so its place has a width.
+    pub(crate) fn has_room_for_name(&self) -> bool {
+        self.name_widget().width() > 0
+    }
+
     /// Puts `editor` in the name's place, to rename the item in place: on
     /// the name's own line in Tiles and Content.
     pub(crate) fn show_name_editor(&self, editor: &gtk::Entry) {
@@ -1421,6 +1453,11 @@ impl FileCell {
         self.mark_item_being_renamed(true);
         let imp = self.imp();
         let name = self.name_widget();
+        // An icon tile's name is centered, and its field as wide as the
+        // tile; beside an icon the field is as wide as the name in it.
+        if !imp.is_tile.get() {
+            fit_editor_to_name(editor, name.width());
+        }
         self.name_box().insert_child_after(editor, Some(&name));
         name.set_visible(false);
         imp.name_editor.replace(Some(editor.clone()));

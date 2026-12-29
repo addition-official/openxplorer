@@ -150,17 +150,27 @@ impl BrowserWindow {
         }
         let view = pane.view_widget();
         let cell = pane.owners().file_cell_at(position, &view)?;
-        if is_in_sight(&cell, &view) {
-            pane.scroll_into_view(position);
-            return Some(cell);
-        }
+        let in_sight = is_in_sight(&cell, &view);
         pane.scroll_into_view(position);
-        // After GTK's layout, which runs before idle callbacks.
-        glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, std::time::Duration::ZERO).await;
-        let view = pane.view_widget();
-        pane.owners()
-            .file_cell_at(position, &view)
-            .filter(|cell| is_in_sight(cell, &view))
+        if !in_sight {
+            // After GTK's layout, which runs before idle callbacks.
+            glib::timeout_future_with_priority(glib::Priority::DEFAULT_IDLE, std::time::Duration::ZERO).await;
+        }
+        let shown = || {
+            let view = pane.view_widget();
+            pane.owners()
+                .file_cell_at(position, &view)
+                .filter(|cell| is_in_sight(cell, &view))
+        };
+        // A row the list only made for the scroll is not laid out yet, and
+        // the name's field needs to know how much room the name has.
+        for _ in 0..50 {
+            if shown()?.has_room_for_name() || !pane.view_widget().is_mapped() {
+                break;
+            }
+            glib::timeout_future(std::time::Duration::from_millis(10)).await;
+        }
+        shown()
     }
 
     /// Rename items…: renames the several selected items with the "Rename
