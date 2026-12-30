@@ -59,22 +59,7 @@ impl SizeProvider for GioSizeProvider {
     }
 
     fn folders_above(&self, uri: &str, cancel: &Cancellation) -> Vec<FileIdentity> {
-        let mut above = Vec::new();
-        let mut folder = uri.to_owned();
-        // Only an SMB server follows its links, and nothing leads out of
-        // the share.
-        while is_smb_location(&folder) && !cancel.is_cancelled() {
-            let Some(parent) = parent_location(&folder).filter(|parent| !is_smb_server(parent)) else {
-                break;
-            };
-            above.extend(
-                self.inspect(&parent, cancel)
-                    .ok()
-                    .and_then(|entry| entry.identity),
-            );
-            folder = parent;
-        }
-        above
+        folders_above(uri, cancel.cancellable())
     }
 
     fn capacity(&self, uri: &str, cancel: &Cancellation) -> Option<u64> {
@@ -84,6 +69,32 @@ impl SizeProvider for GioSizeProvider {
             .ok()?;
         Some(info.attribute_uint64(size)).filter(|size| *size > 0)
     }
+}
+
+/// The numbers of the folders above the one at `uri`, up to the top of its
+/// SMB share. Empty elsewhere: only an SMB server follows its links, and
+/// nothing leads out of the share.
+pub(crate) fn folders_above(uri: &str, cancellable: &gio::Cancellable) -> Vec<FileIdentity> {
+    let mut above = Vec::new();
+    let mut folder = uri.to_owned();
+    while is_smb_location(&folder) && !cancellable.is_cancelled() {
+        let Some(parent) = parent_location(&folder).filter(|parent| !is_smb_server(parent)) else {
+            break;
+        };
+        above.extend(identity_at(&parent, cancellable));
+        folder = parent;
+    }
+    above
+}
+
+/// The number of the folder at `uri` ([`folder_identity`]).
+pub(crate) fn identity_at(uri: &str, cancellable: &gio::Cancellable) -> Option<FileIdentity> {
+    let info = gio::File::for_uri(uri).query_info(
+        "standard::type,standard::is-symlink,unix::device,unix::inode,time::modified,time::modified-usec",
+        gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+        Some(cancellable),
+    );
+    folder_identity(&info.ok()?)
 }
 
 /// Passes every remaining item of `enumerator` to `visit`, until it
@@ -136,7 +147,7 @@ fn size_entry(file: &gio::File, info: &gio::FileInfo) -> SizeEntry {
 /// or a server that numbers nothing. The time of its last change is part of
 /// it, so two folders a careless server gives one number are not taken for
 /// one.
-fn folder_identity(info: &gio::FileInfo) -> Option<FileIdentity> {
+pub(crate) fn folder_identity(info: &gio::FileInfo) -> Option<FileIdentity> {
     let inode = info.attribute_uint64("unix::inode");
     if inode == 0 || kind_of(info) != SizeEntryKind::Folder {
         return None;

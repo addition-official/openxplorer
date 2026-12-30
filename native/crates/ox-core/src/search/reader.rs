@@ -21,6 +21,7 @@ use super::root::HiddenItems;
 use super::scan::ListedItem;
 use crate::entry::{entry_from_info, EntryError, FolderSpelling, ATTRIBUTES};
 use crate::location::normalise;
+use crate::sizes::{folders_above, identity_at, FileIdentity};
 
 /// Items handed to the index at once.
 const BATCH_SIZE: usize = 256;
@@ -68,6 +69,19 @@ pub trait FolderReader: Send + Sync {
         _cancellable: &gio::Cancellable,
     ) -> Result<Option<Vec<ListedItem>>, SearchError> {
         Ok(None)
+    }
+
+    /// The numbers the server of `folder` gives it and, first, each folder
+    /// above it on its share when `with_above`: an SMB server follows its own
+    /// links and shows them as folders, and only these numbers tell that one
+    /// leads back up. Empty, the default, where nothing does.
+    fn folder_numbers(
+        &self,
+        _folder: &str,
+        _with_above: bool,
+        _cancellable: &gio::Cancellable,
+    ) -> Vec<FileIdentity> {
+        Vec::new()
     }
 }
 
@@ -155,6 +169,21 @@ impl FolderReader for GioFolderReader {
             }
         }
         Ok(Some(items))
+    }
+
+    fn folder_numbers(
+        &self,
+        folder: &str,
+        with_above: bool,
+        cancellable: &gio::Cancellable,
+    ) -> Vec<FileIdentity> {
+        let mut numbers = if with_above {
+            folders_above(folder, cancellable)
+        } else {
+            Vec::new()
+        };
+        numbers.extend(identity_at(folder, cancellable));
+        numbers
     }
 }
 
