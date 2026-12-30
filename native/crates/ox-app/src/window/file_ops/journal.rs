@@ -72,11 +72,21 @@ fn left_of_both(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<U
             Some(UndoRecord::Trash {
                 mut items,
                 trashed_since,
+                mut files,
             }),
-            Some(UndoRecord::Trash { items: more, .. }),
+            Some(UndoRecord::Trash {
+                items: more,
+                files: more_files,
+                ..
+            }),
         ) => {
             items.extend(more);
-            Some(UndoRecord::Trash { items, trashed_since })
+            files.extend(more_files);
+            Some(UndoRecord::Trash {
+                items,
+                trashed_since,
+                files,
+            })
         }
         (first, then) => first.or(then),
     }
@@ -245,6 +255,7 @@ impl BrowserWindow {
             let UndoRecord::Trash {
                 items: deleted,
                 trashed_since,
+                files,
             } = &step.record
             else {
                 return None;
@@ -262,6 +273,7 @@ impl BrowserWindow {
             (!left.is_empty()).then_some(UndoRecord::Trash {
                 items: left,
                 trashed_since: *trashed_since,
+                files: files.clone(),
             })
         };
         if earlier.result.cancelled || items.is_empty() {

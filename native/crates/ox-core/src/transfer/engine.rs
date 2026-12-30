@@ -26,7 +26,7 @@ use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
 use super::held_staging::StagingNow;
 use super::item_failure::{FailedItem, FailureAnswer, FailureCause, ItemFailures};
-use super::item_mark::ItemMark;
+use super::item_mark::{ItemMark, TrashedFiles};
 use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
@@ -99,6 +99,8 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// The files this run moved to the Trash.
+    trashed: TrashedFiles,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -266,6 +268,7 @@ impl TransferEngine {
             folder_links: None,
             link_consent: LinkConsent::default(),
             resume: None,
+            trashed: TrashedFiles::default(),
         }
     }
 
@@ -479,7 +482,10 @@ impl TransferEngine {
             Operation::Trash => {
                 self.unstorable.start_run(StorageRules::default(), None);
                 let trash = ItemAction::Remove(Removal::Trash);
-                self.run_items(trash, &uris, cancel)
+                self.trashed = TrashedFiles::default();
+                let mut result = self.run_items(trash, &uris, cancel);
+                result.trashed_files = std::mem::take(&mut self.trashed);
+                result
             }
             Operation::Delete => {
                 self.unstorable.start_run(StorageRules::default(), None);
@@ -1126,7 +1132,7 @@ impl TransferEngine {
             Removal::Trash => {
                 // Read before it goes: the item keeps its file number there.
                 let mark = ItemMark::of_read_local(source, &selected.info);
-                source.trash(cancel)?;
+                self.trashed.trash(source, cancel)?;
                 result.trashed.push(Trashed {
                     uri: selected.uri.clone(),
                     mark,

@@ -6,18 +6,23 @@
 //! and nothing is written (ARC-003). Members with unsafe names, altered
 //! names, links and special files are left out and counted (ARC-004).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use gio::prelude::FileExt;
+
 use super::extract::check_link_target;
+use super::kept_index::{DigestedStream, KeptIndex};
 use super::member_names::{is_previewable, is_safe_member};
 use super::preview::MAX_PREVIEW_BYTES;
-use super::source::{open_archive, ArchiveOpener};
+use super::source::{open_archive, read_archive, ArchiveOpener, OpenedArchive};
+use super::tar::TarCompression;
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, ZipMember};
 use super::{ArchiveError, ArchivePassword};
+use crate::drive::drive_of;
 use crate::transfer::Cancellation;
 
 /// Lists archives as folders and opens single members as private copies.
@@ -30,6 +35,9 @@ pub struct ArchiveBrowser {
     pub(super) preview_root: PathBuf,
     /// The password encrypted members are opened with.
     pub(super) password: Option<ArchivePassword>,
+    /// What the compressed TAR listed last holds. Only [`Self::list`] uses
+    /// it; members are always opened from the archive itself.
+    kept: Option<KeptIndex>,
 }
 
 impl fmt::Debug for ArchiveBrowser {
@@ -103,6 +111,7 @@ impl ArchiveBrowser {
             opener,
             preview_root,
             password: None,
+            kept: None,
         }
     }
 
@@ -110,6 +119,14 @@ impl ArchiveBrowser {
     #[must_use]
     pub fn with_password(mut self, password: ArchivePassword) -> Self {
         self.password = Some(password);
+        self
+    }
+
+    /// This browser, listing the folders of a large compressed TAR from
+    /// `kept` while its bytes are still the same.
+    #[must_use]
+    pub fn with_kept_index(mut self, kept: KeptIndex) -> Self {
+        self.kept = Some(kept);
         self
     }
 
@@ -128,17 +145,34 @@ impl ArchiveBrowser {
         cancel: &Cancellation,
     ) -> Result<ArchiveListing, ArchiveError> {
         let prefix = folder_prefix(prefix)?;
-        let archive = open_archive(&self.opener, uri, cancel)?;
-        let mut rows = ListingRows::new(prefix);
-        let link_targets = archive.link_targets();
-        for (index, member) in archive.members().iter().enumerate() {
-            cancel.check()?;
-            let link_target = link_targets.and_then(|targets| targets.get(&index));
-            let modified = archive.modified_seconds(index);
-            rows.add(member, modified, link_target.map(String::as_str));
+        let Some(kept) = self.kept.as_ref().filter(|_| is_on_local_drive(uri)) else {
+            let archive = open_archive(&self.opener, uri, cancel)?;
+            return listed(&archive, prefix, uri, cancel);
+        };
+        if let Some(index) = kept.find(&self.opener, uri, cancel)? {
+            let modified = |position: usize| index.modified.get(position).copied().flatten();
+            return listing(
+                &index.members,
+                Some(&index.link_targets),
+                modified,
+                prefix,
+                uri,
+                cancel,
+            );
         }
-        let mut listing = rows.into_listing(uri);
-        listing.is_zip = matches!(archive, super::source::OpenedArchive::Zip(_));
+        let stream = DigestedStream::new(self.opener.open(uri, cancel)?);
+        let archive = read_archive(&self.opener, uri, Box::new(stream.clone()), None, cancel)?;
+        let listing = listed(&archive, prefix, uri, cancel)?;
+        match &archive {
+            OpenedArchive::Tar(tar) if tar.compression() != TarCompression::None => {
+                // The exact times, which only the archive itself tells.
+                let modified = (0..tar.members().len())
+                    .map(|index| archive.modified_seconds(index))
+                    .collect();
+                kept.keep(uri, &stream, tar.members(), tar.link_targets(), modified, cancel)?;
+            }
+            _ => {}
+        }
         Ok(listing)
     }
 
@@ -156,6 +190,61 @@ impl ArchiveBrowser {
         let browser = self.clone();
         on_worker(move || browser.list(&uri, &prefix, &cancel)).await
     }
+}
+
+/// Whether the archive at `uri` is on a drive of this computer. On a share
+/// the reading takes the time, which a kept index does not save.
+fn is_on_local_drive(uri: &str) -> bool {
+    let path = gio::File::for_uri(uri).path();
+    path.and_then(|path| drive_of(&path, true))
+        .is_some_and(|drive| !drive.is_network())
+}
+
+/// The folder `prefix` of the archive at `uri`, which holds `members`:
+/// whole, each row with the exact time `modified` gives for its member.
+///
+/// # Errors
+///
+/// [`ArchiveError::Cancelled`].
+fn listing(
+    members: &[ZipMember],
+    link_targets: Option<&HashMap<usize, String>>,
+    modified: impl Fn(usize) -> Option<u64>,
+    prefix: String,
+    uri: &str,
+    cancel: &Cancellation,
+) -> Result<ArchiveListing, ArchiveError> {
+    let mut rows = ListingRows::new(prefix);
+    for (index, member) in members.iter().enumerate() {
+        cancel.check()?;
+        let link_target = link_targets.and_then(|targets| targets.get(&index));
+        rows.add(member, modified(index), link_target.map(String::as_str));
+    }
+    Ok(rows.into_listing(uri))
+}
+
+/// [`listing`] of an `archive` that was opened.
+///
+/// # Errors
+///
+/// [`ArchiveError::Cancelled`].
+fn listed(
+    archive: &OpenedArchive,
+    prefix: String,
+    uri: &str,
+    cancel: &Cancellation,
+) -> Result<ArchiveListing, ArchiveError> {
+    let modified = |index| archive.modified_seconds(index);
+    let mut listing = listing(
+        archive.members(),
+        archive.link_targets(),
+        modified,
+        prefix,
+        uri,
+        cancel,
+    )?;
+    listing.is_zip = matches!(archive, OpenedArchive::Zip(_));
+    Ok(listing)
 }
 
 /// Where the app copies opened members: a folder in the user's private
@@ -253,6 +342,8 @@ struct ListingRows {
     /// The member paths already shown, so a folder appears once however
     /// many members are inside it.
     shown: HashSet<String>,
+    /// The member path of the subfolder looked up last.
+    subfolder: String,
     hidden_unsafe_count: usize,
 }
 
@@ -262,6 +353,7 @@ impl ListingRows {
             prefix,
             entries: Vec::new(),
             shown: HashSet::new(),
+            subfolder: String::new(),
             hidden_unsafe_count: 0,
         }
     }
@@ -281,6 +373,15 @@ impl ListingRows {
             Some(relative) if !relative.is_empty() => relative,
             _ => return,
         };
+        // A subfolder is shown once: the members after its first need no
+        // row, whose date alone looks up the time zone.
+        if let Some((name, _)) = relative.split_once('/') {
+            self.subfolder.clear();
+            self.subfolder.extend([self.prefix.as_str(), name, "/"]);
+            if self.shown.contains(&self.subfolder) {
+                return;
+            }
+        }
         let mut entry = entry_for(&self.prefix, relative, member, modified);
         if is_link && matches!(entry.kind, ArchiveEntryKind::File { .. }) {
             // A link holds no data of its own to open as a copy.

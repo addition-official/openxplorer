@@ -37,7 +37,7 @@
 //!   new name that an item already has refuses the edit.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -53,6 +53,7 @@ use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
+use super::path_set::PathSet;
 use super::progress::JobProgress;
 use super::source::{
     open_archive_checked, open_archive_to_extract, ArchiveOpener, ArchiveStream, GioArchiveOpener,
@@ -1082,6 +1083,25 @@ fn is_taken<'a>(mut names: impl Iterator<Item = &'a str>, path: &str) -> bool {
     names.any(|name| name == path || name.starts_with(&folder))
 }
 
+/// The first of `paths` (`Docs/a` or `Docs/a/`) whose name some member
+/// has, as a file or a folder ([`is_taken`]).
+fn first_taken(members: &[ZipMember], paths: &[String]) -> Option<usize> {
+    let either: Vec<String> = paths
+        .iter()
+        .map(|path| path.strip_suffix('/').unwrap_or(path))
+        .flat_map(|path| [path.to_owned(), format!("{path}/")])
+        .collect();
+    let either = PathSet::of(either.iter().map(String::as_str));
+    let mut first = None;
+    for member in members {
+        either.each_holding(&member.name, |position| {
+            let position = position / 2;
+            first = Some(first.map_or(position, |first: usize| first.min(position)));
+        });
+    }
+    first
+}
+
 /// A folder path inside the archive: `""`, or a safe path ending with `/`.
 fn folder_path(folder: &str) -> Result<String, ArchiveError> {
     if folder.is_empty() {
@@ -1135,20 +1155,20 @@ fn plan_edit(
         ArchiveEdit::AddItems { folder, .. } => {
             let folder = folder_path(folder)?;
             let mut added = added.unwrap_or_default();
-            let mut changed: Vec<String> = Vec::new();
+            // The items themselves, without what is inside them.
+            let tops: Vec<&str> = added
+                .entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .filter(|name| !name.strip_suffix('/').unwrap_or(name).contains('/'))
+                .collect();
+            let changed: Vec<String> = tops.iter().map(|name| format!("{folder}{name}")).collect();
+            if let Some(position) = first_taken(members, &changed) {
+                return Err(ArchiveError::MemberExists {
+                    name: tops[position].trim_end_matches('/').to_owned(),
+                });
+            }
             for entry in &mut added.entries {
-                let top = entry.name.split('/').next().unwrap_or_default().to_owned();
-                let shown = if entry.name == format!("{top}/") || entry.name == top {
-                    Some(format!("{folder}{}", entry.name))
-                } else {
-                    None
-                };
-                if let Some(shown) = shown {
-                    if is_taken(names(), &format!("{folder}{top}")) {
-                        return Err(ArchiveError::MemberExists { name: top });
-                    }
-                    changed.push(shown);
-                }
                 entry.name = format!("{folder}{}", entry.name);
             }
             let mut outputs = EditPlan::keeping_all(members);
@@ -1214,20 +1234,16 @@ fn plan_rename_to(members: &[ZipMember], member: &str, new_name: &str) -> Result
 /// Plans removing `targets`. A folder emptied this way stays, as a folder
 /// on disk does once its last item is deleted.
 fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<EditPlan, ArchiveError> {
+    let targeted = PathSet::of(targets.iter().map(String::as_str));
     let mut removed = vec![false; members.len()];
-    // Each target with whether a member is at it or in it: a member looks
-    // its own path up, as the targets may be as many as the members.
-    let mut found: HashMap<&str, bool> = targets.iter().map(|target| (target.as_str(), false)).collect();
-    for (index, member) in members.iter().enumerate() {
-        let name = member.name.as_str();
-        for part in paths_of(name) {
-            if let Some(is_found) = found.get_mut(part) {
-                *is_found = true;
-                removed[index] = true;
-            }
-        }
+    let mut found = vec![false; targets.len()];
+    for (member, removed) in members.iter().zip(&mut removed) {
+        targeted.each_holding(&member.name, |target| {
+            *removed = true;
+            found[target] = true;
+        });
     }
-    if targets.iter().any(String::is_empty) || found.values().any(|is_found| !is_found) {
+    if targets.iter().any(String::is_empty) || found.contains(&false) {
         return Err(ArchiveError::MemberMissing);
     }
     let mut outputs: Vec<Output> = members
@@ -1249,22 +1265,32 @@ fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<Ed
 /// Adds to `outputs` the folders that hold nothing once `targets` left
 /// them.
 fn keep_emptied_folders(outputs: &mut Vec<Output>, targets: &[String], now: u64) {
-    let parents: BTreeSet<&str> = targets.iter().map(|target| parent_of(target)).collect();
-    for parent in parents {
-        let is_removed_too = targets.iter().any(|other| is_within(parent, other));
-        if parent.is_empty() || is_removed_too {
+    let targeted = PathSet::of(targets.iter().map(String::as_str));
+    // The folders the targets are in, each once, and whether something
+    // that stays is in it.
+    let mut seen = HashSet::new();
+    let parents: Vec<&str> = targets
+        .iter()
+        .map(|target| parent_of(target))
+        .filter(|parent| !parent.is_empty() && seen.insert(*parent))
+        .collect();
+    let folders = PathSet::of(parents.iter().copied());
+    let mut still_shown = vec![false; parents.len()];
+    for output in outputs.iter() {
+        if let Output::Keep { name, .. } | Output::Folder { name, .. } = output {
+            folders.each_holding(name, |folder| still_shown[folder] = true);
+        }
+    }
+    for (index, parent) in parents.iter().enumerate() {
+        if still_shown[index] || targeted.holds(parent) {
             continue;
         }
-        let still_shown = outputs.iter().any(|output| match output {
-            Output::Keep { name, .. } | Output::Folder { name, .. } => name.starts_with(parent),
-            Output::Added(_) => false,
+        // The folder kept shows those it is in as well.
+        folders.each_holding(parent, |folder| still_shown[folder] = true);
+        outputs.push(Output::Folder {
+            name: (*parent).to_owned(),
+            modified: now,
         });
-        if !still_shown {
-            outputs.push(Output::Folder {
-                name: parent.to_owned(),
-                modified: now,
-            });
-        }
     }
 }
 

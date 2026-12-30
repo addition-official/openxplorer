@@ -384,6 +384,7 @@ mod tests {
         UndoRecord::Trash {
             items: vec![std::path::PathBuf::from("/tmp/New folder").into()],
             trashed_since: 7,
+            files: crate::transfer::TrashedFiles::default(),
         }
     }
 

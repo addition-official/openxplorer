@@ -314,6 +314,7 @@ fn trash_undo(result: &TransferResult, since: u64) -> Option<UndoRecord> {
     (!items.is_empty()).then_some(UndoRecord::Trash {
         items,
         trashed_since: since,
+        files: result.trashed_files.clone(),
     })
 }
 

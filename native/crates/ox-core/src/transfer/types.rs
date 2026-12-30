@@ -7,7 +7,7 @@
 use std::str::FromStr;
 
 use super::error::TransferError;
-use super::item_mark::ItemMark;
+use super::item_mark::{ItemMark, TrashedFiles};
 
 /// The kind of [`Operation`] a run performs, by its protocol name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +267,10 @@ pub struct TransferResult {
     /// A permanent delete that failed or was cancelled removed something
     /// inside a folder that is not in `done`.
     pub removed_inside: bool,
+    /// The files of `done` that went to the Trash, where that is certain:
+    /// where the Trash keeps each, so Undo finds them there without listing
+    /// the Recycle Bin.
+    pub trashed_files: TrashedFiles,
 }
 
 /// One item that went to the Recycle Bin.
