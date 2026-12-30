@@ -112,7 +112,8 @@ pub(crate) use commit::is_same_file;
 pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
-pub use folder_links::FolderLinks;
+pub(crate) use folder_links::{refuse_linked_folders, Blocked, Emptied, LinkConsent};
+pub use folder_links::{FolderLinks, UncertainLinks};
 pub use folders_above::FolderMark;
 pub use guard::MAX_DEPTH;
 pub(crate) use guard::{

@@ -171,6 +171,7 @@ impl BrowserWindow {
         // finished by copying only when the user agrees.
         context.move_by_copying = Some(self.move_by_copying_asker());
         context.folder_links = self.context().folder_links();
+        context.uncertain_links = Some(self.uncertain_links_asker());
         // OPS-047: an item that fails asks whether to retry, skip or
         // cancel.
         context.item_failure = Some(self.failure_asker(&context.cancel));
