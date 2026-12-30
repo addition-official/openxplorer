@@ -1,4 +1,113 @@
-STATUS: IN WORK
+STATUS: DONE
 
-Night job 3 for build 80: a waiting sign for servers that hang, searches that lose their server, and a whole Linux system drive shared over Samba.
-No findings yet.
+Network folders that hang, searches that lose their server, and a whole Linux system drive shared over Samba.
+Tested with test-combined-80 63c2047f and main 627e2230, in the real app on private displays, against a local Samba 4.19 with a made-up home folder.
+Every fault below is in main too.
+
+MOST IMPORTANT
+1. Deleting a folder on a share could empty a DIFFERENT folder on the server for good. Fixed: night80-delete-through-links. Please take this one first.
+2. A folder with a link back up in it could not be renamed at all, and copying it never got past 0%. Fixed: night80-links-back-up.
+3. The 252 TB of "proc": the count did go round in circles through links. Fixed: night80-size-loops.
+
+BRANCHES (take them in this order)
+name                          head      built on
+night80-delete-through-links  332ceae3  main 627e2230
+night80-links-back-up         fe97f2db  night80-delete-through-links (needs it; do not take it alone)
+night80-size-loops            721791fe  main 627e2230
+night80-search-loops          2899bafb  night80-size-loops (needs it)
+night80-endless-files         7444646e  main 627e2230
+night80-say-waiting           98a4805b  main 627e2230
+night80-search-incomplete     4f89c559  night3-search-lost-server 07ce5270
+night80-all-on-test-80        f7f0c47e  all seven merged onto test-combined-80, conflicts already solved
+Conflicts on test build 80 were in transfer/engine.rs, transfer/guard.rs, search/live.rs, window/live_search.rs, inline_rename.rs and the .pot file (run i18n.py extract again). The merged branch shows how each was solved.
+
+PART 1: FAULTS LEFT FROM LAST NIGHT
+
+1.1 A hanging server gives no sign
+Build 80 before: opening a folder already says "Working on it..." with Stop. New folder, Rename and Properties showed nothing for the 15 seconds I waited.
+Cause: window/file_ops/new_items.rs (create_folder), window/file_ops/inline_rename.rs (admitted_rename) and window/mount_first.rs (after_mounting) wait for the server without telling the window.
+Now, after one second:
+- New folder and Rename show the app's usual operation window with Cancel, as New text document already did.
+- Properties, Open, Open with and Open in Terminal show "Working on it..." in the tab, with Stop.
+Checked twice for each of New folder, Rename and Properties in build 80. With the fix, Cancel or Stop was checked once for each, and Rename also with the server coming back. In my second Properties and New folder runs the server answered before it was stopped, so those two say nothing about waiting.
+Limit: after Cancel the server may still carry out a request that was already on its way. In my run the cancelled "New folder" was there later.
+Not changed: a search on a hanging server says "Searching..." and "Close search" ends it. Between 90 and 120 seconds the page changes to "... is unavailable ... Try again".
+
+1.2 A search that loses its server
+Main ends it as if complete ("1 item"). Build 80 was worse in one way, through my own fix of last night: it threw away the results already found and said "No matching items".
+Now the results stay, a message names the server, and the status bar says "1 item · Incomplete" for as long as they show. With no results the page says "The search is incomplete".
+Checked 2 of 2 in the real app with the server gone.
+Cause: search/live.rs finish_folder, and window/live_search.rs finish_walk, which dropped the rows on an error.
+
+PART 2: A SHARED SYSTEM DRIVE
+
+2.0 Deleting or moving through a link (data loss)
+The server follows its links and shows them as normal folders, so the app cannot see that they are links. Permanently deleting a folder with such a link in it, or just the link, emptied the folder the link leads to. Moving to another drive took its files away too.
+Steps: in home/ana, folder T1 with a link "linked" to V1. Delete T1, Yes. V1 is empty.
+Seen in build 80 (delete twice, link alone once, move once) and in main (delete, link alone, move, once each).
+Cause: gio_node/remote_delete.rs goes into every folder the listing shows.
+Now the app asks the server for the real parent of each folder, and refuses with a clear message when one is a link. Nothing is deleted or moved then. Checked: delete, link alone, move, a link beside its folder, and Samba's wide links on. A normal folder is still deleted.
+Limits:
+- It needs the saved password. Without one, only links that lead back up are recognized, and other links are followed as before.
+- Deleting is slower: about 0.15 seconds more for each subfolder.
+
+2.1 proc shows 252 TB
+Yes, links led the count round in circles. proc/<number>/root is the whole drive again. On top of that proc/kcore claims 128 TB. It would only have ended at the app's limits, 5 minutes or 1 million items.
+A home folder of 2 MB with a link to / showed 1.6 GB after 10 seconds, and more every second.
+Closing Properties stops it at once on the server too: 1,249 KB in 2 seconds before, 0 KB after.
+Now a folder is counted once, folders above are not entered, and a file bigger than its whole drive is not counted. The 2 MB home shows 2.09 MB. proc ends by itself in under 48 seconds.
+This machine has no proc/kcore, so a stand-in file of 128 TB was used.
+Cause: sizes/gio_provider.rs gave no folder numbers, so sizes/scan.rs and sizes/tree.rs could not notice.
+Search: in build 80 a search in the home folder was still running after 20 seconds (about 400 KB a second) with 13 results, many of them doubles. Now it is done within 5 seconds with 2 results.
+Index: the same circles in search/crawl.rs, fixed with a test. NOT tried in the real app.
+Search and index now also leave out "proc" and "sys" of a shared system drive. They are recognized by the files in them, so a folder of your own called proc is still searched.
+Folder previews and large icons: no traffic after 3 seconds in home, proc/self, dev and the top folder.
+
+2.2 Files that never end or block
+Copying dev/zero or dev/random ran on at "0% complete" and wrote 85 to 177 MB a second until the drive would be full.
+Cause: gio_node.rs copy_file hands files of "0 bytes" to a copy that reads to the end.
+Now such a file is stopped after 64 MB with a clear message, and what was written is removed. Normal files of this kind, such as proc/version, still copy.
+No fault: preview, details pane and double-click on zero, random, kmsg, ptmx and a pipe. None of them reads the file and none hangs. Copying kmsg or the pipe says "You need permission to perform this action", ptmx says "The device is not connected."
+
+2.3 Ordinary use
+Fault: a folder with a link that leads back up could not be renamed ("Folder Access Denied", because the check before a rename walked through the whole drive), and a copy of it stayed at 0%.
+Seen 2 of 2 (rename) and 2 of 2 (copy: once in build 80, once in main).
+Cause: transfer/guard.rs check_tree, transfer/limits.rs tree_size, transfer/copy.rs copy_directory.
+Now the rename works (2 of 2) and the copy asks about the link alone, with Skip for the rest. The price at 100 ms delay: a rename of a folder with subfolders takes 7.7 instead of 5.2 seconds. Copying takes the same time as before (99 seconds both; 18.6 seconds both at 20 ms).
+Still open: renaming a folder with a link to a different folder that you may not read is still refused.
+No fault:
+- usr/bin with 1,390 items opens in 2.3 seconds at 20 ms delay.
+- A folder without permission says "This location is unavailable, Access is denied".
+- Rename and delete in the home folder at 20 and 100 ms.
+- Server gone during a copy, then back: Try Again goes on (37 of 41 files done when I stopped looking).
+Slow, but not new: many small files. 41 files took 18.6 seconds at 20 ms and 99 seconds at 100 ms, because the system's network layer asks one question at a time. Not changed.
+Samba's settings: with "follow symlinks" off there are no circles and no loss, but a folder with a link in it cannot be deleted ("The directory is not empty."). Not changed.
+
+NEW TEXTS, word for word
+night80-delete-through-links:
+  “{name}” is a link to another folder on the server. Deleting it here would delete the files in that folder, so nothing was deleted. Remove the link on the server itself.
+  “{name}” is a link to another folder on the server. Moving it would take the files out of that folder, so nothing was moved. You can copy it instead.
+  “{name}” and “{other}” are the same folder on the server: one of them is a link. Deleting one would delete the files in both, so nothing was deleted. Remove the link on the server itself.
+  “{name}” and “{other}” are the same folder on the server: one of them is a link. Moving one would take the files out of both, so nothing was moved. You can copy it instead.
+night80-links-back-up:
+  “{name}” is a link on the server that leads back to a folder it is in. Copying it would never end.
+night80-endless-files:
+  “{name}” has no end: the server keeps sending data. It was not copied.
+night80-say-waiting:
+  Creating a new folder…
+  (and the existing "Renaming…" and "Working on it...")
+night80-search-incomplete:
+  The search is incomplete: “{place}” could not be reached.
+  The search is incomplete
+  “{place}” could not be reached.
+  Incomplete
+
+TESTS
+Each of the seven branches has tests that were shown to fail without its fix.
+On the merged build: transfer 188, gio_node 28, search_service 12, search_live 10, sizes_scan 16, and 259 window tests (search, slow locations, new items, rename, mounting, file operations), all passed.
+Of the ox-core unit tests on the merged build 1,733 passed and 10 failed: 9 admin_copy tests and clipboard::external_fingerprint_matches_the_python_clipboard. The same 10 fail on untouched main on this machine.
+fmt, clippy on the changed files, the text check and the parity check are clean. Clippy here is newer than the project's and also reports old lines and one assert style in two new tests.
+Not run: the complete ox-app test suite, check.py as a whole.
+
+NOT TESTED
+Indexing such a share in the real app, a real NAS or Windows server, a real proc/kcore, SFTP or WebDAV for the link faults, what an already open Properties window shows while the server hangs, and copies with Verify or a speed limit of files that never end.
