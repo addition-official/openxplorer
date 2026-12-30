@@ -1,17 +1,21 @@
-STATUS: IN WORK (two more faults: progress window and keyboard, big ZIP folders)
+STATUS: DONE
 Night job on test-combined-80 (63c2047f): looks that stay behind after an action, and old faults that were noted and left.
 
 IN SHORT
 - 429 combinations compared by script on build 80, every one with a fresh window: 293 in Pure Windows mode, dark, Compact view on; 136 with the mode off, light.
-- Three faults found and fixed, each on its own branch with a test that fails without the fix.
-- Four more things found, only listed.
-- Of the old "noted and left" faults, 4 are gone, 4 did not show again, and 9 are still there when tried. The rest are listed as not tried.
+- Five faults fixed, each on its own branch with a test that fails without the fix: three from the comparison, and in the second round the progress window that took the keyboard and big ZIP folders that showed only 5,000 files.
+- Three more things found, only listed.
+- Of the old "noted and left" faults, 4 are gone, 4 did not show again, 2 are fixed in the second round and 7 are still there when tried. The rest are listed as not tried.
 
 BRANCHES (from upstream main 627e2230, pushed to the fork, no pull request)
   night80-pressed-buttons       195de427   buttons that stay pressed after a right-click
   night80-this-pc-empty-click   0cd2dbe9   a drive that stays selected in This PC
   night80-home-view-look        441c50ac   Home keeps the last folder's view buttons
-All three also go onto test-combined-80 one after the other without a conflict. That build was made and tried. No new texts, no .po files, no saved data touched.
+  night80-progress-keeps-keyboard   3e8cae61   the progress window takes the keyboard (two commits)
+  night80-big-zip-lists-all         1cda5dc7   a big folder in an archive shows only 5,000 entries
+  night80-big-zip-lists-all-on-80   13257c8a   the same merged into test-combined-80, plus one fix only 80 needs
+USE THE LAST ONE FOR 80: night80-big-zip-lists-all does not go onto 80 without conflicts, and 80 needs the extra fix (see SECOND ROUND, 2). The progress branch merges into 80 without a conflict; merge it, do not cherry-pick its first commit alone.
+The first three also go onto test-combined-80 one after the other without a conflict. That build was made and tried. No new texts, no .po files, no saved data touched.
 
 ================ PART 1: STATES THAT STAY BEHIND ================
 
@@ -46,8 +50,6 @@ FOUND, NOT FIXED
 
 6. A right-click on "+" opens a plain window menu (Restore, Minimize, Maximize, Close) that looks different from the window menu on the empty title bar. The code leaves buttons out on purpose, so I did not change it.
 
-7. A ZIP with more than 5,000 entries lists the first 5,000. A message says so for a few seconds; after that the status bar just says "5,000 items", and Ctrl+A with Copy takes only those (6,000 files tried). The limit is written down in features.toml. Something that stays visible would help.
-
 NOT A FAULT, looked at one by one
 - Paste is active after Copy or Cut, and a cut file stays pale after Escape. I have no source that says it should not.
 - Search results stay after Escape; "Close search" ends them, by design.
@@ -57,6 +59,48 @@ WHAT WAS COMPARED
 Click, right-click and keyboard on every part of the window; menus left with Escape, a click elsewhere and by another window; dialogs and commands opened and cancelled; drags dropped, cancelled and dragged out of the window; twelve ways to a folder and back; Home, Gallery, This PC, Network, Recycle Bin, Settings; tabs opened, closed, moved, reopened, switched and left while a folder of 15,000 files loads; search; rename cancelled; details and preview pane, split view; small, big, maximized, full screen, minimized; a second window. After each action: one picture as it is, for most also one after a click that puts the keyboard back, compared with a fresh window. The app never crashed and wrote no GTK critical.
 In normal mode the script's positions were partly those of Compact view, so a few of the 136 hit something else than planned (at least 2 of the 13 page cases and 3 of the 15 drags). Clicks with the left button and menus left through another window ran in Pure Windows mode only.
 
+================ SECOND ROUND: TWO MORE FAULTS ================
+
+1. THE PROGRESS WINDOW TAKES THE KEYBOARD. FIXED: night80-progress-keeps-keyboard, base 627e2230.
+   Steps: Paste many files, press Ctrl+L at once and type. Seen on Ubuntu 26.04 with GTK 4.22.4 and KWin 6.6.7 on Wayland, the user's kind of system, and on X11.
+   What you saw: about a second later the progress window has the keyboard, and the typed address is gone.
+   Cause: KWin gives the keyboard to every new window unless its focus stealing prevention is set above its default, and a program cannot refuse it on Wayland. GTK 4 has no call for it either. I read this in the sources of both.
+   Now:
+   - The window gives the keyboard back at once. Keys that arrive in between go on to where the user was typing. If KWin refuses to take it back, as after a key typed in another program, keys are still passed on, and the next one brings the keyboard back.
+   - The address being typed stays open meanwhile.
+   - The window stays visible above that window until the user clicks there or goes elsewhere. Then it stands alone, as before.
+   - It waits while a right-click menu is open, which would close, and while another program is in front. It opens when OpenXplorer is in front again. So a long copy shows no progress window, also none in the taskbar, if you change to another program within the first second. That is the price for not taking the keyboard there.
+   - A question (a taken name, an access error, three message boxes) still comes to the front. Keys typed as it comes up do not answer it, until the keyboard has rested for half a second. If a text field was being typed in, they go on there; else they are dropped.
+   - After a longer Compress the new archive is selected for renaming again. It was the same cause.
+   - By keyboard: Alt+Tab goes to the window, Tab and Space press Pause.
+   Tried in the real app, KWin Wayland: address (4 good runs), Compress (2), taken name (2), access error (1), a terminal in front (2), an open menu (1), a click behind the window (1), Alt+Tab and Pause (1). X11 with openbox: address, Alt+Tab and Pause; X11 without a window manager: address, Compress, access error.
+   In two more runs my script's Ctrl+L came while the list of 6,000 files was still loading and was lost before anything was pasted, so the typed path went to the list. This is not the progress window. It looks like night-6-long-use, item 7 (a key lost on a very busy computer).
+   Tests: an_address_typed_as_the_window_opens_stays_whole and a_key_typed_as_a_question_opens_does_not_answer_it fail without the fix; the_window_keeps_the_keyboard_the_user_gives_it guards the other way. Around it 379 tests passed (progress window, questions, names, address bar, clipboard, network, Recycle Bin and more). name_conflicts waits 0.6 seconds now before it presses a key, as a reader would, and the_window_has_no_parent clicks in the browsing window first.
+   Not tried: GNOME, KWin on X11 (it did not start here), an input method for Chinese or Japanese in the moment between the windows, a drag that is under way as the window opens.
+
+2. A BIG FOLDER IN AN ARCHIVE SHOWS ONLY 5,000 ENTRIES. FIXED: night80-big-zip-lists-all, base 627e2230.
+   Why the limit was there: it comes from the old app and its small archive window, which made one widget for each row. The tab uses the same list as any folder and does not need it.
+   Now: every entry shows, in ZIP, TAR and 7z, and Select all takes all of them for Copy, Delete and, on 80, Cut. Extract all never had the limit. A search that looks into archives finds every match; when it shows only the first 500, the status bar keeps saying "(first 500)", as for folders.
+   Limits that stay:
+   - An archive of more than 100,000 entries is refused with a message, as before; the tab shows nothing of it. I did not raise it.
+   - The small "Compressed folder" window (only when archives do not open like folders) still shows 5,000 rows. The line under the list says so as long as it shows them. It has no selection, and its Extract all takes everything.
+   Found with it: Copy and Delete compared each selected item with each entry. With 100,000 selected that is ten billion comparisons. Fixed in the same branch.
+   ONLY ON 80, in night80-big-zip-lists-all-on-80: after Cut out of a ZIP and Paste, the window stood still. With 5,000 files it was still at full load after more than 20 seconds, on the unchanged 80. Now the files leave the ZIP by the time the paste is over, also with 50,000. Moving many items inside one ZIP had the same kind of loop and is changed too, but tried only by the existing tests.
+
+   Measured in the app (a debug build, so slower than the deb; small files; one run each; time in seconds, memory of the app in MB, about 195 at the start):
+     entries          open   select all   Copy    Paste   Delete   MB open   MB at the end
+     ZIP   5,000      0.4    0.2           3.1     3.6    0.2      223       284
+     ZIP  50,000      1.2    0.4           9.4    32.0    1.0      346       606
+     ZIP 100,000      2.1    0.6          18.1    70.6    2.0      483       971
+     TAR 100,000      3.1    0.7          18.5    68.1    3.9      488      1030
+     7z   50,000      1.4    0.4          10.0    33.8    1.0      365       670
+   Each time every file arrived; the ZIPs were empty after Delete.
+   Tests: a_big_folder_is_listed_and_searched_whole (ZIP, TAR, 7z; 5,000 instead of 6,000 without the fix) and select_all_in_a_big_zip_takes_every_file (5,000 instead of 5,200). All archive tests of ox-core and 240 tests of the app (archives, ZIP, previews, search, address menus) passed. On 80: archives, ZIP, Undo and clipboard, 256 of the app.
+   ox-core's own tests: 4 fail, the same 4 on untouched 627e2230 (clipboard and Recycle Bin, this machine).
+   One text is gone, "Only the first items are shown.", so openxplorer.pot is written anew. No .po file touched.
+
+rustfmt, parity check and i18n check pass on both branches; Clippy says nothing about the changed lines.
+
 ================ PART 2: NOTED AND LEFT, CHECKED ON 80 ================
 
 GONE
@@ -65,6 +109,10 @@ GONE
 - With single-click on, the underline stayed on a file after scrolling (codex-fixes).
 - Paste from a ZIP named the app's own temporary folder, "copy-50b0a..." (night-1). It says "from big.zip" now.
 
+FIXED IN THE SECOND ROUND
+- The progress window takes the keyboard (overnight-review-7).
+- After a longer Compress the new archive is not selected for renaming (night-4, J).
+
 DID NOT SHOW AGAIN (tried once or twice at most, so not proven gone)
 - Ctrl+L did not take the keyboard after a failed New folder (overnight-review-7). Tried in a simpler order than the old report's.
 - Empty Gallery in full screen used a whole processor core (overnight-review-7): 0.5 % now, over 10 seconds.
@@ -72,8 +120,6 @@ DID NOT SHOW AGAIN (tried once or twice at most, so not proven gone)
 - New > Text Document lost the typed name once (bug-hunt-75): not tried on purpose, not seen.
 
 STILL THERE, tried
-- The progress window takes the keyboard. Paste many files, press Ctrl+L at once and type: about a second later the typed address is gone (overnight-review-7; 1 of 1 now). This is the one I would look at first.
-- After a longer Compress the new archive is not selected for renaming; after a quick one it is (night-4, J; 2 of 2). Read in the code: the app renames only while its window is the active one, and by then its own progress window has the keyboard. So both probably have the same root.
 - Ctrl+L, then Ctrl+Tab: the tab does not change (address-line-and-eject). The same in the search and rename boxes. The code says a text field keeps these keys, so it is a decision. It also happens for a moment right after Enter in the address bar.
 - An address "Z:" is refused when no drive has that letter (settings-export-letters).
 - An archive changed by another program keeps its old list until F5 (night-4, E).
