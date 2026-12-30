@@ -1,13 +1,12 @@
-STATUS: BLOCKED
-Only on one thing: the eight branches are finished and tested, but their names are not on the fork. I may create new branches there only with the user's own OK, and that has not come yet.
+STATUS: DONE
+Six of the eight branches are on the fork, with the user's OK: pr-undo-right-step, pr-blank-lists, pr-early-keys, pr-damaged-archives, pr-two-apps-archive and pr-refused-rename. pr-links-on-shares and pr-dialog-answers are finished but not created yet; the user wants them to wait.
 QUESTION: needs the manager (private)
 
 FIRST GROUP OF PULL REQUESTS, 2026-12-30
 Base: upstream main f72256253897849711e18b35ca98b3d72299264c (looked at again at the end, unchanged). Texts: status/pr-group-1-texts.txt. No pull request was opened, nothing was written upstream. The original branches are untouched.
 
 WHERE THE WORK IS
-The branch claude/beautiful-turing-gem8pm on the fork, 4da5383d, is main with all eight merged. Every head below is in its history. Once the user agrees, each branch is made with one command, for example:
-  git push origin eec86986dec1c2bea1813d1a0c8ef2cc2a7d6d19:refs/heads/pr-links-on-shares
+The branch claude/beautiful-turing-gem8pm on the fork, 4da5383d, is main with all eight merged. Every head below is in its history, also the two that wait.
 
 THE EIGHT, in the order for opening. None needs or conflicts with another.
 
