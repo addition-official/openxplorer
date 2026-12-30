@@ -53,7 +53,8 @@ pub struct OutsideItem {
     /// Where it is.
     pub uri: String,
     /// A digest of the names, sizes, dates and file numbers of it and all
-    /// inside it; `None` when that cannot be told, or when the item is no
+    /// inside it, and of what each link leads to, as an archive holds that
+    /// and not the link; `None` when that cannot be told, or when the item is no
     /// original but a temporary copy of the app's.
     state: Option<[u8; 32]>,
 }
@@ -94,12 +95,28 @@ fn state_of(file: &gio::File) -> Option<[u8; 32]> {
         .query_info(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
         .ok()?;
     let mut digest = Sha256::new();
-    add_state(file, &info, 0, &mut digest)?;
+    // As when it is packed, a link to the folder the item is in is a loop.
+    let parent = file.parent().and_then(|parent| real_path(&parent));
+    let mut walked: Vec<PathBuf> = parent.into_iter().collect();
+    add_state(file, &info, 0, &mut walked, &mut digest)?;
     Some(digest.finalize().into())
 }
 
-/// Adds what `info` says of `file`, then of each item inside it by name.
-fn add_state(file: &gio::File, info: &gio::FileInfo, depth: usize, digest: &mut Sha256) -> Option<()> {
+/// The path of the local `file` with every link followed.
+fn real_path(file: &gio::File) -> Option<PathBuf> {
+    file.path().and_then(|path| path.canonicalize().ok())
+}
+
+/// Adds what `info` says of `file`, then of what it leads to as a link, or
+/// of each item inside it by name. `walked` holds the real paths of the
+/// folders around it, so a link back up is not followed.
+fn add_state(
+    file: &gio::File,
+    info: &gio::FileInfo,
+    depth: usize,
+    walked: &mut Vec<PathBuf>,
+    digest: &mut Sha256,
+) -> Option<()> {
     use std::os::unix::ffi::OsStrExt;
 
     if depth > MAX_DEPTH {
@@ -114,10 +131,32 @@ fn add_state(file: &gio::File, info: &gio::FileInfo, depth: usize, digest: &mut 
         digest.update(value.as_deref().unwrap_or("-").as_bytes());
         digest.update([0]);
     }
+    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+    if info.file_type() == gio::FileType::SymbolicLink {
+        // A link that leads nowhere is told by itself, as nothing is packed
+        // for it.
+        let Some(target) = real_path(file) else {
+            digest.update([0]);
+            return Some(());
+        };
+        let target = gio::File::for_path(target);
+        let info = target
+            .query_info(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
+            .ok()?;
+        digest.update([1]);
+        return add_state(&target, &info, depth + 1, walked, digest);
+    }
     if info.file_type() != gio::FileType::Directory {
         return Some(());
     }
-    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+    let real = real_path(file);
+    if let Some(real) = &real {
+        if walked.iter().any(|folder| folder.starts_with(real)) {
+            return Some(());
+        }
+    }
+    let before = walked.len();
+    walked.extend(real);
     let listing = file
         .enumerate_children(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
         .ok()?;
@@ -128,8 +167,9 @@ fn add_state(file: &gio::File, info: &gio::FileInfo, depth: usize, digest: &mut 
     children.sort_by_key(gio::FileInfo::name);
     digest.update((children.len() as u64).to_le_bytes());
     for child in children {
-        add_state(&file.child(child.name()), &child, depth + 1, digest)?;
+        add_state(&file.child(child.name()), &child, depth + 1, walked, digest)?;
     }
+    walked.truncate(before);
     Some(())
 }
 

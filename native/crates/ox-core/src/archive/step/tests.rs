@@ -464,3 +464,72 @@ fn the_state_of_a_folder_covers_what_is_inside() {
     assert_eq!(read, "b");
     assert!(!OutsideItem::now("file:///nowhere/at-all").is_as_it_was());
 }
+
+/// A link is packed as the file it leads to, by itself or in a folder. Once
+/// that file is gone or another, the archive has the only copy: it never
+/// leaves without a question, though the link is as it was.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn what_an_added_link_leads_to_counts_as_the_original() {
+    use std::os::unix::fs::symlink;
+
+    for is_in_folder in [false, true] {
+        for is_gone in [false, true] {
+            let mut test = TestBox::new("box.zip");
+            let real = test.root.path().join("far.txt");
+            fs::write(&real, "only here").unwrap();
+            let (added, member) = if is_in_folder {
+                ("Photos", "Photos/link.txt")
+            } else {
+                ("link.txt", "link.txt")
+            };
+            symlink(&real, test.root.path().join(member)).unwrap();
+            test.add(&[added], "");
+            let with = test.contents();
+            assert_eq!(with[member].as_deref(), Some("only here"));
+            let step = test.next(JournalDirection::Undo);
+            assert!(step.only_copies().is_empty(), "the file is there");
+            test.walk(JournalDirection::Undo).unwrap();
+            test.walk(JournalDirection::Redo).unwrap();
+
+            if is_gone {
+                fs::remove_file(&real).unwrap();
+            } else {
+                fs::write(&real, "another").unwrap();
+            }
+            let named: Vec<String> = test
+                .next(JournalDirection::Undo)
+                .only_copies()
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect();
+            assert_eq!(named, [added], "in a folder {is_in_folder}, gone {is_gone}");
+            assert_eq!(
+                test.walk(JournalDirection::Undo).map(|_| ()),
+                Err(StepError::Failed(ArchiveError::OriginalsChanged))
+            );
+            assert_eq!(test.contents(), with, "nothing left the archive");
+        }
+    }
+}
+
+/// Links that lead back up, to each other or nowhere are told without end or
+/// failure, and are as they were while nothing changes.
+#[test]
+fn the_state_of_a_folder_ends_at_links_in_a_circle() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir().unwrap();
+    let inside: &Path = &root.path().join("Photos/deep");
+    fs::create_dir_all(inside).unwrap();
+    symlink("..", inside.join("up")).unwrap();
+    symlink("../..", inside.join("root")).unwrap();
+    symlink("self", inside.join("self")).unwrap();
+    symlink("nowhere", inside.join("dead")).unwrap();
+    symlink("deep", root.path().join("Photos/twin")).unwrap();
+    let folder = OutsideItem::now(&file_uri(&root.path().join("Photos")));
+    assert!(folder.is_as_it_was());
+    fs::write(inside.join("nowhere"), "now it leads here").unwrap();
+    assert!(!folder.is_as_it_was());
+}
