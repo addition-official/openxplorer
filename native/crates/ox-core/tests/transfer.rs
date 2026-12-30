@@ -6,6 +6,7 @@
 //! | Case file | What it covers |
 //! |---|---|
 //! | `operations` | Copy, move and delete on local files |
+//! | `endless` | Files on a share that never end |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `retry_after_disconnect` | Try Again once the server a copy goes to is back |
@@ -52,6 +53,8 @@ mod device_replace;
 mod devices;
 #[path = "transfer_cases/elevation.rs"]
 mod elevation;
+#[path = "transfer_cases/endless.rs"]
+mod endless;
 #[path = "transfer_cases/error_names.rs"]
 mod error_names;
 #[path = "transfer_cases/failures.rs"]
