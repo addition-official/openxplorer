@@ -75,7 +75,7 @@ In normal mode the script's positions were partly those of Compact view, so a fe
    - By keyboard: Alt+Tab goes to the window, Tab and Space press Pause.
    Tried in the real app, KWin Wayland: address (4 good runs), Compress (2), taken name (2), access error (1), a terminal in front (2), an open menu (1), a click behind the window (1), Alt+Tab and Pause (1). X11 with openbox: address, Alt+Tab and Pause; X11 without a window manager: address, Compress, access error.
    In two more runs my script's Ctrl+L came while the list of 6,000 files was still loading and was lost before anything was pasted, so the typed path went to the list. This is not the progress window. It looks like night-6-long-use, item 7 (a key lost on a very busy computer).
-   Tests: an_address_typed_as_the_window_opens_stays_whole and a_key_typed_as_a_question_opens_does_not_answer_it fail without the fix; the_window_keeps_the_keyboard_the_user_gives_it guards the other way. Around it 379 tests passed (progress window, questions, names, address bar, clipboard, network, Recycle Bin and more). name_conflicts waits 0.6 seconds now before it presses a key, as a reader would, and the_window_has_no_parent clicks in the browsing window first.
+   Tests: an_address_typed_as_the_window_opens_stays_whole and a_key_typed_as_a_question_opens_does_not_answer_it fail without the fix; the_window_keeps_the_keyboard_the_user_gives_it guards the other way. Around it 382 tests passed (progress window, questions, names, address bar, clipboard, network, Recycle Bin and more). name_conflicts waits 0.6 seconds now before it presses a key, as a reader would, and the_window_has_no_parent clicks in the browsing window first.
    Not tried: GNOME, KWin on X11 (it did not start here), an input method for Chinese or Japanese in the moment between the windows, a drag that is under way as the window opens.
 
 2. A BIG FOLDER IN AN ARCHIVE SHOWS ONLY 5,000 ENTRIES. FIXED: night80-big-zip-lists-all, base 627e2230.
@@ -98,6 +98,8 @@ In normal mode the script's positions were partly those of Compact view, so a fe
    Tests: a_big_folder_is_listed_and_searched_whole (ZIP, TAR, 7z; 5,000 instead of 6,000 without the fix) and select_all_in_a_big_zip_takes_every_file (5,000 instead of 5,200). All archive tests of ox-core and 240 tests of the app (archives, ZIP, previews, search, address menus) passed. On 80: archives, ZIP, Undo and clipboard, 256 of the app.
    ox-core's own tests: 4 fail, the same 4 on untouched 627e2230 (clipboard and Recycle Bin, this machine).
    One text is gone, "Only the first items are shown.", so openxplorer.pot is written anew. No .po file touched.
+
+ALL FIVE FIXES TOGETHER ON 80: merged and built here, tried in the real app, and 284 of 285 tests of the touched parts pass (progress window, questions, names, address bar, ZIP folders, This PC, Home, pointer). The one that fails is in pointer_feedback, "the row is taller than a one-line box"; it fails the same way on the untouched 80 (63c2047f).
 
 rustfmt, parity check and i18n check pass on both branches; Clippy says nothing about the changed lines.
 
