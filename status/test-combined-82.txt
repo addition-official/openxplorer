@@ -1,2 +1,15 @@
-STATUS: IN WORK
-Test deb 82 is being built from test-combined-81 6678b32e: upstream main, the owner's open pull requests, open-icon-folders and private-stays-private; step 2 (loss-all-on-81) follows when status/loss-hunt.txt says DONE. This file will be replaced with the full report.
+BLOCKED: may #659 (rodalvis-sys) and #744 (wojko6) go into deb 82 as squashed commits by addition-official, which the deb workflow's author check would then let through? The push of that rebuild was refused here as getting around the check; it needs the owner's yes, or the two pull requests stay out of 82.
+Test deb 82, step 1 done on test-combined-82 445ae17f (pushed; its Actions build stopped at "Check the commit authors" because of #659 and #744).
+
+WHAT IS DONE (test-combined-82, from test-combined-81 6678b32e)
+- Upstream main f72256253897849711e18b35ca98b3d72299264c merged by hand (3da6cf68). 15 files in conflict:
+  - Recycle Bin and Undo (#712 as merged): both records kept. Our record of each deleted item (what it was) stays the one Undo relies on; the owner's record of where the Trash put the very file rides along as TransferResult.trashed_files and the Undo record's files. Undo first takes each file straight from the home Trash where that is certain (the owner's way, no listing), and finds the rest in one listing by our mark; for an item without a mark, the owner's record decides; one certainly gone is not waited for. The Replace rollback asks the home Trash first (owner), then our search.
+  - Archives (#708, #709): the owner's one-pass search sits inside our function that keeps emptied folders (as in test-owner-prs-ours), and an empty target is still refused. The owner's memory of a large compressed TAR now also keeps each member's exact time, so a folder listed from it shows the same dates as one read from the archive; listings are whole (no 5,000 limit). The owner's faster selection test in extract/plan.rs replaces our own of the same kind.
+- Merged: 713, 715, 717, 719, 721 to 731, 733, 739 to 742 (728 and 741 by hand, both sides kept), 659, 744, open-icon-folders 9422158d, private-stays-private 450df819, plus one test fix of my own (445ae17f).
+- Left out: 718. It changes native/packaging/ci/install-rust.sh, and packaging stays as main's.
+- Checks: cargo check, fmt, parity, i18n, sync-docs, features.toml clean. Core tests of Undo, Recycle Bin, archives and transfers after the main merge: all passed except admin_delete (fails on main too here).
+- Undo right after a Replace within the same second (61 rounds, a scratch test not committed): main f7225625 53 wrong of 61, test-combined-82 0 wrong of 61, none missing.
+- No .po change of our own (es.po and pl.po only through the commits of 659 and 744).
+
+NOT DONE YET
+- Comparison with the pr-group-1 branches, step 2 (loss-all-on-81), app tests, Clippy, the deb and the real start.
