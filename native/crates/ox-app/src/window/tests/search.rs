@@ -17,9 +17,10 @@ use super::file_ops_support::{
 use crate::folder_view::sorting::SortColumn;
 use crate::search::SearchScope;
 use crate::test_support::harness::{
-    capture, wait_for_frames, wait_until, Fixture, OpenedWindows, TestWindow, STANDARD_NAMES,
+    capture, settle, wait_for_frames, wait_until, Fixture, OpenedWindows, TestWindow, STANDARD_NAMES,
 };
 use crate::window::activation::{activation_for, Activation};
+use crate::window::empty_page::EmptyState;
 use crate::window::folder_pane::PanePage;
 
 impl TestWindow {
@@ -457,6 +458,36 @@ fn a_cache_change_elsewhere_leaves_a_walked_search_alone() {
         test.window.search_strip().caption(),
         "Current folder + subfolders"
     );
+}
+
+/// A server that goes away during a search: what was found stays, and the
+/// window says that it is not all and which server is missing. With nothing
+/// found it does not say that nothing matches.
+///
+/// parity: SRCH-013, SRCH-035
+#[gtk::test]
+fn a_search_that_loses_its_server_keeps_its_results_and_says_so() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.search_for("notes");
+    let lost = "smb://ana@nas.example.test:445/share/plans";
+
+    test.window.say_search_incomplete(lost);
+    settle();
+
+    assert_eq!(test.names(), ["Notes 2.txt", "Notes 10.txt"]);
+    assert_eq!(test.status_count(), "2 items · Incomplete");
+    assert_eq!(
+        test.window.shown_message(),
+        "The search is incomplete: “nas.example.test” could not be reached."
+    );
+
+    test.search_for("nothing like it");
+    assert_eq!(test.status_count(), "0 items", "a new search starts afresh");
+    test.window.say_search_incomplete(lost);
+    let state = test.window.search_empty_state();
+    let expected = EmptyState::SearchIncomplete("nas.example.test".to_owned());
+    assert_eq!(state, Some(expected));
 }
 
 /// A move made in the window tells the search cache that both folders

@@ -640,6 +640,9 @@ impl BrowserWindow {
     pub(super) fn search_empty_state(&self) -> Option<EmptyState> {
         let search = self.imp().search.borrow();
         let report = search.report()?;
+        if let Some(place) = &report.unreached {
+            return Some(EmptyState::SearchIncomplete(place.clone()));
+        }
         Some(EmptyState::NoMatches(report.empty_message().to_owned()))
     }
 

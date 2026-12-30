@@ -375,7 +375,7 @@ impl SearchInfoStrip {
             return;
         };
         let imp = self.imp();
-        imp.caption.set_text(report.caption());
+        imp.caption.set_text(&report.caption());
         let note = report.freshness_note();
         imp.freshness.set_text(note.unwrap_or_default());
         imp.freshness.set_visible(note.is_some());

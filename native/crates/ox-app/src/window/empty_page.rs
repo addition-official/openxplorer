@@ -49,6 +49,8 @@ pub(super) enum EmptyState {
     ArchiveUnavailable(String),
     /// A search found nothing; the message says why (SRCH-013).
     NoMatches(String),
+    /// A search found nothing before this server or folder went away.
+    SearchIncomplete(String),
     /// The folder has no items; the Recycle Bin too, which says so as
     /// any empty folder does, as in Windows 11 (OPS-040).
     EmptyFolder,
@@ -381,7 +383,16 @@ impl EmptyPage {
             _ => Icon::Folder,
         };
         icons::set_icon(&self.icon, glyph, STATE_GLYPH);
+        let unreached;
         let (title, message) = match state {
+            EmptyState::SearchIncomplete(place) => {
+                unreached =
+                    ox_core::i18n::gettext("“{place}” could not be reached.").replace("{place}", place);
+                (
+                    ox_core::i18n::gettext_static("The search is incomplete"),
+                    unreached.as_str(),
+                )
+            }
             EmptyState::Unavailable { message, .. } => (
                 ox_core::i18n::gettext_static("This location is unavailable"),
                 message.as_str(),

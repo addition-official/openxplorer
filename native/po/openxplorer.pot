@@ -3268,6 +3268,10 @@ msgid "First 500 results · narrow your search"
 msgstr ""
 
 #: crates/ox-app/src/search/report.rs
+msgid "Incomplete"
+msgstr ""
+
+#: crates/ox-app/src/search/report.rs
 msgid "Names and paths are stored locally. Refresh the cache to pick up changes on a disconnected or unmonitored share."
 msgstr ""
 
@@ -3289,6 +3293,11 @@ msgstr ""
 
 #: crates/ox-app/src/search/report.rs
 msgid "Searching…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/search/report.rs
+msgid "The search is incomplete: “{place}” could not be reached."
 msgstr ""
 
 #: crates/ox-app/src/search/source.rs
@@ -7768,6 +7777,10 @@ msgid "The file name or path is too long."
 msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs
+msgid "The search is incomplete"
+msgstr ""
+
+#: crates/ox-app/src/window/empty_page.rs
 msgid "This archive can't be opened"
 msgstr ""
 
@@ -7799,6 +7812,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/empty_page.rs crates/ox-app/src/window/picker.rs
 msgid "{location} is unavailable. Make sure you are connected to the network and the server is turned on, and then try again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/empty_page.rs
+msgid "“{place}” could not be reached."
 msgstr ""
 
 #: crates/ox-app/src/window/extract_into.rs
