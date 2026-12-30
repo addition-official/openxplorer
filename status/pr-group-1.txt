@@ -1,4 +1,109 @@
 STATUS: DONE
+
+CODEX, THIRD ROUND, on 745 and 748. Both findings are real. One commit each,
+ordinary pushes, nothing on GitHub upstream.
+
+  PR   branch                 new head   commit
+  745  pr-undo-right-step     ac1c575b   fix(undo): Count only what was written as a change Undo stops at
+  748  pr-damaged-archives    b5fd382d   fix(archives): Report a Cancel as one wherever an archive is read
+
+The other four branches did not change. No conflicts with main f7225625 or
+with each other.
+
+745: REAL
+A color tag that every selected file already had, or that failed on the rest,
+cleared Redo and left a step where Undo stops. The tag code now says whether
+it wrote something.
+
+All callers of record_final() and note_properties_changed(), one line each:
+  colour_tags.rs, color tags: WRONG, fixed (the finding).
+  gallery.rs, rotated pictures: WRONG in one case, fixed: a worker that broke
+    off counted as "all turned". It now counts pictures really replaced.
+  file_ops/running.rs, permanent delete (also Recycle Bin and Empty Recycle
+    Bin): WRONG BOTH WAYS, fixed. After a failed delete of a folder,
+    "something inside is gone" was read off the progress reports. Those count
+    what was reached, not what was removed, and go out every 100 ms at most.
+    So a slow delete that removed nothing left a false step, and a quick one
+    that had removed files left none, and Undo took an older step. It is now
+    noted where an item is removed: on this computer, on a share, as
+    administrator and in the Recycle Bin.
+  general_tab.rs, Hidden of one item: WRONG, fixed: a name another program
+    had put on or taken off the .hidden list meanwhile was no change.
+  selection_attributes.rs, Hidden of several items: WRONG, fixed, the same.
+  shortcut_tab.rs, target, Start in and comment: WRONG in the same case,
+    fixed: a link or launcher that says so already is not written again. A
+    launcher whose writing breaks off halfway now counts as changed.
+  general_tab.rs, Read-only: right since the second round.
+  selection_attributes.rs, Read-only of several items: right since then.
+  permissions_editor.rs, Edit permissions: right since then.
+  security_tab.rs, Security: right since then.
+  archive_edit.rs, a change inside an archive: right. An edit that changes
+    nothing says so and does not replace the archive.
+  disk_tools.rs, formatting: right, only after a finished format. Not
+    changed: a format that fails halfway leaves no step, because UDisks does
+    not say whether the drive was touched.
+  Known limit, not changed: a shortcut on a share that stops answering is
+    given up on after a while and counts as not written, though the write may
+    still land later.
+
+Tests, each fails on the old code c5ccb4fb unless noted:
+  a_colour_that_is_written_to_no_file_keeps_redo (window)
+  hidden_that_another_program_chose_meanwhile_keeps_redo (window; one item
+    and several)
+  a_failed_delete_says_whether_anything_is_gone (transfer; both directions
+    were seen to fail)
+  a_folder_says_whether_anything_in_it_was_deleted,
+  a_list_that_says_so_already_is_not_written, and additions to two shortcut
+    tests: they test answers the old code did not give, so they cannot run
+    on it.
+  Without a test: the worker of the rotation breaking off, and the delete as
+    administrator noting what it removed.
+
+748: REAL
+Cancel in the second reading of a compressed TAR came out as a damaged
+archive, for the preview and for the picture. All ways to a Cancel in the
+code this branch touches, one line each:
+  Opening an archive, any kind: the first bytes, the start of a RAR and the
+    ISO check were not covered: fixed in one place for all callers.
+  Listing a folder of an archive: not covered while the archive is digested to
+    be remembered: fixed.
+  Searching inside an archive: fixed with the opening.
+  Preview of a member: WRONG, fixed (the finding).
+  Picture of a member: WRONG, fixed (the finding).
+  Extracting, with its password check and its summary: right already.
+  Editing an archive: the opening was not covered, fixed with it; the rest
+    was right already.
+  Creating an archive: right already.
+Test: a_cancel_at_any_read_is_a_cancel. It cancels at the first read, then at
+the second, and so on to the last, for ZIP, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and
+7z, in each of six ways: listing, listing to remember, searching, preview,
+picture and extracting. It fails when any one of the three changed files is
+put back. RAR and ISO are not in this test; they go through the same opening.
+
+NUMBERS FOR VALIDATION (only what changed)
+  745: transfer 172 (was 171; one new). Unit tests of operations, transfers,
+       permissions, tags and deleting 400 (a wider choice than before, not
+       comparable with 262 and 18). ops_transfer 14, ops_recycle_bin 23 (one
+       at a time), new in the list. Window 405 of 406 (was 403 of 404); the
+       one is the known recycle_bin test, which passes alone, 6 of 6.
+       Unchanged: ops_undo 15, ops_undo_cancel 13, ops_name_conflicts 42.
+       Not run again: ops_restore_conflicts.
+  748: archive_browse 25 (was 24). Window 163 (now with the picture tests,
+       was 71). The other archive numbers are unchanged and were run again.
+  Clippy 1.95.0, fmt, i18n and parity are clean on both.
+  Seen once: copy_resume::discard_staging_keeps_a_folder_that_replaced_the_
+  staging failed in its own preparation (it did not find its journal). After
+  that 60 of 60 alone and 12 of 12 with the whole group, as on the old code.
+
+TEST DEB 82 (test-combined-82b, b213de2e)
+Has the faults of both, by reading. The commits do not go on by themselves:
+ac1c575b conflicts in shortcut_tab.rs and tests/item_dialogs.rs, b5fd382d
+only in tests/archive_browse.rs.
+
+----------------------------------------------------------------------
+THE SECOND ROUND
+
+STATUS: DONE
 CODEX, SECOND ROUND, on 745, 747 and 748. All four were real. All are fixed, one commit for each, pushed with ordinary pushes. Every new test was seen to fail without its fix. No comment was written on GitHub.
 
 NEW HEADS
