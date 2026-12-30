@@ -1,4 +1,4 @@
-STATUS: IN WORK (only the two-hour run is still going)
+STATUS: DONE
 OK to install.
 
 Deb: branch claude/test-combined-80-deb, openxplorer_2.1.11+test80_all.deb,
@@ -30,9 +30,9 @@ FOUND, NOT CHANGED (small, worst first)
 2. Navigation pane: open a right-click menu with the mouse, close it with Escape,
    press the Menu key: nothing happens. Deb 79 the same. In the file list it works.
 3. Properties > Sharing > Share...: Enter in the "Share name" box does nothing,
-   although OK is drawn as the default button. Click OK. Not compared with 79.
+   although OK is drawn as the default button. Click OK. Deb 79 the same.
 4. Title "OpenXplorer cannot access \\10.255.255.1\papers" can break the line
-   between the two backslashes. Not compared with 79.
+   between the two backslashes. Deb 79 the same.
 5. "Browse..." in Map network drive has no frame, so it looks like plain text.
    Deb 79 the same.
 6. Ctrl+Y after undoing "cut out of a ZIP" does nothing and says nothing. That
@@ -59,14 +59,21 @@ CHECKED
    steps, contents right and ZIP undamaged after each.
 5. Help by F1: folder, Home, This PC, Recycle Bin, ZIP, Network, Gallery, search
    results, Settings, Open and Save windows. The topic fits the place, arrow keys
-   and Escape work. 100, 150 and 200 % text in a big and a small window: nothing
+   and Escape work. 100, 125, 150 and 200 % text in a big and a small window: nothing
    cut or overlapping (except the list fixed above).
    Sharing tab: ready, account not allowed, user shares switched off, Samba not set
    up, Samba missing: each says what is wrong, and Share... is gray. Sharing, a guest
    reading the share from outside, a new name, a name with "/" (refused with a clear
    text) and stopping the share all work.
-6. Two-hour run: still going. After 27 minutes no crash, memory steady near 260 MB,
-   0.1 % CPU while idle.
+6. Two hours of mixed use (7,535 s, 164 rounds, setting on): fast turning, all
+   views, copy, paste, delete, rename, new folder, Undo, Redo, search, ZIP,
+   pictures, preview, Properties, Settings, tabs, a second window. No crash, no GTK
+   warning, the test files unharmed in every check, the app still answering at the
+   end. CPU while idle 0.0 to 0.2 %. Open files (46) and threads (40) unchanged.
+   Memory: 259 MB on average after 10 to 20 minutes, 282 MB at the end. That is about 12 MB
+   an hour of nonstop use. The run also left one more folder behind each round, so
+   I cannot say whether the app holds on to a little memory. Not a problem in daily
+   use; not compared with 79.
 
 NOT TESTED
 - A full Plasma session and the user's own computer.
@@ -75,4 +82,4 @@ NOT TESTED
 - Real USB sticks with safe removal, phones, CD drives; Map network drive with a
   real drive letter from start to finish.
 - Smooth scrolling in This PC: with two drives there was nothing to scroll.
-- Touchpad, touch screen, more than one monitor, other screen scales, 125 % text.
+- Touchpad, touch screen, more than one monitor, other screen scales.
