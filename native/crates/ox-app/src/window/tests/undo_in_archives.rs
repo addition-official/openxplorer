@@ -328,6 +328,54 @@ fn another_window_undoes_a_change_inside_a_zip() {
     assert_eq!(labels(&second), ["Undo Copy", "Redo Rename"]);
 }
 
+/// While Undo looks at one step inside a ZIP, or asks about it, the step
+/// before it waits: a second Undo, here or in another window, does not take
+/// it for one of an archive another program changed, and it is not lost.
+///
+/// parity: ARC-030, OPS-029
+#[gtk::test]
+fn a_second_undo_waits_for_the_first_inside_a_zip() {
+    let fixture = fixture_with_zip();
+    let first = inside_a_writable_zip(&fixture);
+    first.window.navigate(&fixture.uri()).expect("the folder");
+    wait_until("the folder", || first.names().contains(&"Bundle.zip".to_owned()));
+    let second = first.open_beside(&fixture.uri());
+    second.wait_for_listing("the folder");
+    drop_on_the_zip(&first, &fixture, &["Notes 10.txt"]);
+    let with = members(&fixture);
+    drop_on_the_zip(&first, &fixture, &["Notes 2.txt"]);
+    let with_both = members(&fixture);
+
+    // Asked about in the first window.
+    fs::remove_file(fixture.path("Notes 2.txt")).expect("another program deletes it");
+    first.activate("undo", None);
+    let question = open_dialog(&first);
+    second.activate("undo", None);
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(
+        dialog_over(&second).is_none(),
+        "nothing is said of the older step"
+    );
+    question.press("Yes");
+    wait_until("the first Undo", || {
+        !first.window.is_writing_files() && members(&fixture) == with
+    });
+    wait_for_no_dialog(&first);
+    assert_ne!(with, with_both);
+
+    // Twice at once in one window.
+    fs::write(fixture.path("Notes 2.txt"), "again").expect("a file");
+    drop_on_the_zip(&first, &fixture, &["Notes 2.txt"]);
+    first.activate("undo", None);
+    first.activate("undo", None);
+    wait_until("one Undo", || {
+        !first.window.is_writing_files() && members(&fixture) == with
+    });
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(dialog_over(&first).is_none(), "nothing is said");
+    walk(&first, &fixture, "undo", &AT_FIRST);
+}
+
 /// Cancel while Undo writes a big ZIP leaves it whole, byte for byte, and
 /// the step to be taken again.
 ///

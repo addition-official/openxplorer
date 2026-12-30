@@ -9,6 +9,8 @@
 //! more, as the archive was changed by another program, is said so and used
 //! up; one that was cancelled or failed stays the next step.
 
+use std::cell::Cell;
+
 use gtk::gio;
 use gtk::subclass::prelude::*;
 use ox_core::archive::{ArchiveEditor, ArchiveStep, StepError, StepRefusal, StepTaken};
@@ -22,6 +24,34 @@ use ox_core::transfer::{ConflictPolicy, TransferMode};
 use super::mark_unfinished;
 use crate::window::BrowserWindow;
 
+thread_local! {
+    /// Whether a window takes a step inside an archive now.
+    static IS_WALKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a step inside an archive is on its way, in any window: looked at,
+/// asked about or written. The step before it stands on what that one leaves,
+/// so it waits.
+pub(super) fn is_walking() -> bool {
+    IS_WALKING.get()
+}
+
+/// Has [`is_walking`] say so until it is dropped.
+struct Walking;
+
+impl Walking {
+    fn begin() -> Self {
+        IS_WALKING.set(true);
+        Self
+    }
+}
+
+impl Drop for Walking {
+    fn drop(&mut self) {
+        IS_WALKING.set(false);
+    }
+}
+
 impl BrowserWindow {
     /// Takes `step`, the journal's `entry` in `direction`, which is out of
     /// the journal already.
@@ -31,6 +61,7 @@ impl BrowserWindow {
         entry: JournalEntry,
         step: ArchiveStep,
     ) {
+        let walking = Walking::begin();
         let asked = step.clone();
         let only_copies = gio::spawn_blocking(move || asked.only_copies())
             .await
@@ -70,6 +101,8 @@ impl BrowserWindow {
         }
         drop(mark);
         self.end_operation();
+        // Nothing below waits before the journal is right again.
+        drop(walking);
         match taken {
             Ok(taken) => {
                 let inverse = taken.inverse.clone().map(|step| UndoRecord::InArchive {

@@ -137,6 +137,9 @@ impl BrowserWindow {
         if self.stops_at_a_final_change(direction).await {
             return;
         }
+        if super::archive_step::is_walking() && self.context().is_next_in_archive(direction) {
+            return;
+        }
         let Some(step) = self.context().take_journal_step(direction) else {
             return;
         };

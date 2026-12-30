@@ -38,6 +38,13 @@ impl AppContext {
         step
     }
 
+    /// Whether the step `direction` takes next is one inside an archive.
+    pub(crate) fn is_next_in_archive(&self, direction: JournalDirection) -> bool {
+        let journal = self.imp().undo_journal.borrow();
+        let next = journal.next(direction);
+        next.is_some_and(|step| matches!(step.record, UndoRecord::InArchive { .. }))
+    }
+
     /// Remembers that files were changed in a way nothing can take back, so
     /// Undo stops there and says so.
     pub(crate) fn record_final(&self, change: FinalChange) {
