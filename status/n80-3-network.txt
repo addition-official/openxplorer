@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: IN WORK (closing the gap: links when no password is saved)
 
 Network folders that hang, searches that lose their server, and a whole Linux system drive shared over Samba.
 Tested with test-combined-80 63c2047f and main 627e2230, in the real app on private displays, against a local Samba 4.19 with a made-up home folder.
