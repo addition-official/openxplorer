@@ -78,8 +78,11 @@ Ctrl+Shift+N also makes a new folder.
 ### Delete items
 
 - Press Delete to move the selected items to the Recycle Bin.
-- Press Shift+Delete to delete them for good. OpenXplorer asks first.
-- Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good.
+- Press Shift+Delete to delete them for good.
+- Where there is no Recycle Bin, as on many network shares, Delete deletes for good too.
+- On a USB stick or memory card, Delete deletes for good while Settings > Files & folders > Delete files on removable drives permanently (like Windows) is on.
+
+OpenXplorer asks before it deletes for good, unless you turned Deleting permanently off in Settings > Confirmations.
 
 ### When a name is already taken
 
@@ -157,7 +160,7 @@ Click Close search in the command bar. The Back button left of the address bar r
 
 ### Make searches instant
 
-OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer.
+OpenXplorer can keep a list of the file names in folders you choose. It holds the name, path, size, date and kind of each file, never what is in the files, and stays on this computer.
 
 To choose the folders, open Settings > Search and click Manage… beside Indexed folders.
 
@@ -223,7 +226,7 @@ Click This PC in the navigation pane. It lists your drives, and USB sticks and p
 2. Choose Eject, or Safely remove where the drive has it.
 3. Unplug it once it is gone from This PC.
 
-A drive with neither has Disconnect, which asks first. After that it can be unplugged too.
+A drive or memory card with neither has Disconnect, which asks first. After that it can be taken out too.
 
 ## Recycle Bin
 

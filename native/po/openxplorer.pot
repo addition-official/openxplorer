@@ -14,7 +14,7 @@ msgid "A computer is missing from Network"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "A drive with neither has Disconnect, which asks first. After that it can be unplugged too."
+msgid "A drive or memory card with neither has Disconnect, which asks first. After that it can be taken out too."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -302,6 +302,10 @@ msgid "Network lists only computers that announce themselves. You can always typ
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "On a USB stick or memory card, Delete deletes for good while Settings > Files & folders > Delete files on removable drives permanently (like Windows) is on."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Once a day, when it starts, OpenXplorer asks GitHub whether a newer release exists. Check for updates in Settings > About asks at once."
 msgstr ""
 
@@ -362,11 +366,15 @@ msgid "Open the folder."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "OpenXplorer asks before it deletes for good, unless you turned Deleting permanently off in Settings > Confirmations."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "OpenXplorer asks what to do: Replace the file in the destination, Skip this file or Compare info for both files. Nothing is replaced without your answer."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer."
+msgid "OpenXplorer can keep a list of the file names in folders you choose. It holds the name, path, size, date and kind of each file, never what is in the files, and stays on this computer."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -418,7 +426,7 @@ msgid "Press F5 to refresh the folder."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Press Shift+Delete to delete them for good. OpenXplorer asks first."
+msgid "Press Shift+Delete to delete them for good."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -674,7 +682,7 @@ msgid "Where the commands come from"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good."
+msgid "Where there is no Recycle Bin, as on many network shares, Delete deletes for good too."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
