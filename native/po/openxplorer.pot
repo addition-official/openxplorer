@@ -626,6 +626,10 @@ msgid "Undo a mistake"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Undo also takes back most changes inside a ZIP file."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Unplug a drive safely"
 msgstr ""
 

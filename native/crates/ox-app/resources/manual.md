@@ -89,6 +89,8 @@ OpenXplorer asks what to do: Replace the file in the destination, Skip this file
 
 Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again.
 
+Undo also takes back most changes inside a ZIP file.
+
 ### Pack or unpack a ZIP file
 
 - To pack, select the items, right-click them and choose Compress to… > ZIP File.
