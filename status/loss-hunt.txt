@@ -13,7 +13,7 @@ CONFIRMED FAULTS
 3. SMB and SFTP: the connection breaks while a file is being replaced. The old file is already deleted and the new one has not got its name, so neither is there. With a copy the new file still exists at the source; the old one is gone for good.
    Seen on SMB with test-combined-81 (3 times) and main (once), on SFTP once, with test-combined-81. SFTP was not seen on main. How likely: rare, but with ordinary steps: Replace on a share over a weak connection.
    FIXED: loss-replace-on-shares deb07249. The old file is renamed aside first and gets its name back when the connection breaks. If the server stays away longer than about 5 seconds, the old file stays there under the hidden name .winspace-replaced-(letters).backup, which the error message gives.
-   After the fix: 330 runs with a broken connection, no file gone.
+   After the fix: 390 runs with a broken connection, no file gone.
 4. Properties, Shortcut tab: a changed launcher (.desktop file) was rewritten in place. On a full disk it is cut short and its command is gone. Also: a changed link was put over whatever had its name by then, even a file.
    Shown by the tests and by the same kind of write on a full test disk (2 of 2), not clicked through in the app. Main has the same code; not run there. How likely: very rare.
    FIXED: loss-shortcut-properties a6fb4f22. The new launcher takes the old one's place in one step. Side effect: a launcher in a folder you may not write to can no longer be changed.
@@ -61,8 +61,8 @@ Archive add, delete, rename, cut out: tested in the earlier rounds (n80-1 and ni
 Two copies of the app on the same files   fine: 679 runs core, 1 app. Two windows of one copy: NOT TESTED
 Organizer, location of Documents and the like, earlier versions, rotate a picture, hidden list, tags: read only
 
-Special items: links to files, folders, a parent, broken; hard links; names not in UTF-8; case and Unicode twins; 250-byte name (not 255); 40 folders deep; sparse file; pipe; socket; folder without permission: fine core on all places above but xfs and FAT.
-Interruptions (core): Cancel 662 runs, kill -9 389, disk full 38, files edited meanwhile 196, Pause in 489 of all these, drive pulled out 326 (ext4, xfs, NTFS), server gone about 480 before and with the fixes.
+Special items: links to files, folders, a parent, broken; hard links; names not in UTF-8; case and Unicode twins; 250-byte name (not 255); 40 folders deep; sparse file; pipe; socket; folder without permission: fine core on the local places but xfs and FAT; on the servers a smaller set of them.
+Interruptions (core): Cancel 662 runs, kill -9 389, disk full 38, files edited meanwhile 196, Pause in 489 of all these, drive pulled out 326 (ext4, xfs, NTFS), server gone about 1,060 with and without the fixes.
 Random chains of steps through links and second mounts: 1,580 chains with the fixes, 1,226 without them; 3,198 single moves and copies with overwrite and the fixes. Nothing lost but by the faults above.
 (The line "about 2,000 with the fixes" in my last report was wrong: 1,580.)
 
