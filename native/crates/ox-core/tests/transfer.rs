@@ -79,6 +79,8 @@ mod parallel;
 mod refused_links;
 #[path = "transfer_cases/replace.rs"]
 mod replace;
+#[path = "transfer_cases/replace_on_server.rs"]
+mod replace_on_server;
 #[path = "transfer_cases/retry_after_disconnect.rs"]
 mod retry_after_disconnect;
 #[path = "transfer_cases/same_device.rs"]
