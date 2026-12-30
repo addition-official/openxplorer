@@ -1256,6 +1256,7 @@ mod tests {
                 original_path: PathBuf::from(original),
                 deleted_at,
                 mark: None,
+                stored: None,
             };
             (item, Some(place(name)))
         };

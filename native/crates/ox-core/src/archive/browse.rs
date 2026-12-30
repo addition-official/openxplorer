@@ -6,7 +6,7 @@
 //! and nothing is written (ARC-003). Members with unsafe names, altered
 //! names, links and special files are left out and counted (ARC-004).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;

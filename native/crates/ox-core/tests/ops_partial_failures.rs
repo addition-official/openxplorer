@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
     rename_item, reverse, run_answered_items, run_free_items, run_resolved_transfer, run_transfer,
-    scan_name_conflicts, FailureAsker, OperationContext, OpsError, ReplacedFiles, Resolution, TransferOutcome,
-    TransferRequest, UndoRecord,
+    scan_name_conflicts, FailureAsker, OperationContext, OpsError, ReplacedFiles, Resolution,
+    TransferOutcome, TransferRequest, UndoRecord,
 };
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode,
