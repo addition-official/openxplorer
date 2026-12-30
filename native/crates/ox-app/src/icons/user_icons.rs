@@ -132,7 +132,7 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
         Art::TintedGlyph(_, Tint::KnownFolder(folder)) => known_folder_role(folder)?,
         Art::Network(network) => network_role(network)?,
         // File icons' document with a zipper has no Windows picture.
-        Art::ZipDocument | Art::Glyph(_) | Art::TintedGlyph(..) => return None,
+        Art::ZipDocument | Art::Glyph(_) | Art::TintedGlyph(..) | Art::ThemedIcon(_) => return None,
     };
     Some(role)
 }
@@ -150,7 +150,12 @@ const fn file_role(file_type: FileType) -> IconRole {
         FileType::Script => IconRole::Script,
         FileType::Shortcut => IconRole::Shortcut,
         FileType::Archive => IconRole::ZipFolder,
-        FileType::Document | FileType::Pdf | FileType::Spreadsheet | FileType::Code => IconRole::GenericFile,
+        FileType::Document
+        | FileType::Pdf
+        | FileType::Spreadsheet
+        | FileType::Code
+        | FileType::Package
+        | FileType::Disc => IconRole::GenericFile,
     }
 }
 
@@ -262,6 +267,9 @@ pub(crate) fn follow_status(follower: impl Fn(Status) -> bool + 'static) {
 /// soft. `None` when the files do not draw the role, while they are
 /// read, or when the setting is off.
 pub(crate) fn texture_of(role: IconRole, size: i32, scale: i32) -> Option<gdk::Texture> {
+    if super::system_icons::enabled() {
+        return None;
+    }
     let pixels = u32::try_from(size.max(1).saturating_mul(scale.max(1))).unwrap_or(1);
     STATE.with_borrow_mut(|state| {
         let image = state.loaded.as_ref()?.best(role, pixels)?;

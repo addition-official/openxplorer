@@ -57,13 +57,14 @@ fn row_icon(icon: Art, chosen_size: u32) -> ArtImage {
         | Art::ZipFolder
         | Art::ZipDocument
         | Art::File(_)
-        | Art::Network(_) => (ART_SIZE, "side-art"),
+        | Art::Network(_)
+        | Art::ThemedIcon(_) => (ART_SIZE, "side-art"),
     };
     let size = i32::try_from(chosen_size)
         .ok()
         .filter(|chosen| *chosen > 0)
         .unwrap_or(size);
-    let image = ArtImage::new(icon, size);
+    let image = ArtImage::new_sidebar(icon, size);
     image.add_css_class(class);
     image
 }
