@@ -181,7 +181,8 @@ impl WritePreflight<'_> {
         } else {
             above.enter(source, mark);
         }
-        let Some(children) = self.readable(source.planning_children(self.cancel), depth, || source.uri())? else {
+        let Some(children) = self.readable(source.planning_children(self.cancel), depth, || source.uri())?
+        else {
             above.leave();
             return Ok(());
         };

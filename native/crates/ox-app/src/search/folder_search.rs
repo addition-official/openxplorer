@@ -132,6 +132,7 @@ impl FolderSearch {
             source: self.source(roots, folder),
             coverage: SearchSource::choose(roots, folder, self.scope),
             progress: SearchProgress::Searching,
+            unreached: None,
         }
     }
 
@@ -372,6 +373,7 @@ impl FolderSearch {
             source: run.source,
             coverage: run.coverage,
             progress: SearchProgress::Shown { is_truncated },
+            unreached: None,
         });
     }
 
@@ -384,7 +386,16 @@ impl FolderSearch {
             source: run.source,
             coverage: run.coverage,
             progress: SearchProgress::Shown { is_truncated: false },
+            unreached: None,
         });
+    }
+
+    /// The search that just finished never reached `place`: its results
+    /// stay, and the report says that they are incomplete.
+    pub(crate) fn mark_incomplete(&mut self, place: String) {
+        if let Some(report) = &mut self.report {
+            report.unreached = Some(place);
+        }
     }
 
     /// Reports that `run` failed with `message`, showing no rows.
@@ -395,6 +406,7 @@ impl FolderSearch {
             source: run.source,
             coverage: run.coverage,
             progress: SearchProgress::Failed(message),
+            unreached: None,
         });
     }
 
@@ -477,7 +489,10 @@ mod tests {
 
         assert!(run.cancellable.is_cancelled());
         assert!(!search.is_current(&run), "a late answer is dropped");
-        assert_eq!(search.report().map(SearchReport::caption), Some("Searching…"));
+        assert_eq!(
+            search.report().map(SearchReport::caption),
+            Some("Searching…".into())
+        );
     }
 
     /// parity: SRCH-003, SRCH-035
