@@ -24,8 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
-    rename_item, reverse, run_resolved_transfer, run_transfer, scan_name_conflicts, FailureAsker,
-    OperationContext, OpsError, ReplacedFiles, Resolution, TransferOutcome, TransferRequest, UndoRecord,
+    rename_item, reverse, run_answered_items, run_free_items, run_resolved_transfer, run_transfer,
+    scan_name_conflicts, FailureAsker, OperationContext, OpsError, ReplacedFiles, Resolution, TransferOutcome,
+    TransferRequest, UndoRecord,
 };
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode,
@@ -547,6 +548,39 @@ fn an_item_missing_before_the_check_does_not_stop_the_paste() {
             copies: vec![file_uri(&dst.join("A.txt"))]
         })
     );
+}
+
+/// Only the second part of the paste can ask. Cancelling at its missing
+/// item still leaves the earlier failure to report, exactly once.
+///
+/// parity: OPS-047
+#[test]
+fn the_answers_report_a_failure_the_free_items_could_not_show() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&dst.join("taken.txt"), b"existing");
+    let scan = scan_of(TransferMode::Copy, &src, &["free.txt", "taken.txt"], &dst);
+    let first = block_on(run_free_items(&scan, &OperationContext::default(), |_| {})).unwrap();
+    let questions = Questions::default();
+    let outcome = block_on(run_answered_items(
+        &[Resolution::KeepBoth],
+        first,
+        &questions.context(FailureAnswer::Cancel),
+        |_| {},
+    ))
+    .unwrap();
+
+    assert!(outcome.result.cancelled);
+    assert_eq!(
+        questions.asked(),
+        [
+            ("taken.txt".to_owned(), FailureCause::NotFound),
+            ("free.txt".to_owned(), FailureCause::NeedsAttention),
+        ]
+    );
+    let errors = &outcome.result.errors;
+    assert_eq!(errors.len(), 2);
+    assert_eq!(outcome.result.presented, [errors[1].clone(), errors[0].clone()]);
 }
 
 /// An item missing when the check ran but back before its turn is still
