@@ -22,7 +22,11 @@ use std::sync::Mutex;
 
 use smb::{Directory, FileIdBothDirectoryInformation, Resource};
 
-use super::*;
+use super::{
+    catch_unwind, client_config, locked, mpsc, resolve, saved_account, sign_in, take_turn, Arc,
+    AssertUnwindSafe, Cancellation, Client, FileAccessMask, FileCreateArgs, Instant, ServerKey, SignInTurn,
+    SmbShadowCopies, SmbTarget, UncPath, CANCEL_POLL, LOG_DOMAIN, LOOKUP_DEADLINE, STALL_GRACE,
+};
 use crate::location::{is_smb_server, parent_location};
 use crate::transfer::FolderLinks;
 
@@ -47,14 +51,19 @@ enum Question {
     Twin(String, String, Sender<Option<String>>),
 }
 
+/// Where the questions about each share go, by server and share; `None` for
+/// one that cannot be asked. A connection ends when it is dropped.
+type Connections = HashMap<(ServerKey, String), Option<Sender<Question>>>;
+
+/// Nobody answers for a share.
+struct NoAnswer;
+
 /// The [`FolderLinks`] of one operation: it connects to a share when the
 /// first folder there is asked about, and a share it could not ask is not
 /// asked again.
 pub struct SmbFolderLinks {
     accounts: Arc<SmbShadowCopies>,
-    /// Where the questions about each share go, by server and share; `None`
-    /// for one that cannot be asked. A connection ends when it is dropped.
-    connections: Mutex<HashMap<(ServerKey, String), Option<Sender<Question>>>>,
+    connections: Mutex<Connections>,
     /// The numbers answered so far, by server, share and path.
     known: Mutex<HashMap<(ServerKey, String, String), Option<FolderNumbers>>>,
 }
@@ -76,19 +85,22 @@ impl SmbFolderLinks {
     }
 
     /// The answer to the question `ask` makes, over the connection to the
-    /// share of `target`: `Some(None)` when the server has none, `None` when
-    /// nobody answers, and then nothing on that share is asked again.
+    /// share of `target`: `None` when the server has none.
+    ///
+    /// # Errors
+    ///
+    /// [`NoAnswer`], and then nothing on that share is asked again.
     fn ask<T>(
         &self,
         target: &SmbTarget,
         ask: impl FnOnce(Sender<Option<T>>) -> Question,
         cancel: &Cancellation,
-    ) -> Option<Option<T>> {
+    ) -> Result<Option<T>, NoAnswer> {
         let mut connections = locked(&self.connections);
         let slot = connections
             .entry((target.key.clone(), target.share.to_lowercase()))
             .or_insert_with(|| self.accounts.connect(target, cancel));
-        let questions = slot.as_ref()?;
+        let questions = slot.as_ref().ok_or(NoAnswer)?;
         let (answer, answered) = channel();
         let asked = questions.send(ask(answer));
         let said = asked.ok().and_then(|()| wait_for_answer(&answered, cancel));
@@ -96,7 +108,7 @@ impl SmbFolderLinks {
             glib::g_debug!(LOG_DOMAIN, "Links on {} cannot be told", target.share);
             *slot = None;
         }
-        said
+        said.ok_or(NoAnswer)
     }
 
     /// The numbers of the folder at `target`, or `None` when its server
@@ -111,7 +123,7 @@ impl SmbFolderLinks {
             return *known;
         }
         let question = |answer| Question::Numbers(target.path.clone(), answer);
-        let numbers = self.ask(target, question, cancel)?;
+        let numbers = self.ask(target, question, cancel).ok()?;
         locked(&self.known).insert(place, numbers);
         numbers
     }
@@ -137,7 +149,7 @@ impl FolderLinks for SmbFolderLinks {
             return None;
         }
         let question = |answer| Question::Twin(holder.to_owned(), name.to_owned(), answer);
-        self.ask(&folder, question, cancel).flatten()
+        self.ask(&folder, question, cancel).ok().flatten()
     }
 }
 

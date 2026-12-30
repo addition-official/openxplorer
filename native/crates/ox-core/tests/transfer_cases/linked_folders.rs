@@ -148,7 +148,7 @@ fn a_folder_with_a_link_to_another_folder_is_not_moved_by_copying() {
     assert!(questions.lock().unwrap()[0].contains("so nothing was moved"));
     assert_eq!(read(&fixture.source_folder.join("valuable/one.txt")), "precious");
     assert!(project.join("sub/b.txt").exists());
-    assert!(list(&fixture.destination_folder).is_empty());
+    assert_eq!(list(&fixture.destination_folder), [""; 0]);
 }
 
 /// A link beside its folder looks exactly like it, so neither is emptied.
