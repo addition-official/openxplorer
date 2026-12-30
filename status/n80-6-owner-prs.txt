@@ -6,20 +6,32 @@ Session 6 of the night review, 2026-12-30
 IN SHORT
 - Our work and the owner's 29 open pull requests (705 to 733) fit together. 24 go in without any conflict, 5 needed solving by hand.
 - I found no fault that one of the 29 brings in. Searches, archives and Undo give the same answers as main, or better ones. The speedups are real.
+- WHILE I TESTED, the owner merged twelve of the 29: 705, 706, 707, 708, 709, 710, 711, 712, 714, 716, 720 and 732. Five of them he changed first. See the next part.
 - One old fault of main stays after his Undo change (712). It is described below. Our build does not have it.
 - Five small test repairs for our own branches came out of this. The app itself does not change with them.
+
+NEW UPSTREAM MAIN f7225625
+It holds the twelve above and five more: 735, 736, 737, 738 and 743.
+- 705, 708, 710, 711, 714, 716 and 732 went in exactly as I tested them.
+- 706, 707, 709, 712 and 720 went in changed. I repeated the comparisons with the new main: archives (44 runs, 12 of them with large compressed TARs, three of those only in part), search (10 runs), Undo (12 + 5 runs), the File Conflict window with 300 files, the navigation pane. All answers are the same as before. No fault found.
+- 709 as merged remembers only compressed TARs over 1 MB, and compares the whole file each time. Smaller archives open as fast as in the old main.
+- The speeds in the table below belong to the versions I tested, not to the merged ones.
+- One difference: 706 as merged no longer keeps the place in the navigation pane. The new main jumps to the top again, as the old one did (note 1).
+- The known freeze of main (see the long run) is still in the new main: the two functions are unchanged.
+- The new main was NOT in the long run, and 735, 736, 737, 738 and 743 are not tested here.
+- test-combined-80 has conflicts with the new main in 14 files, in the places of 708, 709, 712 (archives, Recycle Bin, Undo). My solutions in test-owner-prs-ours fit the first versions. For 709 and 712 they must be done anew.
 
 BRANCHES (for testing only)
 test-owner-prs        main 627e2230 + the 29                      a2dece4d
 test-owner-prs-ours   test-combined-80 63c2047f + the 29 + the five repairs   e290d0c0
-Upstream main has not moved, it is still 627e2230. Two open pull requests of other people (659 and 734) are left out.
+Both start from main 627e2230. Two open pull requests of other people (659 and 734) are left out.
 
 EACH PULL REQUEST
 "Compared" means: the same random steps in main and in his version, and every answer compared.
 "Read" means: I read the change and found nothing wrong, but there is nothing to see in the app.
 
 705  recycle bin: put a replaced file back      fine     Tests pass. Replace and Undo tried in the app.
-706  navigation pane keeps its rows             fine     Compared in pictures. Better than main, see note 1.
+706  navigation pane keeps its rows             fine     Compared in pictures. See note 1.
 707  File Conflict window, rows on screen only  fine     300 files, 60 random clicks and keys: same pictures, same files, same Undo and Redo.
 708  many changes in a big ZIP at once          fine     Compared. Removing 6,000 of 20,000 files: 0.5 s before, 0.05 s now.
 709  next folder of an archive without rereading  fine   Compared, also with archives changed in between. tar.gz: about 50 ms before, 2 ms now.
@@ -48,10 +60,10 @@ EACH PULL REQUEST
 732  Recent shows a file used a moment ago      fine     Tried with five files, right in both. Main's fault did not show in my tries.
 733  double checks removed from tests           read     Tests pass.
 
-Note 1 (706). Main loses its place in the navigation pane. Steps: open the drive, go down to a folder near the lower edge with the arrow keys, press Right. Main jumps to the top and the row with the keyboard is out of sight. With 706 the row stays in view.
+Note 1 (706). Main loses its place in the navigation pane. Steps: open the drive, go down to a folder near the lower edge with the arrow keys, press Right. Main jumps to the top and the row with the keyboard is out of sight. With 706 as I tested it (a2dece4d) the row stays in view. With 706 as merged it does not.
 
 Note 2 (712). What main does and 712 cures: delete a file, make a new one with the same name, delete it too, and press Undo step by step. When several of these happen within one second, main brought back 50 wrong files in 182 Undos. With 712: none in 180.
-What stays, in main and with 712: Undo of a REPLACE. Steps: delete a file x.txt, make a new x.txt, and within the same second copy another x.txt over it and choose Replace. Press Undo. What happens: sometimes the older x.txt, deleted first, comes back, without a message (17 of 61 tries, main 12 of 60). What should happen: the replaced x.txt comes back. With more than a second between the steps it was always right (29 of 29). No file was lost, the right one is still in the Recycle Bin. Our build: 0 wrong of 61.
+What stays, in main and with 712: Undo of a REPLACE. Steps: delete a file x.txt, make a new x.txt, and within the same second copy another x.txt over it and choose Replace. Press Undo. What happens: sometimes the older x.txt, deleted first, comes back, without a message (17 of 61 tries, main 12 of 60). What should happen: the replaced x.txt comes back. With more than a second between the steps it was always right (29 of 29). No file was lost, the right one is still in the Recycle Bin. The new main f7225625 does the same (20 of 61). Our build: 0 wrong of 61.
 
 HOW IT WAS COMPARED
 - Archives: 24 runs of 40 random steps each (ZIP, 7z, tar, tar.gz, tar.xz, odd names, links). Listed, changed, extracted, swapped for an older file with the same time. All the same as main.
@@ -96,7 +108,7 @@ After every step all names, contents and dates, also in the Recycle Bin, were co
 - Memory: about 170 to 230 MB after half an hour, 315 to 360 MB after four hours. At the end it still rose by about 5 to 15 MB per half hour, while the number of files and of steps to undo rose too. The owner's branch does the same (332 MB). Threads and open files do not grow. With all windows but one closed and nobody touching it, the app uses about 1 % of one processor.
 - Longest pause: 5.3 seconds, after "Restore all items" with several hundred items and a question about taken names, on this very busy machine. In a quiet try with 900 items there was no pause in main, the owner's version or ours. The owner's version paused up to 2.6 seconds in the same place.
 - My script raised 391 alarms. Apart from the freeze and the pauses, all are the script's own: a name typed before the name box was open, a click while the Recycle Bin was still loading, keys that went to another program (LibreOffice). I looked at each kind; the files were always where they should be.
-- Five kinds of warnings in the program's log. Three were there last night too. New are one about a missing screen and one about a temporary folder of a preview that could not be removed, once each, in our build. Nothing went wrong with them, and I did not look for the cause.
+- Five kinds of warnings in the program's log. Two were there last night too. New are one about a missing screen and one about a temporary folder of a preview that could not be removed (both in our build), and one from the sound library GStreamer (in the owner's branch), each on one occasion. Nothing went wrong with them, and I did not look for the cause.
 
 SEEN IN MAIN TOO, NOT FROM THESE CHANGES
 A ZIP with a double slash in a path (made by odd programs) shows a folder without a name. Opening it shows the same folder again, without end. Nothing breaks.
