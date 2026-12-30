@@ -1,6 +1,78 @@
-STATUS: IN WORK (night job deb 80, real-system check; the two-hour run is still going)
-So far: OK to install. No crash, no hang, no wrong file.
-Found and being fixed: branch night80-help-topic-list (drop-down lists in dialogs
-have no frame and no room around their text; 79 has it too).
-Checked so far: smooth scrolling, address bar, navigation pane, ZIP with Undo and
-Redo, Help, Sharing tab. The full list follows with STATUS: DONE.
+STATUS: IN WORK (only the two-hour run is still going)
+OK to install.
+
+Deb: branch claude/test-combined-80-deb, openxplorer_2.1.11+test80_all.deb,
+SHA256 f51624a1f8dc63296c43c07e0c78bd8d3714b2426fa2aed1ddfce190ae949b18 (checked).
+Code: test-combined-80 63c2047f1d124477cc88ff9669e9b075a1199278.
+System: Ubuntu 26.04, GTK 4.22.4, KWin 6.6.7 on Wayland, 100 %, dark theme, Pure
+Windows mode on, Compact view on, throwaway homes with made-up files. KWin ran
+inside a virtual screen in a container, without a graphics card. Mouse and keys
+were real input events, movement was filmed. Upgrading from deb 79 went cleanly;
+password-free updates stayed off.
+
+No crash, no hang, no wrong file and no GTK warning in the single checks below.
+
+FIXED, ONE BRANCH
+night80-help-topic-list c64e4581 (from 63c2047f), one style rule and a test.
+  Drop-down lists in dialogs had no frame and no room around their text: Help's
+  "Topic" list in a small window, the drive letters in "Map network drive".
+  Steps: make the window about 670 pixels wide, press F1.
+  How often: always. Deb 79: the same, so not a new fault.
+  The organizer's "New rule" window gets the frame too.
+  Tests of the touched parts on 26.04 (GTK 4.22) and 24.04 (GTK 4.14): pass. The
+  test fails without the fix. fmt, clippy, parity, i18n: clean.
+  Not a reason to hold deb 80 back.
+
+FOUND, NOT CHANGED (small, worst first)
+1. Back into a folder of 10,000 files in List view: the area stays empty for
+   about a second (0.95 and 1.3 s). Deb 79 the same (1.1 and 1.6 s). Small icons
+   about 0.1 s, Details not at all.
+2. Navigation pane: open a right-click menu with the mouse, close it with Escape,
+   press the Menu key: nothing happens. Deb 79 the same. In the file list it works.
+3. Properties > Sharing > Share...: Enter in the "Share name" box does nothing,
+   although OK is drawn as the default button. Click OK. Not compared with 79.
+4. Title "OpenXplorer cannot access \\10.255.255.1\papers" can break the line
+   between the two backslashes. Not compared with 79.
+5. "Browse..." in Map network drive has no frame, so it looks like plain text.
+   Deb 79 the same.
+6. Ctrl+Y after undoing "cut out of a ZIP" does nothing and says nothing. That
+   there is no Redo is on purpose (undo-inside-zip report); a word would help.
+
+CHECKED
+1. Smooth scrolling on: Details, List, Small, Medium, Large, Extra large, Tiles,
+   Content with 100 and 10,000 files and 150 pictures; Home, Recycle Bin (200),
+   ZIP (300), search results (10,000), Open and Save windows. One notch moves as far
+   as without the setting, in 6 to 8 steps over about 0.18 s. No blank picture, no
+   jump at the end, no movement later by itself, no going back unless the wheel was
+   turned back. (Search results: rows look alike, so measured less exactly.)
+   During the glide: click, Down, Home, End, Page Down, Ctrl+A, rename, tab switch
+   and back, Up, Back, F5, files added and deleted by another program: right item
+   each time, place kept. Ctrl+wheel still changes the view.
+   Gallery does not glide, on purpose. Off: plain jumps, no blanks. Switching the
+   setting works at once, both ways, in a folder that is already open.
+2. Address bar: 42 situations, blue line only while typing. A server that never
+   answers, with tab switches, typing, Back, Forward and Escape: right 10 of 10, and
+   the app kept answering.
+3. Navigation pane: no eject buttons. Menus by mouse and keyboard on This PC, system
+   disk, mounted stick, Network, a computer, a connected share: right entries.
+4. ZIP: drop, paste, rename, new folder, cut out, each with Undo, Redo, Undo: 20
+   steps, contents right and ZIP undamaged after each.
+5. Help by F1: folder, Home, This PC, Recycle Bin, ZIP, Network, Gallery, search
+   results, Settings, Open and Save windows. The topic fits the place, arrow keys
+   and Escape work. 100, 150 and 200 % text in a big and a small window: nothing
+   cut or overlapping (except the list fixed above).
+   Sharing tab: ready, account not allowed, user shares switched off, Samba not set
+   up, Samba missing: each says what is wrong, and Share... is gray. Sharing, a guest
+   reading the share from outside, a new name, a name with "/" (refused with a clear
+   text) and stopping the share all work.
+6. Two-hour run: still going. After 27 minutes no crash, memory steady near 260 MB,
+   0.1 % CPU while idle.
+
+NOT TESTED
+- A full Plasma session and the user's own computer.
+- A graphics card. This machine painted about 30 pictures per second, so how smooth
+  the glide feels on a real screen has to be judged there.
+- Real USB sticks with safe removal, phones, CD drives; Map network drive with a
+  real drive letter from start to finish.
+- Smooth scrolling in This PC: with two drives there was nothing to scroll.
+- Touchpad, touch screen, more than one monitor, other screen scales, 125 % text.
