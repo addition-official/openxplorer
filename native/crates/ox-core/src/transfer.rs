@@ -132,7 +132,8 @@ pub use journal::{
 pub(crate) use limits::{mounted_kind, payload_refusal, written_totals, TreeTotals};
 pub use limits::{storable_name, stores_symbolic_links, FilesystemInfo, FAT_MAX_FILE_SIZE};
 pub(crate) use modes::{
-    keep_without_modes, open_local_staging, secure_local_staging, PRIVATE_DIRECTORY_MODE,
+    keep_without_modes, open_directory_nofollow, open_local_staging, path_for_unix_modes,
+    secure_local_staging, set_mode, PRIVATE_DIRECTORY_MODE,
 };
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub(crate) use names::staging_name;

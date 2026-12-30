@@ -270,6 +270,16 @@ impl<W: Write> ZipWriter<W> {
         }
     }
 
+    /// Has the entry added last record the Unix permissions `permissions`
+    /// instead of those every new entry gets.
+    pub(in crate::archive) fn set_last_permissions(&mut self, permissions: u32) {
+        if let Some(record) = self.central.last_mut() {
+            let others = record.external_attributes & !(0o7777 << 16);
+            record.external_attributes = others | ((permissions & 0o7777) << 16);
+            record.version_made_by = VERSION_MADE_BY;
+        }
+    }
+
     /// Adds the file `name`, deflating what `content` yields; `expected_size`
     /// is its size when planned, which decides whether its local header
     /// announces ZIP64 sizes. `progress` hears the bytes read after each

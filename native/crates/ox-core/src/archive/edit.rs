@@ -48,6 +48,7 @@ use std::time::{Duration, Instant};
 use gio::prelude::*;
 use rustix::fs::{flock, renameat_with, FlockOperation, OFlags, RenameFlags, CWD};
 
+use super::copies::Origin;
 use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
@@ -781,7 +782,10 @@ impl ArchiveEditor {
                     let added = &added.entries[*index];
                     match self.recorded.0.get(&added.name) {
                         Some(recorded) => put_back(&mut sink, added, recorded, cancel, &mut report)?,
-                        None => add_external(&mut sink, added, cancel, &mut report)?,
+                        None => {
+                            let recorded = plan.recorded_elsewhere(added);
+                            add_external(&mut sink, (added, recorded), cancel, &mut report)?;
+                        }
                     }
                 }
             }
@@ -1016,11 +1020,32 @@ struct EditPlan {
     changed: Vec<String>,
     /// The items being added, named as they go in the archive.
     added: Option<CompressionPlan>,
+    /// Where each added item at the top is, by its name in the archive
+    /// without a slash.
+    added_from: HashMap<String, PathBuf>,
     /// The edit changes nothing, as a rename to the same name.
     is_unchanged: bool,
 }
 
 impl EditPlan {
+    /// The permissions the archive `entry`, an added item, was taken out of
+    /// recorded for it: items moved or copied from one archive into another
+    /// keep them, though the copies in between have only some (ARC-018).
+    fn recorded_elsewhere(&self, entry: &PlannedEntry) -> Option<u32> {
+        let name = entry.name.trim_end_matches('/');
+        let ends = name.match_indices('/').map(|(slash, _)| slash);
+        let (end, from) = ends
+            .chain([name.len()])
+            .find_map(|end| Some((end, self.added_from.get(&name[..end])?)))?;
+        let inside = name[end..].split('/').filter(|segment| !segment.is_empty());
+        let path = inside.fold(from.clone(), |path, segment| path.join(segment));
+        match Origin::of(&path) {
+            Origin::NoCopy => None,
+            Origin::Recorded(permissions) => permissions,
+            Origin::Forgotten => entry.mode,
+        }
+    }
+
     fn file_count(&self) -> u64 {
         let files = self
             .outputs
@@ -1132,8 +1157,14 @@ fn plan_edit(
             members: targets,
             folder,
         } => plan_move(members, targets, folder, now),
-        ArchiveEdit::AddItems { folder, .. } => {
+        ArchiveEdit::AddItems { uris, folder } => {
             let folder = folder_path(folder)?;
+            let paths = uris.iter().filter_map(|uri| local_path(uri));
+            let added_from = paths.filter_map(|path| {
+                let name = path.file_name()?.to_str()?;
+                Some((format!("{folder}{name}"), path.clone()))
+            });
+            let added_from = added_from.collect();
             let mut added = added.unwrap_or_default();
             let mut changed: Vec<String> = Vec::new();
             for entry in &mut added.entries {
@@ -1157,6 +1188,7 @@ fn plan_edit(
                 outputs,
                 changed,
                 added: Some(added),
+                added_from,
                 is_unchanged: false,
             })
         }
@@ -1546,26 +1578,34 @@ fn old_encoded_name(member: &ZipMember, name: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// Adds an item from outside the archive.
+/// Adds an item from outside the archive, with the permissions the archive
+/// it was taken out of `recorded`, if it was.
 fn add_external(
     sink: &mut Sink,
-    entry: &PlannedEntry,
+    (entry, recorded): (&PlannedEntry, Option<u32>),
     cancel: &Cancellation,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), ArchiveError> {
     let modified = entry.modified.unwrap_or(0);
-    let Some(source) = &entry.source else {
-        return sink.folder(&entry.name, modified, entry.mode.unwrap_or(FOLDER_MODE));
-    };
-    let mut content = open_source(source, cancel)?;
-    let mode = entry.mode.unwrap_or(FILE_MODE);
-    sink.file(
-        &entry.name,
-        (modified, mode, entry.size),
-        &mut content,
-        cancel,
-        progress,
-    )
+    let mode = recorded.or(entry.mode);
+    match &entry.source {
+        None => sink.folder(&entry.name, modified, mode.unwrap_or(FOLDER_MODE))?,
+        Some(source) => {
+            let mut content = open_source(source, cancel)?;
+            sink.file(
+                &entry.name,
+                (modified, mode.unwrap_or(FILE_MODE), entry.size),
+                &mut content,
+                cancel,
+                progress,
+            )?;
+        }
+    }
+    // A ZIP records the same permissions for every new item.
+    if let (Sink::Zip(writer), Some(recorded)) = (sink, recorded) {
+        writer.set_last_permissions(recorded);
+    }
+    Ok(())
 }
 
 /// Adds `entry`, the copy of a member that was cut out, with what the
