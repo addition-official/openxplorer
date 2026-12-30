@@ -430,7 +430,7 @@ msgid "Report a problem"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Right-click This PC in the navigation pane, choose Disconnect network drive and then the share. OpenXplorer asks first."
+msgid "Right-click This PC in the navigation pane, choose Disconnect network drive and then the share. Or right-click the share itself and choose Disconnect. OpenXplorer asks first."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md

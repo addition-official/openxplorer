@@ -186,7 +186,7 @@ The share then shows under This PC.
 
 ### Disconnect a share
 
-Right-click This PC in the navigation pane, choose Disconnect network drive and then the share. OpenXplorer asks first.
+Right-click This PC in the navigation pane, choose Disconnect network drive and then the share. Or right-click the share itself and choose Disconnect. OpenXplorer asks first.
 
 ### A computer is missing from Network
 
