@@ -282,12 +282,14 @@ fn a_merge_takes_nothing_out_of_a_linked_folder() {
     let fixture = fixture();
     let project = fixture.source_folder.join("project");
     fs::create_dir_all(fixture.destination_folder.join("project/linked")).unwrap();
-    let (mut engine, questions) = engine(&fixture, Arc::default());
+    let mut engine = fixture
+        .engine(Arc::new(MovingShare))
+        .with_folder_links(Some(Arc::new(Links::default())));
 
     let result = fixture.run(&mut engine, &[&project], Request::Move(ConflictPolicy::Replace));
 
     assert!(result.done.is_empty(), "{result:?}");
-    assert!(questions.lock().unwrap()[0].contains("so nothing was moved"));
+    assert!(result.errors[0].contains("so nothing was moved"), "{result:?}");
     assert_eq!(read(&fixture.source_folder.join("valuable/one.txt")), "precious");
 }
 
@@ -329,5 +331,9 @@ struct MovingShare;
 impl Provider for MovingShare {
     fn is_on_share(&self) -> bool {
         true
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        Share.info(node, cancel)
     }
 }
