@@ -35,6 +35,7 @@
 //! Copies older than a day are removed when the app starts and at the next
 //! copy.
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -387,13 +388,10 @@ impl BrowserWindow {
         };
         // Only a cut item's own copy: one inside a folder that joined
         // another stays in the archive as well.
-        let whole = whole
-            .into_iter()
-            .filter(|(copy, _)| cut.members.iter().any(|(cut, _)| cut == copy));
-        let whole: Vec<(String, String)> = whole.collect();
+        let whole: HashMap<String, String> = whole.into_iter().rev().collect();
         // Each cut item that arrived, with where it is now.
         let arrived = cut.members.iter().filter_map(|(cut, member)| {
-            let (_, place) = whole.iter().find(|(copy, _)| copy == cut)?;
+            let place = whole.get(cut)?;
             Some((member.clone(), place.clone()))
         });
         let (members, places): (Vec<String>, Vec<String>) = arrived.unzip();
@@ -412,8 +410,12 @@ impl BrowserWindow {
         let kept = self.context().keep_copies(&places);
         let (remember, added) = match gone_to {
             GoneTo::Folder(copies) => {
-                let copy_at = |place: &String| copies.iter().find(|copy| copy.uri == *place).cloned();
-                let copies = places.iter().map_while(copy_at).collect();
+                let mut at: HashMap<String, OutsideItem> = copies
+                    .into_iter()
+                    .rev()
+                    .map(|copy| (copy.uri.clone(), copy))
+                    .collect();
+                let copies = places.iter().map_while(|place| at.remove(place)).collect();
                 (Remember::CutOut(copies), None)
             }
             GoneTo::Archive(step) => {
@@ -500,6 +502,7 @@ fn cut_from_archive(token: &str) -> Option<CutFromArchive> {
 impl CutFromArchive {
     /// The members whose copies `copies` lists.
     fn members_of(&self, copies: &[String]) -> Vec<String> {
+        let copies: HashSet<&String> = copies.iter().collect();
         let members = self.members.iter().filter(|(copy, _)| copies.contains(copy));
         members.map(|(_, member)| member.clone()).collect()
     }

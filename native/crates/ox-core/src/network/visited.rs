@@ -8,6 +8,8 @@
 //! its label, such as `Projects (Y:)`, until the app quits. Sign out
 //! removes the server's entries.
 
+use std::collections::HashSet;
+
 use super::server::host_name;
 use crate::location::{is_remote_location, is_smb_location, split_location};
 use crate::places::network_key;
@@ -90,17 +92,39 @@ impl VisitedNetwork {
 /// SMB, whose names ignore case, the case: `GVfs` spells a mounted share
 /// as it was first typed, which may differ from the mapping's spelling.
 pub fn is_at_or_inside(uri: &str, root: &str) -> bool {
-    let canonical = |text: &str| {
-        let uri = crate::location::normalise(text).unwrap_or_else(|_| text.to_owned());
-        let uri = uri.trim_end_matches('/').to_owned();
-        if is_smb_location(&uri) {
-            uri.to_lowercase()
-        } else {
-            uri
-        }
-    };
-    let (uri, root) = (canonical(uri), canonical(root));
+    let (uri, root) = (canonical_place(uri), canonical_place(root));
     uri == root || uri.strip_prefix(&root).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// `text` as [`is_at_or_inside`] compares it.
+fn canonical_place(text: &str) -> String {
+    let uri = crate::location::normalise(text).unwrap_or_else(|_| text.to_owned());
+    let uri = uri.trim_end_matches('/').to_owned();
+    if is_smb_location(&uri) {
+        uri.to_lowercase()
+    } else {
+        uri
+    }
+}
+
+/// Many places, each asked about as with [`is_at_or_inside`]: a location
+/// looks its folders up, so thousands of them against thousands of places
+/// take no longer than reading both.
+#[derive(Debug, Clone)]
+pub struct Places(HashSet<String>);
+
+impl Places {
+    /// The places `roots`.
+    pub fn new(roots: &[String]) -> Self {
+        Self(roots.iter().map(|root| canonical_place(root)).collect())
+    }
+
+    /// Whether `uri` is one of the places or inside one.
+    pub fn hold(&self, uri: &str) -> bool {
+        let uri = canonical_place(uri);
+        let mut folders = uri.match_indices('/').map(|(slash, _)| &uri[..slash]);
+        self.0.contains(&uri) || folders.any(|folder| self.0.contains(folder))
+    }
 }
 
 /// The root the Network list shows for SMB location `uri`:
@@ -169,6 +193,10 @@ mod forget_tests {
         assert!(!visited.forget_mapped_inside("smb://harbornas.local/Projects"));
         assert!(is_at_or_inside("smb://nas/Share/Plans", "smb://NAS/share/"));
         assert!(!is_at_or_inside("smb://nas/Shared", "smb://nas/share"));
+        let places = Places::new(&["smb://NAS/share/".to_owned(), "file:///srv/fixture/a".to_owned()]);
+        assert!(places.hold("smb://nas/Share/Plans") && places.hold("file:///srv/fixture/a/b/c.txt"));
+        assert!(places.hold("file:///srv/fixture/a"));
+        assert!(!places.hold("smb://nas/Shared") && !places.hold("file:///srv/fixture/ab"));
     }
 }
 

@@ -317,6 +317,65 @@ fn open_large_zip(fixture: &Fixture) -> TestWindow {
     test
 }
 
+/// A folder of thousands of files in a ZIP shows every one, and Select all
+/// takes them all: Copy and Paste copy each, and Delete leaves none.
+///
+/// parity: ARC-003, ARC-026, ARC-030
+#[gtk::test]
+fn select_all_in_a_big_zip_takes_every_file() {
+    const FILES: usize = 5200;
+    let fixture = Fixture::standard();
+    let script = "import sys, zipfile\n\
+                  with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n\
+                  \x20   for index in range(int(sys.argv[2])):\n\
+                  \x20       archive.writestr(f'Reports/report {index}.txt', b'')\n";
+    let status = std::process::Command::new("python3")
+        .args(["-c", script])
+        .arg(fixture.path("Many.zip"))
+        .arg(FILES.to_string())
+        .status()
+        .expect("Python 3 writes the fixture archive");
+    assert!(status.success());
+    let writable = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::set_permissions(fixture.path("Many.zip"), writable).expect("a ZIP that can be changed");
+    let test = opening_zips_as_folders(&fixture);
+    let reports = ArchiveLocation::root(&fixture.uri_of("Many.zip")).member("Reports/");
+    test.window.navigate(&reports.uri()).expect("the ZIP");
+    test.wait_for_listing("the folder in the ZIP");
+    assert_eq!(test.names().len(), FILES);
+    assert_eq!(test.window.shown_message(), "", "nothing is left out");
+
+    test.activate("select-all", None);
+    test.activate("copy", None);
+    wait_until("the copies on the clipboard", || {
+        copied_uris(&test).is_some_and(|uris| uris.contains("report"))
+    });
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("Documents");
+    test.activate("paste", None);
+    let pasted = || {
+        fs::read_dir(fixture.path("Documents")).map_or(0, |children| {
+            children
+                .flatten()
+                .filter(|child| child.file_name().to_string_lossy().starts_with("report "))
+                .count()
+        })
+    };
+    wait_until("every file", || pasted() == FILES);
+    wait_until("the end of the copy", || test.context.progress_window().is_none());
+
+    test.window.navigate(&reports.uri()).expect("the ZIP");
+    test.wait_for_listing("the folder in the ZIP again");
+    test.activate("select-all", None);
+    test.activate("delete-permanently", None);
+    super::file_ops_support::open_dialog(&test).press("Yes");
+    wait_until("the empty folder", || {
+        !test.window.transfer_panel().is_busy() && !test.window.is_loading() && test.names().is_empty()
+    });
+}
+
 /// Cancel while Copy extracts the selection out of a ZIP just stops, as in
 /// Windows Explorer: no message follows.
 ///

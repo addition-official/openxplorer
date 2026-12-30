@@ -587,12 +587,8 @@ impl UndoRecord {
     /// whose place stays taken. `None` when nothing is left to undo;
     /// any other operation's record stays as it is.
     #[must_use]
-    pub(super) fn without_copies_at(self, places: &[String]) -> Option<Self> {
-        let stays = |uri: &str| {
-            places
-                .iter()
-                .any(|place| crate::network::is_at_or_inside(uri, place))
-        };
+    pub(super) fn without_copies_at(self, places: &crate::network::Places) -> Option<Self> {
+        let stays = |uri: &str| places.hold(uri);
         match self {
             UndoRecord::Copy { mut copies } => {
                 copies.retain(|copy| !stays(copy));
