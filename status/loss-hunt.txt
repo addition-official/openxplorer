@@ -1,4 +1,5 @@
-STATUS: DONE
+STATUS: IN WORK
+Second round on loss-all-on-81 5d53581c: SMB in the real app, SMB as guest, two windows, FAT limits, faults 2 and 4 checked again. The rest below is finished.
 Base test-combined-81 6678b32e. Compared with upstream main f7225625.
 RESULT: four faults, all fixed. Merged: loss-all-on-81 5d53581c. No new texts.
 Several cells of the table are NOT TESTED or read only: see there.
