@@ -201,6 +201,13 @@ impl BrowserWindow {
         editor.select_region(0, selected);
     }
 
+    /// Whether the keyboard is in the field of a name edited in place.
+    pub(in crate::window) fn edits_a_name(&self) -> bool {
+        let focus = GtkWindowExt::focus(self);
+        let field = focus.and_then(|focus| focus.ancestor(gtk::Entry::static_type()));
+        field.is_some_and(|field| field.has_css_class(NAME_EDITOR_CLASS))
+    }
+
     /// Enter and leaving the field commit, but leaving it with a name that
     /// was just refused ends the rename; Escape cancels.
     fn connect_name_editor(&self, cell: &FileCell, editor: &gtk::Entry, target: &RenameTarget) {
