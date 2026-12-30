@@ -4,22 +4,34 @@
 //! (CMD-033).
 //!
 //! The manual is compiled into the program ([`crate::manual`]), so every
-//! package installs it and it opens without a network. The window lists
-//! the topics at the left and shows the chosen one beside the list: its
-//! title, then short sections, each a bold heading over text, bullets or
-//! numbered steps, in the app's normal text, which can be selected. Over
-//! a window too narrow for both, the list is a drop-down above the topic.
-//! Nothing goes online until the user presses "Report an issue", which
-//! opens the project's issue tracker in the default browser (SAFE-002).
+//! package installs it and it opens without a network. It shows in a
+//! window of its own, which blocks nothing: it stays open beside the
+//! browsing windows while its steps are followed, can be moved, resized,
+//! maximized and minimized, and opens again at the size it was left at.
+//! The app has one Help window. F1 in a browsing window brings it to the
+//! front at the topic for what that window shows; Escape and its close
+//! button close it, and it closes with the last browsing window, as it
+//! belongs to no application and so never keeps the app running.
+//!
+//! The window lists the topics at the left and shows the chosen one
+//! beside the list: its title, then short sections, each a bold heading
+//! over text, bullets or numbered steps, in the app's normal text, which
+//! can be selected. Narrower than [`NARROWEST_FOR_LIST`], the list is a
+//! drop-down above the topic. Nothing goes online until the user presses
+//! "Report an issue", which opens the project's issue tracker in the
+//! default browser (SAFE-002).
 
-use gtk::glib;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 use ox_core::location::is_smb_location;
+use ox_core::settings::{PreferencesUpdate, WindowSize};
 use ox_core::update::REPOSITORY;
 
+use super::caption_buttons::{CaptionButtons, CaptionSide};
 use super::BrowserWindow;
-use super::ButtonStyle;
-use crate::dialog::{Dialog, DialogButton};
 use crate::locations::Page;
 use crate::manual::{Block, Topic};
 
@@ -32,18 +44,20 @@ const DISCOVERY_TOPIC: &str = crate::i18n::message_id("Turning on network discov
 /// The topic the manual opens at when nothing more specific applies.
 const FIRST_TOPIC: &str = crate::i18n::message_id("Getting started");
 
-/// How wide the Help window is with the list of topics beside the topic.
-const WIDE_WIDTH: i32 = 800;
-/// The narrowest browsing window over which the list still fits beside
-/// the topic; over a narrower one the topics are a drop-down.
-const NARROWEST_FOR_LIST: i32 = 760;
-/// How tall the topic's text is at most, and at least, before it scrolls.
-const PAGE_HEIGHT: (i32, i32) = (460, 160);
-/// What the rest of the Help window and the margins around it take of the
-/// browsing window's height.
-const AROUND_THE_PAGE: i32 = 230;
-/// What the drop-down of a narrow Help window takes above the topic.
-const DROP_DOWN_ROOM: i32 = 60;
+/// The size the Help window opens at until it was resized.
+const DEFAULT_SIZE: (i32, i32) = (860, 640);
+/// The smallest the Help window can be made.
+const LEAST_SIZE: (i32, i32) = (360, 300);
+/// The narrowest Help window in which the list still fits beside the
+/// topic; in a narrower one the topics are a drop-down.
+const NARROWEST_FOR_LIST: i32 = 620;
+/// The class of the Help window.
+const WINDOW_CLASS: &str = "ox-help";
+
+thread_local! {
+    /// The app's Help window, while it is open.
+    static OPEN: RefCell<Option<Rc<HelpWindow>>> = const { RefCell::new(None) };
+}
 
 /// The project's issue tracker.
 pub(super) fn issue_tracker() -> String {
@@ -124,6 +138,81 @@ fn show_topic(page: &gtk::Box, topic: &Topic) {
     }
 }
 
+/// The app's Help window and what chooses its topic.
+#[derive(Debug)]
+pub(super) struct HelpWindow {
+    /// The window.
+    pub(super) window: gtk::Window,
+    /// The English titles of the topics, in order.
+    ids: Vec<&'static str>,
+    /// The list of topics beside the topic.
+    list: gtk::ListBox,
+    /// The topics as a drop-down, for a narrow window.
+    drop_down: gtk::DropDown,
+    /// The topic shown, by its place in the manual.
+    shown: Cell<usize>,
+    /// The browsing window Help was last asked from, which opens the
+    /// issue tracker and takes the text size keys.
+    opener: glib::WeakRef<BrowserWindow>,
+}
+
+impl HelpWindow {
+    /// Shows `topic`; a topic the manual does not have changes nothing.
+    fn show(&self, topic: &str) {
+        if let Some(index) = self.ids.iter().position(|id| *id == topic) {
+            self.choose(index);
+        }
+    }
+
+    /// Chooses the topic at `index` in the list and in the drop-down,
+    /// which shows it.
+    fn choose(&self, index: usize) {
+        let row = i32::try_from(index)
+            .ok()
+            .and_then(|index| self.list.row_at_index(index));
+        self.list.select_row(row.as_ref());
+        self.drop_down
+            .set_selected(u32::try_from(index).unwrap_or_default());
+    }
+
+    /// What takes the keyboard as Help comes to the front: the topic
+    /// chosen in the list, or the drop-down of a narrow window.
+    fn focus_chooser(&self) {
+        let chosen = self.list.selected_row().filter(WidgetExt::is_mapped);
+        match chosen {
+            Some(row) => row.grab_focus(),
+            None => self.drop_down.grab_focus(),
+        };
+    }
+
+    /// The topic shown, by its English title.
+    #[cfg(test)]
+    pub(super) fn shown_topic(&self) -> &'static str {
+        self.ids[self.shown.get()]
+    }
+}
+
+/// The browsing window the Help window `window` was last asked from, for
+/// the keys that change the text size ([`super::actions`]).
+pub(super) fn opener_of(window: &gtk::Window) -> Option<gtk::Window> {
+    let help = OPEN.with_borrow(Clone::clone)?;
+    let opener = help.opener.upgrade().filter(|_| help.window == *window)?;
+    Some(opener.upcast())
+}
+
+/// The size to save for a Help window `width` by `height`: never less
+/// than a saved window size may be.
+fn saved_size(width: i32, height: i32, maximized: bool) -> Option<WindowSize> {
+    let least = |range: &std::ops::RangeInclusive<u32>, size: i32| {
+        u32::try_from(size).ok().map(|size| size.max(*range.start()))
+    };
+    Some(WindowSize {
+        width: least(&ox_core::settings::WINDOW_WIDTHS, width)?,
+        height: least(&ox_core::settings::WINDOW_HEIGHTS, height)?,
+        maximized,
+    })
+}
+
 impl BrowserWindow {
     /// The manual's topic for what the window shows now.
     fn help_topic(&self) -> &'static str {
@@ -148,24 +237,16 @@ impl BrowserWindow {
         self.show_help_at(self.help_topic());
     }
 
-    /// Opens the manual at `topic`.
+    /// Brings the Help window to the front at `topic`, opening it when
+    /// the app has none.
     fn show_help_at(&self, topic: &str) {
-        let (dialog, report_button) = self.help_dialog(topic);
-        match help_chooser(&dialog) {
-            Some(chooser) => dialog.open_focusing(&chooser),
-            None => dialog.open(),
+        let was_open = OPEN.with_borrow(Option::is_some);
+        let help = self.help_window(topic);
+        help.window.present();
+        help.focus_chooser();
+        if was_open {
+            come_to_the_front(&help);
         }
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            async move {
-                let report = dialog.next_response().await == Some(report_button);
-                dialog.finish();
-                if report {
-                    window.open_issue_tracker();
-                }
-            }
-        ));
     }
 
     /// Opens the manual at how to turn network discovery on, from
@@ -174,27 +255,55 @@ impl BrowserWindow {
         self.show_help_at(DISCOVERY_TOPIC);
     }
 
-    /// The Help dialog, showing `topic`, and its "Report an issue"
-    /// button.
-    pub(super) fn help_dialog(&self, topic: &str) -> (Dialog, DialogButton) {
+    /// The app's Help window showing `topic`, asked from this window:
+    /// the one that is open, or a new one, not yet presented.
+    pub(super) fn help_window(&self, topic: &str) -> Rc<HelpWindow> {
+        let help = OPEN.with_borrow(Clone::clone).unwrap_or_else(|| {
+            let help = Rc::new(self.build_help_window());
+            OPEN.set(Some(Rc::clone(&help)));
+            help
+        });
+        help.opener.set(Some(self));
+        help.show(topic);
+        help
+    }
+
+    /// Builds the Help window, at the size it was last left at.
+    fn build_help_window(&self) -> HelpWindow {
         let topics = crate::manual::topics();
-        let dialog = Dialog::new(self, &ox_core::i18n::gettext("OpenXplorer Help"), "");
-        let position = topics
-            .iter()
-            .position(|shown| shown.id == topic)
-            .unwrap_or_default();
-        // The topic's text scrolls in a box no taller than the browsing
-        // window leaves room for, so the Help window itself never does.
-        // A window that has no size yet, as before it is shown, is taken
-        // for a wide one.
-        let is_narrow = (1..NARROWEST_FOR_LIST).contains(&self.width());
-        let around = if is_narrow {
-            AROUND_THE_PAGE + DROP_DOWN_ROOM
-        } else {
-            AROUND_THE_PAGE
-        };
-        let (tallest, shortest) = PAGE_HEIGHT;
-        let height = (self.height() - around).clamp(shortest, tallest);
+        let saved = self.context().settings_data().preferences.help_window_size;
+        let size =
+            saved.and_then(|size| Some((i32::try_from(size.width).ok()?, i32::try_from(size.height).ok()?)));
+        let (width, height) = size.unwrap_or(DEFAULT_SIZE);
+        let title = ox_core::i18n::gettext("OpenXplorer Help");
+        // The window joins no application: it cannot keep the app
+        // running, and the browsing windows' keys never reach it.
+        let window = gtk::Window::builder()
+            .title(&title)
+            .default_width(width)
+            .default_height(height)
+            .width_request(LEAST_SIZE.0)
+            .height_request(LEAST_SIZE.1)
+            .css_classes(["ox", WINDOW_CLASS])
+            .build();
+        if saved.is_some_and(|size| size.maximized) {
+            window.maximize();
+        }
+        window.set_titlebar(Some(&title_bar(&title)));
+        // The close caption runs the window's own close action, as in a
+        // browsing window, where it asks first.
+        let actions = gtk::gio::SimpleActionGroup::new();
+        let close = gtk::gio::SimpleAction::new(super::window_action::WindowAction::CloseWindow.name(), None);
+        close.connect_activate(glib::clone!(
+            #[weak]
+            window,
+            move |_, _| window.close()
+        ));
+        actions.add_action(&close);
+        window.insert_action_group("win", Some(&actions));
+        window.add_controller(crate::modal::escape_closes());
+        super::follow_text_size_keys(&window);
+
         let page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["help-page"])
@@ -202,9 +311,8 @@ impl BrowserWindow {
         let page_scroller = gtk::ScrolledWindow::builder()
             .child(&page)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .min_content_height(height)
-            .max_content_height(height)
             .hexpand(true)
+            .vexpand(true)
             // A stop for the keyboard, so the arrow keys, Page Up and Page
             // Down scroll the topic.
             .focusable(true)
@@ -214,37 +322,147 @@ impl BrowserWindow {
             "Help topic",
         ))]);
         let titles: Vec<String> = topics.iter().map(|topic| topic.title.clone()).collect();
-        let show = {
-            let page_scroller = page_scroller.clone();
+        let ids: Vec<&'static str> = topics.iter().map(|topic| topic.id).collect();
+        let (list, list_scroller) = topic_list(&titles);
+        let (drop_down, drop_down_row) = topic_drop_down(&titles);
+        let report = gtk::Button::builder()
+            .label(ox_core::i18n::gettext(REPORT_ISSUE))
+            .css_classes(["help-button", super::ButtonStyle::Bordered.css_class()])
+            .build();
+        leave_the_list_with_tab(&list, &page_scroller, &report);
+
+        let beside = gtk::Box::builder()
+            .vexpand(true)
+            .css_classes(["help-layout"])
+            .build();
+        beside.append(&list_scroller);
+        beside.append(&page_scroller);
+        let footer = gtk::Box::builder()
+            .halign(gtk::Align::Fill)
+            .css_classes(["help-footer"])
+            .build();
+        report.set_hexpand(true);
+        report.set_halign(gtk::Align::End);
+        footer.append(&report);
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["help-content"])
+            .build();
+        content.append(&drop_down_row);
+        content.append(&beside);
+        content.append(&footer);
+        window.set_child(Some(&content));
+
+        let help = HelpWindow {
+            window,
+            ids,
+            list,
+            drop_down,
+            shown: Cell::new(usize::MAX),
+            opener: glib::WeakRef::new(),
+        };
+        self.connect_help_window(&help, topics, &page, &page_scroller, &report);
+        fit_to_width(&help.window, &list_scroller, &drop_down_row);
+        help
+    }
+
+    /// Makes the Help window `help` show the topic chosen, open the issue
+    /// tracker from "Report an issue", remember its size and close with
+    /// the last browsing window.
+    fn connect_help_window(
+        &self,
+        help: &HelpWindow,
+        topics: Vec<Topic>,
+        page: &gtk::Box,
+        page_scroller: &gtk::ScrolledWindow,
+        report: &gtk::Button,
+    ) {
+        // The list and the drop-down choose the same topic: whichever is
+        // used shows it and moves the other along.
+        let show = Rc::new(glib::clone!(
+            #[weak]
+            page,
+            #[weak]
+            page_scroller,
+            #[weak(rename_to = list)]
+            help.list,
+            #[weak(rename_to = drop_down)]
+            help.drop_down,
             move |index: usize| {
+                let Some(help) = OPEN.with_borrow(Clone::clone) else {
+                    return;
+                };
+                if help.shown.replace(index) == index {
+                    return;
+                }
                 if let Some(topic) = topics.get(index) {
                     show_topic(&page, topic);
                     page_scroller.vadjustment().set_value(0.0);
                 }
+                let row = i32::try_from(index)
+                    .ok()
+                    .and_then(|index| list.row_at_index(index));
+                list.select_row(row.as_ref());
+                drop_down.set_selected(u32::try_from(index).unwrap_or_default());
             }
-        };
-        let mut list = None;
-        if is_narrow {
-            let chooser = topic_drop_down(&titles, position, show);
-            dialog.add_labelled(ox_core::i18n::gettext_static("Topic"), &chooser);
-            page_scroller.add_css_class("below-chooser");
-            dialog.add_field(&page_scroller);
-        } else {
-            dialog.set_default_size(WIDE_WIDTH, -1);
-            let (topics, scroller) = topic_list(&titles, position, height, show);
-            let layout = gtk::Box::builder().css_classes(["help-layout"]).build();
-            layout.append(&scroller);
-            layout.append(&page_scroller);
-            dialog.add_field(&layout);
-            list = Some(topics);
+        ));
+        help.list.connect_row_selected(glib::clone!(
+            #[strong]
+            show,
+            move |_, row| {
+                if let Some(index) = row.and_then(|row| usize::try_from(row.index()).ok()) {
+                    show(index);
+                }
+            }
+        ));
+        help.drop_down.connect_selected_notify(move |drop_down| {
+            show(usize::try_from(drop_down.selected()).unwrap_or_default());
+        });
+        report.connect_clicked(|_| {
+            let opener = OPEN
+                .with_borrow(Clone::clone)
+                .and_then(|help| help.opener.upgrade());
+            if let Some(opener) = opener.or_else(any_browser_window) {
+                opener.open_issue_tracker();
+            }
+        });
+        let context = self.context().clone();
+        help.window.connect_close_request(move |window| {
+            let (width, height) = (window.default_width(), window.default_height());
+            if let Some(size) = saved_size(width, height, window.is_maximized()) {
+                let update = PreferencesUpdate {
+                    help_window_size: Some(size),
+                    ..PreferencesUpdate::default()
+                };
+                context.update_preferences(update, |_| {});
+            }
+            OPEN.take();
+            glib::Propagation::Proceed
+        });
+        // Help closes with the last browsing window: alone it would be a
+        // window of an app that seems closed.
+        if let Some(application) = self.application() {
+            let closes = application.connect_window_removed(glib::clone!(
+                #[weak(rename_to = window)]
+                help.window,
+                move |application, _| {
+                    let browsing = application.windows().iter().any(ObjectExt::is::<BrowserWindow>);
+                    if !browsing {
+                        window.close();
+                    }
+                }
+            ));
+            let closes = RefCell::new(Some(closes));
+            help.window.connect_destroy(glib::clone!(
+                #[weak]
+                application,
+                move |_| {
+                    if let Some(closes) = closes.take() {
+                        application.disconnect(closes);
+                    }
+                }
+            ));
         }
-        let report_button =
-            dialog.add_button(ox_core::i18n::gettext_static(REPORT_ISSUE), ButtonStyle::Bordered);
-        let close_button = dialog.add_button(&ox_core::i18n::gettext("Close"), ButtonStyle::Accent);
-        if let (Some(list), Some(close)) = (list, dialog.button(close_button)) {
-            leave_the_list_with_tab(&list, &page_scroller, &close);
-        }
-        (dialog, report_button)
     }
 
     /// Opens the project's issue tracker in the default browser.
@@ -263,23 +481,95 @@ impl BrowserWindow {
     }
 }
 
-/// The class of the control that chooses the topic: the list, or the
-/// drop-down of a narrow Help window.
-const CHOOSER_CLASS: &str = "help-chooser";
+/// How long a Wayland compositor gets to bring the Help window to the
+/// front before the window is shown afresh.
+const TIME_TO_COME_TO_THE_FRONT: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// The list of topics `titles` beside the topic, `height` tall, with the
-/// one at `position` chosen; `show` shows the topic chosen from then on.
-/// The arrow keys choose, as in the navigation pane.
-fn topic_list(
-    titles: &[String],
-    position: usize,
-    height: i32,
-    show: impl Fn(usize) + 'static,
-) -> (gtk::ListBox, gtk::ScrolledWindow) {
-    // The list's width is the style's (16 em), so it grows with the text.
+/// Makes sure the open Help window `help`, just presented, is in front.
+/// On X11 presenting a window raises it. A Wayland compositor decides
+/// that itself and some leave the window where it is, behind the browsing
+/// window; a window shown afresh they all put in front, so Help is then
+/// hidden and shown again.
+fn come_to_the_front(help: &Rc<HelpWindow>) {
+    if !gtk::prelude::WidgetExt::display(&help.window)
+        .type_()
+        .name()
+        .contains("Wayland")
+    {
+        return;
+    }
+    let help = Rc::downgrade(help);
+    glib::timeout_add_local_once(TIME_TO_COME_TO_THE_FRONT, move || {
+        let Some(help) = help.upgrade() else {
+            return;
+        };
+        if help.window.is_visible() && !help.window.is_active() {
+            help.window.set_visible(false);
+            help.window.present();
+            help.focus_chooser();
+        }
+    });
+}
+
+/// A browsing window of the app, if one is open.
+fn any_browser_window() -> Option<BrowserWindow> {
+    let application = gtk::gio::Application::default().and_downcast::<gtk::Application>()?;
+    let windows = application.windows();
+    windows.into_iter().find_map(|window| window.downcast().ok())
+}
+
+/// The Help window's title bar: its title, and the caption buttons the
+/// desktop puts at the end of a title bar. The bar moves the window.
+fn title_bar(title: &str) -> gtk::WindowHandle {
+    let bar = gtk::Box::builder()
+        .css_classes(["ox-titlebar", "help-titlebar"])
+        .build();
+    let name = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["help-window-title"])
+        .build();
+    bar.append(&name);
+    let captions: CaptionButtons = glib::Object::builder().property("side", CaptionSide::End).build();
+    bar.append(&captions);
+    gtk::WindowHandle::builder().child(&bar).build()
+}
+
+/// Shows the list of topics beside the topic while `window` is wide
+/// enough for both, and the drop-down above the topic while it is not,
+/// now and as the window is resized.
+fn fit_to_width(window: &gtk::Window, list: &gtk::ScrolledWindow, drop_down: &gtk::Box) {
+    let fit = glib::clone!(
+        #[weak]
+        list,
+        #[weak]
+        drop_down,
+        move |window: &gtk::Window| {
+            // The size the window was given or resized to, which GTK
+            // keeps as its default size; maximized, the size it has.
+            let width = if window.is_maximized() {
+                window.width()
+            } else {
+                window.default_width()
+            };
+            let is_narrow = (1..NARROWEST_FOR_LIST).contains(&width);
+            list.set_visible(!is_narrow);
+            drop_down.set_visible(is_narrow);
+        }
+    );
+    fit(window);
+    window.connect_default_width_notify(fit.clone());
+    window.connect_maximized_notify(fit);
+}
+
+/// The list of topics `titles` beside the topic. The arrow keys choose,
+/// as in the navigation pane.
+fn topic_list(titles: &[String]) -> (gtk::ListBox, gtk::ScrolledWindow) {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Browse)
-        .css_classes(["help-topics", CHOOSER_CLASS])
+        .css_classes(["help-topics"])
         .build();
     list.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
         "Help topics",
@@ -293,23 +583,31 @@ fn topic_list(
             .build();
         list.append(&gtk::ListBoxRow::builder().child(&name).build());
     }
-    list.connect_row_selected(move |_, row| {
-        if let Some(index) = row.and_then(|row| usize::try_from(row.index()).ok()) {
-            show(index);
-        }
-    });
-    let chosen = i32::try_from(position)
-        .ok()
-        .and_then(|index| list.row_at_index(index));
-    list.select_row(chosen.as_ref());
+    // The list's width is the style's (18 em), so it grows with the text.
     let scroller = gtk::ScrolledWindow::builder()
         .child(&list)
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(height)
-        .max_content_height(height)
+        .vexpand(true)
         .css_classes(["help-topics-scroller"])
         .build();
     (list, scroller)
+}
+
+/// The topics `titles` as a drop-down under the label "Topic", in a row
+/// above the topic, for a narrow Help window.
+fn topic_drop_down(titles: &[String]) -> (gtk::DropDown, gtk::Box) {
+    let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+    let chooser = gtk::DropDown::from_strings(&titles);
+    chooser.set_hexpand(true);
+    let label = gtk::Label::builder()
+        .label(ox_core::i18n::gettext("Topic"))
+        .mnemonic_widget(&chooser)
+        .build();
+    chooser.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
+    let row = gtk::Box::builder().css_classes(["help-chooser-row"]).build();
+    row.append(&label);
+    row.append(&chooser);
+    (chooser, row)
 }
 
 /// Makes the list of topics one Tab stop: GTK's list box takes Tab as
@@ -317,8 +615,6 @@ fn topic_list(
 /// text, `page`, and Shift+Tab back to `before`, the last button; the
 /// arrow keys choose the topic.
 fn leave_the_list_with_tab(list: &gtk::ListBox, page: &gtk::ScrolledWindow, before: &gtk::Button) {
-    use gtk::gdk;
-
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     keys.connect_key_pressed(glib::clone!(
@@ -350,66 +646,39 @@ fn leave_the_list_with_tab(list: &gtk::ListBox, page: &gtk::ScrolledWindow, befo
     list.add_controller(keys);
 }
 
-/// The topics `titles` as a drop-down above the topic, for a narrow Help
-/// window, with the one at `position` chosen; `show` shows the topic
-/// chosen from then on.
-fn topic_drop_down(titles: &[String], position: usize, show: impl Fn(usize) + 'static) -> gtk::Widget {
-    let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
-    let chooser = gtk::DropDown::from_strings(&titles);
-    chooser.add_css_class(CHOOSER_CLASS);
-    chooser.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
-        "Help topics",
-    ))]);
-    chooser.set_selected(u32::try_from(position).unwrap_or_default());
-    show(position);
-    chooser.connect_selected_notify(move |chooser| {
-        show(usize::try_from(chooser.selected()).unwrap_or_default());
-    });
-    chooser.upcast()
-}
-
-/// What takes the keyboard as Help opens: the topic chosen in the list,
-/// or the drop-down.
-fn help_chooser(dialog: &Dialog) -> Option<gtk::Widget> {
-    let chooser = find_with_class(dialog.upcast_ref(), CHOOSER_CLASS)?;
-    let chosen = chooser
-        .downcast_ref::<gtk::ListBox>()
-        .and_then(gtk::ListBox::selected_row);
-    Some(chosen.map_or(chooser, Cast::upcast))
-}
-
-/// The first widget in `widget` or below it with the class `class`.
-fn find_with_class(widget: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
-    if widget.has_css_class(class) {
-        return Some(widget.clone());
-    }
-    crate::window::children(widget).find_map(|child| find_with_class(&child, class))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
+    use crate::test_support::harness::{descendants, settle, wait_until, Fixture, TestWindow};
 
-    /// The texts of the widgets with the class `class` in `dialog`.
-    fn texts_of(dialog: &Dialog, class: &str) -> Vec<String> {
-        descendants::<gtk::Label>(dialog)
+    /// Closes the Help window when a test ends, also when it fails, so
+    /// the next test opens its own.
+    struct Closed(Rc<HelpWindow>);
+
+    impl Drop for Closed {
+        fn drop(&mut self) {
+            self.0.window.close();
+            OPEN.take();
+        }
+    }
+
+    /// The Help window of `test` at `topic`, closed when the test ends.
+    fn help_at(test: &TestWindow, topic: &str) -> Closed {
+        Closed(test.window.help_window(topic))
+    }
+
+    /// The texts of the widgets with the class `class` in the Help window.
+    fn texts_of(help: &HelpWindow, class: &str) -> Vec<String> {
+        descendants::<gtk::Label>(&help.window)
             .into_iter()
             .filter(|label| label.has_css_class(class))
             .map(|label| label.text().to_string())
             .collect()
     }
 
-    /// The title of the topic `dialog` shows.
-    fn shown_title(dialog: &Dialog) -> String {
-        texts_of(dialog, "help-title").join(" | ")
-    }
-
-    /// The list of topics of `dialog`.
-    fn topic_rows(dialog: &Dialog) -> gtk::ListBox {
-        let lists = descendants::<gtk::ListBox>(dialog);
-        let topics = lists.into_iter().find(|list| list.has_css_class("help-topics"));
-        topics.expect("Help lists its topics")
+    /// The title of the topic the Help window shows.
+    fn shown_title(help: &HelpWindow) -> String {
+        texts_of(help, "help-title").join(" | ")
     }
 
     /// F1 opens the compiled-in manual at the topic of what the window
@@ -423,21 +692,27 @@ mod tests {
         test.context.record_launches();
         assert!(crate::manual::topics().len() >= 10, "the manual has its topics");
 
-        let (dialog, _) = test.window.help_dialog(test.window.help_topic());
+        let help = help_at(&test, test.window.help_topic());
 
-        assert_eq!(dialog.title_text(), "OpenXplorer Help");
-        assert_eq!(shown_title(&dialog), "Getting started");
-        assert!(dialog
-            .texts()
+        assert_eq!(help.0.window.title().as_deref(), Some("OpenXplorer Help"));
+        assert_eq!(shown_title(&help.0), "Getting started");
+        let texts = texts_of(&help.0, "help-text");
+        assert!(texts.iter().any(|text| text.contains("window with tabs")));
+        let buttons: Vec<String> = descendants::<gtk::Button>(&help.0.window)
             .iter()
-            .any(|text| text.contains("window with tabs")));
-        assert_eq!(dialog.button_labels(), [REPORT_ISSUE, "Close"]);
+            .filter(|button| button.has_css_class("help-button"))
+            .filter_map(|button| button.label().map(|label| label.to_string()))
+            .collect();
+        assert_eq!(buttons, [REPORT_ISSUE]);
         assert!(
             test.context.recorded_launches().is_empty(),
             "nothing opens by itself"
         );
-        dialog.finish();
-        test.window.open_issue_tracker();
+        let report = descendants::<gtk::Button>(&help.0.window)
+            .into_iter()
+            .find(|button| button.has_css_class("help-button"))
+            .expect("Report an issue");
+        report.emit_clicked();
         assert_eq!(test.context.recorded_launches(), [issue_tracker()]);
         let app = test.window.application().expect("the window has its application");
         assert_eq!(app.accels_for_action("win.help"), ["F1"]);
@@ -454,9 +729,9 @@ mod tests {
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
         let topics = crate::manual::topics();
-        let (dialog, _) = test.window.help_dialog(FIRST_TOPIC);
-        let list = topic_rows(&dialog);
-        let listed: Vec<String> = descendants::<gtk::ListBoxRow>(&list)
+        let help = help_at(&test, FIRST_TOPIC);
+        let (help, list) = (&help.0, &help.0.list);
+        let listed: Vec<String> = descendants::<gtk::ListBoxRow>(list)
             .iter()
             .flat_map(descendants::<gtk::Label>)
             .map(|label| label.text().to_string())
@@ -469,19 +744,25 @@ mod tests {
                 .row_at_index(i32::try_from(index).expect("a few topics"))
                 .expect("a row per topic");
             list.select_row(Some(&row));
-            assert_eq!(shown_title(&dialog), topic.title);
-            let headings = texts_of(&dialog, "help-heading");
+            assert_eq!(shown_title(help), topic.title);
+            assert_eq!(help.shown_topic(), topic.id);
+            assert_eq!(
+                help.drop_down.selected(),
+                u32::try_from(index).expect("a few topics"),
+                "the drop-down follows the list"
+            );
+            let headings = texts_of(help, "help-heading");
             assert!(!headings.is_empty(), "{}: its sections have headings", topic.id);
-            let text = texts_of(&dialog, "help-text");
+            let text = texts_of(help, "help-text");
             assert!(!text.is_empty(), "{}: it has text", topic.id);
-            let marks = texts_of(&dialog, "help-mark");
+            let marks = texts_of(help, "help-mark");
             for mark in &marks {
                 let is_number = mark
                     .strip_suffix('.')
                     .is_some_and(|number| number.parse::<u32>().is_ok());
                 assert!(mark == "\u{2022}" || is_number, "{}: {mark:?}", topic.id);
             }
-            for shown in headings.iter().chain(&text).chain([&shown_title(&dialog)]) {
+            for shown in headings.iter().chain(&text).chain([&shown_title(help)]) {
                 let marked = ["#", "- ", "* ", "**", "<!--"]
                     .iter()
                     .any(|mark| shown.starts_with(mark));
@@ -495,83 +776,150 @@ mod tests {
                     topic.id
                 );
             }
-            let page = descendants::<gtk::Label>(&dialog);
+            let page = descendants::<gtk::Label>(&help.window);
             let unselectable = page.iter().filter(|label| {
                 (label.has_css_class("help-text") || label.has_css_class("help-heading"))
                     && !label.is_selectable()
             });
             assert_eq!(unselectable.count(), 0, "{}: its text can be selected", topic.id);
         }
-        dialog.finish();
     }
 
     /// F1 opens the topic that fits what the window shows, and each of
     /// those topics is in the manual; the banner of Network opens the
-    /// topic on network discovery.
+    /// topic on network discovery. It is one Help window all along: F1
+    /// from another place, or another window, shows the topic in it.
     ///
     /// parity: CMD-033
     #[gtk::test]
-    fn f1_picks_the_topic_of_what_the_window_shows() {
+    fn f1_picks_the_topic_of_what_the_window_shows_in_the_one_help_window() {
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
         let ids: Vec<&str> = crate::manual::topics().iter().map(|topic| topic.id).collect();
-        let opens = |expected: &str| {
-            let topic = test.window.help_topic();
+        let help = help_at(&test, test.window.help_topic());
+        let opens = |window: &BrowserWindow, expected: &str| {
+            let topic = window.help_topic();
             assert_eq!(topic, expected);
             assert!(ids.contains(&topic), "{topic} is a topic of the manual");
-            let (dialog, _) = test.window.help_dialog(topic);
-            assert_eq!(shown_title(&dialog), expected);
-            dialog.finish();
+            let again = window.help_window(topic);
+            assert!(Rc::ptr_eq(&again, &help.0), "the Help window that is open");
+            assert_eq!(shown_title(&again), expected);
+            assert_eq!(opener_of(&again.window), Some(window.clone().upcast()));
         };
-        opens("Getting started");
+        opens(&test.window, "Getting started");
 
         test.window.navigate("pc:").expect("This PC");
-        opens("Drives and phones");
+        opens(&test.window, "Drives and phones");
         test.window.navigate("network:///").expect("Network");
-        opens("Network locations");
+        opens(&test.window, "Network locations");
         test.window.navigate("trash:///").expect("the Recycle Bin");
         wait_until("the Recycle Bin", || {
             test.window.command_facts().folder.is_recycle_bin
         });
-        opens("Recycle Bin");
+        opens(&test.window, "Recycle Bin");
         test.window.navigate("ox:settings").expect("Settings");
-        opens("Settings");
-        test.window.navigate(&fixture.uri()).expect("the folder");
-        test.wait_for_listing("the folder");
-        test.window.search_box().entry().set_text("notes");
-        wait_until("a search", || test.window.is_searching());
-        opens("Search");
+        opens(&test.window, "Settings");
+        let other = test.open_beside(&fixture.uri());
+        other.wait_for_listing("the other window");
+        other.window.search_box().entry().set_text("notes");
+        wait_until("a search", || other.window.is_searching());
+        opens(&other.window, "Search");
 
         assert!(ids.contains(&DISCOVERY_TOPIC));
-        let (dialog, _) = test.window.help_dialog(DISCOVERY_TOPIC);
-        assert_eq!(shown_title(&dialog), DISCOVERY_TOPIC);
-        dialog.finish();
+        test.window.help_window(DISCOVERY_TOPIC);
+        assert_eq!(shown_title(&help.0), DISCOVERY_TOPIC);
+        // A topic the manual does not have leaves the one shown.
+        test.window.help_window("No such topic");
+        assert_eq!(shown_title(&help.0), DISCOVERY_TOPIC);
     }
 
-    /// A topic that is not in the manual opens the first one, and over a
-    /// narrow window the topics are a drop-down above the topic, which
-    /// shows the one chosen.
+    /// Help is a window of its own: it blocks no browsing window, belongs
+    /// to no application, can be resized, and Escape or its close button
+    /// closes it. Wide, it lists the topics beside the topic; narrow, the
+    /// list gives way to the drop-down, which chooses the same topics.
     ///
     /// parity: CMD-033
     #[gtk::test]
-    fn a_narrow_window_chooses_the_topic_from_a_drop_down() {
+    fn help_is_a_window_of_its_own_that_fits_its_width() {
         let fixture = Fixture::standard();
         let test = TestWindow::open(&fixture.uri());
-        let (dialog, _) = test.window.help_dialog("No such topic");
-        assert_eq!(shown_title(&dialog), FIRST_TOPIC);
-        assert!(help_chooser(&dialog).is_some_and(|chooser| chooser.is::<gtk::ListBoxRow>()));
-        dialog.finish();
+        let help = help_at(&test, "Search");
+        let window = &help.0.window;
+        assert!(!window.is_modal() && window.transient_for().is_none());
+        assert!(window.application().is_none(), "it cannot keep the app running");
+        assert!(window.is_resizable());
+        window.present();
+        wait_until("the Help window", || window.is_mapped());
+        let list = help
+            .0
+            .list
+            .parent()
+            .and_then(|view| view.parent())
+            .expect("the list scrolls");
+        let chooser = help.0.drop_down.parent().expect("the drop-down's row");
+        assert!(list.is_visible() && !chooser.is_visible(), "wide: the list");
+        assert!(test.window.is_sensitive(), "the browsing window stays usable");
 
-        test.window.set_default_size(NARROWEST_FOR_LIST - 60, 620);
-        wait_until("the narrow window", || {
-            (1..NARROWEST_FOR_LIST).contains(&test.window.width())
+        window.set_default_size(NARROWEST_FOR_LIST - 80, 520);
+        wait_until("the narrow Help window", || chooser.is_visible());
+        assert!(!list.is_visible(), "narrow: the drop-down");
+        assert_eq!(shown_title(&help.0), "Search");
+        help.0.drop_down.set_selected(0);
+        assert_eq!(shown_title(&help.0), FIRST_TOPIC);
+        assert_eq!(help.0.list.selected_row().map(|row| row.index()), Some(0));
+        settle();
+    }
+
+    /// The Help window opens again at the size it was left at, closes
+    /// with the last browsing window, and a new one opens after that.
+    ///
+    /// parity: CMD-033
+    #[gtk::test]
+    fn help_remembers_its_size_and_closes_with_the_last_browsing_window() {
+        assert_eq!(
+            saved_size(900, 700, false),
+            Some(WindowSize {
+                width: 900,
+                height: 700,
+                maximized: false
+            })
+        );
+        let least = saved_size(400, 300, true).expect("a size");
+        assert_eq!(
+            (least.width, least.height, least.maximized),
+            (
+                *ox_core::settings::WINDOW_WIDTHS.start(),
+                *ox_core::settings::WINDOW_HEIGHTS.start(),
+                true
+            ),
+            "a small window is saved at the least size a window may open at"
+        );
+
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let first = test.window.help_window(FIRST_TOPIC);
+        first.window.present();
+        wait_until("the Help window", || first.window.is_mapped());
+        first.window.set_default_size(940, 700);
+        first.window.close();
+        assert!(OPEN.with_borrow(Option::is_none), "closing forgets the window");
+        wait_until("the size to be saved", || {
+            let saved = test.context.settings_data().preferences.help_window_size;
+            saved.is_some_and(|size| (size.width, size.height) == (940, 700))
         });
-        let (dialog, _) = test.window.help_dialog("Search");
-        let chooser = help_chooser(&dialog).and_downcast::<gtk::DropDown>();
-        let chooser = chooser.expect("a drop-down over a narrow window");
-        assert_eq!(shown_title(&dialog), "Search");
-        chooser.set_selected(0);
-        assert_eq!(shown_title(&dialog), FIRST_TOPIC);
-        dialog.finish();
+
+        let again = help_at(&test, "Privacy");
+        assert!(!Rc::ptr_eq(&again.0, &first), "a new Help window");
+        assert_eq!(
+            (again.0.window.default_width(), again.0.window.default_height()),
+            (940, 700)
+        );
+        assert_eq!(shown_title(&again.0), "Privacy");
+        again.0.window.present();
+        wait_until("the Help window", || again.0.window.is_mapped());
+        test.window.close();
+        wait_until("Help to close with the last browsing window", || {
+            OPEN.with_borrow(Option::is_none)
+        });
     }
 }

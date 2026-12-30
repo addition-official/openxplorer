@@ -405,6 +405,10 @@ pub struct Preferences {
     /// Windows keeps its common file dialog's. Never maximized.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dialog_size: Option<WindowSize>,
+    /// The size the Help window opens at, once it was resized. Stored as
+    /// `helpWindowSize`.
+    #[serde(rename = "helpWindowSize", skip_serializing_if = "Option::is_none")]
+    pub help_window_size: Option<WindowSize>,
     /// The address bar's crumbs start at `/` instead of the closest place
     /// (Dolphin's `ShowFullPath`). Stored only when on, as are the next
     /// two, so the Python app's file keeps its layout.
@@ -1183,6 +1187,7 @@ impl Default for Preferences {
             column_widths: None,
             window_size: None,
             dialog_size: None,
+            help_window_size: None,
             show_full_path: false,
             editable_location: false,
             external_folders_in_new_window: false,
@@ -1658,6 +1663,9 @@ impl Preferences {
         if let Some(size) = update.window_size.filter(|size| size.is_valid()) {
             self.window_size = Some(size);
         }
+        if let Some(size) = update.help_window_size.filter(|size| size.is_valid()) {
+            self.help_window_size = Some(size);
+        }
         if let Some(size) = update.dialog_size.filter(|size| size.is_valid()) {
             self.dialog_size = Some(WindowSize {
                 maximized: false,
@@ -1967,6 +1975,8 @@ pub struct PreferencesUpdate {
     pub window_size: Option<WindowSize>,
     /// The size Open and Save dialogs open at.
     pub dialog_size: Option<WindowSize>,
+    /// The size the Help window opens at.
+    pub help_window_size: Option<WindowSize>,
     /// Show the full path in the address bar, or start at the closest place.
     pub show_full_path: Option<bool>,
     /// Open new windows with an editable address.
@@ -2318,6 +2328,7 @@ impl PreferencesUpdate {
             show_drive_letters: flag("showDriveLetters"),
             window_size: values.get("windowSize").and_then(WindowSize::from_json),
             dialog_size: values.get("dialogSize").and_then(WindowSize::from_json),
+            help_window_size: values.get("helpWindowSize").and_then(WindowSize::from_json),
             show_full_path: flag("showFullPath"),
             editable_location: flag("editableLocation"),
             external_folders_in_new_window: flag("externalFoldersInNewWindow"),
@@ -3022,6 +3033,21 @@ mod tests {
         let small =
             PreferencesUpdate::from_json(&json!({"dialogSize": {"width": 300, "height": 200}})).unwrap();
         assert_eq!(small.dialog_size, None, "below the minimum");
+
+        // The Help window's size is kept apart too (CMD-033).
+        let help = PreferencesUpdate::from_json(&json!({
+            "helpWindowSize": {"width": 940, "height": 700, "maximized": true}
+        }))
+        .unwrap();
+        preferences.apply(&help);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(
+            stored["helpWindowSize"],
+            json!({"width": 940, "height": 700, "maximized": true})
+        );
+        assert_eq!(stored["dialogSize"]["width"], json!(1100), "the dialogs' own");
+        let read = PreferencesUpdate::from_json(&stored).unwrap();
+        assert_eq!(read.help_window_size, preferences.help_window_size);
     }
 
     /// parity: VIEW-028
