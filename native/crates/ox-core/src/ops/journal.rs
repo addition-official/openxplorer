@@ -17,6 +17,7 @@ use std::collections::VecDeque;
 
 use super::run_transfer::unix_seconds_now;
 use crate::archive::{ArchiveState, ArchiveStep};
+use crate::network::Places;
 
 use super::undo::{FinalChange, Operation, UndoRecord};
 
@@ -163,9 +164,10 @@ impl UndoJournal {
     /// The newest step whose Undo would take away a copy at one of `places`
     /// or inside it.
     pub fn step_copying_to(&self, places: &[String]) -> Option<&JournalEntry> {
+        let places = Places::new(places);
         self.undo.iter().rev().find(|step| {
             step.operation == Operation::Copy
-                && step.record.clone().without_copies_at(places).as_ref() != Some(&step.record)
+                && step.record.clone().without_copies_at(&places).as_ref() != Some(&step.record)
         })
     }
 
@@ -176,6 +178,7 @@ impl UndoJournal {
     /// [`Self::release_copies`] when nothing left the archive after all.
     #[must_use]
     pub fn keep_copies(&mut self, places: &[String]) -> KeptCopies {
+        let places = Places::new(places);
         let mut kept = KeptCopies::default();
         let steps = std::mem::take(&mut self.undo);
         for (place, step) in steps.into_iter().enumerate() {
@@ -186,7 +189,7 @@ impl UndoJournal {
             let left = step
                 .record
                 .clone()
-                .without_copies_at(places)
+                .without_copies_at(&places)
                 .map(|record| JournalEntry {
                     record,
                     ..step.clone()
