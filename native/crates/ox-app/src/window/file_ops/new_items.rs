@@ -121,7 +121,6 @@ impl BrowserWindow {
         let Some(origin) = self.imp().session.borrow().active_id() else {
             return;
         };
-        let generation = self.imp().input_generation.get();
         let name = ox_core::i18n::gettext_static(NEW_FOLDER_NAME);
         let label = ox_core::i18n::gettext_static("Creating a new folder…");
         let sign = self.begin_slow_sign(label, &context.cancel);
@@ -134,8 +133,8 @@ impl BrowserWindow {
         self.end_slow_sign(sign, &context.cancel);
         match created {
             Err(error) if error.is_cancelled() => {}
-            // The user went on meanwhile: what is shown is left alone.
-            Ok(created) if !self.is_undisturbed_since(generation, origin, &folder) => {
+            // The user went to another folder: what is shown is left alone.
+            Ok(created) if !self.shows_in_front(origin, &folder) => {
                 self.context().record_operation(created.undo_record());
                 self.mark_changed(&folder);
             }
