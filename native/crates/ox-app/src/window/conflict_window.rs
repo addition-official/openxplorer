@@ -22,6 +22,13 @@
 //! Wayland requires. Escape is Cancel; every check box and button is
 //! reachable with Tab and named for assistive technologies. Nothing in
 //! it moves, so reduced motion needs nothing more.
+//!
+//! Only the rows near the part on screen exist ([`rows`]); what is chosen
+//! for every file is kept apart from them ([`choices`]).
+
+mod choices;
+mod heights;
+mod rows;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -34,20 +41,11 @@ use crate::icons::{self, FileType, Icon};
 use crate::thumbnails::{preview, PreviewRequest};
 use crate::window::progress_window::ProgressWindow;
 use crate::window::transfer_panel::{location_name, TransferPanel};
+use choices::Side;
+use rows::{ConflictRows, Row};
 
 /// The edge of a side's thumbnail.
 const THUMBNAIL_SIZE: i32 = 64;
-
-/// The two check boxes of one file.
-#[derive(Debug, Clone)]
-struct RowChecks {
-    incoming: gtk::CheckButton,
-    existing: gtk::CheckButton,
-    /// The thumbnails of the two sides.
-    pictures: [gtk::Image; 2],
-    /// Both files have the same date and size.
-    same: bool,
-}
 
 mod imp {
     use std::cell::{Cell, RefCell};
@@ -56,12 +54,12 @@ mod imp {
     use gtk::subclass::prelude::*;
     use ox_core::ops::Resolution;
 
-    use super::RowChecks;
+    use super::rows::ConflictRows;
 
     /// Private state of [`super::FileConflictWindow`].
     #[derive(Debug, Default)]
     pub(crate) struct FileConflictWindow {
-        pub(super) rows: RefCell<Vec<RowChecks>>,
+        pub(super) rows: RefCell<Option<ConflictRows>>,
         pub(super) incoming_header: RefCell<Option<gtk::CheckButton>>,
         pub(super) existing_header: RefCell<Option<gtk::CheckButton>>,
         pub(super) skip_same: RefCell<Option<gtk::CheckButton>>,
@@ -128,18 +126,6 @@ fn skip_same_label(count: usize) -> String {
         count,
     )
     .replace("{count}", &count.to_string())
-}
-
-/// What each file's check boxes answer: both kept, the incoming one, or
-/// the existing one; a file skipped for its same date and size, or with
-/// no side, is skipped.
-fn resolution(incoming: bool, existing: bool, skipped_as_same: bool) -> Resolution {
-    match (incoming, existing) {
-        _ if skipped_as_same => Resolution::Skip,
-        (true, true) => Resolution::KeepBoth,
-        (true, false) => Resolution::Replace,
-        _ => Resolution::Skip,
-    }
 }
 
 /// A side's lines: the date modified, then the size (or "Folder").
@@ -243,23 +229,19 @@ impl FileConflictWindow {
         content.append(&headers);
         let (list, rows) = conflict_list(scan, &location_name(source), &location_name(destination));
         content.append(&list);
-        let same = rows.iter().filter(|row| row.same).count();
-        let (footer, skip_same, continue_button, cancel_button) = footer(same);
+        let (footer, skip_same, continue_button, cancel_button) = footer(rows.same());
         content.append(&footer);
         self.set_child(Some(&content));
         self.set_default_widget(Some(&continue_button));
 
         let imp = self.imp();
-        imp.rows.replace(rows);
+        imp.rows.replace(Some(rows));
         imp.incoming_header.replace(Some(incoming_header));
         imp.existing_header.replace(Some(existing_header));
         imp.skip_same.replace(skip_same);
         imp.continue_button.replace(Some(continue_button.clone()));
         self.connect_checks();
         self.connect_answers(&continue_button, &cancel_button);
-        for (conflict, row) in scan.conflicts.iter().zip(self.imp().rows.borrow().iter()) {
-            load_pictures(conflict, &row.pictures, THUMBNAIL_SIZE);
-        }
     }
 
     /// Continue answers, Cancel and Escape cancel.
@@ -268,7 +250,7 @@ impl FileConflictWindow {
             #[weak(rename_to = window)]
             self,
             move |_| {
-                let answers = window.current_answers();
+                let answers = window.rows().answers();
                 window.respond(Some(answers));
             }
         ));
@@ -298,120 +280,66 @@ impl FileConflictWindow {
     /// Continue in step with the rows.
     fn connect_checks(&self) {
         let imp = self.imp();
-        let rows = imp.rows.borrow().clone();
-        for row in &rows {
-            for check in [&row.incoming, &row.existing] {
-                check.connect_toggled(glib::clone!(
-                    #[weak(rename_to = window)]
-                    self,
-                    move |_| window.refresh()
-                ));
-            }
-        }
-        for (header, incoming) in [
-            (imp.incoming_header.borrow().clone(), true),
-            (imp.existing_header.borrow().clone(), false),
+        self.rows().connect_chosen(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.refresh()
+        ));
+        for (header, side) in [
+            (imp.incoming_header.borrow().clone(), Side::Incoming),
+            (imp.existing_header.borrow().clone(), Side::Existing),
         ] {
             let Some(header) = header else { continue };
             header.connect_toggled(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |header| window.choose_side(incoming, header.is_active())
+                move |header| window.choose_side(side, header.is_active())
             ));
         }
         if let Some(skip_same) = imp.skip_same.borrow().clone() {
             skip_same.connect_toggled(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |_| window.refresh()
+                move |skip_same| {
+                    window.rows().skip_same(skip_same.is_active());
+                    window.refresh();
+                }
             ));
         }
         self.refresh();
     }
 
+    fn rows(&self) -> ConflictRows {
+        self.imp().rows.borrow().clone().expect("built")
+    }
+
     /// A header check box was toggled: every free row takes that side.
-    fn choose_side(&self, incoming: bool, active: bool) {
-        let imp = self.imp();
-        if imp.updating.get() {
+    fn choose_side(&self, side: Side, active: bool) {
+        if self.imp().updating.get() {
             return;
         }
-        imp.updating.set(true);
-        let skipping = self.skips_same();
-        for row in imp.rows.borrow().iter().filter(|row| !(skipping && row.same)) {
-            let check = if incoming { &row.incoming } else { &row.existing };
-            check.set_active(active);
-        }
-        imp.updating.set(false);
+        self.rows().choose_for_all(side, active);
         self.refresh();
     }
 
-    /// Whether "Skip … same date and size" is checked.
-    fn skips_same(&self) -> bool {
-        self.imp()
-            .skip_same
-            .borrow()
-            .as_ref()
-            .is_some_and(gtk::CheckButton::is_active)
-    }
-
-    /// Updates the headers and Continue from the rows.
+    /// Updates the headers and Continue from what is chosen.
     fn refresh(&self) {
         let imp = self.imp();
-        if imp.updating.get() {
-            return;
-        }
         imp.updating.set(true);
-        let skipping = self.skips_same();
-        let rows = imp.rows.borrow();
-        for row in rows.iter() {
-            let free = !(skipping && row.same);
-            row.incoming.set_sensitive(free);
-            row.existing.set_sensitive(free);
-        }
-        let free: Vec<&RowChecks> = rows.iter().filter(|row| !(skipping && row.same)).collect();
-        for (header, pick) in [
-            (imp.incoming_header.borrow().clone(), true),
-            (imp.existing_header.borrow().clone(), false),
+        let tally = self.rows().tally();
+        for (header, checked) in [
+            (imp.incoming_header.borrow().clone(), tally.incoming),
+            (imp.existing_header.borrow().clone(), tally.existing),
         ] {
             let Some(header) = header else { continue };
-            let checked = free
-                .iter()
-                .filter(|row| {
-                    if pick {
-                        row.incoming.is_active()
-                    } else {
-                        row.existing.is_active()
-                    }
-                })
-                .count();
-            header.set_active(!free.is_empty() && checked == free.len());
-            header.set_inconsistent(checked > 0 && checked < free.len());
-            header.set_sensitive(!free.is_empty());
+            header.set_active(tally.free > 0 && checked == tally.free);
+            header.set_inconsistent(checked > 0 && checked < tally.free);
+            header.set_sensitive(tally.free > 0);
         }
-        let answered = free
-            .iter()
-            .all(|row| row.incoming.is_active() || row.existing.is_active());
         if let Some(button) = imp.continue_button.borrow().as_ref() {
-            button.set_sensitive(answered);
+            button.set_sensitive(tally.unanswered == 0);
         }
         imp.updating.set(false);
-    }
-
-    /// The answer of every row, in order.
-    fn current_answers(&self) -> Vec<Resolution> {
-        let skipping = self.skips_same();
-        self.imp()
-            .rows
-            .borrow()
-            .iter()
-            .map(|row| {
-                resolution(
-                    row.incoming.is_active(),
-                    row.existing.is_active(),
-                    skipping && row.same,
-                )
-            })
-            .collect()
     }
 
     /// The check boxes "Files from …" and "Files already in …", for
@@ -427,8 +355,7 @@ impl FileConflictWindow {
     /// The two check boxes of row `index`, for tests.
     #[cfg(test)]
     pub(crate) fn row_checks(&self, index: usize) -> (gtk::CheckButton, gtk::CheckButton) {
-        let rows = self.imp().rows.borrow();
-        (rows[index].incoming.clone(), rows[index].existing.clone())
+        self.rows().checks(index)
     }
 }
 
@@ -497,25 +424,24 @@ fn conflict_list(
     scan: &ConflictScan,
     source: &str,
     destination: &str,
-) -> (gtk::ScrolledWindow, Vec<RowChecks>) {
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    list.set_accessible_role(gtk::AccessibleRole::List);
-    list.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Files with the same names",
-    ))]);
-    let mut rows = Vec::new();
-    for conflict in &scan.conflicts {
-        let (row, checks) = conflict_row(conflict, source, destination);
-        list.append(&row);
-        rows.push(checks);
-    }
+) -> (gtk::ScrolledWindow, ConflictRows) {
     let scroller = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
-        .child(&list)
         .build();
     scroller.add_css_class("file-conflicts-list");
-    (scroller, rows)
+    let list = ConflictRows::new(
+        scan.conflicts.clone(),
+        source,
+        destination,
+        scroller.vadjustment(),
+    );
+    list.update_property(&[
+        gtk::accessible::Property::Label(&gettext("Files with the same names")),
+        gtk::accessible::Property::Orientation(gtk::Orientation::Vertical),
+    ]);
+    scroller.set_child(Some(&list));
+    (scroller, list)
 }
 
 /// "Skip N files with the same date and size" when `same` is not 0, then
@@ -545,7 +471,7 @@ fn footer(same: usize) -> (gtk::Box, Option<gtk::CheckButton>, gtk::Button, gtk:
 /// The row of one conflict: the name, then for each side a check box, its
 /// thumbnail, and its date modified over its size, all aligned at the
 /// top as in Windows. Clicking the thumbnail or the text toggles the box.
-fn conflict_row(conflict: &NameConflict, source: &str, destination: &str) -> (gtk::Box, RowChecks) {
+fn conflict_row(conflict: &NameConflict, source: &str, destination: &str) -> Row {
     let row = gtk::Box::new(gtk::Orientation::Vertical, 6);
     row.add_css_class("file-conflict");
     row.set_accessible_role(gtk::AccessibleRole::ListItem);
@@ -614,21 +540,24 @@ fn conflict_row(conflict: &NameConflict, source: &str, destination: &str) -> (gt
     sides.attach(&incoming_side, 0, 0, 1, 1);
     sides.attach(&existing_side, 1, 0, 1, 1);
     row.append(&sides);
-    let same = conflict.same_date_and_size();
-    (
-        row,
-        RowChecks {
-            incoming,
-            existing,
-            pictures: [incoming_picture, existing_picture],
-            same,
-        },
-    )
+    Row {
+        widget: row,
+        name: title,
+        incoming,
+        existing,
+        pictures: [incoming_picture, existing_picture],
+        loading: Vec::new(),
+    }
 }
 
 /// Shows each side's thumbnail, `size` pixels square, when the cache has or can make one, and
-/// the type's icon until then or without one.
-fn load_pictures(conflict: &NameConflict, pictures: &[gtk::Image; 2], size: i32) {
+/// the type's icon until then or without one. Aborting the tasks stops the reading.
+fn load_pictures(
+    conflict: &NameConflict,
+    pictures: &[gtk::Image; 2],
+    size: i32,
+) -> Vec<glib::JoinHandle<()>> {
+    let mut loading = Vec::new();
     let sides = [
         (&conflict.incoming_uri, conflict.incoming),
         (&conflict.existing_uri, conflict.existing),
@@ -647,7 +576,7 @@ fn load_pictures(conflict: &NameConflict, pictures: &[gtk::Image; 2], size: i32)
         let uri = uri.clone();
         let modified = facts.modified;
         let picture = picture.clone();
-        glib::spawn_future_local(async move {
+        loading.push(glib::spawn_future_local(async move {
             let file = gio::File::for_uri(&uri);
             let Ok(info) = file
                 .query_info_future(
@@ -685,39 +614,10 @@ fn load_pictures(conflict: &NameConflict, pictures: &[gtk::Image; 2], size: i32)
             if let Some(texture) = preview(request).await {
                 picture.set_paintable(Some(&texture));
             }
-        });
+        }));
     }
+    loading
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The window's words are Windows', singular and plural.
-    ///
-    /// parity: OPS-028
-    #[test]
-    fn the_window_takes_windows_wording() {
-        assert_eq!(title(1), "1 File Conflict");
-        assert_eq!(title(3), "3 File Conflicts");
-        assert_eq!(skip_same_label(1), "Skip 1 file with the same date and size");
-        assert_eq!(skip_same_label(2), "Skip 2 files with the same date and size");
-        let markup = header_markup("Files from {folder}", "file:///home/sample/Down%26loads");
-        assert_eq!(
-            markup,
-            "Files from <a href=\"file:///home/sample/Down%26loads\">Down&amp;loads</a>"
-        );
-    }
-
-    /// One side replaces or skips, both keep both, and a file skipped for
-    /// its date and size is skipped whatever its check boxes say.
-    ///
-    /// parity: OPS-028
-    #[test]
-    fn the_check_boxes_answer_as_windows_does() {
-        assert_eq!(resolution(true, false, false), Resolution::Replace);
-        assert_eq!(resolution(false, true, false), Resolution::Skip);
-        assert_eq!(resolution(true, true, false), Resolution::KeepBoth);
-        assert_eq!(resolution(true, true, true), Resolution::Skip);
-    }
-}
+mod tests;
