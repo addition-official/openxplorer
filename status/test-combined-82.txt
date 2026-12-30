@@ -1,15 +1,122 @@
-BLOCKED: may #659 (rodalvis-sys) and #744 (wojko6) go into deb 82 as squashed commits by addition-official, which the deb workflow's author check would then let through? The push of that rebuild was refused here as getting around the check; it needs the owner's yes, or the two pull requests stay out of 82.
-Test deb 82, step 1 done on test-combined-82 445ae17f (pushed; its Actions build stopped at "Check the commit authors" because of #659 and #744).
+STATUS: DONE
+THE LINK TEST PASSED: on a local Samba share with a folder holding links to other folders, no file of a linked folder was lost in any case, with the password saved, with the password for this session only, and as guest. The deb can go out as far as this test decides.
+Test deb 82 is test-combined-82b (not test-combined-82, which holds the commits of 659 and 744 and stopped at the author check; it was left as it is, not force-pushed). It is test-combined-81 with upstream main f7225625, 20 of the owner's open pull requests, open-icon-folders, private-stays-private and loss-all-on-81 (step 2). Installed as an upgrade from deb 81 and tried as an ordinary user with Pure Windows mode on.
 
-WHAT IS DONE (test-combined-82, from test-combined-81 6678b32e)
-- Upstream main f72256253897849711e18b35ca98b3d72299264c merged by hand (3da6cf68). 15 files in conflict:
-  - Recycle Bin and Undo (#712 as merged): both records kept. Our record of each deleted item (what it was) stays the one Undo relies on; the owner's record of where the Trash put the very file rides along as TransferResult.trashed_files and the Undo record's files. Undo first takes each file straight from the home Trash where that is certain (the owner's way, no listing), and finds the rest in one listing by our mark; for an item without a mark, the owner's record decides; one certainly gone is not waited for. The Replace rollback asks the home Trash first (owner), then our search.
-  - Archives (#708, #709): the owner's one-pass search sits inside our function that keeps emptied folders (as in test-owner-prs-ours), and an empty target is still refused. The owner's memory of a large compressed TAR now also keeps each member's exact time, so a folder listed from it shows the same dates as one read from the archive; listings are whole (no 5,000 limit). The owner's faster selection test in extract/plan.rs replaces our own of the same kind.
-- Merged: 713, 715, 717, 719, 721 to 731, 733, 739 to 742 (728 and 741 by hand, both sides kept), 659, 744, open-icon-folders 9422158d, private-stays-private 450df819, plus one test fix of my own (445ae17f).
-- Left out: 718. It changes native/packaging/ci/install-rust.sh, and packaging stays as main's.
-- Checks: cargo check, fmt, parity, i18n, sync-docs, features.toml clean. Core tests of Undo, Recycle Bin, archives and transfers after the main merge: all passed except admin_delete (fails on main too here).
-- Undo right after a Replace within the same second (61 rounds, a scratch test not committed): main f7225625 53 wrong of 61, test-combined-82 0 wrong of 61, none missing.
-- No .po change of our own (es.po and pl.po only through the commits of 659 and 744).
+DEB
+- Branch claude/test-combined-82b-deb, commit 0b699764e5607566910ddf559e55f39a6df847a9
+- openxplorer_2.1.11+test82b_all.deb (io.winspace.Development), version 2.1.11+test82b (newer than 2.1.11+test81)
+- SHA256: 78c9ce14097452164090ae730fd5195e3dc7e42080c58988f112779d80f017f7 (checked here against the file)
+- Built from test-combined-82b b213de2eb98ba3dab7f627b77531c0d8dcb0b456, run https://github.com/addition-official/openxplorer/actions/runs/52827473107; the root file test-combined-82b.txt on status describes the same deb.
+- Contents: 715 files (81: 710), no Windows files; the same email addresses as deb 81 (third-party license notices, a fictional example address, the package's maintainer address). preinst, postinst and postrm byte for byte as in 81; native/packaging identical to main.
+- Upgrade: "Unpacking openxplorer (2.1.11+test82b) over (2.1.11+test81)". Password-free updates: the record was "off" before and after; no rule was written.
 
-NOT DONE YET
-- Comparison with the pr-group-1 branches, step 2 (loss-all-on-81), app tests, Clippy, the deb and the real start.
+BRANCH test-combined-82b (from test-combined-81 6678b32e), head b213de2e
+- All commits on top of upstream main are by addition-official or AKolenda (the workflow's author check passed). No trailers. No .po change. Nothing upstream, no pull request.
+- LEFT OUT: #659 (rodalvis-sys) and #744 (wojko6), because their commits carry their own authors and the workflow's author check refuses them; #718, because it changes native/packaging (ci/install-rust.sh) and packaging stays as main's.
+- Also left out as before: night80-undo-link-only-copy, night80-undo-asks-for-each.
+
+HEADS AND MERGES (in order)
+  upstream main            f72256253897849711e18b35ca98b3d72299264c  by hand, 15 files (3da6cf68)
+  #713 c719135b, #715 f7a74332, #717 71ad8f8d, #719 d2718a9a, #721 1ff91c55, #722 1a3bf9e1, #723 6baa8bcd, #724 3bd9bad3, #725 af5e8935, #726 175a185f, #727 99797ef3   cleanly
+  #728 c6be582f            by hand: two import lists joined (tests/ops_partial_failures.rs)
+  #729 65e3690a, #730 63b92bad, #731 06f0c43e, #733 39692af9, #739 7bcc47ea, #740 87ec800f   cleanly
+  #741 3f39a4ca            by hand: both sides kept (watch.rs when_moved + wait_while; loading.rs both watches; inline_rename.rs edits_a_name added, our doc line kept)
+  #742 cf0a8b9b            cleanly
+  open-icon-folders        9422158d  cleanly
+  private-stays-private    450df819  cleanly
+  own                      59f5415d test: a test from main gets the new field is_own_mode (false, it has no mode)
+  loss-all-on-81           a38aafe0  cleanly (step 2, after status/loss-hunt.txt said DONE)
+  own                      b213de2e archives: a two-arm match written as if let, as Clippy 1.95 asks (from private-stays-private)
+
+CONFLICTS WITH MAIN AND HOW EACH WAS SOLVED
+- Recycle Bin and Undo (#712 as merged; recycle_bin.rs, undo.rs, undo_apply.rs, run_transfer.rs, results.rs, resolved_transfer.rs, transfer/engine.rs, item_mark.rs, types.rs; the app's file_ops/journal.rs needed the same): both records kept. Ours (what each deleted item was) stays the one Undo relies on; the owner's record of where the Trash put the very file is kept beside it as TransferResult.trashed_files and the Undo record's files. Undo first takes each file straight from the home Trash where his record makes that certain (his way, no listing of the Recycle Bin), and finds the others in one listing by our mark; for an item without our mark, his record decides which listed item is the very file; one that his record shows is certainly gone is not waited for. The Replace rollback asks the home Trash first by the file's number (his), then our search. His four new tests pass with our API.
+- Archives (#708, #709): his one-pass search sits inside our function that keeps emptied folders (as in test-owner-prs-ours, which fits #708 as merged), and an empty target is still refused. His memory of a large compressed TAR now also keeps each member's exact time, so a folder listed from it shows the same dates as one read from the archive; listings stay whole (no 5,000 limit). extract/plan.rs: his selection test of the same kind replaces our own. A listing reads a compressed TAR without a limit (ours: no limit = a listing).
+- Other: archive.rs exports both lines; icons, loader doc line merged by wording.
+
+COMPARED WITH THE PR BRANCHES OF THE FIRST GROUP (745 to 750, at ac40c979, a8ce43cb, 29f4a5db, ad6da0c1, 0a660cb5, 9e49e567)
+- Every function the six add is in 82b, except five. I ran their tests against 82b:
+  - pr-undo-right-step undo_of_a_replace_never_brings_back_a_file_deleted_a_moment_before (Copy and Move, 20 rounds each, Undo, Redo, Undo) and its helper tells_files_apart: PASS on 82b. All 12 tests of ops_undo_cancel pass.
+  - pr-blank-lists files_that_come_in_while_a_position_is_put_back_do_not_freeze_the_list: PASS on 82b.
+  - pr-undo-right-step undo_stops_at_a_change_inside_a_zip_and_says_so and said_and_older_step_kept: not applicable: they expect Undo to stop at a change inside a ZIP; in 82b Undo takes such changes back (undo-inside-zip, on purpose).
+- Where 82b differs from pr-undo-right-step: it keeps our record beside the owner's instead of only his. Results are the same where his record exists. On a drive that does not tell files apart (FAT, an overlay), his branch brings back the newest file from the place, as main does; 82b brings back only the very item or none (stricter). I kept 82b's way for this deb; the next one can take his branch whole if that is wanted.
+- Undo right after a Replace within the same second (61 rounds, scratch test, not committed): main f7225625 53 wrong of 61; 82b 0 wrong, none missing. The ported test of pr-undo-right-step: 0 wrong of 40 (Copy and Move).
+- The seven Codex fixes on 745 to 749 are not in 82 (as asked).
+
+STEP 2 WHERE IT MEETS THE OWNER'S TRANSFER CHANGES (705, 712, 728)
+- The wait for a file whose date has whole seconds and is less than 2 seconds old (transfer/date_step.rs) is called in the engine, copy and parallel paths as on loss-all-on-81; the old file renamed aside on Replace (transfer/commit.rs move_aside) is there unchanged. Nothing of loss-all-on-81 is missing from these files.
+
+CHECKS (b213de2e)
+- cargo check, fmt, Clippy 1.95.0 -D warnings, parity, i18n, sync-docs, features.toml: clean.
+
+TESTS (GTK 4.14.5 under Xvfb, throwaway homes, without root's rights to read and write anywhere; the worktree at the final code)
+- ox-core: the whole library and archive_browse, archive_extract, archive_extract_checks, archive_tar, archive_seven_zip, archive_progress, archive_private, archive_zip_modes, archive_zip_format, archive_plan_memory, archive_extract_rollback, ops_undo, ops_undo_cancel, ops_transfer, ops_tab_transfer, ops_name_conflicts, ops_partial_failures, ops_recycle_bin, ops_restore_conflicts, ops_rename, ops_odd_names, ops_duplicate, transfer, gio_node, search_live, search_service, search_index, search_changed_files, sizes_scan.
+- ox-app: the parts as for 81 plus listing, tabs, Undo, details and preview, startup, volume monitor, search, file drop.
+- 3,704 tests: 3,698 passed, 6 failed:
+    admin_delete a_tree_another_account_owns...: fails on main too here (no root rights to read).
+    properties::mount_assistant: fails on main too (environment).
+    address_bar a_plugged_in_drive_leaves_the_keyboard_on_its_crumb: fails on address-line-stuck alone too (as in 81).
+    file_operations running_operations_show_their_progress_on_the_dock_icon and progress_window a_key_typed_as_a_question_opens_does_not_answer_it: pass alone, fail only in the large group (as in 81).
+    NEW: renaming a_file_that_grows_while_it_is_renamed_keeps_the_name_being_typed (ours, from night1-rename-keeps-name): "timed out waiting for the new file to be listed". It meets #741, which does not list the folder again while a name in it is edited. Both keep the name being typed; they differ in whether a new file shows up during the rename (ours) or a moment after it (#741). See QUESTIONS.
+- After the main merge alone, all core tests of Undo, Recycle Bin, archives and transfers passed except admin_delete.
+
+REAL START (the installed deb 2.1.11+test82b over deb 81, ordinary user, Xvfb without a window manager, throwaway homes, made-up names, Pure Windows mode on, Dark)
+1. LINK TESTS (local Samba 4.19 share; Data with five files, Box with Notes.txt, a link LinkToData to Data and a link Here to Box itself, LinkAlone to Data at the top, Other/Box with Old.txt, Plain without links; checked on the server after every step, rebuilt between cases). Data whole after EVERY step, in every mode.
+   Password saved ("Remember my credentials" ticked, "Saved in your system keyring for future sign-ins", two items in the keyring):
+   - Delete of Box: "Delete Folder", Yes, then refused (Interrupted Action: ""Here" is a link to another folder on the server. Deleting it here would delete the files in that folder, so nothing was deleted. Remove the link on the server itself."); Cancel.
+   - Shift+Delete of Box: the same; Escape.
+   - Delete of LinkAlone alone: refused (""LinkAlone" and "Data" are the same folder on the server: one of them is a link. ..."); Cancel.
+   - Cut Box, paste into a local folder: "Move by copying?", "Copy, then remove originals", refused before anything was copied; the local folder stayed empty.
+   - Cut Box, paste into Other (which has a Box): merged on the server without a question (as in 81: Old.txt kept, Notes.txt and the two links moved as links).
+   - Cut Box/Notes.txt, paste into Box/Here (a link to Box), Replace: refused (""Notes.txt" and the file it would replace are the same file, so nothing was moved."); Notes.txt there with its text.
+   - Plain (no links): Delete, the usual question, Yes: deleted, no other question.
+   Password for this session only (Remember unticked: "Reused for this server during your Linux login session. Not saved permanently."): every case the same as above.
+   Guest: Delete and Shift+Delete of Box refused as above. Delete of LinkAlone asked "Links to other folders?" ("OpenXplorer can't tell whether "LinkAlone", or a folder in it, is a link to another folder on the server. If one is, the files in that other folder are deleted too."); answered Cancel once and Escape once: nothing changed. The move of Box onto Other's Box asked the same question with Move anyway; Cancel: nothing changed. Move to the local disk and the Replace case: refused as above. Delete of Plain (no links) also asked the question as guest (the app cannot ask a guest connection about links); Cancel, Plain stayed.
+   Not possible here: shares mounted by the kernel (cifs): this kernel has no cifs.
+2. REPLACE ON THE SHARE, CONNECTION CUT: a 1.5 GB file copied over a 12-byte big.bin on the share, Replace; the server (smbd) killed when 150 MB of the new file had arrived (a hidden .winspace-transfer-....part file). The app: "Interrupted Action. The file could not be copied. The network connection was aborted by the local system." with Try Again, Skip, Cancel. On the server the old big.bin was whole ("old version", 12 bytes). After the server came back and Cancel, the app removed the leftover .part file. A cut before the copy had begun: "Operation stopped. The network connection was aborted by the local system."; the old file whole.
+3. UNDO IN A ZIP; UNDO RIGHT AFTER A REPLACE: Notes.txt dropped on Box.zip, Ctrl+Z, Ctrl+Y: added, taken out, added again, the ZIP whole each time and Notes.txt still in its folder. Replace in Pure Windows mode overwrites the old file, as Windows does, and Ctrl+Z then says ""Draft.txt" was replaced, so Undo can't bring back the old file." With "When replacing a file, move the old one to the Recycle Bin" turned on: Draft.txt deleted, a new Draft.txt written ("replaced"), another one pasted over it with Replace 2.5 s later; Ctrl+Z brought back "replaced" (not the one deleted a moment before); Ctrl+Y and Ctrl+Z again went back and forth correctly.
+4. PRIVATE FILE: secret.txt (0600) through Compress to > ZIP File: the ZIP records 0600 for it; Extract all: secret/secret.txt is 0600. NOTE: the ZIP itself is created 0644, so other users can read the private file through it (see QUESTIONS).
+5. MENUS: right-click a folder and the share Projects: the app's colored folder beside Open (also beside Open of a ZIP that opens as a folder). "Show more options": every text starts at the same x, also Open in Terminal with its icon, for the folder and for the share.
+   FOUND, NOT NEW: choosing "Show more options" with the mouse gives a GTK critical ("gtk_widget_get_native: assertion 'GTK_IS_WIDGET (widget)' failed"), inside GTK's own event handling (no app code on the stack). With criticals made fatal, as in our test session, the app stops; for a user it is only a warning in the log. Deb 81's program does exactly the same, so it is not from 82.
+6. THE FIVE CHECKS OF 81: Smooth scrolling with the mouse wheel turned on stays on after a restart (Pure Windows mode still on); Undo in a ZIP works (3.); no blue line under the address when it is not being typed in; no eject button beside Local Disk or the share 127.0.0.1 in the navigation pane; F1 opens Help as a window of its own that stays open while the main window is used.
+7. A FRESHLY SAVED FILE MOVED TO ANOTHER DRIVE (to /dev/shm, a file whose date had whole seconds and was less than 2 seconds old): after "Move by copying?", Copy, then remove originals, the file arrived 1.3 s after the paste (the wait for its date step); the address bar took typing 0.33 to 0.44 s after the answer, so the window did not freeze. Ctrl+Z asks "Move by copying?" too; answered, the file came back. When the file's date was changed again after the move had read it, the original was kept beside the copy, as "An original that changes during the move is kept" says.
+- No crash other than the old GTK critical in 5.
+
+QUESTIONS
+- Renaming while files change (#741 against our night1-rename-keeps-name): show new and changed files during a rename (ours; Windows Explorer shows them) and drop #741's wait, or keep #741's wait and change our test? Deb 82 has both: the name being typed is kept either way; new files appear a moment after the rename ends.
+- A ZIP made of a private file is world-readable (0644), so the private file can be read through it. Should Compress to make the ZIP private when something in it is?
+- Undo of Move to Trash on a drive that does not tell files apart: our stricter way (only the very item, or none) or pr-undo-right-step's (the newest one, as main)?
+- (Still open from 80) ARC-018.
+
+NOT TESTED
+- Kernel cifs mounts; a real FAT drive (the kernel has no vfat; the date wait was tried with a whole-second date on tmpfs); phones; real graphics cards; the website. Undo in a ZIP across a network share. The pr-* branches' Codex fixes (not in 82).
+
+EVERY VISIBLE CHANGE SINCE DEB 81, IN PLAIN WORDS
+The owner's (upstream main and open pull requests):
+- #743 New setting "Show full-size folder thumbnails" (View options; off by default and in Pure Windows mode): a folder's icon shows the whole picture or video frame of what is in it, in Tiles and Medium icons or larger.
+- #732 A file opened a moment ago shows in Recent on Home.
+- #737 A folder's listing ends when drawing is slow, instead of looking stuck.
+- #739 The preview stays where it is when the folder is listed again.
+- #740 Folders expanded in place stay open when they change.
+- #741 The name box of a rename stays open while the item is written to; the folder is listed again a moment after the rename.
+- #706 The navigation pane keeps the rows that did not change (less flicker).
+- #707 The File Conflict window opens at once however many files it lists.
+- #708 Copying, deleting and adding many items in a big ZIP is one pass over it (faster).
+- #709 The next folder of a large compressed TAR opens without reading it all again.
+- #712 Undo of a delete is at once however full the Recycle Bin is.
+- #714, #716, #720, #721, #723, #729, #730, #731, #719, #710 Search: results while folders are indexed; broad searches about three times sooner; many changed folders at once; binary files read only to 8 KiB; cancelling a search stops unpacking an archive; less work in the background.
+- #735 A copied picture is fetched only when it is pasted.
+- #736 Previous versions are listed as they are found.
+- #738, #742 Faster start after a cold boot; the drive service is asked first.
+- #725 The gallery counts watched folders faster. #727, #728 Replacing a file and later steps of a transfer are faster.
+- #705, #711, #713, #715, #717, #722, #724, #726, #733: tests, tools and the website only; nothing visible in the app.
+Ours:
+- open-icon-folders: Open of a folder, drive, share and a ZIP that opens as a folder shows the app's colored folder; the classic menus ("Show more options") start every text at the same x.
+- private-stays-private: a ZIP the app writes records each file's real permissions; a private file stays private when it comes out of an archive (Extract all, copy out, cut out).
+- loss-all-on-81: moving an item onto itself never deletes it; on FTP a taken name is refused when it is a folder's; Replace on a server keeps the old file until the new one is in place (the old one is renamed aside meanwhile); Shortcut Properties leaves the old launcher or file whole when saving fails; a file saved less than 2 seconds ago on a drive with coarse dates is moved once its date step is over (up to 2 seconds later), so a change made while it is moved is not lost.
+
+NEW TEXT SINCE DEB 81, WORD FOR WORD
+- Show full-size folder thumbnails
+- Show the whole picture or video frame on the front of each folder in Tiles and Medium icons or larger.
+- larger folder thumbnails preview cover photo album image flap
+
+TEXT REMOVED SINCE DEB 81: none
