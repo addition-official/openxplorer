@@ -49,6 +49,7 @@ pub(super) mod seven_zip_writer;
 pub(super) mod tar_writer;
 pub(super) mod zip_writer;
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::OpenOptions;
@@ -67,8 +68,8 @@ use crate::location::{is_smb_server, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
 use crate::random::{random_hex, NAME_BYTES};
 use crate::transfer::{
-    already_removed, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope, StagedName,
-    TransferError, WriteGuard,
+    already_removed, stores_unix_modes, Cancellation, ItemIdentity, Node, NodeKind, Progress, ProgressScope,
+    StagedName, TransferError, WriteGuard,
 };
 use chunks::Packing;
 use report::Reporter;
@@ -103,7 +104,8 @@ const OUTPUT_BUFFER_BYTES: usize = 256 * 1024;
 const MIN_PARALLEL_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What a walk reads about each item.
-const WALK_ATTRIBUTES: &str = "standard::name,standard::type,standard::size,time::modified,unix::mode";
+const WALK_ATTRIBUTES: &str = "standard::name,standard::type,standard::size,time::modified,unix::mode,\
+                               id::filesystem";
 
 /// What to compress, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,8 +166,19 @@ pub(super) struct PlannedEntry {
     pub(super) modified: Option<u64>,
     /// The file's size, for progress.
     pub(super) size: u64,
-    /// The item's `rwx` bits, which a TAR keeps; a ZIP gets fixed ones.
+    /// The item's `rwx` bits, where the system names any.
     pub(super) mode: Option<u32>,
+    /// True when `mode` is the item's own, and not one the system makes up
+    /// for a drive or share that stores none.
+    pub(super) is_own_mode: bool,
+}
+
+impl PlannedEntry {
+    /// The `rwx` bits a ZIP records for the item: `None` for one that has
+    /// none of its own, so nothing is said of it that is not true.
+    pub(super) fn own_mode(&self) -> Option<u32> {
+        self.mode.filter(|_| self.is_own_mode)
+    }
 }
 
 /// Everything a compression will write.
@@ -174,6 +187,9 @@ pub(super) struct CompressionPlan {
     pub(super) entries: Vec<PlannedEntry>,
     pub(super) left_out: Vec<LeftOutItem>,
     pub(super) total_bytes: u64,
+    /// Whether each file system met so far stores Unix permissions, by
+    /// GIO's `id::filesystem`.
+    stores_modes: HashMap<String, bool>,
 }
 
 impl CompressionPlan {
@@ -603,6 +619,20 @@ impl CompressionPlan {
     fn leave_out(&mut self, name: String, reason: LeftOutReason) {
         self.left_out.push(LeftOutItem { name, reason });
     }
+
+    /// True when the file system that holds `file` stores Unix permissions,
+    /// asked once for each; one that does not say what it is counts as one
+    /// that does.
+    fn stores_modes(&mut self, file: &gio::File, info: &gio::FileInfo, cancel: &Cancellation) -> bool {
+        let ask = || {
+            let filesystem = GioNode::new(&file.uri()).filesystem(Some(cancel));
+            filesystem.is_none_or(|filesystem| stores_unix_modes(filesystem.kind.as_deref()))
+        };
+        match info.attribute_string("id::filesystem") {
+            Some(id) => *self.stores_modes.entry(id.into()).or_insert_with(ask),
+            None => ask(),
+        }
+    }
 }
 
 /// Adds `file`, named `name` in the archive, and everything inside it.
@@ -624,6 +654,7 @@ fn add_item(
     let mode = info
         .has_attribute("unix::mode")
         .then(|| info.attribute_uint32("unix::mode") & 0o777);
+    let mode = (mode, mode.is_some() && plan.stores_modes(file, &info, cancel));
     match info.file_type() {
         gio::FileType::Regular => {
             let size = u64::try_from(info.size()).unwrap_or(0);
@@ -705,7 +736,7 @@ fn push_entry(
     plan: &mut CompressionPlan,
     source: Option<gio::File>,
     name: String,
-    (modified, mode): (Option<u64>, Option<u32>),
+    (modified, (mode, is_own_mode)): (Option<u64>, (Option<u32>, bool)),
     size: u64,
 ) -> Result<(), ArchiveError> {
     if plan.entries.len() >= MAX_ENTRIES {
@@ -717,6 +748,7 @@ fn push_entry(
         modified,
         size,
         mode,
+        is_own_mode,
     });
     Ok(())
 }
@@ -733,15 +765,21 @@ enum EntryWriter<W: std::io::Write> {
 impl<W: std::io::Write> EntryWriter<W> {
     fn add_folder(&mut self, entry: &PlannedEntry) -> Result<(), ArchiveError> {
         match self {
-            Self::Zip(writer) => writer.add_folder(&entry.name, DosTime::from_unix_seconds(entry.modified)),
+            Self::Zip(writer) => writer.add_folder(
+                &entry.name,
+                DosTime::from_unix_seconds(entry.modified),
+                entry.own_mode().unwrap_or(0o755),
+            ),
             Self::Tar(writer) => writer.add_folder(
                 &entry.name,
                 entry.modified.unwrap_or(0),
                 entry.mode.unwrap_or(0o755),
             ),
-            Self::ParallelZip(writer) => {
-                writer.add_folder(&entry.name, DosTime::from_unix_seconds(entry.modified))
-            }
+            Self::ParallelZip(writer) => writer.add_folder(
+                &entry.name,
+                DosTime::from_unix_seconds(entry.modified),
+                entry.own_mode().unwrap_or(0o755),
+            ),
             Self::SevenZip(writer) => {
                 writer.add_folder(
                     &entry.name,
@@ -762,7 +800,8 @@ impl<W: std::io::Write> EntryWriter<W> {
         match self {
             Self::Zip(writer) => {
                 let modified = DosTime::from_unix_seconds(entry.modified);
-                writer.add_file(&entry.name, (modified, entry.size), content, cancel, progress)
+                let recorded = (modified, entry.own_mode().unwrap_or(0o644));
+                writer.add_file(&entry.name, recorded, entry.size, content, cancel, progress)
             }
             Self::Tar(writer) => writer.add_file(
                 &entry.name,
@@ -775,7 +814,8 @@ impl<W: std::io::Write> EntryWriter<W> {
             // Both report what their workers took in, not what was read.
             Self::ParallelZip(writer) => {
                 let modified = DosTime::from_unix_seconds(entry.modified);
-                writer.add_file(&entry.name, (modified, entry.size), content, cancel, &mut || {
+                let recorded = (modified, entry.own_mode().unwrap_or(0o644));
+                writer.add_file(&entry.name, recorded, entry.size, content, cancel, &mut || {
                     progress(0);
                 })
             }
@@ -1024,6 +1064,59 @@ mod tests {
         items
             .map(|item| item.file_name().to_string_lossy().into_owned())
             .collect()
+    }
+
+    /// The permissions a drive without any shows for its items are made
+    /// up: a ZIP says of them what it says of any new item, whether it is
+    /// new itself or items are added to it.
+    ///
+    /// parity: ARC-023, ARC-030
+    #[test]
+    fn a_zip_records_no_permissions_a_drive_makes_up() {
+        use super::super::edit::{ArchiveEdit, ArchiveEditor};
+        use super::super::zip::ZipArchive;
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::new();
+        for (drive, file_mode, folder_mode) in [("own", 0o700, 0o700), ("stick", 0o644, 0o755)] {
+            let folder = root.path().join(drive).join("Photos");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("a.jpg"), b"picture").unwrap();
+            for item in [folder.join("a.jpg"), folder.clone()] {
+                fs::set_permissions(item, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            if drive == "stick" {
+                crate::gio_node::pretended::ntfs(&root.path().join(drive));
+            }
+            let name = format!("{drive}.zip");
+            let uris = vec![file_uri(&folder)];
+            let created = ZipCompressor::new()
+                .compress(&request(root.path(), uris.clone(), &name), &cancel)
+                .unwrap();
+            let make = ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "Added".to_owned(),
+            };
+            let folder = "Added/".to_owned();
+            for edit in [make, ArchiveEdit::AddItems { uris, folder }] {
+                ArchiveEditor::new().edit(&created.uri, &edit, &cancel).unwrap();
+            }
+
+            let archive =
+                ZipArchive::open(fs::File::open(root.path().join(&name)).unwrap(), &cancel).unwrap();
+            for name in ["Photos/", "Added/Photos/", "Photos/a.jpg", "Added/Photos/a.jpg"] {
+                let mut members = archive.members().iter();
+                let member = members.find(|member| member.name == name).unwrap();
+                let expected = if name.ends_with('/') {
+                    folder_mode
+                } else {
+                    file_mode
+                };
+                let mode = (member.external_attributes >> 16) & 0o7777;
+                assert_eq!(mode, expected, "{name} from {drive}: {mode:o}");
+            }
+        }
     }
 
     /// parity: ARC-023

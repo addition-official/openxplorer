@@ -555,16 +555,16 @@ fn what_was_cut_out_comes_back_with_its_permissions_dates_and_owner() {
         }
         fs::remove_file(path(name)).unwrap();
         if name == "box.zip" {
-            // The app's own ZIPs record no permissions; those of others do.
+            // As another program on Unix writes them.
             let mut writer = ZipWriter::new(fs::File::create(path(name)).unwrap());
             let date = DosTime::from_unix_seconds(Some(DATE));
             let unix = 0x031e;
-            writer.add_folder("Docs/", date).unwrap();
+            writer.add_folder("Docs/", date, FOLDER).unwrap();
             writer.set_last_attributes(((0o040_000 | FOLDER) << 16) | 0x10, unix);
             for (member, data, mode) in [("Docs/plan.txt", "plan", PRIVATE), ("kept.txt", "kept", SCRIPT)] {
                 let (mut data, cancel) = (data.as_bytes(), Cancellation::new());
                 writer
-                    .add_file(member, (date, 4), &mut data, &cancel, &mut |_| {})
+                    .add_file(member, (date, mode), 4, &mut data, &cancel, &mut |_| {})
                     .unwrap();
                 writer.set_last_attributes((0o100_000 | mode) << 16, unix);
             }
