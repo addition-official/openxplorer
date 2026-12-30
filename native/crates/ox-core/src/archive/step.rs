@@ -423,19 +423,23 @@ impl ArchiveStep {
         let Change::Add { items, folder } = &**again else {
             return Vec::new();
         };
-        let root = ArchiveLocation::root(&self.archive_uri);
         items
             .iter()
             .filter(|item| !item.is_as_it_was())
-            .map(|item| {
-                let name = name_of(&item.uri);
-                (root.member(&format!("{folder}{name}")).uri(), name)
-            })
+            .map(|item| (self.place_of(item, folder), name_of(&item.uri)))
             .collect()
     }
 
-    /// Takes the step with `editor`. With `may_lose_copies` the user agreed
-    /// that added items go though they may be the only copies. Blocking.
+    /// The address in the archive of `item`, added to `folder`.
+    fn place_of(&self, item: &OutsideItem, folder: &str) -> String {
+        let root = ArchiveLocation::root(&self.archive_uri);
+        root.member(&format!("{folder}{}", name_of(&item.uri))).uri()
+    }
+
+    /// Takes the step with `editor`. The user agreed that the added items at
+    /// the addresses `agreed` go though they may be the only copies
+    /// ([`Self::only_copies`]); each other one still needs its original.
+    /// Blocking.
     ///
     /// # Errors
     ///
@@ -443,7 +447,7 @@ impl ArchiveStep {
     pub fn take(
         &self,
         editor: ArchiveEditor,
-        may_lose_copies: bool,
+        agreed: &[String],
         cancel: &Cancellation,
     ) -> Result<StepTaken, StepError> {
         let changed = |items: &[OutsideItem]| {
@@ -454,8 +458,10 @@ impl ArchiveStep {
         let edit = match &self.change {
             Change::Remove { members, held, again } => {
                 editor = editor.expecting_held(members.clone(), *held);
-                if let (Change::Add { items, .. }, false) = (&**again, may_lose_copies) {
-                    let items = items.clone();
+                if let Change::Add { items, folder } = &**again {
+                    let is_agreed = |item: &&OutsideItem| agreed.contains(&self.place_of(item, folder));
+                    let items: Vec<OutsideItem> =
+                        items.iter().filter(|item| !is_agreed(item)).cloned().collect();
                     editor = editor.checking_last(move || items.iter().all(OutsideItem::is_as_it_was));
                 }
                 ArchiveEdit::DeleteMembers {
@@ -532,11 +538,11 @@ impl ArchiveStep {
     pub async fn take_in_background(
         &self,
         editor: ArchiveEditor,
-        may_lose_copies: bool,
+        agreed: &[String],
         cancel: &Cancellation,
     ) -> Result<StepTaken, StepError> {
-        let (step, cancel) = (self.clone(), cancel.clone());
-        on_worker(move || Ok(step.take(editor, may_lose_copies, &cancel)))
+        let (step, agreed, cancel) = (self.clone(), agreed.to_vec(), cancel.clone());
+        on_worker(move || Ok(step.take(editor, &agreed, &cancel)))
             .await
             .map_err(StepError::Failed)?
     }

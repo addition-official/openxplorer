@@ -61,9 +61,8 @@ impl BrowserWindow {
         let editor = ArchiveEditor::new()
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&context.cancel));
-        let taken = step
-            .take_in_background(editor, !only_copies.is_empty(), &context.cancel)
-            .await;
+        let agreed: Vec<String> = only_copies.into_iter().map(|(place, _)| place).collect();
+        let taken = step.take_in_background(editor, &agreed, &context.cancel).await;
         if let Ok(taken) = &taken {
             self.context()
                 .archive_rewritten(step.before(), taken.edited.after);

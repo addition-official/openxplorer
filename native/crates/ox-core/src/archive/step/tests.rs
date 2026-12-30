@@ -117,7 +117,7 @@ impl TestBox {
     /// Takes the next step; a refusal uses it up, a failure does not.
     fn walk(&mut self, direction: JournalDirection) -> Result<StepTaken, StepError> {
         let step = self.next(direction);
-        let taken = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let taken = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         self.walked(direction, &step, taken)
     }
 
@@ -261,7 +261,7 @@ fn the_only_copy_never_leaves_without_a_question() {
         };
         let with = test.contents();
         let step = test.next(JournalDirection::Undo);
-        let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+        let (agreed, named): (Vec<String>, Vec<String>) = step.only_copies().into_iter().unzip();
         assert_eq!(named, [lost], "{case}");
 
         // Not agreed, as when it changed after the question was skipped.
@@ -273,7 +273,21 @@ fn the_only_copy_never_leaves_without_a_question() {
         assert_eq!(test.contents(), with, "{case}: nothing left the archive");
         test.assert_tidy();
 
-        let taken = step.take(ArchiveEditor::new(), true, &Cancellation::new());
+        // Agreed about that one, but another lost its original since.
+        let other = if lost == "Photos" { "added.txt" } else { "Photos" };
+        let aside = test.root.path().join("aside");
+        fs::rename(test.root.path().join(other), &aside).unwrap();
+        let refused = step.take(ArchiveEditor::new(), &agreed, &Cancellation::new());
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(StepError::Failed(ArchiveError::OriginalsChanged)),
+            "{case}"
+        );
+        assert_eq!(test.contents(), with, "{case}: not agreed about {other}");
+        let agreed: Vec<String> = step.only_copies().into_iter().map(|(place, _)| place).collect();
+        assert_eq!(agreed.len(), 2);
+
+        let taken = step.take(ArchiveEditor::new(), &agreed, &Cancellation::new());
         let taken = test.walked(JournalDirection::Undo, &step, taken).unwrap();
         assert_eq!(taken.inverse, None, "{case}: no Redo");
         assert!(!test.contents().contains_key("Docs/added.txt"));
@@ -384,7 +398,7 @@ fn cancel_leaves_the_archive_and_the_step() {
                 stopping.cancel();
             }
         });
-        let taken = step.take(editor, false, &cancel);
+        let taken = step.take(editor, &[], &cancel);
 
         let taken = test.walked(JournalDirection::Undo, &step, taken);
         assert_eq!(taken.map(|_| ()), Err(StepError::Failed(ArchiveError::Cancelled)));
@@ -448,7 +462,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         // One changed since: nothing is done.
         let kept = test.root.path().join("first/kept.txt");
         fs::write(&kept, "changed").unwrap();
-        let refused = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let refused = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         assert_eq!(
             refused.map(|_| ()),
             Err(StepError::Refused(StepRefusal::ItemChanged(
@@ -460,7 +474,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         fs::write(&kept, "kept").unwrap();
         let step = ArchiveStep::putting_back(&members, copies(), &edited).unwrap();
         let taken = step
-            .take(ArchiveEditor::new(), false, &Cancellation::new())
+            .take(ArchiveEditor::new(), &[], &Cancellation::new())
             .expect(name);
         assert_eq!(test.contents(), before, "{name}");
         assert_eq!(

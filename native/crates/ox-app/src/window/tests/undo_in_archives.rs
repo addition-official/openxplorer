@@ -190,6 +190,44 @@ fn undo_asks_before_the_only_copy_leaves_a_zip() {
     assert_eq!(labels(&test), ["Undo Delete", "Redo"], "nothing to add again");
 }
 
+/// The answer is about the items asked about: one that loses its original
+/// while the question is open stays in the ZIP, and the next Undo asks about
+/// both.
+///
+/// parity: ARC-030, OPS-029, OPS-016
+#[gtk::test]
+fn yes_is_only_for_the_items_the_question_was_about() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    let test = beside_a_writable_zip(&fixture);
+    fs::write(fixture.path("Documents/plan.txt"), "plan").expect("a file");
+    drop_on_the_zip(&test, &fixture, &["Notes 2.txt", "Documents"]);
+    let with = members(&fixture);
+    fs::remove_file(fixture.path("Notes 2.txt")).expect("another program deletes it");
+
+    test.activate("undo", None);
+    let question = open_dialog(&test);
+    assert_eq!(question.title_text(), "Delete File");
+    fs::remove_file(fixture.path("Documents/plan.txt")).expect("and then this one");
+    question.press("Yes");
+    let layer = test.window.dialog_layer();
+    wait_until("the message", || layer.shown().is_some());
+    let message = layer.shown().expect("the message");
+    let texts = crate::test_support::harness::shown_texts(&message);
+    let said = "The original files changed meanwhile. Nothing was done. Try again.";
+    assert!(texts.iter().any(|(_, text)| text == said), "{texts:?}");
+    message.close();
+    wait_until("the message to close", || layer.shown().is_none());
+    assert_eq!(members(&fixture), with, "both stay");
+
+    test.activate("undo", None);
+    let question = open_dialog(&test);
+    assert_eq!(question.title_text(), "Delete Multiple Items");
+    question.press("No");
+    wait_for_no_dialog(&test);
+    assert_eq!(members(&fixture), with);
+}
+
 /// A ZIP another program changed since is left as it is: Undo says so,
 /// names the step before, and only the next Undo takes that one.
 ///
