@@ -20,7 +20,7 @@ fn window(fixture: &Fixture, on: bool) -> TestWindow {
 
 /// Makes a new item with `action` and names it `name`; the names listed
 /// while it was named.
-fn make(test: &TestWindow, action: &str, name: &str) -> Vec<String> {
+pub(super) fn make(test: &TestWindow, action: &str, name: &str) -> Vec<String> {
     test.activate(action, None);
     settle();
     let field = name_editor(test);

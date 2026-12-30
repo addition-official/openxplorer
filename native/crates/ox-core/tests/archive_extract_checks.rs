@@ -242,6 +242,10 @@ impl ExtractionOutput for IgnoringCase {
         }
         GioExtractionOutput.create(file, cancel)
     }
+
+    fn restrict_folder(&self, folder: &dyn Node, recorded: u32) -> Result<(), TransferError> {
+        GioExtractionOutput.restrict_folder(folder, recorded)
+    }
 }
 
 /// Two file members, one of whose paths is a folder of the other.

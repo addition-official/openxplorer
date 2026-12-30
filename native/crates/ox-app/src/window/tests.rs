@@ -113,6 +113,8 @@ mod picture_menus;
 mod pointer_feedback;
 mod preview_pane;
 mod preview_player;
+mod private_into_zips;
+mod private_items;
 mod properties_width;
 mod quick_preview;
 mod recent_rows;
