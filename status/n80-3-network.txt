@@ -1,8 +1,73 @@
-STATUS: IN WORK (closing the gap: links when no password is saved)
+STATUS: DONE
 
 Network folders that hang, searches that lose their server, and a whole Linux system drive shared over Samba.
 Tested with test-combined-80 63c2047f and main 627e2230, in the real app on private displays, against a local Samba 4.19 with a made-up home folder.
 Every fault below is in main too.
+
+SECOND ROUND: LINKS WHEN THE APP CANNOT SIGN IN BY ITSELF
+
+What is safe now, on shares (SMB):
+- A folder with a link in it, or a link to a folder, is never deleted or moved off silently any more: either the app knows the link and refuses, or it asks first, and Cancel is the default.
+- A cut file pasted into a link to its own folder no longer disappears.
+- Moving a folder onto one of the same name no longer takes files out of a linked folder.
+What is not safe:
+- If you answer "Delete anyway" or "Move anyway" and there is a link, the files in the other folder are gone, as the question says.
+- Shares mounted by the kernel (cifs) have the same protection in the code, but I could not try it here: this machine has no cifs. Only finding their address on the server is tested.
+
+1. Can links be recognized without the saved password?
+- Password saved for good: yes, recognized. Tried (last night and today).
+- Password not remembered ("Remember my credentials" off): yes, recognized. The app and the system keep it in the keyring until you sign out. Tried.
+- Same, but no keyring or its prompt was cancelled: no. The app asks. Tried.
+- Guest: no. The app asks. The app's SMB library refuses Samba's guest sessions, and changing it would mean keeping a copy of our own.
+- Kerberos: no. The app asks. The library is built without it. NOT tried, there is no such server here.
+- The running connection itself does not help. It gives a folder's number, but the number of its real parent never comes through: asked for "link/..", it answers with the folder you see, not the real one. Tried with eight spellings.
+The user of the shared system drive is therefore covered in every case; the question comes only when the password is in no keyring.
+
+2. The question
+It comes before anything is touched, once for an operation. Enter and Escape mean Cancel, and Cancel ends the operation.
+No question for: a single file, an empty folder.
+A folder that holds only files DOES get the question, and so does a link selected alone: from outside, the two look the same. Tried for the link alone, without a password and as a guest.
+
+3. All ways in, each tried in the real app against a link to a folder elsewhere
+- Delete, Shift+Delete: refused or asked.
+- Undo of a copy: refused.
+- Cut and paste to another drive: refused or asked.
+- Cut and paste onto a folder of the same name, on the same share: NEW FAULT. The files of the linked folder were moved out of it. Now refused or asked. (ops/resolved_transfer.rs, transfer/engine.rs)
+- Cut and paste into a link to the same folder, then Replace: NEW FAULT, and worse. The file was deleted, a single file, without a warning. Now: nothing is moved, with a message. (transfer/commit.rs) The same could happen on a local disk with a link to a folder; a test covers that.
+- Redo of a move: refused, nothing lost.
+- Cleaning up after a cancelled copy: only removes its own folder, the linked folder stays whole. A FAILED copy uses the same code and was not tried on its own.
+- A share's own recycle folder: refused.
+- The app's Recycle Bin on a kernel-mounted share: same check in the code, not tried.
+- Organizer: moves only the files directly in the chosen folder, with the same code. Read, not tried.
+
+4. SFTP and WebDAV
+- SFTP shows links as links. Delete and move take only the link, the folder it leads to stays. Tried both.
+- WebDAV (Apache, also with FollowSymLinks on) does not list links at all. The other folder stays whole. Tried both.
+  Small fault, not changed: the app says the folder was deleted, but the server keeps it, with the links in it.
+  Other WebDAV servers may behave differently. Not tried.
+
+5. A link to a FILE
+Only the link goes, the file it leads to stays. Tried for delete and for cut and paste to another drive.
+
+New texts of this round, word for word (night80-delete-through-links):
+  Links to other folders?
+  OpenXplorer can’t tell whether “{name}”, or a folder in it, is a link to another folder on the server. If one is, the files in that other folder are deleted too.
+  OpenXplorer can’t tell whether “{name}”, or a folder in it, is a link to another folder on the server. If one is, moving it also takes the files out of that other folder.
+  Delete anyway
+  Move anyway
+  “{name}” was left as it is: OpenXplorer can’t tell whether it, or a folder in it, is a link to another folder on the server.
+  “{name}” and the file it would replace are the same file, so nothing was moved.
+
+A fault of my own from last night, found today: with night80-say-waiting a new folder made from the menu was not always opened for naming. Fixed there.
+
+Tests of this round
+- New tests for the question, for what needs none, for the merge and for the file that meets itself. The merge and the file test, the question and the menu fault were each shown to fail without the fix. NOT covered by a test, only tried in the real app: the check in ops/resolved_transfer.rs. Neither tested nor tried: the check in ops/recycle_bin.rs.
+- On night80-all-on-test-80, with undo-inside-zip 2164473a merged: transfer 192, gio_node 28, ops_undo 14, ops_transfer 14, ops_tab_transfer 19, ops_recycle_bin 23, search_service 12, search_live 10, sizes_scan 16, all passed. So my tests still pass with undo-inside-zip.
+- The complete window test suite there: 3,323 of 3,345 passed. Of the 22 that failed, 21 fail on unchanged test-combined-80 on this machine too. The other one (another_window_leaves_the_files_of_a_running_operation_alone) failed once under load and then passed 7 times out of 7.
+- ox-core unit tests there: 1,735 passed, the same 10 failed as on main on this machine.
+- ops_recycle_bin crashes here when its tests run at the same time, on the older state too, so it was run one test at a time.
+
+FIRST ROUND (heads below are up to date)
 
 MOST IMPORTANT
 1. Deleting a folder on a share could empty a DIFFERENT folder on the server for good. Fixed: night80-delete-through-links. Please take this one first.
@@ -11,14 +76,14 @@ MOST IMPORTANT
 
 BRANCHES (take them in this order)
 name                          head      built on
-night80-delete-through-links  332ceae3  main 627e2230
-night80-links-back-up         fe97f2db  night80-delete-through-links (needs it; do not take it alone)
+night80-delete-through-links  2f9b41e0  main 627e2230
+night80-links-back-up         77ae02ff  night80-delete-through-links (needs it; do not take it alone)
 night80-size-loops            721791fe  main 627e2230
 night80-search-loops          2899bafb  night80-size-loops (needs it)
 night80-endless-files         7444646e  main 627e2230
-night80-say-waiting           98a4805b  main 627e2230
+night80-say-waiting           dacc7a6a  main 627e2230
 night80-search-incomplete     4f89c559  night3-search-lost-server 07ce5270
-night80-all-on-test-80        f7f0c47e  all seven merged onto test-combined-80, conflicts already solved
+night80-all-on-test-80        9c4a77fe  all seven merged onto test-combined-80, plus undo-inside-zip 2164473a (no conflict)
 Conflicts on test build 80 were in transfer/engine.rs, transfer/guard.rs, search/live.rs, window/live_search.rs, inline_rename.rs and the .pot file (run i18n.py extract again). The merged branch shows how each was solved.
 
 PART 1: FAULTS LEFT FROM LAST NIGHT
@@ -48,7 +113,7 @@ Seen in build 80 (delete twice, link alone once, move once) and in main (delete,
 Cause: gio_node/remote_delete.rs goes into every folder the listing shows.
 Now the app asks the server for the real parent of each folder, and refuses with a clear message when one is a link. Nothing is deleted or moved then. Checked: delete, link alone, move, a link beside its folder, and Samba's wide links on. A normal folder is still deleted.
 Limits:
-- It needs the saved password. Without one, only links that lead back up are recognized, and other links are followed as before.
+- Without a password in the keyring the app asks, see the second round.
 - Deleting is slower: about 0.15 seconds more for each subfolder.
 
 2.1 proc shows 252 TB
@@ -107,7 +172,7 @@ Each of the seven branches has tests that were shown to fail without its fix.
 On the merged build: transfer 188, gio_node 28, search_service 12, search_live 10, sizes_scan 16, and 259 window tests (search, slow locations, new items, rename, mounting, file operations), all passed.
 Of the ox-core unit tests on the merged build 1,733 passed and 10 failed: 9 admin_copy tests and clipboard::external_fingerprint_matches_the_python_clipboard. The same 10 fail on untouched main on this machine.
 fmt, clippy on the changed files, the text check and the parity check are clean. Clippy here is newer than the project's and also reports old lines and one assert style in two new tests.
-Not run: the complete ox-app test suite, check.py as a whole.
+Not run: check.py as a whole.
 
 NOT TESTED
 Indexing such a share in the real app, a real NAS or Windows server, a real proc/kcore, SFTP or WebDAV for the link faults, what an already open Properties window shows while the server hangs, and copies with Verify or a speed limit of files that never end.
