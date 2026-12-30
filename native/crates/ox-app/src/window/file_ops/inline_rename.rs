@@ -32,7 +32,6 @@
 //! Windows' "Rename File" question, which offers the first free numbered
 //! name ([`super::rename_conflict`]).
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -136,7 +135,7 @@ impl BrowserWindow {
             glib::idle_add_local_once(scroll);
             return;
         };
-        let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let handler: Rc<std::cell::Cell<Option<glib::SignalHandlerId>>> = Rc::default();
         let once = Rc::clone(&handler);
         let id = clock.connect_after_paint(move |clock| {
             if let Some(id) = once.take() {
