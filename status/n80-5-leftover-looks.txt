@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: IN WORK (two more faults: progress window and keyboard, big ZIP folders)
 Night job on test-combined-80 (63c2047f): looks that stay behind after an action, and old faults that were noted and left.
 
 IN SHORT
