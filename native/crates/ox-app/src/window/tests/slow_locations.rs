@@ -7,12 +7,15 @@
 //! late result lands. Each location is held (see
 //! [`crate::test_support::held`]) as a slow share holds its reply.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::network::NetworkError;
 
+use super::file_ops_support::{dialog_over, is_renaming_in_place, name_editor, select_names};
 use super::icons::pixel_rows;
 use crate::test_support::harness::{
     drawn_window, settle, wait_for, wait_for_frames, wait_until, Fixture, OpenedWindows, TestWindow,
@@ -952,4 +955,104 @@ fn rows_hidden_while_a_slow_folder_opens_are_drawn_again() {
         colours_drawn_on_the_titles(&test) > 1,
         "the first folder's titles are drawn"
     );
+}
+
+/// A server that does not answer to New folder shows, after a moment, the
+/// operation window with Cancel, which ends the wait without a word.
+///
+/// parity: OPS-002, OPS-022
+#[gtk::test]
+fn a_slow_new_folder_shows_that_it_waits_and_can_be_cancelled() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the folder");
+    let panel = test.window.transfer_panel();
+    let hold = held::hold(&held::lookup_key(&fixture.uri()));
+
+    test.activate("new-folder", None);
+    settle();
+    assert!(!panel.is_visible(), "nothing shows at first");
+    wait_until("the operation window", || panel.is_visible());
+    panel.press_cancel();
+    drop(hold);
+    wait_until("the wait to end", || !panel.is_visible());
+    wait_for(APPEARANCE_DELAY);
+
+    assert!(!fixture.path("New folder").exists());
+    assert_eq!(test.window.shown_message(), "", "a cancel says nothing");
+
+    // The next one is made at once.
+    test.activate("new-folder", None);
+    wait_until("the folder", || fixture.path("New folder").is_dir());
+    assert!(!panel.is_visible());
+}
+
+/// A server that does not answer to a rename shows the same; Cancel gives
+/// the name back to edit, without asking to try again.
+///
+/// parity: OPS-010, OPS-022
+#[gtk::test]
+fn a_slow_rename_shows_that_it_waits_and_can_be_cancelled() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the folder");
+    let panel = test.window.transfer_panel();
+    let hold = held::hold(&held::lookup_key(&fixture.uri_of("Documents")));
+    select_names(&test, &["Documents"]);
+    test.activate("rename", None);
+    let field = name_editor(&test);
+    field.set_text("Papers");
+    field.emit_activate();
+
+    wait_until("the operation window", || panel.is_visible());
+    panel.press_cancel();
+    drop(hold);
+    wait_until("the wait to end", || !panel.is_visible());
+    wait_for(APPEARANCE_DELAY);
+
+    assert!(dialog_over(&test).is_none(), "nobody asks to try again");
+    assert!(fixture.path("Documents").is_dir());
+    assert!(is_renaming_in_place(&test), "the name can be edited again");
+}
+
+/// Properties, and everything else that first asks the server whether its
+/// share is there, shows "Working on it..." and Stop once the server takes
+/// long; Stop ends it, and what was asked for never opens.
+///
+/// parity: NET-004, VIEW-068
+#[gtk::test]
+fn a_read_a_server_does_not_answer_shows_that_it_waits_and_can_be_stopped() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the folder");
+    test.window.network().answer_mounts_with(|| Ok(()));
+    let item = "smb://example.invalid/share/plan.odt";
+    let reads = Rc::new(Cell::new(0));
+    let ask = || {
+        let read = Rc::clone(&reads);
+        test.window
+            .after_mounting(item, move |_| read.set(read.get() + 1));
+    };
+
+    let hold = held::hold(&held::lookup_key(item));
+    ask();
+    settle();
+    assert!(shows_nothing_busy(&test), "nothing shows at first");
+    wait_for_working(&test);
+    assert!(shows_stop(&test));
+    test.activate("stop", None);
+    drop(hold);
+    wait_for(APPEARANCE_DELAY);
+    assert!(shows_nothing_busy(&test));
+    assert!(!test.names().is_empty(), "the folder's rows are back");
+    assert_eq!(reads.get(), 0);
+
+    let hold = held::hold(&held::lookup_key(item));
+    ask();
+    wait_for_working(&test);
+    drop(hold);
+    wait_until("the answer", || reads.get() == 1);
+    settle();
+    assert!(shows_nothing_busy(&test));
+    assert_eq!(test.names().len(), STANDARD_NAMES.len());
 }

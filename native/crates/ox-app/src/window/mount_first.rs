@@ -13,13 +13,25 @@
 //! Safety rule (NET-004): only reads come here, so a write is never
 //! replayed after a mount or a sign-in.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::future::Future;
+use std::rc::Rc;
+use std::time::Duration;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::location::{is_server_location, parent_location, smb_share_of};
+use ox_core::network::NetworkError;
 
+use super::session::TabId;
+use super::slow_location::OpeningKind;
 use super::BrowserWindow;
+use crate::folder_view::loader::Listing;
+
+/// How long a question to a server runs before the tab says so.
+const SIGN_DELAY: Duration = Duration::from_secs(1);
 
 impl BrowserWindow {
     /// Runs `read` now for a location on this computer or a device, and
@@ -32,7 +44,10 @@ impl BrowserWindow {
         let file = gio::File::for_uri(uri);
         let uri = uri.to_owned();
         let window = self.downgrade();
-        glib::spawn_future_local(async move {
+        let target = uri.clone();
+        let asked = async move {
+            #[cfg(test)]
+            crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(&uri)).await;
             // The cheapest read tells whether the share is mounted.
             let probe = file
                 .query_info_future(
@@ -42,23 +57,62 @@ impl BrowserWindow {
                 )
                 .await;
             let needs_mount = matches!(&probe, Err(error) if error.matches(gio::IOErrorEnum::NotMounted));
-            if needs_mount {
-                let Some(mounting) = window.upgrade().map(|window| window.network().mount(&uri)) else {
-                    return;
-                };
-                let mounted = mounting.await;
-                let Some(window) = window.upgrade() else {
-                    return;
-                };
-                if let Err(error) = mounted {
-                    if !error.is_cancelled() {
-                        window.show_message(&error.to_string());
-                    }
-                    return;
-                }
-                read(&window);
-            } else if let Some(window) = window.upgrade() {
-                read(&window);
+            if !needs_mount {
+                return Ok(());
+            }
+            match window.upgrade().map(|window| window.network().mount(&uri)) {
+                Some(mounting) => mounting.await,
+                None => Err(NetworkError::Cancelled),
+            }
+        };
+        self.waiting_in_tab(target, asked, move |window, mounted| match mounted {
+            Ok(()) => read(window),
+            Err(error) if error.is_cancelled() => {}
+            Err(error) => window.show_message(&error.to_string()),
+        });
+    }
+
+    /// Runs `then` with the answer of `asked`, a question to the server of
+    /// `uri`. One that takes longer than [`SIGN_DELAY`] shows in the tab in
+    /// front as a location being opened does: "Working on it..." and Stop,
+    /// which drops the question, and `then` never runs.
+    fn waiting_in_tab<T: 'static>(
+        &self,
+        uri: String,
+        asked: impl Future<Output = T> + 'static,
+        then: impl FnOnce(&BrowserWindow, T) + 'static,
+    ) {
+        // Held here until the tab takes it over.
+        let work: Rc<RefCell<Option<Listing>>> = Rc::default();
+        let shown_in: Rc<Cell<Option<TabId>>> = Rc::default();
+        let window = self.downgrade();
+        let (held, shown) = (Rc::clone(&work), Rc::clone(&shown_in));
+        let listing = Listing::spawn(async move {
+            let answer = asked.await;
+            if let Some(work) = held.take() {
+                work.detach();
+            }
+            let Some(window) = window.upgrade() else { return };
+            if let Some(tab) = shown.get() {
+                window.end_opening(tab);
+            }
+            then(&window, answer);
+            if let Some(tab) = shown.get() {
+                window.after_opening(tab);
+            }
+        });
+        work.replace(Some(listing));
+        let window = self.downgrade();
+        glib::timeout_add_local_once(SIGN_DELAY, move || {
+            let Some(window) = window.upgrade() else { return };
+            let tab = window.imp().session.borrow().active_id();
+            // A tab that opens something else already says so.
+            let Some(tab) = tab.filter(|tab| !window.is_tab_busy(*tab)) else {
+                return;
+            };
+            if let Some(work) = work.take() {
+                shown_in.set(Some(tab));
+                window.begin_opening(tab, &uri, OpeningKind::Item, work);
             }
         });
     }

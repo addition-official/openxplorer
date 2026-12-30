@@ -8325,7 +8325,7 @@ msgstr ""
 msgid "Renaming a drive needs the UDisks service, which is not available."
 msgstr ""
 
-#: crates/ox-app/src/window/disk_tools.rs
+#: crates/ox-app/src/window/disk_tools.rs crates/ox-app/src/window/file_ops/rename.rs
 msgid "Renaming…"
 msgstr ""
 
@@ -9207,6 +9207,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/new_items.rs
 msgid "Creating a file…"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/new_items.rs
+msgid "Creating a new folder…"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/new_items.rs

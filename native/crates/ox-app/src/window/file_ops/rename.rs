@@ -22,7 +22,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, ATTRIBUTES};
 use ox_core::location::parent_location;
-use ox_core::ops::{rename_item, OperationContext, RenamedItem};
+use ox_core::ops::{rename_item, OperationContext, OpsError, RenamedItem};
 
 use super::name_dialog::{ask_for_name, stem_length, NameRequest, NameSelection};
 use super::FileCommand;
@@ -350,11 +350,31 @@ impl BrowserWindow {
         }
         let (context, _writing) = self.admit_rename(uri, name)?;
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
-        let renamed = rename_item(uri, name, &context)
-            .await
-            .map_err(|error| error.to_string())?;
+        let renamed = match self.rename_with_sign(uri, name, &context).await {
+            Err(error) if error.is_cancelled() => return Ok(false),
+            renamed => renamed.map_err(|error| error.to_string())?,
+        };
         self.finish_rename(renamed);
         Ok(true)
+    }
+
+    /// Renames the item at `uri` to `name`; a server that takes long to
+    /// answer shows that it is waited for, with Cancel.
+    pub(super) async fn rename_with_sign(
+        &self,
+        uri: &str,
+        name: &str,
+        context: &OperationContext,
+    ) -> Result<RenamedItem, OpsError> {
+        let sign = self.begin_slow_sign(ox_core::i18n::gettext_static("Renaming…"), &context.cancel);
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
+        let renamed = match context.cancel.check() {
+            Ok(()) => rename_item(uri, name, context).await,
+            Err(cancelled) => Err(cancelled.into()),
+        };
+        self.end_slow_sign(sign, &context.cancel);
+        renamed
     }
 
     /// The message that says a name was not changed.
