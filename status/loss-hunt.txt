@@ -1,0 +1,2 @@
+STATUS: IN WORK
+Base test-combined-81 6678b32e. Started: reading the code for every place that removes, overwrites or moves a file.
