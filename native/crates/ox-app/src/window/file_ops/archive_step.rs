@@ -13,7 +13,7 @@ use std::cell::Cell;
 
 use gtk::gio;
 use gtk::subclass::prelude::*;
-use ox_core::archive::{ArchiveEditor, ArchiveStep, StepError, StepRefusal, StepTaken};
+use ox_core::archive::{ArchiveEditor, ArchiveState, ArchiveStep, StepError, StepRefusal, StepTaken};
 use ox_core::location::{parent_location, same_location, ArchiveLocation};
 use ox_core::ops::{
     permanent_delete_confirmation, run_transfer, DeleteItem, JournalDirection, JournalEntry,
@@ -130,7 +130,14 @@ impl BrowserWindow {
                     self.context().archive_rewritten(step.before(), step.now());
                 }
                 self.reload_archive_everywhere(step.archive_uri(), Vec::new());
-                let said = self.refusal_text(&step, &refusal, direction);
+                let archive_uri = step.archive_uri().to_owned();
+                let now = gio::spawn_blocking(move || ArchiveState::of(&archive_uri)).await;
+                let is_own_change = refusal == StepRefusal::ContentsChanged
+                    || now
+                        .ok()
+                        .flatten()
+                        .is_some_and(|now| self.context().has_written_archive(now));
+                let said = self.refusal_text(&step, &refusal, direction, is_own_change);
                 let before = self.context().reversible_label(direction);
                 self.say_and_go_on(&entry.label(direction), said, before, direction)
                     .await;
@@ -223,9 +230,33 @@ impl BrowserWindow {
         self.reload_tabs_showing_archive(archive_uri);
     }
 
-    /// Why `step` was not taken in `direction`.
-    fn refusal_text(&self, step: &ArchiveStep, refusal: &StepRefusal, direction: JournalDirection) -> String {
+    /// Why `step` was not taken in `direction`. With `is_own_change` the
+    /// archive is not as the step left it by what the user did in the app,
+    /// such as a move into another archive, and no other program is blamed.
+    fn refusal_text(
+        &self,
+        step: &ArchiveStep,
+        refusal: &StepRefusal,
+        direction: JournalDirection,
+        is_own_change: bool,
+    ) -> String {
         match (refusal, direction) {
+            (StepRefusal::ArchiveChanged | StepRefusal::ContentsChanged, JournalDirection::Undo)
+                if is_own_change =>
+            {
+                ox_core::i18n::format_message(
+                    "You changed “{name}” again since then, so Undo left it as it is.",
+                    &[("name", &self.archive_name(step.archive_uri()))],
+                )
+            }
+            (StepRefusal::ArchiveChanged | StepRefusal::ContentsChanged, JournalDirection::Redo)
+                if is_own_change =>
+            {
+                ox_core::i18n::format_message(
+                    "You changed “{name}” again since then, so Redo left it as it is.",
+                    &[("name", &self.archive_name(step.archive_uri()))],
+                )
+            }
             (StepRefusal::ArchiveChanged | StepRefusal::ContentsChanged, JournalDirection::Undo) => {
                 ox_core::i18n::format_message(
                     "“{name}” was changed or moved in the meantime, so Undo left it as it is.",

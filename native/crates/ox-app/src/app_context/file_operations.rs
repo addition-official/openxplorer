@@ -120,6 +120,11 @@ impl AppContext {
         self.imp().undo_journal.borrow_mut().archive_rewritten(from, to);
     }
 
+    /// Whether the archive is in `state` by a change of the app itself.
+    pub(crate) fn has_written_archive(&self, state: ArchiveState) -> bool {
+        self.imp().undo_journal.borrow().has_written(state)
+    }
+
     /// Returns a step whose reversal was refused before anything changed,
     /// or the rest of one the user cancelled.
     pub(crate) fn put_back_journal_step(&self, direction: JournalDirection, step: JournalEntry) {

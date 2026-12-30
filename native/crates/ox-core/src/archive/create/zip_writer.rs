@@ -261,6 +261,15 @@ impl<W: Write> ZipWriter<W> {
         Ok(())
     }
 
+    /// Has the entry added last keep the `external_attributes` another ZIP
+    /// recorded for it, which are read as `version_made_by` says.
+    pub(in crate::archive) fn set_last_attributes(&mut self, external_attributes: u32, version_made_by: u16) {
+        if let Some(record) = self.central.last_mut() {
+            record.external_attributes = external_attributes;
+            record.version_made_by = version_made_by;
+        }
+    }
+
     /// Adds the file `name`, deflating what `content` yields; `expected_size`
     /// is its size when planned, which decides whether its local header
     /// announces ZIP64 sizes. `progress` hears the bytes read after each

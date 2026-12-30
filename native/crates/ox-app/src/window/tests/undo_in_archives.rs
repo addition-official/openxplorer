@@ -17,7 +17,7 @@ use super::file_ops_support::{
     wait_for_no_dialog,
 };
 use super::undo_cancelled::undo_stops_and_says;
-use super::zip_menus::{cut_and_go_to_uri, delete_a_note, inside_a_writable_zip, members_of};
+use super::zip_menus::{cut_and_go_to, cut_and_go_to_uri, delete_a_note, inside_a_writable_zip, members_of};
 use crate::test_support::harness::{wait_until, Fixture, TestWindow};
 use crate::window::file_drop::DropAction;
 
@@ -258,6 +258,42 @@ fn undo_leaves_a_zip_another_program_changed() {
     assert_eq!(fs::read(&zip).expect("the ZIP"), changed);
     assert_eq!(labels(&test), ["Undo Delete", "Redo"]);
     assert!(!fixture.path("Notes 10.txt").exists());
+}
+
+/// After a move from one ZIP into another, Undo leaves the step before it in
+/// the second ZIP alone, and says that the user changed the ZIP since: no
+/// other program did.
+///
+/// parity: ARC-030, OPS-029
+#[gtk::test]
+fn undo_blames_no_other_program_for_a_move_between_zips() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    let other = fixture.path("Other.zip");
+    fs::copy(fixture.path("Bundle.zip"), &other).expect("another ZIP");
+    let test = beside_a_writable_zip(&fixture);
+    drop_on_the_zip(&test, &fixture, &["Notes 2.txt"]);
+    let folder = ArchiveLocation::root(&fixture.uri_of("Bundle.zip")).member("Docs/");
+    let root = ArchiveLocation::root(&fixture.uri_of("Other.zip"));
+    test.window.navigate(&root.uri()).expect("the other ZIP");
+    wait_until("the other ZIP", || test.names() == ["Docs", "readme.txt"]);
+    cut_and_go_to(&test, "readme.txt", &folder);
+    test.activate("paste", None);
+    wait_until("the item to leave the other ZIP", || {
+        !test.window.is_writing_files() && members_of(&other) == ["Docs/", "Docs/a.txt"]
+    });
+    let held = members(&fixture);
+    undo_stops_and_says(
+        &test,
+        "What you moved out of “Other.zip” is now only in its new place, so Undo leaves it there.",
+        Some("Undo Copy"),
+    );
+    undo_stops_and_says(
+        &test,
+        "You changed “Bundle.zip” again since then, so Undo left it as it is.",
+        Some("Undo Delete"),
+    );
+    assert_eq!(members(&fixture), held);
 }
 
 /// A delete inside a ZIP keeps nothing: Undo says why, and the next Undo

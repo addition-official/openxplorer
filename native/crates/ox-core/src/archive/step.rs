@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use gio::prelude::*;
 use sha2::{Digest, Sha256};
 
-use super::edit::{archive_holds, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive};
+use super::edit::{archive_holds, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive, RecordedMembers};
 use super::worker::on_worker;
 use super::ArchiveError;
 use crate::location::ArchiveLocation;
@@ -221,6 +221,8 @@ enum Change {
     PutBack {
         copies: Vec<OutsideItem>,
         folder: String,
+        /// What the archive recorded about them besides their data.
+        recorded: RecordedMembers,
     },
 }
 
@@ -351,7 +353,17 @@ impl ArchiveStep {
                 && name_of(&copy.uri) == last_name(member)
         };
         let is_exact = members.len() == copies.len() && members.iter().zip(&copies).all(is_back);
-        (is_exact && edited.is_changed).then(|| Self::of(Change::PutBack { copies, folder }, edited))
+        (is_exact && edited.is_changed).then(|| {
+            let recorded = edited.removed.clone();
+            Self::of(
+                Change::PutBack {
+                    copies,
+                    folder,
+                    recorded,
+                },
+                edited,
+            )
+        })
     }
 
     fn of(change: Change, edited: &EditedArchive) -> Self {
@@ -472,9 +484,13 @@ impl ArchiveStep {
             | Change::PutBack {
                 copies: items,
                 folder,
+                ..
             } => {
                 if let Some(refusal) = changed(items) {
                     return Err(refusal);
+                }
+                if let Change::PutBack { recorded, .. } = &self.change {
+                    editor = editor.with_recorded(recorded.clone());
                 }
                 ArchiveEdit::AddItems {
                     uris: items.iter().map(|item| item.uri.clone()).collect(),
@@ -512,7 +528,7 @@ impl ArchiveStep {
                 };
                 taken.inverse = can_repeat.then(|| Self::of((**again).clone(), &taken.edited));
             }
-            Change::PutBack { copies, folder } => {
+            Change::PutBack { copies, folder, .. } => {
                 let uris: Vec<String> = copies.iter().map(|copy| copy.uri.clone()).collect();
                 let paths: Option<Vec<PathBuf>> =
                     uris.iter().map(|uri| gio::File::for_uri(uri).path()).collect();

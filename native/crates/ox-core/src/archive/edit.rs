@@ -163,6 +163,57 @@ pub struct EditedArchive {
     pub sources: Vec<OutsideItem>,
     /// A digest of the names and sizes of all that was put in.
     pub(super) held: [u8; 32],
+    /// What the archive recorded about the members an
+    /// [`ArchiveEdit::DeleteMembers`] removed.
+    pub(super) removed: RecordedMembers,
+}
+
+/// What an archive records about some of its members besides their data, by
+/// name: a copy outside has none of it, so Undo of a cut takes it from here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct RecordedMembers(Arc<HashMap<String, Recorded>>);
+
+/// What an archive records about one member besides its data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Recorded {
+    /// Its Unix mode and MS-DOS attributes, and who made it, which says how
+    /// a ZIP's are read.
+    external_attributes: u32,
+    version_made_by: u16,
+    /// Its date, in seconds since the Unix epoch and as a ZIP stores it.
+    modified: u64,
+    dos_modified: DosTime,
+    /// A TAR's owner.
+    owner: Option<TarOwner>,
+}
+
+impl RecordedMembers {
+    /// Those of `archive` that `plan` does not keep.
+    fn left_out_by(plan: &EditPlan, archive: &OpenedArchive) -> Self {
+        let members = archive.members();
+        let mut is_kept = vec![false; members.len()];
+        for output in &plan.outputs {
+            if let Output::Keep { index, .. } = output {
+                is_kept[*index] = true;
+            }
+        }
+        let removed = members.iter().enumerate().filter(|(index, _)| !is_kept[*index]);
+        let recorded = removed.map(|(index, member)| {
+            let (date, time) = member.modified.fields();
+            let recorded = Recorded {
+                external_attributes: member.external_attributes,
+                version_made_by: member.version_made_by,
+                modified: archive.modified_seconds(index).unwrap_or(0),
+                dos_modified: DosTime { date, time },
+                owner: match archive {
+                    OpenedArchive::Tar(tar) => tar.owner(index).cloned(),
+                    _ => None,
+                },
+            };
+            (member.name.clone(), recorded)
+        });
+        Self(Arc::new(recorded.collect()))
+    }
 }
 
 /// One state of an archive's file: which file it is, its size and its date.
@@ -177,6 +228,15 @@ impl PartialEq for ArchiveState {
 }
 
 impl Eq for ArchiveState {}
+
+impl ArchiveState {
+    /// The state of the archive at `archive_uri` now; `None` when there is
+    /// no file. Blocking.
+    pub fn of(archive_uri: &str) -> Option<Self> {
+        let path = local_path(archive_uri)?.canonicalize().ok()?;
+        Fingerprint::at(&path).ok().map(Self)
+    }
+}
 
 /// What a step of Undo or Redo expects of the archive.
 #[derive(Default)]
@@ -385,6 +445,7 @@ pub struct ArchiveEditor {
     emit: Box<dyn FnMut(Progress) + Send>,
     write_guard: Option<Box<WriteGuard>>,
     expected: Expected,
+    recorded: RecordedMembers,
 }
 
 impl std::fmt::Debug for ArchiveEditor {
@@ -409,6 +470,7 @@ impl ArchiveEditor {
             emit: Box::new(|_| {}),
             write_guard: None,
             expected: Expected::default(),
+            recorded: RecordedMembers::default(),
         }
     }
 
@@ -439,6 +501,13 @@ impl ArchiveEditor {
     #[must_use]
     pub(super) fn with_old_name(mut self) -> Self {
         self.expected.is_old_name = true;
+        self
+    }
+
+    /// Gives each added item what `recorded` says about the member of its
+    /// name, as the items were cut out of this archive.
+    pub(super) fn with_recorded(mut self, recorded: RecordedMembers) -> Self {
+        self.recorded = recorded;
         self
     }
 
@@ -567,8 +636,13 @@ impl ArchiveEditor {
                 after: ArchiveState(original),
                 sources,
                 held: held_digest(std::iter::empty()),
+                removed: RecordedMembers::default(),
             });
         }
+        let removed = match edit {
+            ArchiveEdit::DeleteMembers { .. } => RecordedMembers::left_out_by(&plan, &archive),
+            _ => RecordedMembers::default(),
+        };
         let (staging, output) = Staging::create(&folder, cancel)?;
         // A Cancel at any point before the archive is replaced keeps it:
         // it is checked after the writing, after the file reaches the
@@ -609,6 +683,7 @@ impl ArchiveEditor {
             after: ArchiveState(after),
             sources,
             held: held_after(&plan),
+            removed,
             is_changed: !matches!(edit, ArchiveEdit::AddItems { .. }) || !plan.changed.is_empty(),
             changed: plan.changed,
             left_out: plan.added.map(|added| added.left_out).unwrap_or_default(),
@@ -696,7 +771,11 @@ impl ArchiveEditor {
                 Output::Folder { name, modified } => sink.folder(name, *modified, FOLDER_MODE)?,
                 Output::Added(index) => {
                     let added = plan.added.as_ref().ok_or(ArchiveError::MemberMissing)?;
-                    add_external(&mut sink, &added.entries[*index], cancel, &mut report)?;
+                    let added = &added.entries[*index];
+                    match self.recorded.0.get(&added.name) {
+                        Some(recorded) => put_back(&mut sink, added, recorded, cancel, &mut report)?,
+                        None => add_external(&mut sink, added, cancel, &mut report)?,
+                    }
                 }
             }
             job.bytes_done += size;
@@ -1387,12 +1466,10 @@ fn keep_member(
         sink.set_owner(tar.owner(index).cloned());
     }
     let modified = archive.modified_seconds(index).unwrap_or(0);
-    let recorded = (member.external_attributes >> 16) & 0o7777;
+    let mode = mode_of(member.external_attributes, member.is_directory());
     if member.is_directory() {
-        let mode = if recorded == 0 { FOLDER_MODE } else { recorded };
         return sink.folder(name, modified, mode);
     }
-    let mode = if recorded == 0 { FILE_MODE } else { recorded };
     let link_target = archive
         .link_targets()
         .and_then(|targets| targets.get(&index))
@@ -1415,6 +1492,16 @@ fn keep_member(
     match (written, content.failure) {
         (Err(_), Some(failure)) => Err(failure),
         (written, _) => written,
+    }
+}
+
+/// The permissions `external_attributes` record; those of a new file or
+/// folder when they record none.
+fn mode_of(external_attributes: u32, is_directory: bool) -> u32 {
+    match (external_attributes >> 16) & 0o7777 {
+        0 if is_directory => FOLDER_MODE,
+        0 => FILE_MODE,
+        recorded => recorded,
     }
 }
 
@@ -1454,6 +1541,45 @@ fn add_external(
         cancel,
         progress,
     )
+}
+
+/// Adds `entry`, the copy of a member that was cut out, with what the
+/// archive had `recorded` about it.
+fn put_back(
+    sink: &mut Sink,
+    entry: &PlannedEntry,
+    recorded: &Recorded,
+    cancel: &Cancellation,
+    progress: &mut dyn FnMut(u64),
+) -> Result<(), ArchiveError> {
+    let modified = recorded.modified;
+    let mode = mode_of(recorded.external_attributes, entry.source.is_none());
+    let mut content = match &entry.source {
+        Some(source) => Some(open_source(source, cancel)?),
+        None => None,
+    };
+    sink.set_owner(recorded.owner.clone());
+    match (sink, &mut content) {
+        (Sink::Zip(writer), content) => {
+            let date = recorded.dos_modified;
+            match content {
+                Some(content) => {
+                    writer.add_file(&entry.name, (date, entry.size), content, cancel, progress)?;
+                }
+                None => writer.add_folder(&entry.name, date)?,
+            }
+            writer.set_last_attributes(recorded.external_attributes, recorded.version_made_by);
+            Ok(())
+        }
+        (sink, Some(content)) => sink.file(
+            &entry.name,
+            (modified, mode, entry.size),
+            content,
+            cancel,
+            progress,
+        ),
+        (sink, None) => sink.folder(&entry.name, modified, mode),
+    }
 }
 
 /// A member's data as a reader, keeping the archive's own error.

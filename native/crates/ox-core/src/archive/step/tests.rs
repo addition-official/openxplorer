@@ -4,11 +4,16 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::archive::source::open_archive;
+use crate::archive::create::tar_writer::TarWriter;
+use crate::archive::create::zip_writer::{DosTime, ZipWriter};
+use crate::archive::source::{open_archive, OpenedArchive};
+use crate::archive::tar::TarOwner;
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 use crate::ops::{JournalDirection, Operation, UndoJournal, UndoRecord};
@@ -487,6 +492,153 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         let renamed = vec!["Docs/".to_owned(), "other.txt".to_owned()];
         assert_eq!(ArchiveStep::putting_back(&renamed, copies(), &edited), None);
     }
+}
+
+/// What the archive at `path` records about each member besides its data:
+/// attributes, who made it, its date in both forms, and a TAR's owner.
+fn recorded(test: &TestBox) -> BTreeMap<String, String> {
+    let opener: Arc<dyn crate::archive::ArchiveOpener> = Arc::new(GioArchiveOpener);
+    let archive = open_archive(&opener, &test.archive(), &Cancellation::new()).unwrap();
+    let owner = |index| match &archive {
+        OpenedArchive::Tar(tar) => tar.owner(index).cloned(),
+        _ => None,
+    };
+    let members = archive.members().iter().enumerate();
+    members
+        .map(|(index, member)| {
+            let told = format!(
+                "{:o} {:x} {} {:?} {:?} {:?}",
+                member.external_attributes >> 16,
+                member.external_attributes & 0xffff,
+                member.version_made_by,
+                member.modified.fields(),
+                archive.modified_seconds(index),
+                owner(index),
+            );
+            (member.name.clone(), told)
+        })
+        .collect()
+}
+
+/// A private file, a script and a folder nobody else may open come back into
+/// the archive by Undo of a cut as they were: the copies outside, made as any
+/// new file is, have none of their permissions, dates and owners.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn what_was_cut_out_comes_back_with_its_permissions_dates_and_owner() {
+    const PRIVATE: u32 = 0o600;
+    const SCRIPT: u32 = 0o755;
+    const FOLDER: u32 = 0o700;
+    const DATE: u64 = 1_000_000_000;
+
+    for name in [
+        "box.zip",
+        "box.tar",
+        "box.tar.gz",
+        "box.tar.bz2",
+        "box.tar.xz",
+        "box.7z",
+    ] {
+        let test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        // The items as the archive is made of them.
+        let items = [
+            ("first/Docs/plan.txt", PRIVATE),
+            ("first/kept.txt", SCRIPT),
+            ("first/Docs", FOLDER),
+        ];
+        for (item, mode) in items {
+            fs::set_permissions(path(item), fs::Permissions::from_mode(mode)).unwrap();
+            let date = SystemTime::UNIX_EPOCH + Duration::from_secs(DATE);
+            fs::File::open(path(item)).unwrap().set_modified(date).unwrap();
+        }
+        fs::remove_file(path(name)).unwrap();
+        if name == "box.zip" {
+            // The app's own ZIPs record no permissions; those of others do.
+            let mut writer = ZipWriter::new(fs::File::create(path(name)).unwrap());
+            let date = DosTime::from_unix_seconds(Some(DATE));
+            let unix = 0x031e;
+            writer.add_folder("Docs/", date).unwrap();
+            writer.set_last_attributes(((0o040_000 | FOLDER) << 16) | 0x10, unix);
+            for (member, data, mode) in [("Docs/plan.txt", "plan", PRIVATE), ("kept.txt", "kept", SCRIPT)] {
+                let (mut data, cancel) = (data.as_bytes(), Cancellation::new());
+                writer
+                    .add_file(member, (date, 4), &mut data, &cancel, &mut |_| {})
+                    .unwrap();
+                writer.set_last_attributes((0o100_000 | mode) << 16, unix);
+            }
+            writer.finish().unwrap();
+        } else if name == "box.tar" {
+            let mut writer = TarWriter::plain(fs::File::create(path(name)).unwrap());
+            writer.set_owner(Some(TarOwner {
+                uid: 1234,
+                gid: 5678,
+                uname: "ada".to_owned(),
+                gname: "readers".to_owned(),
+            }));
+            writer.add_folder("Docs/", DATE, FOLDER).unwrap();
+            for (member, data, mode) in [("Docs/plan.txt", "plan", PRIVATE), ("kept.txt", "kept", SCRIPT)] {
+                let (mut data, cancel) = (data.as_bytes(), Cancellation::new());
+                writer
+                    .add_file(member, (DATE, mode), 4, &mut data, &cancel, &mut |_| {})
+                    .unwrap();
+            }
+            writer.finish().unwrap();
+        } else {
+            let request = CompressionRequest {
+                uris: vec![test.uri("first/Docs"), test.uri("first/kept.txt")],
+                destination_uri: file_uri(test.root.path()),
+                archive_name: name.to_owned(),
+            };
+            ZipCompressor::new()
+                .compress(&request, &Cancellation::new())
+                .unwrap();
+        }
+        let before = recorded(&test);
+        assert!(before["Docs/plan.txt"].contains("600 "), "{name}: {before:?}");
+        assert!(before["kept.txt"].contains("755 "), "{name}: {before:?}");
+
+        // Pasted outside, they are as any new file.
+        fs::create_dir_all(path("out/Docs")).unwrap();
+        fs::write(path("out/Docs/plan.txt"), "plan").unwrap();
+        fs::write(path("out/kept.txt"), "kept").unwrap();
+        let members = vec!["Docs/".to_owned(), "kept.txt".to_owned()];
+        let cut = ArchiveEdit::DeleteMembers {
+            members: members.clone(),
+        };
+        let edited = ArchiveEditor::new()
+            .edit(&test.archive(), &cut, &Cancellation::new())
+            .unwrap();
+        let copies = ["out/Docs", "out/kept.txt"].map(|copy| OutsideItem::now(&test.uri(copy)));
+        let step = ArchiveStep::putting_back(&members, copies.to_vec(), &edited).unwrap();
+        let taken = step
+            .take(ArchiveEditor::new(), &[], &Cancellation::new())
+            .unwrap();
+        assert!(!taken.copies_stay, "{name}");
+        assert_eq!(recorded(&test), before, "{name}");
+    }
+}
+
+/// The journal knows which files archives became by the app's own changes,
+/// so no other program is blamed for them.
+///
+/// parity: OPS-029
+#[test]
+fn the_app_knows_its_own_changes_of_an_archive() {
+    let mut test = TestBox::new("box.zip");
+    let state = |test: &TestBox| ArchiveState::of(&test.archive()).unwrap();
+    assert!(!test.journal.has_written(state(&test)));
+    test.add(&["added.txt"], "");
+    assert!(test.journal.has_written(state(&test)));
+    test.edit(&ArchiveEdit::DeleteMembers {
+        members: vec!["kept.txt".to_owned()],
+    });
+    assert!(test.journal.has_written(state(&test)));
+    fs::write(test.root.path().join("box.zip"), "by another program").unwrap();
+    assert!(!test.journal.has_written(state(&test)));
+    fs::remove_file(test.root.path().join("box.zip")).unwrap();
+    assert_eq!(ArchiveState::of(&test.archive()), None);
 }
 
 /// Items on their way from one archive into another are not taken out of the
