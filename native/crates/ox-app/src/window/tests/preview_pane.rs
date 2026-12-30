@@ -270,7 +270,11 @@ fn the_preview_pane_fits_a_picture_and_follows_the_last_selection() {
     test.select_named("Wide.png");
     wait_until("the picture", || pane.preview_picture_size().is_some());
     let (shown_width, shown_height) = pane.preview_picture_size().expect("a picture");
-    assert_eq!(shown_width, shown_height * 2, "its shape");
+    // Half of an odd width is rounded to whole pixels.
+    assert!(
+        (shown_width - shown_height * 2).abs() <= 1,
+        "its shape: {shown_width} by {shown_height}"
+    );
     assert!(shown_width < 2000, "decoded to the pane's size, not its own");
     wait_for_frames(&test.window, 2);
     assert_eq!(pane.width(), width, "the pane keeps its width");
