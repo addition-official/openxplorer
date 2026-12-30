@@ -4,11 +4,16 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::archive::source::open_archive;
+use crate::archive::create::tar_writer::TarWriter;
+use crate::archive::create::zip_writer::{DosTime, ZipWriter};
+use crate::archive::source::{open_archive, OpenedArchive};
+use crate::archive::tar::TarOwner;
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 use crate::ops::{JournalDirection, Operation, UndoJournal, UndoRecord};
@@ -117,7 +122,7 @@ impl TestBox {
     /// Takes the next step; a refusal uses it up, a failure does not.
     fn walk(&mut self, direction: JournalDirection) -> Result<StepTaken, StepError> {
         let step = self.next(direction);
-        let taken = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let taken = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         self.walked(direction, &step, taken)
     }
 
@@ -261,7 +266,7 @@ fn the_only_copy_never_leaves_without_a_question() {
         };
         let with = test.contents();
         let step = test.next(JournalDirection::Undo);
-        let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+        let (agreed, named): (Vec<String>, Vec<String>) = step.only_copies().into_iter().unzip();
         assert_eq!(named, [lost], "{case}");
 
         // Not agreed, as when it changed after the question was skipped.
@@ -273,10 +278,67 @@ fn the_only_copy_never_leaves_without_a_question() {
         assert_eq!(test.contents(), with, "{case}: nothing left the archive");
         test.assert_tidy();
 
-        let taken = step.take(ArchiveEditor::new(), true, &Cancellation::new());
+        // Agreed about that one, but another lost its original since.
+        let other = if lost == "Photos" { "added.txt" } else { "Photos" };
+        let aside = test.root.path().join("aside");
+        fs::rename(test.root.path().join(other), &aside).unwrap();
+        let refused = step.take(ArchiveEditor::new(), &agreed, &Cancellation::new());
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(StepError::Failed(ArchiveError::OriginalsChanged)),
+            "{case}"
+        );
+        assert_eq!(test.contents(), with, "{case}: not agreed about {other}");
+        let agreed: Vec<String> = step.only_copies().into_iter().map(|(place, _)| place).collect();
+        assert_eq!(agreed.len(), 2);
+
+        let taken = step.take(ArchiveEditor::new(), &agreed, &Cancellation::new());
         let taken = test.walked(JournalDirection::Undo, &step, taken).unwrap();
         assert_eq!(taken.inverse, None, "{case}: no Redo");
         assert!(!test.contents().contains_key("Docs/added.txt"));
+    }
+}
+
+/// An archive holds what a link leads to, not the link. Once that is gone or
+/// was edited, the link alone is no original, also inside an added folder.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn a_link_is_no_original_once_what_it_leads_to_is_gone() {
+    use std::os::unix::fs::symlink;
+
+    for name in FORMATS {
+        for added in ["link.txt", "Photos", "linked"] {
+            for is_gone in [true, false] {
+                let mut test = TestBox::new(name);
+                let path = |name: &str| test.root.path().join(name);
+                fs::create_dir(path("away")).unwrap();
+                fs::write(path("away/real.txt"), "real").unwrap();
+                symlink("away/real.txt", path("link.txt")).unwrap();
+                symlink("../away/real.txt", path("Photos/link.txt")).unwrap();
+                symlink("..", path("Photos/loop")).unwrap();
+                symlink("nowhere", path("Photos/broken")).unwrap();
+                symlink("away", path("linked")).unwrap();
+                let real = path("away/real.txt");
+                test.add(&[added], "");
+                let with = test.contents();
+                let step = test.next(JournalDirection::Undo);
+                assert!(step.only_copies().is_empty(), "{name}, {added}: all there");
+                if is_gone {
+                    fs::remove_file(&real).unwrap();
+                } else {
+                    fs::write(&real, "REAL").unwrap();
+                }
+
+                let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+                assert_eq!(named, [added], "{name}");
+                assert_eq!(
+                    test.walk(JournalDirection::Undo).map(|_| ()),
+                    Err(StepError::Failed(ArchiveError::OriginalsChanged))
+                );
+                assert_eq!(test.contents(), with, "{name}, {added}: nothing left the archive");
+            }
+        }
     }
 }
 
@@ -310,6 +372,17 @@ fn a_temporary_copy_counts_as_no_original() {
     let copy = folder.path().join("a.txt");
     fs::write(&copy, "a").unwrap();
     assert!(!OutsideItem::now(&file_uri(&copy)).is_as_it_was());
+
+    // Nor by way of a link to it, to its folder, or inside a folder.
+    let outside = tempfile::tempdir().unwrap();
+    let path = |name: &str| outside.path().join(name);
+    fs::create_dir(path("folder")).unwrap();
+    std::os::unix::fs::symlink(&copy, path("link.txt")).unwrap();
+    std::os::unix::fs::symlink(folder.path(), path("way")).unwrap();
+    std::os::unix::fs::symlink(&copy, path("folder/link.txt")).unwrap();
+    for name in ["link.txt", "way", "way/a.txt", "folder"] {
+        assert!(!OutsideItem::now(&file_uri(&path(name))).is_as_it_was(), "{name}");
+    }
 }
 
 /// Cancel in the middle of an Undo leaves the archive as it was, and the
@@ -330,7 +403,7 @@ fn cancel_leaves_the_archive_and_the_step() {
                 stopping.cancel();
             }
         });
-        let taken = step.take(editor, false, &cancel);
+        let taken = step.take(editor, &[], &cancel);
 
         let taken = test.walked(JournalDirection::Undo, &step, taken);
         assert_eq!(taken.map(|_| ()), Err(StepError::Failed(ArchiveError::Cancelled)));
@@ -394,7 +467,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         // One changed since: nothing is done.
         let kept = test.root.path().join("first/kept.txt");
         fs::write(&kept, "changed").unwrap();
-        let refused = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let refused = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         assert_eq!(
             refused.map(|_| ()),
             Err(StepError::Refused(StepRefusal::ItemChanged(
@@ -406,7 +479,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         fs::write(&kept, "kept").unwrap();
         let step = ArchiveStep::putting_back(&members, copies(), &edited).unwrap();
         let taken = step
-            .take(ArchiveEditor::new(), false, &Cancellation::new())
+            .take(ArchiveEditor::new(), &[], &Cancellation::new())
             .expect(name);
         assert_eq!(test.contents(), before, "{name}");
         assert_eq!(
@@ -419,6 +492,153 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         let renamed = vec!["Docs/".to_owned(), "other.txt".to_owned()];
         assert_eq!(ArchiveStep::putting_back(&renamed, copies(), &edited), None);
     }
+}
+
+/// What the archive at `path` records about each member besides its data:
+/// attributes, who made it, its date in both forms, and a TAR's owner.
+fn recorded(test: &TestBox) -> BTreeMap<String, String> {
+    let opener: Arc<dyn crate::archive::ArchiveOpener> = Arc::new(GioArchiveOpener);
+    let archive = open_archive(&opener, &test.archive(), &Cancellation::new()).unwrap();
+    let owner = |index| match &archive {
+        OpenedArchive::Tar(tar) => tar.owner(index).cloned(),
+        _ => None,
+    };
+    let members = archive.members().iter().enumerate();
+    members
+        .map(|(index, member)| {
+            let told = format!(
+                "{:o} {:x} {} {:?} {:?} {:?}",
+                member.external_attributes >> 16,
+                member.external_attributes & 0xffff,
+                member.version_made_by,
+                member.modified.fields(),
+                archive.modified_seconds(index),
+                owner(index),
+            );
+            (member.name.clone(), told)
+        })
+        .collect()
+}
+
+/// A private file, a script and a folder nobody else may open come back into
+/// the archive by Undo of a cut as they were: the copies outside, made as any
+/// new file is, have none of their permissions, dates and owners.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn what_was_cut_out_comes_back_with_its_permissions_dates_and_owner() {
+    const PRIVATE: u32 = 0o600;
+    const SCRIPT: u32 = 0o755;
+    const FOLDER: u32 = 0o700;
+    const DATE: u64 = 1_000_000_000;
+
+    for name in [
+        "box.zip",
+        "box.tar",
+        "box.tar.gz",
+        "box.tar.bz2",
+        "box.tar.xz",
+        "box.7z",
+    ] {
+        let test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        // The items as the archive is made of them.
+        let items = [
+            ("first/Docs/plan.txt", PRIVATE),
+            ("first/kept.txt", SCRIPT),
+            ("first/Docs", FOLDER),
+        ];
+        for (item, mode) in items {
+            fs::set_permissions(path(item), fs::Permissions::from_mode(mode)).unwrap();
+            let date = SystemTime::UNIX_EPOCH + Duration::from_secs(DATE);
+            fs::File::open(path(item)).unwrap().set_modified(date).unwrap();
+        }
+        fs::remove_file(path(name)).unwrap();
+        if name == "box.zip" {
+            // The app's own ZIPs record no permissions; those of others do.
+            let mut writer = ZipWriter::new(fs::File::create(path(name)).unwrap());
+            let date = DosTime::from_unix_seconds(Some(DATE));
+            let unix = 0x031e;
+            writer.add_folder("Docs/", date).unwrap();
+            writer.set_last_attributes(((0o040_000 | FOLDER) << 16) | 0x10, unix);
+            for (member, data, mode) in [("Docs/plan.txt", "plan", PRIVATE), ("kept.txt", "kept", SCRIPT)] {
+                let (mut data, cancel) = (data.as_bytes(), Cancellation::new());
+                writer
+                    .add_file(member, (date, 4), &mut data, &cancel, &mut |_| {})
+                    .unwrap();
+                writer.set_last_attributes((0o100_000 | mode) << 16, unix);
+            }
+            writer.finish().unwrap();
+        } else if name == "box.tar" {
+            let mut writer = TarWriter::plain(fs::File::create(path(name)).unwrap());
+            writer.set_owner(Some(TarOwner {
+                uid: 1234,
+                gid: 5678,
+                uname: "ada".to_owned(),
+                gname: "readers".to_owned(),
+            }));
+            writer.add_folder("Docs/", DATE, FOLDER).unwrap();
+            for (member, data, mode) in [("Docs/plan.txt", "plan", PRIVATE), ("kept.txt", "kept", SCRIPT)] {
+                let (mut data, cancel) = (data.as_bytes(), Cancellation::new());
+                writer
+                    .add_file(member, (DATE, mode), 4, &mut data, &cancel, &mut |_| {})
+                    .unwrap();
+            }
+            writer.finish().unwrap();
+        } else {
+            let request = CompressionRequest {
+                uris: vec![test.uri("first/Docs"), test.uri("first/kept.txt")],
+                destination_uri: file_uri(test.root.path()),
+                archive_name: name.to_owned(),
+            };
+            ZipCompressor::new()
+                .compress(&request, &Cancellation::new())
+                .unwrap();
+        }
+        let before = recorded(&test);
+        assert!(before["Docs/plan.txt"].contains("600 "), "{name}: {before:?}");
+        assert!(before["kept.txt"].contains("755 "), "{name}: {before:?}");
+
+        // Pasted outside, they are as any new file.
+        fs::create_dir_all(path("out/Docs")).unwrap();
+        fs::write(path("out/Docs/plan.txt"), "plan").unwrap();
+        fs::write(path("out/kept.txt"), "kept").unwrap();
+        let members = vec!["Docs/".to_owned(), "kept.txt".to_owned()];
+        let cut = ArchiveEdit::DeleteMembers {
+            members: members.clone(),
+        };
+        let edited = ArchiveEditor::new()
+            .edit(&test.archive(), &cut, &Cancellation::new())
+            .unwrap();
+        let copies = ["out/Docs", "out/kept.txt"].map(|copy| OutsideItem::now(&test.uri(copy)));
+        let step = ArchiveStep::putting_back(&members, copies.to_vec(), &edited).unwrap();
+        let taken = step
+            .take(ArchiveEditor::new(), &[], &Cancellation::new())
+            .unwrap();
+        assert!(!taken.copies_stay, "{name}");
+        assert_eq!(recorded(&test), before, "{name}");
+    }
+}
+
+/// The journal knows which files archives became by the app's own changes,
+/// so no other program is blamed for them.
+///
+/// parity: OPS-029
+#[test]
+fn the_app_knows_its_own_changes_of_an_archive() {
+    let mut test = TestBox::new("box.zip");
+    let state = |test: &TestBox| ArchiveState::of(&test.archive()).unwrap();
+    assert!(!test.journal.has_written(state(&test)));
+    test.add(&["added.txt"], "");
+    assert!(test.journal.has_written(state(&test)));
+    test.edit(&ArchiveEdit::DeleteMembers {
+        members: vec!["kept.txt".to_owned()],
+    });
+    assert!(test.journal.has_written(state(&test)));
+    fs::write(test.root.path().join("box.zip"), "by another program").unwrap();
+    assert!(!test.journal.has_written(state(&test)));
+    fs::remove_file(test.root.path().join("box.zip")).unwrap();
+    assert_eq!(ArchiveState::of(&test.archive()), None);
 }
 
 /// Items on their way from one archive into another are not taken out of the

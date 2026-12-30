@@ -337,7 +337,7 @@ pub(super) fn members_of(path: &std::path::Path) -> Vec<String> {
 
 /// Cuts `name` in the ZIP the window shows and goes to `folder`, a folder
 /// inside an archive.
-fn cut_and_go_to(test: &TestWindow, name: &str, folder: &ArchiveLocation) {
+pub(super) fn cut_and_go_to(test: &TestWindow, name: &str, folder: &ArchiveLocation) {
     cut_and_go_to_uri(test, &[name], &folder.uri());
 }
 

@@ -92,6 +92,8 @@ pub struct KeptCopies {
 pub struct UndoJournal {
     undo: VecDeque<JournalEntry>,
     redo: VecDeque<JournalEntry>,
+    /// The files archives became by the app's own changes, newest last.
+    written: VecDeque<ArchiveState>,
 }
 
 impl UndoJournal {
@@ -109,7 +111,24 @@ impl UndoJournal {
         if matches!(record, UndoRecord::Final { .. }) && self.last() == Some(&record) {
             return;
         }
+        if let UndoRecord::InArchive { step, .. } = &record {
+            self.remember_written(step.now());
+        }
         push_bounded(&mut self.undo, JournalEntry::of_operation(record));
+    }
+
+    fn remember_written(&mut self, state: ArchiveState) {
+        if self.written.len() == UNDO_LIMIT {
+            self.written.pop_front();
+        }
+        self.written.push_back(state);
+    }
+
+    /// Whether an archive is in `state` by a change of the app itself, so a
+    /// step that no longer fits it was not put out of date by another
+    /// program.
+    pub fn has_written(&self, state: ArchiveState) -> bool {
+        self.written.contains(&state)
     }
 
     /// The operation Undo would reverse next.
@@ -246,6 +265,7 @@ impl UndoJournal {
     /// The archive's file `from` was written anew as `to` by the app: every
     /// step about `from` goes on from there.
     pub fn archive_rewritten(&mut self, from: ArchiveState, to: ArchiveState) {
+        self.remember_written(to);
         for entry in self.undo.iter_mut().chain(&mut self.redo) {
             if let UndoRecord::InArchive { step, .. } = &mut entry.record {
                 step.follow(from, to);

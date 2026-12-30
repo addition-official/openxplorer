@@ -9,9 +9,11 @@
 //! more, as the archive was changed by another program, is said so and used
 //! up; one that was cancelled or failed stays the next step.
 
+use std::cell::Cell;
+
 use gtk::gio;
 use gtk::subclass::prelude::*;
-use ox_core::archive::{ArchiveEditor, ArchiveStep, StepError, StepRefusal, StepTaken};
+use ox_core::archive::{ArchiveEditor, ArchiveState, ArchiveStep, StepError, StepRefusal, StepTaken};
 use ox_core::location::{parent_location, same_location, ArchiveLocation};
 use ox_core::ops::{
     permanent_delete_confirmation, run_transfer, DeleteItem, JournalDirection, JournalEntry,
@@ -22,6 +24,34 @@ use ox_core::transfer::{ConflictPolicy, TransferMode};
 use super::mark_unfinished;
 use crate::window::BrowserWindow;
 
+thread_local! {
+    /// Whether a window takes a step inside an archive now.
+    static IS_WALKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a step inside an archive is on its way, in any window: looked at,
+/// asked about or written. The step before it stands on what that one leaves,
+/// so it waits.
+pub(super) fn is_walking() -> bool {
+    IS_WALKING.get()
+}
+
+/// Has [`is_walking`] say so until it is dropped.
+struct Walking;
+
+impl Walking {
+    fn begin() -> Self {
+        IS_WALKING.set(true);
+        Self
+    }
+}
+
+impl Drop for Walking {
+    fn drop(&mut self) {
+        IS_WALKING.set(false);
+    }
+}
+
 impl BrowserWindow {
     /// Takes `step`, the journal's `entry` in `direction`, which is out of
     /// the journal already.
@@ -31,6 +61,7 @@ impl BrowserWindow {
         entry: JournalEntry,
         step: ArchiveStep,
     ) {
+        let walking = Walking::begin();
         let asked = step.clone();
         let only_copies = gio::spawn_blocking(move || asked.only_copies())
             .await
@@ -61,9 +92,8 @@ impl BrowserWindow {
         let editor = ArchiveEditor::new()
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&context.cancel));
-        let taken = step
-            .take_in_background(editor, !only_copies.is_empty(), &context.cancel)
-            .await;
+        let agreed: Vec<String> = only_copies.into_iter().map(|(place, _)| place).collect();
+        let taken = step.take_in_background(editor, &agreed, &context.cancel).await;
         if let Ok(taken) = &taken {
             self.context()
                 .archive_rewritten(step.before(), taken.edited.after);
@@ -71,6 +101,8 @@ impl BrowserWindow {
         }
         drop(mark);
         self.end_operation();
+        // Nothing below waits before the journal is right again.
+        drop(walking);
         match taken {
             Ok(taken) => {
                 let inverse = taken.inverse.clone().map(|step| UndoRecord::InArchive {
@@ -98,7 +130,14 @@ impl BrowserWindow {
                     self.context().archive_rewritten(step.before(), step.now());
                 }
                 self.reload_archive_everywhere(step.archive_uri(), Vec::new());
-                let said = self.refusal_text(&step, &refusal, direction);
+                let archive_uri = step.archive_uri().to_owned();
+                let now = gio::spawn_blocking(move || ArchiveState::of(&archive_uri)).await;
+                let is_own_change = refusal == StepRefusal::ContentsChanged
+                    || now
+                        .ok()
+                        .flatten()
+                        .is_some_and(|now| self.context().has_written_archive(now));
+                let said = self.refusal_text(&step, &refusal, direction, is_own_change);
                 let before = self.context().reversible_label(direction);
                 self.say_and_go_on(&entry.label(direction), said, before, direction)
                     .await;
@@ -191,9 +230,33 @@ impl BrowserWindow {
         self.reload_tabs_showing_archive(archive_uri);
     }
 
-    /// Why `step` was not taken in `direction`.
-    fn refusal_text(&self, step: &ArchiveStep, refusal: &StepRefusal, direction: JournalDirection) -> String {
+    /// Why `step` was not taken in `direction`. With `is_own_change` the
+    /// archive is not as the step left it by what the user did in the app,
+    /// such as a move into another archive, and no other program is blamed.
+    fn refusal_text(
+        &self,
+        step: &ArchiveStep,
+        refusal: &StepRefusal,
+        direction: JournalDirection,
+        is_own_change: bool,
+    ) -> String {
         match (refusal, direction) {
+            (StepRefusal::ArchiveChanged | StepRefusal::ContentsChanged, JournalDirection::Undo)
+                if is_own_change =>
+            {
+                ox_core::i18n::format_message(
+                    "You changed “{name}” again since then, so Undo left it as it is.",
+                    &[("name", &self.archive_name(step.archive_uri()))],
+                )
+            }
+            (StepRefusal::ArchiveChanged | StepRefusal::ContentsChanged, JournalDirection::Redo)
+                if is_own_change =>
+            {
+                ox_core::i18n::format_message(
+                    "You changed “{name}” again since then, so Redo left it as it is.",
+                    &[("name", &self.archive_name(step.archive_uri()))],
+                )
+            }
             (StepRefusal::ArchiveChanged | StepRefusal::ContentsChanged, JournalDirection::Undo) => {
                 ox_core::i18n::format_message(
                     "“{name}” was changed or moved in the meantime, so Undo left it as it is.",

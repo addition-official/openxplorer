@@ -8616,6 +8616,16 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "You changed “{name}” again since then, so Redo left it as it is."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
+msgid "You changed “{name}” again since then, so Undo left it as it is."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/archive_step.rs
 msgid "“{name}” was changed or moved in the meantime, so Redo can't add it to the archive again."
 msgstr ""
 
