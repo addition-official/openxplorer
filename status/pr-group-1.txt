@@ -1,4 +1,60 @@
 STATUS: DONE
+CODEX'S FINDINGS ON 745 TO 749, 2026-12-30. All seven were real. All are fixed and pushed with ordinary pushes, one commit for each finding. Every new test was seen to fail without its fix. No comment was written on GitHub. 750 has no finding and is unchanged (9e49e567). The first report on the group follows below.
+
+NEW HEADS
+  745 pr-undo-right-step    88a54ec9  (was ac40c979)
+  746 pr-blank-lists        6038a3aa  (was a8ce43cb)
+  747 pr-early-keys         4c70e354  (was 29f4a5db)
+  748 pr-damaged-archives   5bdc70a5  (was ad6da0c1)
+  749 pr-two-apps-archive   fa92fa2c  (was 0a660cb5)
+None conflicts with another one or with main f7225625.
+
+1. 745, P1, rest of a cancelled Undo. REAL. Commit be901362.
+   Only on drives that do not tell their files apart. There the next Undo put the copy back in place of the old file and said it was done; the old file stayed in the Recycle Bin.
+   Now what is left of the step names the items already found. One that was not found the first time is said to be gone, and nothing is taken for it.
+   Test: the_rest_of_a_cancelled_undo_never_takes_a_copy_for_the_file_it_replaced; and cancel_while_replaced_files_come_back_keeps_the_others now runs for such a drive too. The second one is the same mistake at another place: Cancel while the old files come back.
+2. 745, P2, order of a joined change. REAL. Commit 88a54ec9.
+   Codex's first idea, only a new time, would have lost the older stop below the step. So a change is joined only when no step was taken in between, and two equal ones with nothing left between them are still told once.
+   Found with it: steps of the same second had no order at all. Each has a number of its own now. And a change made while the message was open was forgotten with the one it told of; it is told again now.
+   Tests: a_change_made_while_undo_asks_is_the_newest_and_not_joined_to_an_older_one, changes_in_a_row_are_told_once.
+3. 746, P2, two positions in quick succession. REAL. Commit 6038a3aa.
+   The first one's watcher took the second one's move for the user's own scrolling. It stands back now once a later one is there.
+   Test: a_position_put_back_right_after_another_is_kept_while_the_files_come_in (never gets there without the fix).
+4. 747, P2, Space in a typed prefix. REAL. Commit 4c70e354.
+   Space without Ctrl, Alt or Super passes while a prefix is typed. The other keys of the guard are no text, so nothing else had the mistake.
+   Test: a_space_in_a_typed_prefix_counts_before_the_folder_is_back.
+5. 748, P1, names tried out by path. REAL. Commit 5bdc70a5.
+   The files are made and removed through the folder, which is opened once and without following a link. Same mistake close by, fixed too: when the names clash, the folder was removed before its identity was noted. It is noted first now.
+   Test: trying_out_names_stays_in_the_folder_that_was_created.
+6. 748, P2, padding without end. REAL. Commit 38295f00.
+   At most 256 MiB behind a TAR's end are read for the checksum; then the archive is refused as too large. Limit: TARs simply joined together, with more than that after the first end, were half extracted before without a word and are refused now. Not changed, and so on main: a huge member is unpacked as well just to read the headers, and only Cancel ends that.
+   Test: padding_without_end_after_a_tar_is_refused (gzip and XZ; 4 MiB is still fine).
+7. 749, P2, Cancel while waiting. REAL. Commit fa92fa2c.
+   Cancel ends the wait at once, and it is looked at once more right before the first rename.
+   Test: a_cancel_while_waiting_for_the_turn_keeps_the_archive.
+
+CHANGED NUMBERS FOR "VALIDATION"
+  745: ops_undo_cancel 13 (was 12), unit tests of operations and transfers 261 (was 259). The others as before: ops_undo 15, ops_name_conflicts 42, ops_restore_conflicts 20, transfer 171, window 402 of 403 with the known failure.
+       Add: "ops_restore_conflicts, one test at a time: run at once it crashes in GVfs, on main too (6 of 6 runs)."
+       In one run copy_resume::discard_staging_removes_only_the_staging_the_journal_owns failed ("journal is found"); it passed 20 of 20 times alone and in 10 further full runs. The change does not touch it.
+       The sentence "Where the drive does not tell its files apart, as FAT or an overlay, the newest one still counts." stays true for a whole Undo.
+  746: 191 (was 189), all in one run now, so the part "after the last commit ... 132 pass" can go.
+  747: 460 (was 459).
+  748: archive unit tests 124 (was 123), archive_tar 7 (was 6). Also run: archive_extract_rollback 13, archive_extract_dispatch 10, archive_tar_links 11, archive_rar 6. The rest and window 71 as before.
+       Add to the text: "What follows a TAR's end is read for at most 256 MiB."
+  749: archive unit tests 125; window 64 was not run again, as only the core changed.
+  fmt, Clippy 1.95.0, parity, i18n: clean on all five.
+
+DOES IT CONCERN TEST DEB 82 (test-combined-82b, 5c486bfd)? Read in its code, not tried.
+  1. Hardly. It finds old files by size and date there, so only a copy alike in both could be taken for the old file.
+  2. Yes.   3. Yes.   4. Yes.   5. Yes.   6. Yes.   7. Yes.
+  Most to notice in daily use: 2 to 4, each small. 5 needs a folder other people can write to.
+  Taking them over by cherry-pick: 4c70e354 and 38295f00 go in cleanly. 88a54ec9 (journal.rs), 6038a3aa (tests only), 5bdc70a5 (output.rs), fa92fa2c (edit.rs and tests) and be901362 (undo_apply.rs, built differently there) need a hand. be901362 can be left out.
+
+====================================================================
+THE FIRST REPORT (its heads and test numbers for 745 to 749 are replaced by those above)
+
+STATUS: DONE
 Six of the eight branches are on the fork, with the user's OK: pr-undo-right-step, pr-blank-lists, pr-early-keys, pr-damaged-archives, pr-two-apps-archive and pr-refused-rename. pr-links-on-shares and pr-dialog-answers are finished but not created yet; the user wants them to wait.
 QUESTION: needs the manager (private)
 
