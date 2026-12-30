@@ -1,3 +1,158 @@
-STATUS: IN WORK
+STATUS: DONE
 
-Branch help-window on top of help-readable faccc4fb: Help as a window of its own that can stay open. Started.
+Job: Help as a window that can stay open (night job n80)
+Branch: help-window, head 4d2319ac, on top of help-readable faccc4fb. No pull request.
+
+Commits (all as addition-official, no trailers, no .po file touched)
+  bb032d86  Help: a window of its own that can stay open
+  fad035ce  Help: text checked against the running app
+  e9e1f0c5  Help: Undo also takes back changes inside a ZIP file
+            (true only once undo-inside-zip is in the build; leave it out otherwise)
+  4d2319ac  Help: a share can be disconnected from its own menu
+            (true once eject-button-hidden is in the build; leave it out otherwise)
+The first commit can be taken without the others. help-readable can still be taken without any of them.
+
+1. THE WINDOW
+- Help is a normal window, not a dialog: it blocks nothing, can be moved, resized, maximized and
+  minimized. It opens 860 x 640, or at the size it was left at (new setting helpWindowSize, kept on
+  this computer like windowSize and left out of exported settings in the same way).
+- One Help window for the app. F1 in a browsing window brings it to the front at the topic for that
+  window. F1 inside Help changes nothing.
+- Escape and the close button close it. It joins no application, so it cannot keep the app running,
+  and it closes when the last browsing window closes.
+- Theme and text size reach it at once. Ctrl+plus, Ctrl+minus and Ctrl+0 also work inside Help.
+- Wide: list of topics at the left (now 18 em, so the longest title stays on one line). Narrower
+  than 620 px of its own width: the Topic drop-down above the topic.
+- Wayland: some compositors do not raise a window an app presents again. Where Help is still not
+  the active window a quarter of a second after F1, it is hidden and shown again, which puts it in
+  front. On X11 this never runs.
+- Pure Windows mode: no new setting. Help was already the app's own (row in ui-spec 4.11).
+
+2. TOPIC NAME
+"Service menus and scripts" is now "Your own menu commands".
+
+3. PACKAGE NAMES (official lists, looked up 2026-12-30)
+- Ubuntu: gvfs-backends, avahi-daemon, wsdd (your check on 26.04).
+- Debian (packages.debian.org, stable = trixie): gvfs-backends yes, avahi-daemon yes. wsdd is NOT
+  in stable (only oldstable, testing and unstable), so Debian is not named for wsdd.
+- Fedora (packages.fedoraproject.org): gvfs-smb, avahi, wsdd.
+- Arch Linux (archlinux.org/packages): gvfs-smb, avahi, wsdd.
+- openSUSE (Tumbleweed download repository; software.opensuse.org refused the request):
+  gvfs-backends, gvfs-backend-samba, avahi, wsdd. Leap was not checked.
+- Zorin OS: no official list checked, so it is no longer named.
+
+4. NEW AND CHANGED TEXTS, WORD FOR WORD
+Window and code
+  Title: OpenXplorer Help      Button: Report an issue (unchanged)      Label: Topic (unchanged)
+  Accessible names: Help topics, Help topic (unchanged)
+Files and folders > When a name is already taken
+  was: OpenXplorer asks before it replaces a file. Nothing is replaced without your answer.
+  now: OpenXplorer asks what to do: Replace the file in the destination, Skip this file or Compare
+       info for both files. Nothing is replaced without your answer.
+Files and folders > Undo a mistake (commit e9e1f0c5 only)
+  added: Undo also takes back most changes inside a ZIP file.
+Network locations > Disconnect a share
+  was: Right-click This PC in the navigation pane and choose Disconnect network drive.
+  now (fad035ce): Right-click This PC in the navigation pane, choose Disconnect network drive and
+       then the share. OpenXplorer asks first.
+  now (4d2319ac): Right-click This PC in the navigation pane, choose Disconnect network drive and
+       then the share. Or right-click the share itself and choose Disconnect. OpenXplorer asks first.
+Turning on network discovery > What must be installed and running
+  now: GVfs lists the network. Install gvfs-backends on Ubuntu and Debian, gvfs-smb on Fedora and
+       Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
+  now: Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon on Ubuntu and Debian,
+       or avahi on Fedora, Arch Linux and openSUSE.
+  now: Start Avahi with: sudo systemctl enable --now avahi-daemon
+  now: wsdd finds Windows PCs. Install wsdd on Ubuntu, Fedora, Arch Linux or openSUSE.
+Drives and phones > Open a drive
+  now: Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you
+       connect. Double-click one to open it, also one that says Click to connect.
+Drives and phones > Unplug a drive safely
+  step 2 now: Choose Eject, or Safely remove where the drive has it.
+  added: A drive with neither has Disconnect, which asks first. After that it can be unplugged too.
+Your own menu commands (was: Service menus and scripts)
+  step 3 now: Tick the programs and scripts you trust and click Save.
+  added: Then right-click a file or folder. The commands are under Service actions.
+  added to Where the commands come from: A file that other users can change is left out.
+Settings
+  heading was: Change many settings at once      now: Work as Windows File Explorer does
+  text now: Turn on Settings > General > Pure Windows mode. It sets many settings at once. Each of
+       them can still be changed on its own.
+Privacy > Saved passwords
+  now: With Remember my credentials ticked when you sign in to a share, the password is saved in the
+       keyring of your desktop. Unticked, it is used until you log out and is not saved.
+Getting help, new section "Keep Help beside your work"
+  This window can stay open while you follow its steps. Press F1 in a window of OpenXplorer to see
+  the topic for what that window shows.
+Website docs (interface): Help "... in a window of its own that can stay open beside your folders
+  while you follow its steps, and F1 brings it to the front at the topic for what you are looking at".
+
+5. WHAT WAS TRIED IN THE REAL APP (real keys and clicks, never the live desktop)
+X11 with a window manager (Xvfb + openbox), light:
+  F1 opens Help 860x640 and it is the active window; maximize button 1600x1000 and back 860x640;
+  minimize button hides it and F1 in the browsing window brings it back as the active window; theme
+  changed to Dark in Settings while Help was open: Help turned dark at once; closing the last
+  browsing window closed Help and the process ended.
+X11 without a window manager, light and dark:
+  browsing window usable while Help is open (typed Recycle Bin in its address bar, F1 then showed
+  the Recycle Bin topic in the same window); F1 inside Help: still one window; resized to 980x720,
+  Escape, F1: opened again at 980x720; 520 wide: Topic drop-down; Ctrl+plus twice and Ctrl+0 inside
+  Help and from the browsing window: Help's text follows at once; all 15 topics read in light and
+  dark.
+Wayland (weston 13 run inside Xvfb so real keys and clicks reach it), light and dark:
+  F1 opens Help in front; clicking the browsing window puts it in front, F1 brings Help to the front
+  again; F1 inside Help changes nothing; arrow keys choose topics; Escape closes; F1 in Settings
+  opens the Settings topic; closing the last browsing window ends the process.
+Steps of the manual that were only read in the code last time:
+  - Samba share with user and password (local smbd, made-up user): typing \\127.0.0.1\projects asks
+    for credentials and opens the share; Map network drive... with Z: puts "projects (Z:)" under
+    This PC; This PC > Disconnect network drive > projects on 127.0.0.1 asks "Disconnect this
+    mount?" and removes it. Sign-in with Remember my credentials unticked says "Reused for this
+    server during your Linux login session. Not saved permanently."
+  - Made-up drive (loop device through udisks): This PC lists it with "Click to connect";
+    double-click opens it; a folder could be made on it; its menu has Disconnect, which asks first.
+  - Service actions window with a made-up KDE service menu and Nautilus script: both listed with
+    check boxes, Save; the commands then show under Service actions in a file's right-click menu.
+    Finding: files that group or others can write are not listed, hence the new sentence.
+  - A taken name: the question with its three choices; Skip kept the file.
+  - Ctrl+X and Ctrl+V moved a file, Ctrl+Z moved it back, Ctrl+Y moved it again; Delete put it in
+    the Recycle Bin; Empty Recycle Bin asked and emptied it.
+
+6. CHECKS RUN
+  cargo fmt --all --check: pass
+  cargo clippy --workspace --all-targets --locked -- -D warnings: pass
+  python3 native/parity/check.py: exit 0        python3 native/tools/i18n.py check: exit 0
+  ox-core settings tests: 171 passed, 0 failed
+  ox-app tests for Help, manual, About, dialogs, window size, network banner, text size:
+    105 passed, 0 failed (on bb032d86); the 8 Help and manual tests passed again on 4d2319ac
+  native/tools test_i18n: 4 tests OK
+  Not run: the full test suite, python3 native/tools/check.py as a whole, the website build.
+
+7. NOT VERIFIED
+  - Wayland on GNOME or KDE (only weston). weston shows only a close button in the title bar of
+    both the browsing window and Help, so minimize and maximize were tried on X11 only. Moving and
+    resizing Help on Wayland were not confirmed.
+  - Saving a password in the keyring (the test keyring asked to be created first; not completed).
+  - Eject and Safely remove on a real removable drive (the made-up drive offers Disconnect only).
+  - The share's own Disconnect and Undo inside a ZIP: their branches are not in this tree.
+  - Previous Versions with snapshots, Open as administrator beyond its menu entry, a screen reader,
+    2x scale, high contrast. The Samba, drive and Service actions steps were tried with Pure
+    Windows mode off only.
+
+8. CONFLICTS WITH test-combined-80 63c2047f (git merge-tree)
+  native/crates/ox-app/resources/skin/dialogs.css: the Help block at the end. Take this branch's.
+  native/docs/ui-spec.md: three neighboring rows of 4.11. Take this branch's Help row and the
+    combined branch's Map network drive and Folder Options rows.
+  apps/web/public/assets/markdown.json: regenerate with python3 tools/sync-docs.py.
+  Merged by git without conflict: manual.md, help.rs, openxplorer.pot (regenerate it anyway with
+  python3 native/tools/i18n.py extract), preferences.rs, backup.rs, features.toml, docs.
+
+9. CAPTURES
+Posted in the chat, not on the fork: X11 light beside the browsing window, dark wide, narrow light
+and dark, larger text, Wayland dark, two revised topics.
+
+QUESTIONS
+1. Debian stable has no wsdd package, so Help does not name Debian for it. Should Help say that
+   Debian users get it from backports or testing, or stay silent as now?
+2. On Wayland compositors that do not raise a presented window, Help is hidden and shown again so it
+   comes to the front; the compositor may then place it somewhere else. Acceptable?
