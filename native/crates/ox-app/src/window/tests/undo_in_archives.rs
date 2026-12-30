@@ -470,3 +470,48 @@ fn undo_puts_cut_items_back_into_the_zip() {
         assert_eq!(pasted.exists(), is_changed);
     }
 }
+
+/// A cut item pasted under a number, as its name was taken, can't go back
+/// into the ZIP as it was. It is the only copy: Undo says that it stays, and
+/// neither it nor the file whose name it had is touched by the older steps.
+///
+/// parity: ARC-030, OPS-028, OPS-029
+#[gtk::test]
+fn undo_never_takes_a_cut_item_it_cannot_put_back() {
+    use super::name_conflicts::{button, conflict_window, question_window};
+
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    fs::write(fixture.path("Documents/readme.txt"), "mine").expect("a file");
+    let test = beside_a_writable_zip(&fixture);
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    wait_until("the ZIP", || test.names() == ["Docs", "readme.txt"]);
+    cut_and_go_to_uri(&test, &["readme.txt"], &fixture.uri_of("Documents"));
+    test.activate("paste", None);
+    let question = question_window(&test);
+    button(&question, "Compare info for both files").emit_clicked();
+    let conflicts = conflict_window(&question);
+    let (incoming, existing) = conflicts.row_checks(0);
+    incoming.set_active(true);
+    existing.set_active(true);
+    button(&conflicts, "Continue").emit_clicked();
+    wait_until("the item to leave the ZIP", || {
+        !test.window.is_writing_files() && members(&fixture) == ["Docs/", "Docs/a.txt"]
+    });
+
+    undo_stops_and_says(
+        &test,
+        "What you moved out of “Bundle.zip” is now only in its new place, so Undo leaves it there.",
+        Some("Undo Delete"),
+    );
+    test.activate("undo", None);
+    wait_until("the older step", || {
+        fixture.path("Notes 10.txt").is_file() && !test.window.is_writing_files()
+    });
+    assert!(!is_enabled(&test, "undo"), "nothing else to undo");
+    for (name, text) in [("readme (2).txt", "read me"), ("readme.txt", "mine")] {
+        let kept = fs::read_to_string(fixture.path(&format!("Documents/{name}")));
+        assert_eq!(kept.expect("still there"), text, "{name}");
+    }
+}
