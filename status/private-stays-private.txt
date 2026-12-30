@@ -1,14 +1,16 @@
-STATUS: IN WORK
+STATUS: DONE
 
 private-stays-private, base test-combined-81 (6678b32e). 2026-12-30.
-Head: 450df819, three commits, pushed. No pull request.
+Head: 48d44bde, four commits, pushed. No pull request.
   c632e3ec private items stay private when they come out
   6323bdf5 a tidier test
   450df819 ZIPs made by the app record the real permissions
+  48d44bde the archive of a private file is private itself
 
 IN PLAIN WORDS
 A file that an archive records as private stays private when it comes out. The record can only take access away from other accounts, never give any. You can always open, change and delete what you unpacked.
 A ZIP made by the app now records the real permissions, as its TAR and 7z archives do. A private file packed and unpacked by the app stays private.
+The archive of a private file is now private itself, so nobody can read the file through it.
 
 THE RULE AS BUILT
 New item = its usual mode, less the group and other rights the record lacks.
@@ -61,6 +63,22 @@ ROUND TRIPS, packed and unpacked by the app
   New folder inside, items pasted into it     yes         yes
 Private files and folders come out 0600 and 0700, 0640 as 0640, 0644 files and 0755 folders unchanged. A 0755 file is recorded as 0755 and comes out of the app as 0644, because the app never makes an unpacked file executable (rule ARC-018). Other programs restore 0755.
 
+THE ARCHIVE FILE ITSELF (new in 48d44bde)
+A new archive, every format: its usual mode, less all access of group or others when they may not read something in it.
+  one item in it              archive (usual 0644)
+  file 0600, folder 0700      0600
+  file 0640, folder 0750      0640
+  script 0755, read-only 0444, file 0644      0644
+- A folder counts for all in it: who may not read or may not enter it cannot read what it holds.
+- A class that loses reading loses writing too, so a usual 0664 becomes 0600 and not 0620.
+- The usual mode is asked of the system, so a team's folder with rules of its own (a default ACL) works as before.
+- Adding (drop, paste, cut from another archive): the same rights go. An archive that is already narrower stays so, and nothing is ever given. A copied item counts by what its old archive recorded.
+- Undo of adding gives the rights back, Redo takes them again. If you changed the mode of the archive yourself in between, your choice stays.
+- Undo of cutting something out of an archive leaves the mode as it is: the item was in it before.
+- The hidden working file is 0600 from the start. The mode is set before the archive gets its name.
+- FAT and NTFS: tried on real drives from image files with ZIP, .tar.gz, 7z and adding to a ZIP. No error, the mode stays what the drive shows.
+- SFTP, tried with a real server: a private file gives 0600. A file 0640 gives 0600 too, as a server does not say which mode a new file would have got. An archive without private items is made as before.
+
 OTHER PROGRAMS (names with umlauts, Chinese characters and an emoji)
   unzip, 7z, bsdtar: a small ZIP, one over 4 MB and one with items added later unpack without a message, with the same names, contents and modes. With a password: 7z.
   Python zipfile: its test finds nothing wrong, names and modes are right (Python itself never restores modes).
@@ -68,6 +86,10 @@ OTHER PROGRAMS (names with umlauts, Chinese characters and an emoji)
   Real FAT and NTFS drives (from image files): recorded 0644 and 0755.
 
 GOOD TO KNOW
+- A file 0640 gives an archive 0640, but the archive has your own group. If the file belongs to another group, members of your group can read it through the archive. Only read rights were asked for, so groups are not compared.
+- A single open file packed out of a private folder gives an open archive: only the packed items count, not the folder they lie in.
+- Archives made before this change keep their mode.
+- One more finding in the chat.
 - ZIPs the app made before this change still say 0644 for everything; the old record cannot be told from a real one.
 - TAR and 7z still record 0000 as 0, so such a file comes out of them open. Only files that nobody may read are affected, and only an administrator can pack them. Not changed, as the job was about ZIP.
 - An NTFS image file mounted directly, without a drive device, is not recognized as NTFS; the modes it shows are recorded.
@@ -77,6 +99,7 @@ GOOD TO KNOW
 - A RAR made on Windows: bsdtar reports 0644 and 0755 for it, and the app cannot tell that from a real record. With the usual umask nothing changes.
 
 FILES
+The archive itself: create.rs (withheld_by, write_out, new_file_mode, set_archive_mode), edit.rs (mode_after, withheld, ModeChange), step.rs.
 Rule: ox-core/src/archive/extract/output.rs (narrowed), source.rs (recorded_permissions). Folders: extract/unpack.rs. Between archives: copies.rs (Origin), edit.rs (permissions, origin). Into a ZIP: create/zip_writer.rs, create.rs (own_mode, stores_modes), transfer/limits.rs (stores_unix_modes).
 ARC-018 in features.toml has a new title, behavior and note; ARC-023 says what each format records. The module descriptions are updated; no guide or help page described the old rule. No new setting, no new text, no .po file.
 
@@ -87,14 +110,17 @@ TESTS
 - At 450df819, window: 106 passed (private_into_zips 3, private_items 6, archives 28, zip_folder 36, zip_menus 10, undo_in_archives 12, drop_on_zip 6, new_items_at_end 5).
 - Core, all archive tests: 374 passed just before the last touch of style in one file; after it, the tests of that part again (33 passed).
 - With recording switched off, 9 of the 10 new ZIP tests fail; the tenth checks how a mode is turned into a record. For the first part, 13 of its 15 tests fail without the rule; the other two check what must not change.
+- New for the archive itself: tests/archive_own_mode.rs (4: every format; adding to ZIP, .tar.gz and 7z; private while written; a team's folder), 3 unit tests (Undo and Redo in four formats, what counts, places without modes), more checks in private_into_zips.rs (Compress to, drop with Undo and Redo, paste).
+- At 48d44bde: core, all archive tests 381 passed; window 101 passed (private_into_zips 3, private_items 6, archives 28, zip_folder 36, zip_menus 10, undo_in_archives 12, drop_on_zip 6). archive_own_mode also passes with umask 002 and 077.
+- With this change switched off, all 7 new core tests fail.
 - fmt, parity and i18n clean; clippy shows nothing in the changed lines.
 
 OTHER BRANCHES
-- Upstream main f7225625: #708 and #709 changed the archive code. test-combined-81 already conflicts with them in five archive files (archive.rs, browse.rs, edit.rs, edit/tests.rs, extract/plan.rs). This branch adds no conflict: the same files and the same 3 places in edit.rs. #709 keeps only the list of a large TAR and is not used for unpacking. The merge with main was not built.
-- The five loss-* branches on the fork merge without a conflict.
+- test-combined-82b (b213de2e): it holds this branch up to 450df819, with upstream's archive changes. 48d44bde merges into it without a conflict. Both change edit.rs, in different places: upstream how names are looked up when items are added, this commit the mode at the end. Built and tested together: core archive tests 393 passed, window 27 passed (private_into_zips 3, private_items 6, undo_in_archives 12, drop_on_zip 6).
+- The six loss-* branches on the fork merge without a conflict.
 
 COULD NOT TRY
 - A real FAT or exFAT drive: the kernel here has none. The FAT helper program refuses the mode change, and no error came up, but it loses subfolders on any rename, also with plain mv, so its result for unpacking says nothing more. exFAT could not be written to at all. NTFS through ntfs-3g: no error, modes as the drive gives them.
 - Windows itself: the marks for Windows were read back with Python, not in Explorer.
-- SMB, phones, a RAR from the rar program, unar in place of bsdtar, archives made on macOS or by Windows' own Explorer, drives with ACLs.
+- SMB, phones, a RAR from the rar program, unar in place of bsdtar, archives made on macOS or by Windows' own Explorer, drives with ACLs other than the team's folder above.
 - The app by hand; the window tests run the real window and its commands.
