@@ -12,7 +12,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::right_drag::{blank_on_screen, item_on_screen, HOLD, PROBE};
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::file_drag::{shown_drag_glyph, shown_drag_label};
 
@@ -389,5 +389,54 @@ fn a_real_pointer_between_and_under_icons_is_on_blank_space() {
         );
         menu.popdown();
         wait_until("the menu to close", || !menu.is_visible());
+    }
+}
+
+/// What `widget` and the widgets in it are drawn as pressed.
+fn drawn_pressed(widget: &gtk::Widget) -> Vec<String> {
+    descendants::<gtk::Widget>(widget)
+        .iter()
+        .filter(|widget| widget.is_mapped() && widget.state_flags().contains(gtk::StateFlags::ACTIVE))
+        .map(|widget| format!("{} {:?}", widget.css_name(), widget.css_classes()))
+        .collect()
+}
+
+/// A right-click that opens a menu leaves nothing drawn as pressed once
+/// the menu is closed: not Back, a breadcrumb or New tab, whose menu is GTK's
+/// own.
+///
+/// parity: NAV-006
+#[gtk::test]
+fn a_button_whose_menu_closed_is_not_left_pressed() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("the subfolder");
+    test.wait_for_listing("the subfolder");
+    wait_for_frames(&test.window, 3);
+    let crumbs = test.window.address_bar().crumb_buttons();
+    let crumb = crumbs.last().expect("a breadcrumb").clone();
+    let back = super::history::navigation_button(&test, "back");
+    let new_tab = test.window.imp().new_tab_button.get();
+    for (name, button) in [("Back", back), ("a breadcrumb", crumb), ("New tab", new_tab)] {
+        let middle = (f64::from(button.width()) / 2.0, f64::from(button.height()) / 2.0);
+        let (x, y) = screen_point(&mut pointer, &button, middle, PROBE);
+        pointer.move_to(x, y);
+        // A quick click: its release is there before the menu shows.
+        pointer.tap(Button::Secondary);
+        let shown = || {
+            let menus = descendants::<gtk::Popover>(&test.window);
+            menus.into_iter().find(WidgetExt::is_mapped)
+        };
+        wait_until(name, || shown().is_some());
+        wait_for(HOLD);
+        pointer.tap_key(gdk::Key::Escape);
+        wait_until("the menu to close", || shown().is_none());
+        pointer.move_to(PROBE.0, PROBE.1);
+        wait_for(HOLD);
+        let window = test.window.upcast_ref::<gtk::Widget>();
+        assert_eq!(drawn_pressed(window), Vec::<String>::new(), "{name}");
     }
 }

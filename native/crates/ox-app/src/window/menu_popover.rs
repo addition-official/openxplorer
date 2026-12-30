@@ -249,6 +249,9 @@ mod imp {
         /// What a kept menu does once it has closed, for its current
         /// opening only ([`super::MenuPopover::after_close`]).
         pub(super) after_close: RefCell<AfterClose>,
+        /// The widgets GTK drew as pressed when the menu opened
+        /// ([`super::MenuPopover::note_pressed`]).
+        pub(super) pressed: RefCell<Vec<glib::WeakRef<gtk::Widget>>>,
     }
 
     /// What a kept menu runs as it closes.
@@ -353,6 +356,8 @@ mod imp {
                     });
                 }
             });
+            popover.connect_show(super::MenuPopover::note_pressed);
+            popover.connect_closed(super::MenuPopover::release_pressed);
             popover.connect_closed(super::MenuPopover::forget_hover);
             popover.connect_closed(super::MenuPopover::clear_first_row_highlight);
             // Run last of the handlers above, once the menu has let go of
@@ -1449,6 +1454,35 @@ impl MenuPopover {
         self.imp()
             .after_close
             .replace(imp::AfterClose(Some(Box::new(after))));
+    }
+
+    /// Notes what GTK draws as pressed as this menu opens: a button that
+    /// opened it with a right-click, and what is around it.
+    fn note_pressed(&self) {
+        let mut pressed = Vec::new();
+        if !self.imp().is_submenu.get() {
+            let mut widget = self.root().and_upcast::<gtk::Widget>();
+            // GTK marks the widget pressed and everything around it, so each
+            // one marked holds at most one more.
+            while let Some(marked) = widget {
+                pressed.push(marked.downgrade());
+                widget = super::widget_tree::children(&marked)
+                    .find(|child| child.state_flags().contains(gtk::StateFlags::ACTIVE));
+            }
+        }
+        self.imp().pressed.replace(pressed);
+    }
+
+    /// Draws what was pressed as this menu opened as released: the menu
+    /// takes the pointer, and with it the button's release, which GTK then
+    /// never tells the widget of, so a breadcrumb, Back or a tab's Close
+    /// would stay drawn as pressed until it is clicked again.
+    fn release_pressed(&self) {
+        for widget in self.imp().pressed.take() {
+            if let Some(widget) = widget.upgrade() {
+                widget.unset_state_flags(gtk::StateFlags::ACTIVE);
+            }
+        }
     }
 
     /// The menu this one is a submenu of, if it is one.
