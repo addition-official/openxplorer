@@ -684,3 +684,58 @@ fn the_state_of_a_folder_covers_what_is_inside() {
     assert_eq!(read, "b");
     assert!(!OutsideItem::now("file:///nowhere/at-all").is_as_it_was());
 }
+
+/// A private item takes the rights of others from the archive; Undo gives
+/// back what each step took, Redo takes it again, and a mode the user chose
+/// between two steps stays.
+///
+/// parity: ARC-018, ARC-030, OPS-029, OPS-031
+#[test]
+fn undo_gives_back_the_mode_a_private_item_took() {
+    for name in FORMATS {
+        let mut test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        let (archive, private, shared, open) =
+            (path(name), path("own.txt"), path("team.txt"), path("all.txt"));
+        for (item, mode) in [
+            (&private, 0o600),
+            (&shared, 0o640),
+            (&open, 0o644),
+            (&archive, 0o644),
+        ] {
+            if item != &archive {
+                fs::write(item, "data").unwrap();
+            }
+            fs::set_permissions(item, fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let mode = || fs::metadata(&archive).unwrap().permissions().mode() & 0o7777;
+
+        test.add(&["team.txt"], "");
+        assert_eq!(mode(), 0o640, "{name}");
+        test.add(&["own.txt"], "");
+        assert_eq!(mode(), 0o600, "{name}");
+        for _ in 0..2 {
+            test.walk(JournalDirection::Undo).unwrap();
+            assert_eq!(mode(), 0o640, "{name}");
+            test.walk(JournalDirection::Undo).unwrap();
+            assert_eq!(mode(), 0o644, "{name}");
+            test.walk(JournalDirection::Redo).unwrap();
+            assert_eq!(mode(), 0o640, "{name}");
+            test.walk(JournalDirection::Redo).unwrap();
+            assert_eq!(mode(), 0o600, "{name}");
+        }
+        test.walk(JournalDirection::Undo).unwrap();
+        test.walk(JournalDirection::Undo).unwrap();
+
+        // The user makes it private between two steps that did not.
+        test.add(&["all.txt"], "");
+        fs::set_permissions(&archive, fs::Permissions::from_mode(0o600)).unwrap();
+        test.edit(&ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "Later".to_owned(),
+        });
+        test.walk(JournalDirection::Undo).unwrap();
+        test.walk(JournalDirection::Undo).unwrap();
+        assert_eq!(mode(), 0o600, "{name}: the user's own choice");
+    }
+}

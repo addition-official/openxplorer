@@ -6,7 +6,7 @@
 //!
 //! | Change | Taken back by |
 //! |---|---|
-//! | Items added | Removing exactly those |
+//! | Items added | Removing exactly those; the archive's mode is as before |
 //! | New folder | Removing it, while it holds nothing |
 //! | Rename, move inside the archive | The rename or move back |
 //! | Items cut out into a folder | Adding them again, reading them back, then moving the copies to the Recycle Bin |
@@ -34,7 +34,9 @@ use std::path::{Path, PathBuf};
 use gio::prelude::*;
 use sha2::{Digest, Sha256};
 
-use super::edit::{archive_holds, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive, RecordedMembers};
+use super::edit::{
+    archive_holds, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive, ModeChange, RecordedMembers,
+};
 use super::worker::on_worker;
 use super::ArchiveError;
 use crate::location::ArchiveLocation;
@@ -235,6 +237,8 @@ pub struct ArchiveStep {
     now: ArchiveState,
     /// The archive before the change, which this step makes again.
     before: ArchiveState,
+    /// What the change did to the archive's mode, if anything.
+    mode_change: Option<ModeChange>,
 }
 
 /// Why a step was not taken and never can be.
@@ -372,6 +376,7 @@ impl ArchiveStep {
             change,
             now: edited.after,
             before: edited.before,
+            mode_change: ModeChange::by(edited),
         }
     }
 
@@ -471,6 +476,8 @@ impl ArchiveStep {
             Change::Remove { members, held, again } => {
                 editor = editor.expecting_held(members.clone(), *held);
                 if let Change::Add { items, folder } = &**again {
+                    // A private item may have taken rights from it.
+                    editor = editor.taking_back_mode(self.mode_change);
                     let is_agreed = |item: &&OutsideItem| agreed.contains(&self.place_of(item, folder));
                     let items: Vec<OutsideItem> =
                         items.iter().filter(|item| !is_agreed(item)).cloned().collect();

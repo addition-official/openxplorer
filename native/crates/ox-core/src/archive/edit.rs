@@ -40,7 +40,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -65,7 +65,7 @@ use super::worker::on_worker;
 use super::zip::{
     encode_cp437, CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember, UTF8_NAME_FLAG,
 };
-use super::ArchiveError;
+use super::{create, ArchiveError};
 use crate::gio_node::copy_extended_attributes;
 use crate::location::{file_uri, normalise_item, validate_name};
 use crate::private_storage::KernelOpenFlags;
@@ -246,6 +246,21 @@ impl ArchiveState {
     }
 }
 
+/// The mode an edit found the archive with, and the other one it gave it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ModeChange {
+    from: u32,
+    to: u32,
+}
+
+impl ModeChange {
+    /// The one the edit that made `edited` made, if it did.
+    pub(super) fn by(edited: &EditedArchive) -> Option<Self> {
+        let (from, to) = (edited.before.0.mode, edited.after.0.mode);
+        (from != to).then_some(Self { from, to })
+    }
+}
+
 /// What a step of Undo or Redo expects of the archive.
 #[derive(Default)]
 struct Expected {
@@ -256,9 +271,21 @@ struct Expected {
     last: Option<Box<dyn Fn() -> bool + Send>>,
     /// The new name of a rename is one an item of the archive had.
     is_old_name: bool,
+    /// The mode change to take back.
+    mode_change: Option<ModeChange>,
 }
 
 impl Expected {
+    /// The mode of the archive `original` once the edit is made, which
+    /// `withheld` takes rights away from. Taking back a change that took
+    /// some gives them back, unless somebody chose another mode since.
+    fn mode_after(&self, original: Fingerprint, withheld: u32) -> u32 {
+        match self.mode_change {
+            Some(change) if change.to == original.mode => change.from,
+            _ => original.mode & !withheld,
+        }
+    }
+
     /// Refuses an archive whose items are not the ones the step is for.
     fn check_held(&self, members: &[ZipMember]) -> Result<(), ArchiveError> {
         let Some((tops, held)) = &self.held else {
@@ -497,6 +524,13 @@ impl ArchiveEditor {
         self
     }
 
+    /// Takes back `change` too, while the archive has the mode it gave.
+    #[must_use]
+    pub(super) fn taking_back_mode(mut self, change: Option<ModeChange>) -> Self {
+        self.expected.mode_change = change;
+        self
+    }
+
     /// Replaces the archive only if `check` still says so at the end.
     #[must_use]
     pub(super) fn checking_last(mut self, check: impl Fn() -> bool + Send + 'static) -> Self {
@@ -651,6 +685,7 @@ impl ArchiveEditor {
             ArchiveEdit::DeleteMembers { .. } => RecordedMembers::left_out_by(&plan, &archive),
             _ => RecordedMembers::default(),
         };
+        let mode = expected.mode_after(original, plan.withheld(&self.recorded));
         let (staging, output) = Staging::create(&folder, cancel)?;
         // A Cancel at any point before the archive is replaced keeps it:
         // it is checked after the writing, after the file reaches the
@@ -658,7 +693,7 @@ impl ArchiveEditor {
         let written = self
             .write(&mut archive, format, &plan, &output, (&name, cancel))
             .and_then(|()| Ok(cancel.check()?))
-            .and_then(|()| staging.finish(&path, original))
+            .and_then(|()| staging.finish(&path, original, mode))
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);
@@ -1040,6 +1075,15 @@ impl EditPlan {
             Origin::NoCopy if is_zip => entry.own_mode(),
             Origin::Recorded(None) | Origin::NoCopy | Origin::Forgotten => entry.mode,
         }
+    }
+
+    /// The rights the added items withhold from the archive
+    /// ([`create::withheld_by`]). Those Undo puts back, of which the archive had
+    /// `recorded` what it says again, were in it with the mode it has.
+    fn withheld(&self, recorded: &RecordedMembers) -> u32 {
+        let entries = self.added.iter().flat_map(|added| &added.entries);
+        let new = entries.filter(|entry| !recorded.0.contains_key(&entry.name));
+        create::withheld_by(new.map(|entry| (self.permissions(entry, true), entry.source.is_none())))
     }
 
     /// What is known of `entry`, an added item, in the archive it was taken
@@ -1717,9 +1761,9 @@ impl Staging {
     }
 
     /// Gives the finished staging file the extended attributes (colour
-    /// tags among them) and permissions of the archive at `archive`, which
-    /// `original` describes, and writes it to the disk.
-    fn finish(&self, archive: &Path, original: Fingerprint) -> Result<(), ArchiveError> {
+    /// tags among them) of the archive at `archive`, which `original`
+    /// describes, and the mode `mode`, and writes it to the disk.
+    fn finish(&self, archive: &Path, original: Fingerprint, mode: u32) -> Result<(), ArchiveError> {
         let file = self.open_own()?;
         // An archive replaced meanwhile refuses the edit when it is
         // published; nothing of the other file is taken before.
@@ -1731,7 +1775,7 @@ impl Staging {
             return Err(ArchiveError::ArchiveChangedDuringEdit);
         }
         copy_extended_attributes(&previous, &file);
-        file.set_permissions(std::fs::Permissions::from_mode(original.mode))?;
+        create::set_archive_mode(&file, mode)?;
         file.sync_all()?;
         Ok(())
     }
