@@ -1,4 +1,54 @@
 STATUS: DONE
+QUESTION: needs the manager (private). See the chat, about 748.
+
+CODEX, FOURTH ROUND, on 748 and 745. Both findings are real. One commit each,
+ordinary pushes, nothing on GitHub upstream.
+
+  PR   branch                 new head   commit
+  748  pr-damaged-archives    c94a18e9   fix(archives): Create an archive's items through the open staging folder
+  745  pr-undo-right-step     2acd4858   fix(undo): Stop Undo at a shortcut that is saved after the wait for it
+
+The other four branches did not change. No conflicts with main f7225625 or
+with each other.
+
+748: REAL, and from our own second fix 5bdc70a5
+Main looks at the folder again just before unpacking; the branch did not
+after trying out names. Fixed with the stronger of the two ways, as it was a
+contained change in staging.rs: the folder stays open from the moment it is
+made private, and all files, folders and links of the archive are created
+through the open folder. Its identity is still the one recorded first. Errors
+name the new folder as before. Shares and phones work as on main.
+Test: members_are_written_only_into_the_folder_that_was_created, with few
+files and with many (which are written side by side). Fails on b5fd382d.
+
+745: REAL, and small, so no longer a known limit
+The write is now watched until it ends. If it lands after the ten seconds,
+Undo stops there and Redo goes, just as for one in time; if it fails or
+changed nothing, nothing happens.
+Test: a_save_a_stalled_share_holds_is_given_up_with_a_message, extended with
+a save that ends late. It fails when only saves in time are told to Undo.
+Tested at that function, not with a real share.
+
+NUMBERS FOR VALIDATION (only what changed)
+  748: archive_extract_checks 22 (was 21). Run again and unchanged:
+       archive_tar 7, archive_extract 18, archive_browse 25, archive_progress
+       7, archive_decoder_limits 2, archive_extract_rollback 13,
+       archive_extract_dispatch 10, archive_tar_links 11, archive_rar 6,
+       window 163. Transfer 170, unit tests of archives and transfers 197,
+       new in the list, as a file of the transfers changed too.
+  745: no test added, one extended. The touched window tests, 204, pass.
+       The whole group of 406 was not run again.
+  Clippy 1.95.0, fmt, i18n and parity are clean on both.
+
+TEST DEB 82 (test-combined-82b, b213de2e)
+  748: does not have this fault; it checks as main does.
+  745: has it. 2acd4858 conflicts in shortcut_tab.rs, and needs ac1c575b
+       first. c94a18e9 conflicts in staging.rs.
+
+----------------------------------------------------------------------
+THE THIRD ROUND
+
+STATUS: DONE
 
 CODEX, THIRD ROUND, on 745 and 748. Both findings are real. One commit each,
 ordinary pushes, nothing on GitHub upstream.
