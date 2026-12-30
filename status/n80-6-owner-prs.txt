@@ -1,4 +1,4 @@
-STATUS: IN WORK
+STATUS: DONE
 
 THE OWNER'S OPEN PULL REQUESTS AND OUR BUILD 80
 Session 6 of the night review, 2026-12-30
@@ -50,7 +50,7 @@ EACH PULL REQUEST
 
 Note 1 (706). Main loses its place in the navigation pane. Steps: open the drive, go down to a folder near the lower edge with the arrow keys, press Right. Main jumps to the top and the row with the keyboard is out of sight. With 706 the row stays in view.
 
-Note 2 (712). What main does and 712 cures: delete a file, make a new one with the same name, delete it too, and press Undo step by step. When several of these happen within one second, main brought back the wrong one 50 times in 182 Undos. With 712: never in 180.
+Note 2 (712). What main does and 712 cures: delete a file, make a new one with the same name, delete it too, and press Undo step by step. When several of these happen within one second, main brought back 50 wrong files in 182 Undos. With 712: none in 180.
 What stays, in main and with 712: Undo of a REPLACE. Steps: delete a file x.txt, make a new x.txt, and within the same second copy another x.txt over it and choose Replace. Press Undo. What happens: sometimes the older x.txt, deleted first, comes back, without a message (17 of 61 tries, main 12 of 60). What should happen: the replaced x.txt comes back. With more than a second between the steps it was always right (29 of 29). No file was lost, the right one is still in the Recycle Bin. Our build: 0 wrong of 61.
 
 HOW IT WAS COMPARED
@@ -65,10 +65,10 @@ THE FIVE CONFLICTS (in test-owner-prs-ours)
 709  browse.rs, source.rs, drive.rs, kept_index.rs: his memory of an archive would have lost our exact times. It now keeps them as well. A function we both had written exists once.
 712  recycle_bin.rs, undo.rs, undo_apply.rs, engine.rs and four more: we both taught Undo to find the very file. Our record stays, his fast search uses it. One test was changed to match.
 728  tests/ops_partial_failures.rs: two import lists joined.
-If his pull requests go in first, five of ours will need the same work: 705, 709 and 712 are the ones to watch.
+If his pull requests go in first, our branches for the same places need the same work. test-owner-prs-ours shows how.
 
 FIXES IN OUR OWN BRANCHES
-Test build 80 failed seven window tests that main passes. In each case the app does what we want, and an old test still expected the old look. Each repair was checked on its branch and in the combined build.
+Test build 80 fails seven window tests that main passes, so our pull requests would show red checks. In each case the app does what we want, and an old test still expected the old look. Each repair was checked on its branch and in the combined build.
 night80-size-heard              4f15c41d  for size-column-like-windows
 night80-tests-of-icon-spacing   af7e9e03  for icon-views-like-windows (three tests)
 night80-test-below-the-rows     e3ebece7  for row-height-28
@@ -79,7 +79,24 @@ TESTS
 Combined build: all tests of the core and of the window pass, except three that need programs missing on this machine (node, another Python version, a Python module). Clippy, format, parity and translations are clean.
 
 THE LONG RUN
-Running. So far one hour in each of six copies: no crash, no freeze, no lost file.
+24 hours in all: six copies of the app, 4 hours each, 52,200 random steps, started from empty throwaway homes.
+Copy 1  our combined build, seed 801, smooth scrolling on,  8,588 steps
+Copy 2  our combined build, seed 802, smooth scrolling off, 8,481 steps
+Copy 3  our combined build, seed 306, smooth scrolling on, mostly Extra large icons, 8,399 steps
+Copy 4  our combined build, seed 803, Pure Windows mode (so smooth scrolling off), 8,476 steps
+Copy 5  our combined build, seed 306 with last night's steps, smooth scrolling on, 9,034 steps
+Copy 6  the owner's branch without our work, seed 306 with last night's steps, 9,311 steps
+After every step all names, contents and dates, also in the Recycle Bin, were compared with what they should be.
+
+- Crashes: none.
+- Lost or changed files: none.
+- Freezes in our combined build: none in 20 hours, also not with seed 306 in Extra large icons.
+- Freezes in the owner's branch: ONE (copy 6, step 5568, after 2.3 hours, closing tabs with Ctrl+W right after deleting a folder). It is the freeze already known in main: two functions pull the list to two different scroll places, forever. None of the 29 brings it in and none of them cures it. Our branch icon-view-blank cures it. Last night's freeze with seed 306 hung in the same place, so it is most likely the same one.
+- Smooth scrolling: about 2,400 steps with the wheel while it was on (copies 1 and 3) and 2,300 while it was off (copies 2 and 4), many of them interrupted by a key, another view or another folder. No trouble seen. Copy 5 had it on, but its steps turn the wheel nowhere.
+- Memory: about 170 to 230 MB after half an hour, 315 to 360 MB after four hours. At the end it still rose by about 5 to 15 MB per half hour, while the number of files and of steps to undo rose too. The owner's branch does the same (332 MB). Threads and open files do not grow. With all windows but one closed and nobody touching it, the app uses about 1 % of one processor.
+- Longest pause: 5.3 seconds, after "Restore all items" with several hundred items and a question about taken names, on this very busy machine. In a quiet try with 900 items there was no pause in main, the owner's version or ours. The owner's version paused up to 2.6 seconds in the same place.
+- My script raised 391 alarms. Apart from the freeze and the pauses, all are the script's own: a name typed before the name box was open, a click while the Recycle Bin was still loading, keys that went to another program (LibreOffice). I looked at each kind; the files were always where they should be.
+- Five kinds of warnings in the program's log. Three were there last night too. New are one about a missing screen and one about a temporary folder of a preview that could not be removed, once each, in our build. Nothing went wrong with them, and I did not look for the cause.
 
 SEEN IN MAIN TOO, NOT FROM THESE CHANGES
 A ZIP with a double slash in a path (made by odd programs) shows a folder without a name. Opening it shows the same folder again, without end. Nothing breaks.
