@@ -1474,6 +1474,7 @@ pub(super) fn render(
         Page::ThisPc => {
             body.add_css_class(THIS_PC_CLASS);
             allow_drive_drags(body);
+            super::home_page::connect_blank_space_clicks(body);
             this_pc(body, places, locations, text_size, layout);
             select_one_group(body);
             kept.restore(body);

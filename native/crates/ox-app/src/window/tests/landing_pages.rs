@@ -20,6 +20,7 @@ use crate::test_support::harness::{
     ThemeGuard,
 };
 use crate::test_support::mounted_volume;
+use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::volumes::VolumeKind;
 use crate::window::landing;
 use crate::window::menu_popover::{MenuPopover, MenuStyle};
@@ -502,6 +503,28 @@ fn selected_tiles(test: &TestWindow) -> Vec<String> {
         .filter(gtk::prelude::FlowBoxChildExt::is_selected)
         .filter_map(|tile| texts_in(&tile).into_iter().next())
         .collect()
+}
+
+/// A click on This PC's blank space lets go of the selected drive, as a
+/// click beside the items of any folder does, and one on a tile does not.
+///
+/// parity: HOME-003
+#[gtk::test]
+fn a_click_on_this_pcs_blank_space_selects_nothing() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = this_pc_with_drives(&fixture);
+    let (drives, backup) = drive_tile(&test, "Backup");
+    drives.select_child(&backup);
+    assert_eq!(selected_tiles(&test), ["Backup"]);
+    let page = test.window.folder_pane().landing().clone();
+    let below = (f64::from(page.width()) / 2.0, f64::from(page.height()) - 20.0);
+    let (x, y) = screen_point(&mut pointer, &page, below, (720, 500));
+
+    pointer.move_to(x, y);
+    pointer.tap(Button::Primary);
+
+    wait_until("the drive to be let go of", || selected_tiles(&test).is_empty());
 }
 
 /// Select all, Invert selection and Select none act on the tiles of both

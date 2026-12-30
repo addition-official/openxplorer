@@ -1941,11 +1941,11 @@ pub(super) fn render(
 /// the selection.
 const BLANK_SPACE_CLASS: &str = "home-blank-space";
 
-/// A click on Home's blank space, with either button, selects nothing,
-/// as in an item view; a right-click then goes on to the menu of Home's
-/// blank space, which the folder pane's scroller opens. The page
-/// outlives a redraw, so this is done once.
-fn connect_blank_space_clicks(page: &gtk::Box) {
+/// A click on the blank space of Home or This PC, with either button,
+/// selects nothing, as in an item view; a right-click then goes on to the
+/// menu of the page's blank space, which the folder pane's scroller opens.
+/// The page outlives a redraw, so this is done once.
+pub(super) fn connect_blank_space_clicks(page: &gtk::Box) {
     if page.has_css_class(BLANK_SPACE_CLASS) {
         return;
     }
@@ -1959,7 +1959,7 @@ fn connect_blank_space_clicks(page: &gtk::Box) {
         let on_item = page.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|picked| {
             picked.is::<gtk::FlowBoxChild>() || picked.ancestor(gtk::FlowBoxChild::static_type()).is_some()
         });
-        if page.has_css_class(HOME_CLASS) && !on_item {
+        if !on_item {
             for flow in descendants_of_type::<gtk::FlowBox>(&page) {
                 flow.unselect_all();
             }
