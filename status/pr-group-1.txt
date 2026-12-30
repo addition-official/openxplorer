@@ -1,0 +1,106 @@
+STATUS: BLOCKED
+Only on one thing: the eight branches are finished and tested, but their names are not on the fork. I may create new branches there only with the user's own OK, and that has not come yet.
+QUESTION: needs the manager (private)
+
+FIRST GROUP OF PULL REQUESTS, 2026-12-30
+Base: upstream main f72256253897849711e18b35ca98b3d72299264c (looked at again at the end, unchanged). Texts: status/pr-group-1-texts.txt. No pull request was opened, nothing was written upstream. The original branches are untouched.
+
+WHERE THE WORK IS
+The branch claude/beautiful-turing-gem8pm on the fork, 4da5383d, is main with all eight merged. Every head below is in its history. Once the user agrees, each branch is made with one command, for example:
+  git push origin eec86986dec1c2bea1813d1a0c8ef2cc2a7d6d19:refs/heads/pr-links-on-shares
+
+THE EIGHT, in the order for opening. None needs or conflicts with another.
+
+1. pr-links-on-shares
+   Head: eec86986dec1c2bea1813d1a0c8ef2cc2a7d6d19
+   Base: f7225625, 1 commit(s), 27 files changed, 1425 insertions(+), 35 deletions(-)
+   From: night80-delete-through-links 2f9b41e0
+   Tests: ox-core: transfer 178, unit tests 439, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27, ops_recycle_bin 23. Window 91.
+   Open points: Conflicts with 705/712 were two import lists. The parity note (XFER-015) and the ui-spec line were missing; added. night80-links-back-up stays apart, right after it: it needs this one and cures something else. No real Samba was used for this version, only the test stand-in; the older version was tried with one (n80-3).
+
+2. pr-undo-right-step
+   Head: ac40c97976478e2dca4ab1c3eb1dbda4467aacdd
+   Base: f7225625, 1 commit(s), 43 files changed, 2038 insertions(+), 136 deletions(-)
+   From: undo-honest 7ed3ed93, night1-undo-order 8454f484
+   Tests: ox-core: ops_undo_cancel 12, ops_undo 15, ops_name_conflicts 42, ops_restore_conflicts 20, transfer 171, ops_recycle_bin 23, unit tests 259. Window 402 of 403, the failure is on main too.
+   Open points: Built anew on 712. The owner's record of the very file is used everywhere and ours is gone, so night6-delete-speed is not needed any more. New: Undo of a Replace uses his record too, which cures the case of n80-6 (point 3). The test does it 40 times, each with Undo, Redo, Undo; with main's lookup it failed 6 of 6 runs in the first round. The four final messages are in. On a drive that does not tell files apart (FAT, an overlay in a container) the newest file still counts, as on main, and these tests are skipped there. Our own old way was stricter there: it brought back nothing when it was unsure.
+
+3. pr-blank-lists
+   Head: a8ce43cb13e5af11053e20a6659fbab4f7ef7368
+   Base: f7225625, 3 commit(s), 8 files changed, 335 insertions(+), 7 deletions(-)
+   From: icon-view-blank 52c19424, night2-blank-tab 12c4815a
+   Tests: Window 189; after the last commit 132 of the touched parts again.
+   Open points: New test for the freeze that main has. On main it never ends (stopped after 60 s); with the branch it passes.
+
+4. pr-early-keys
+   Head: 29f4a5db05678946f2f23d2be5345e0810a89a70
+   Base: f7225625, 3 commit(s), 13 files changed, 295 insertions(+), 14 deletions(-)
+   From: night6-page-keys-freeze 81399313, night2-key-after-back 88748673, night6-type-doubled-letter 06f1dc09
+   Tests: Window 459.
+   Open points: None.
+
+5. pr-damaged-archives
+   Head: ad6da0c1e7700410e5e3553ce0fed04454eac82d
+   Base: f7225625, 4 commit(s), 14 files changed, 418 insertions(+), 49 deletions(-)
+   From: night4-damaged-tar 89bb129a, night4-names-by-case 715269e0, night4-small-ratio 821501dd
+   Tests: ox-core: archive unit tests 123, archive_tar 6, archive_extract_checks 21, archive_extract 18, archive_browse 24, archive_progress 7, archive_decoder_limits 2. Window 71.
+   Open points: Fitted to 709: its remembered listing asks for no check of the end, so a damaged archive still lists. The looser safety limit is the owner's to agree to.
+
+6. pr-dialog-answers
+   Head: 4144c8ca63f435c0f22bd98f01f646e6cc2cd28c
+   Base: f7225625, 5 commit(s), 4 files changed, 290 insertions(+), 28 deletions(-)
+   From: night7: 30de36ea, 7bba726e, de930e5f, 7f9455b0, c22213ab
+   Tests: Window 187.
+   Open points: See the private question.
+
+7. pr-two-apps-archive
+   Head: 0a660cb57cbcb7358ab02ceb78f8bffb1aaa026d
+   Base: f7225625, 1 commit(s), 2 files changed, 61 insertions(+), 2 deletions(-)
+   From: night80-two-apps-one-archive d0f1115a (its one commit)
+   Tests: ox-core archive tests, window 64.
+   Open points: Main has this fault without our work. Cut from the combined branch by hand.
+
+8. pr-refused-rename
+   Head: 9e49e56705ccd03981ff9a86abd985e9abbe5ab5
+   Base: f7225625, 1 commit(s), 4 files changed, 167 insertions(+), 41 deletions(-)
+   From: refused-rename e4d05f03
+   Tests: Window 101.
+   Open points: WITHOUT night1-rename-keeps-name, other than asked: the owner has just opened 741, which keeps the name box open in another way (the folder is not listed again while a name is edited). Two cures for one fault would clash. Ours also covers a list renewed by something other than the watch, such as a second window. Look again when 741 is decided.
+
+CHECKS
+- On each head: cargo fmt, Clippy 1.95.0 with the documented flags, parity, i18n: clean. All commits by addition-official, no trailers, no .po file.
+- All eight joined: 1,705 unit tests of ox-core and its transfer, Undo, conflict and archive tests pass; window 567 of 568. (This ran before the name-box commit was taken out of the rename branch.)
+- FAILS ON MAIN TOO: window::tests::recycle_bin::yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about, in a large group (397 of 398 on f7225625). And ox-core's ops_recycle_bin crashes in GVfs when its tests run at the same time; one at a time 23 of 23 pass.
+- NOT RUN: tools/check.py as a whole, Wayland, a real desktop, the app by hand on these new versions.
+
+PURE WINDOWS MODE (rule of #464)
+No new visible feature is in the eight. Two behaviors have no setting and are recorded in ui-spec 1.2, rule 2, each with its reason: the refusal and question about links on a share, and Undo stopping at a change it cannot take back. The rule lets the owner decide that for safety; he has not decided yet, so he may ask for something else.
+
+THE OWNER'S OPEN PULL REQUESTS
+Compared: 683, 713, 715, 717 to 719, 721 to 731, 733, 734, 739 to 742 and 744.
+- 740 (folders expanded in place): with pr-blank-lists, only tests at the end of window/tests/listing.rs. Keep both.
+- 741 (name box): no conflict any more, see 8.
+- No other conflict.
+
+LOSS-* BRANCHES, where they will meet these
+- loss-same-folder-two-paths: transfer/commit.rs and transfer_cases/replace.rs. It builds on code of pr-links-on-shares (is_another_name) and must be cut after it.
+- loss-replace-on-shares: only a list in tests/transfer.rs, on every base.
+- loss-ftp-rename-onto-folder and loss-shortcut-properties: no conflict with any of the eight.
+- loss-all-on-81 is a combined branch and no pull request.
+
+THE NEW ORDER, IN SHORT
+Group 1: the eight above.
+Group 2, faults first:
+  links-back-up (after pr-links-on-shares) | loss-same-folder-two-paths (after the same) | loss-replace-on-shares | loss-ftp-rename-onto-folder | endless-files | share-name-case | share-limits | archive-rewrite (cut anew: 709, tests) | size-loops | progress-keeps-keyboard | say-waiting (after pr-refused-rename) | photos | archive-window | tiles | invalid-name-type | address-line-stuck | pressed-buttons | home-view-look with this-pc-empty-click | pins-follow-rename | true-texts (one line in archive.rs conflicts) | drop-on-zip | menu-missing-entries | menu-text-14 | menu-frames | blue-icon-parts | hover-and-text-colors | size-column-like-windows | icon-views-like-windows | properties-several-files
+Group 3: server-copies (after links and links-back-up) | search-loops (after size-loops) | zip-menu-tabs (cut anew) | honest-controls | row-height-28 | help-window (instead of help-readable) | wheel-whole-rows
+Group 4: server-words with search-incomplete (instead of night3-search-lost-server) | unreadable-subfolder | menu-details | pages-like-windows | window-bars-like-windows | eject-button-hidden | one-share-button | big-zip-lists-all (cut anew)
+Group 5: busy-across-windows | narrow-window | sidebar-arrows
+Group 6: no-windows-error-codes | tab-follows-parent | columns-and-rename-box | wheel-smooth-setting | light-properties
+Group 7: new-items-at-end | undo-inside-zip with undo-keeps-permissions (cut anew)
+Six to eight open at a time are enough for one reader.
+
+PLACE OF EACH night80-* BRANCH
+  delete-through-links: pr-links-on-shares. two-apps-one-archive: pr-two-apps-archive.
+  links-back-up, endless-files, share-name-case, size-loops, progress-keeps-keyboard, say-waiting, pressed-buttons, home-view-look, this-pc-empty-click: group 2. search-loops: group 3. search-incomplete, big-zip-lists-all: group 4. undo-keeps-permissions: into undo-inside-zip.
+  Test repairs go into the branch they repair: size-heard into size-column-like-windows, tests-of-icon-spacing into icon-views-like-windows, test-below-the-rows into row-height-28, test-picture-shape into window-bars-like-windows. help-topic-list is in help-window.
+  Not needed: undo-link-only-copy, undo-asks-for-each, rename-box-guard, all-on-test-80, big-zip-lists-all-on-80 (only for the test deb).

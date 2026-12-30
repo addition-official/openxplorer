@@ -1,0 +1,236 @@
+STATUS: DONE
+Texts for the first eight pull requests, 2026-12-30, in the order for opening them. None depends on another. They replace the texts of the same subjects in n80-8-pr-texts.txt.
+
+BEFORE YOU PASTE ONE
+- "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
+- "Real desktop session" is yours to fill in.
+- "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn.
+- Hold back pr-links-on-shares and pr-dialog-answers until the private question in pr-group-1.txt is answered.
+
+================================================================
+1. pr-links-on-shares   (eec86986)
+================================================================
+Title: fix(transfer): Never empty another folder through a link on a share
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+**What could be lost.** An SMB server follows its own links, so a link to a folder looks like an ordinary folder to the app. Permanently deleting such a link, or a folder that held one, deleted the files in the folder the link leads to, somewhere else on the server. Moving it to another drive took those files away too, and so did a move into a folder of the same name. A file cut and pasted with Replace into a link to its own folder was deleted. There was no warning, and nothing could bring the files back. This is fixed.
+
+What happens now:
+
+- Before a folder on a share is permanently deleted, or emptied by a move, the app asks the server where each folder in it really is, with the password saved for that server. If one is a link, the whole item stays as it is, and a message names the link and says what to do.
+- Where the server cannot be asked, for example as a guest, one question comes first, and Cancel is its default. After "Delete anyway" or "Move anyway" the files in a linked folder are gone, as the question says. An empty folder or a single file needs no question.
+- A file that meets itself is left alone.
+
+There is no setting for it: the only thing one could turn on is the loss of those files. ui-spec 1.2, rule 2, records that.
+
+Known limits: permanently deleting on a share takes about 0.15 s more for each subfolder. A folder of ordinary files gets the question too where the server cannot be asked, as the two look the same.
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 178, the unit tests of transfers, network and operations 439, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
+- `cargo test -p ox-app --lib`, the tests of questions from a running job, file operations, delete and taken names: 91 pass.
+- The new tests stand for a server that follows links with a local stand-in. The earlier version of this change, on the main before this one, was tried by hand in the app against a local Samba server: delete, move, merge and Undo of a copy, with a saved password, without one and as a guest.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a real NAS or a server on Windows, shares mounted by the kernel (cifs), Kerberos.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+Eleven new messages, which need translations. ui-spec and features.toml (XFER-015) are updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+2. pr-undo-right-step   (ac40c979)
+================================================================
+Title: fix(undo): Never undo an older step in place of the one the user means
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Undo could pass over the step the user meant and reverse an older one elsewhere without a word.
+
+- After a change inside an archive, a permanent delete (also in the Recycle Bin or by emptying it), formatting a drive, changed properties or color tags, or rotated pictures, Ctrl+Z reversed the operation before it. Undo now stops there, says why it cannot take the change back, names the step before it and does nothing else. The next Undo goes on with that step. Redo is empty then, as after any new operation.
+- Delete a file, make a new one of the same name and copy another over it with Replace, all within a second: Undo could bring back the file deleted first, because the Recycle Bin keeps whole seconds. Undo of a Replace now uses the record of the very file that #712 keeps for deletes, and so does its Redo. Where the drive does not tell its files apart, as FAT or an overlay, the newest one still counts.
+- Cancel during an Undo or a Redo dropped what was not reversed yet. It stays the next step now, and what came back can be taken back with the other command. After Cancel at a question it also goes back to its place, below what another window did meanwhile.
+- For a copy that is no longer where it was put, Undo asked whether to delete it permanently. It only says now that the item could not be found.
+- A previous version restored as a copy can be undone.
+
+Undo inside archives is not part of this. The stop is recorded in ui-spec 1.2, rule 2, as it has no setting.
+
+## Validation
+
+- `cargo test -p ox-core`: ops_undo_cancel 12 (new), ops_undo 15, ops_name_conflicts 42, ops_restore_conflicts 20, transfer 171, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too), and the unit tests of operations and transfers 259: pass.
+- The Replace within a second: the new test does it 20 times as a copy and 20 times as a move, each with Undo, Redo and Undo. With main's lookup in its place it failed in the first round, 6 of 6 runs.
+- `cargo test -p ox-app --lib`, the Undo, restore, Recycle Bin, rename, ZIP folder, Properties, color tag, rotate and name conflict tests: 402 of 403 pass. `window::tests::recycle_bin::yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about` fails; it fails in the same way on main in a group of this size.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, SMB, a FAT drive, formatting.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+Six new messages, which need translations. ui-spec and features.toml (OPS-029, OPS-031, ARC-030) are updated. Undo steps are never saved. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+3. pr-blank-lists   (a8ce43cb)
+================================================================
+Title: fix(views): Never freeze or blank a list when its place is put back
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- **Freeze.** Going back to a folder that was left scrolled down, while its files were still coming in, could freeze the app for good: one part put the list at its top, another put it back where it was, each in answer to the other. The place the folder was left at wins now.
+- **Blank list.** A list could be scrolled down but show no files until it was scrolled again. GTK 4.14 to 4.22 divide by zero when a list takes the keyboard before its first layout, and then look up the next jump at the top; and the app put a scroll position back while GTK was laying the list out and not listening. The list now has GTK find its place again after its first layout, and tells it of a restored position once the layout is done.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the listing, tab, history, first layout, view and wheel tests: 189 pass, and after the last commit the listing, tab, history and first layout tests again, 132 pass.
+- The new test of the freeze never ends on main (stopped after 60 s) and passes here, in Details and Large icons.
+- The test of the first layout fails without the change. The one of going back fails without it in about half of the runs, as that fault depends on timing. The ones of a jump down and of a tab gone back to are guards.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a GTK other than 4.14.5.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. features.toml is updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+4. pr-early-keys   (29f4a5db)
+================================================================
+Title: fix(navigation): Do not freeze or pick the wrong file for a key pressed early
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- **Freeze.** A key such as End, Page Down or Down, pressed the moment This PC opened, could freeze the app for good. GtkFlowBox does not know how many tiles a row has until it is drawn once, and counts with zero. Such keys are ignored until then, on Home, This PC and the smaller grids.
+- **Wrong file.** An arrow, Page, Home, End, Space or Enter key pressed right after Back, Forward or Up selected the first file instead of the one left, so Delete or F2 could hit another file. These keys do nothing until the folder is back. Letters, Ctrl+A, Escape and clicks work as before.
+- Typing "aar" stopped at "Abacus" instead of "Aaron", because the second equal letter only stepped on. Names that start with a doubled letter or digit are found now; repeating one letter still steps through the names.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the landing page, Home, Settings, history, type-ahead, listing and selection tests: 459 pass. New tests: the freeze, the key after Back (Back and Up, three views, four keys) and the doubled letter.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a slow network folder, where these keys now wait until it is listed.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+5. pr-damaged-archives   (ad6da0c1)
+================================================================
+Title: fix(archives): Refuse damaged TARs and extract what was refused by mistake
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- **Wrong contents.** A damaged .tar.gz or .tar.xz was extracted with wrong contents and "Success", because reading stopped before the checksum at its end. Changing such an archive wrote it with a new checksum, so nothing could find the damage any more. It is refused now before anything is written, opened or changed. Listing it still works.
+- An archive with README and readme was refused, also one the app had made itself. The app now tries in its hidden working folder whether the drive keeps both. If not, the job stops as before and nothing is written.
+- Very compressible files, such as 100 KB of zeros in a 7z, were refused by a safety limit. The ratio now counts only when the whole archive unpacks to more than 1 GiB. The limits of 8 GB per file, 20 GB in total and 100,000 items stay.
+
+Known limits: .tar.zst still extracts without its checksum being looked at, which would need one more dependency. Names that differ only in case are still refused at network addresses and when items are copied out of an archive.
+
+## Validation
+
+- `cargo test -p ox-core`: archive unit tests 123, archive_tar 6, archive_extract_checks 21, archive_extract 18, archive_browse 24, archive_progress 7, archive_decoder_limits 2: pass.
+- `cargo test -p ox-app --lib`, the archive, ZIP folder and Extract tests: 71 pass.
+- New and changed tests: a wrong checksum in gzip and XZ, joined gzip streams with padding, names that differ only in case, and the ratio.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a folder of ext4 set to ignore case.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+The safety limit for the ratio is looser below 1 GiB; please check that you agree. The kept listing of #709 is unchanged. No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+6. pr-dialog-answers   (4144c8ca)
+================================================================
+Title: fix(dialogs): Give programs only the file or folder the user chose
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Five faults of the Open and Save windows that other programs show through the desktop portal:
+
+- When the folder shown was deleted or renamed outside, the window moved to the nearest folder that exists, and Save or Select folder answered with that one. The window now stays, says that the folder is gone, and waits until another place is opened.
+- A name that is too long to save under was reported as a missing folder. The message now says that the name is too long.
+- "a.txt " with a space at the end was saved as "a.txt .txt". Spaces after a known file type are dropped now.
+- Typing a file's name as the list shows it, without its hidden extension, was "not found". It is opened now if only one listed file shows that name.
+- A program's own list was labeled "Character Encoding::". There is one colon now.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the Open and Save window and listing tests: 187 pass. New tests: two for the folder that is gone and one for each other point. One older check used a name of 300 letters as its example of an unknown error and expects "too long" now.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, KDE and GNOME sessions, Flatpak or Snap programs.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text; one existing message shows in a new place. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+7. pr-two-apps-archive   (0a660cb5)
+================================================================
+Title: fix(archives): Let two running copies of the app take turns to replace an archive
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+An archive is changed by exchanging two names, looking at what came out, and exchanging back when another program had changed it. When two running copies of the app did that in the same moment, each put back what the other had put in place: a change said to be done was gone from the archive, and only a hidden `.openxplorer-edit-….part` file still had it. If that change was a move into the archive, the original was gone too. It is very rare: it was seen only with programs that did nothing but change one ZIP.
+
+The copies now lock the archive's folder for that moment. One that hangs is waited for two seconds at most; a folder that cannot be locked works as before. What another program changes is still noticed as before.
+
+## Validation
+
+- `cargo test -p ox-core --lib`, the archive tests: 124 pass. The new test holds the lock as another copy would, sees the change wait, and sees it go on after two seconds when the lock is never let go.
+- `cargo test -p ox-app --lib`, the archive and ZIP folder tests: 64 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+8. pr-refused-rename   (9e49e567)
+================================================================
+Title: fix(rename): End a refused rename instead of asking again at every click
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+After a rename the system refused, Cancel gave the name box the keyboard back. Leaving it tried the same name again, so "File Access Denied" came back at every click, and only Escape ended it.
+
+Cancel now ends the rename with the old name. A name refused for another reason (taken, too long, not allowed, or Cancel at "Rename and hide?") still leaves the box open for another try, but leaving it with that same name ends the rename too. Enter tries it again, and another name typed there is still used when the box is left.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the rename tests: 101 pass, as an ordinary user. The new test goes through five refused names, each refused by Enter and by leaving the box.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, input methods.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
