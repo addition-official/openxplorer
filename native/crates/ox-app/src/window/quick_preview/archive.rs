@@ -29,13 +29,7 @@ pub(super) async fn list_archive(
 /// The line over the list: how many items the archive's top holds.
 pub(super) fn summary(listing: &ArchiveListing) -> String {
     let count = u64::try_from(listing.entries.len()).unwrap_or(u64::MAX);
-    let mut text = ngettext("{count} item", "{count} items", count)
-        .replace("{count}", &ox_core::format::group_digits(count));
-    if listing.is_truncated {
-        text.push_str(" · ");
-        text.push_str(&gettext("Only the first items are shown."));
-    }
-    text
+    ngettext("{count} item", "{count} items", count).replace("{count}", &ox_core::format::group_digits(count))
 }
 
 /// The list of `listing`'s members: each one's icon, name and size.

@@ -33,7 +33,7 @@
 //!   new name that an item already has refuses the edit.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -797,17 +797,21 @@ fn plan_rename(members: &[ZipMember], member: &str, new_name: &str) -> Result<Ed
 /// on disk does once its last item is deleted.
 fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<EditPlan, ArchiveError> {
     let mut removed = vec![false; members.len()];
-    for target in targets {
-        let mut found = false;
-        for (index, member) in members.iter().enumerate() {
-            if is_within(&member.name, target) {
+    // Each target with whether a member is at it or in it: a member looks
+    // its own path up, as the targets may be as many as the members.
+    let mut found: HashMap<&str, bool> = targets.iter().map(|target| (target.as_str(), false)).collect();
+    for (index, member) in members.iter().enumerate() {
+        let name = member.name.as_str();
+        let folders = name.match_indices('/').map(|(slash, _)| &name[..=slash]);
+        for part in folders.chain([name]) {
+            if let Some(is_found) = found.get_mut(part) {
+                *is_found = true;
                 removed[index] = true;
-                found = true;
             }
         }
-        if !found || target.is_empty() {
-            return Err(ArchiveError::MemberMissing);
-        }
+    }
+    if targets.iter().any(String::is_empty) || found.values().any(|is_found| !is_found) {
+        return Err(ArchiveError::MemberMissing);
     }
     let mut outputs: Vec<Output> = members
         .iter()
@@ -818,11 +822,10 @@ fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<Ed
             name: member.name.clone(),
         })
         .collect();
-    let mut kept_folders: HashSet<String> = HashSet::new();
-    for target in targets {
-        let parent = parent_of(target);
+    let parents: BTreeSet<&str> = targets.iter().map(|target| parent_of(target)).collect();
+    for parent in parents {
         let is_removed_too = targets.iter().any(|other| is_within(parent, other));
-        if parent.is_empty() || is_removed_too || kept_folders.contains(parent) {
+        if parent.is_empty() || is_removed_too {
             continue;
         }
         let still_shown = outputs.iter().any(|output| match output {
@@ -830,7 +833,6 @@ fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<Ed
             Output::Added(_) => false,
         });
         if !still_shown {
-            kept_folders.insert(parent.to_owned());
             outputs.push(Output::Folder {
                 name: parent.to_owned(),
                 modified: now,

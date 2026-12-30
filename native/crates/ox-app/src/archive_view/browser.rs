@@ -43,6 +43,10 @@ const OPENING: &str = crate::i18n::message_id("Opening a read-only temporary cop
 /// Shown once the copy opened.
 const OPENED: &str =
     crate::i18n::message_id("Opened a temporary copy. Changes are not saved back to the archive.");
+/// The most rows the dialog shows of one folder: each is a widget of its
+/// own. The line under the list says so for as long as the folder shows,
+/// and Extract all… still takes every member.
+const MAX_ROWS: usize = 5000;
 /// The size of a row's picture (`fileIcon(item, 25)`).
 const ROW_ART_SIZE: i32 = 25;
 
@@ -319,14 +323,21 @@ impl ArchiveBrowserView {
                 return;
             }
         };
-        for entry in &listing.entries {
+        for entry in listing.entries.iter().take(MAX_ROWS) {
             imp.list.append(&archive_row(entry));
         }
         if listing.entries.is_empty() {
             imp.list
                 .append(&quiet_text(ox_core::i18n::gettext_static(EMPTY_FOLDER)));
         }
-        imp.status.set_text(&listing_notice(&listing));
+        let mut notices = listing_notice(&listing);
+        if listing.entries.len() > MAX_ROWS {
+            if !notices.is_empty() {
+                notices.push(' ');
+            }
+            notices.push_str(ox_core::i18n::gettext_static("Showing the first 5,000 entries."));
+        }
+        imp.status.set_text(&notices);
         imp.entries.replace(listing.entries);
     }
 
@@ -450,26 +461,19 @@ impl ArchiveBrowserView {
     }
 }
 
-/// The notices under the list, also shown in the message line of a tab
-/// that lists a ZIP: hidden unsafe members and truncation. Empty when
-/// there is neither.
+/// The notice about hidden unsafe members, shown under the list and in the
+/// message line of a tab that lists a ZIP; empty without any.
 pub(crate) fn listing_notice(listing: &ArchiveListing) -> String {
-    let mut notices = Vec::new();
-    if listing.hidden_unsafe_count > 0 {
-        let count = listing.hidden_unsafe_count as u64;
-        notices.push(
-            ox_core::i18n::ngettext(
-                "{hidden_unsafe_count} unsafe name or link is hidden.",
-                "{hidden_unsafe_count} unsafe names or links are hidden.",
-                count,
-            )
-            .replace("{hidden_unsafe_count}", &ox_core::format::group_digits(count)),
-        );
+    if listing.hidden_unsafe_count == 0 {
+        return String::new();
     }
-    if listing.is_truncated {
-        notices.push(ox_core::i18n::gettext_static("Showing the first 5,000 entries.").to_owned());
-    }
-    notices.join(" ")
+    let count = listing.hidden_unsafe_count as u64;
+    ox_core::i18n::ngettext(
+        "{hidden_unsafe_count} unsafe name or link is hidden.",
+        "{hidden_unsafe_count} unsafe names or links are hidden.",
+        count,
+    )
+    .replace("{hidden_unsafe_count}", &ox_core::format::group_digits(count))
 }
 
 /// The folder above `prefix`: `a/b/` gives `a/`, `a/` gives the top.
@@ -524,22 +528,17 @@ mod tests {
 
     /// parity: ARC-004, ARC-003
     #[test]
-    fn hidden_members_and_truncation_are_announced() {
+    fn hidden_members_are_announced() {
         let listing = ArchiveListing {
             archive_uri: "file:///tmp/ox-test/a.zip".to_owned(),
             prefix: String::new(),
             entries: Vec::new(),
             hidden_unsafe_count: 2,
-            is_truncated: true,
         };
 
-        assert_eq!(
-            listing_notice(&listing),
-            "2 unsafe names or links are hidden. Showing the first 5,000 entries."
-        );
+        assert_eq!(listing_notice(&listing), "2 unsafe names or links are hidden.");
         let one = ArchiveListing {
             hidden_unsafe_count: 1,
-            is_truncated: false,
             ..listing
         };
         assert_eq!(listing_notice(&one), "1 unsafe name or link is hidden.");

@@ -20,9 +20,6 @@ use super::zip::{CompressionMethod, Encryption, MemberFileType, ZipMember};
 use super::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
-/// ARC-003: a listing shows at most this many rows.
-pub const MAX_LISTED_ENTRIES: usize = 5000;
-
 /// Lists archives as folders and opens single members as private copies.
 ///
 /// Cloning is cheap; clones share the opener.
@@ -92,8 +89,6 @@ pub struct ArchiveListing {
     /// ARC-004: how many members were hidden for unsafe or altered names,
     /// or for being links or special files.
     pub hidden_unsafe_count: usize,
-    /// True when the listing stopped at [`MAX_LISTED_ENTRIES`] rows.
-    pub is_truncated: bool,
 }
 
 impl ArchiveBrowser {
@@ -116,7 +111,8 @@ impl ArchiveBrowser {
     }
 
     /// Lists the folder `prefix` (empty for the top) of the archive at
-    /// `uri`. Blocking; see [`Self::list_in_background`].
+    /// `uri`, whole: a row left out would be a file the user does not know
+    /// about. Blocking; see [`Self::list_in_background`].
     ///
     /// # Errors
     ///
@@ -136,9 +132,6 @@ impl ArchiveBrowser {
             cancel.check()?;
             let link_target = link_targets.and_then(|targets| targets.get(&index));
             rows.add(member, link_target.map(String::as_str));
-            if rows.is_full() {
-                break;
-            }
         }
         Ok(rows.into_listing(uri))
     }
@@ -170,8 +163,8 @@ impl ArchiveBrowser {
     /// Every file and folder the archive at `uri` records whose own name
     /// `matches` (given in lower case), at any depth, as the browser would
     /// list each in its folder; members it hides stay hidden, and so do
-    /// links. At most [`MAX_LISTED_ENTRIES`]. Blocking: a search walking
-    /// folders calls it off the main thread.
+    /// links. Blocking: a search walking folders calls it off the main
+    /// thread.
     ///
     /// # Errors
     ///
@@ -203,9 +196,6 @@ impl ArchiveBrowser {
             };
             let relative = &member.name[prefix.len()..];
             found.push(entry_for(&prefix, relative, member));
-            if found.len() >= MAX_LISTED_ENTRIES {
-                break;
-            }
         }
         Ok(found)
     }
@@ -294,13 +284,8 @@ impl ListingRows {
         }
     }
 
-    fn is_full(&self) -> bool {
-        self.entries.len() >= MAX_LISTED_ENTRIES
-    }
-
     /// The listing, folders first and each group by case-folded name.
     fn into_listing(mut self, archive_uri: &str) -> ArchiveListing {
-        let is_truncated = self.is_full();
         self.entries.sort_by_cached_key(|entry| {
             let is_file = matches!(entry.kind, ArchiveEntryKind::File { .. });
             (is_file, glib::casefold(&entry.name))
@@ -310,7 +295,6 @@ impl ListingRows {
             prefix: self.prefix,
             entries: self.entries,
             hidden_unsafe_count: self.hidden_unsafe_count,
-            is_truncated,
         }
     }
 }

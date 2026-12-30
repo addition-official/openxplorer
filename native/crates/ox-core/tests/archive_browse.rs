@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ox_core::archive::{
-    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, PreviewCopy,
-    ZipFormatError, MAX_LISTED_ENTRIES, PREVIEW_LIFETIME, PREVIEW_NOTICE,
+    remove_preview_copy, ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing, CompressionRequest,
+    PreviewCopy, ZipCompressor, ZipFormatError, PREVIEW_LIFETIME, PREVIEW_NOTICE,
 };
 use ox_core::transfer::Cancellation;
 
@@ -298,7 +298,6 @@ fn an_empty_archive_lists_nothing() {
     let listing = fixture.list("").expect("the archive lists");
 
     assert_eq!(listing.entries, []);
-    assert!(!listing.is_truncated);
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_terminal_security.py::AdditionalSecurityTests::test_zip_preview_rejects_special_members`.
@@ -364,23 +363,39 @@ fn rows_list_folders_first_by_name_ignoring_case() {
     assert!(listing.entries[3].can_open && !listing.entries[0].can_open);
 }
 
-/// ARC-003: a listing stops at 5,000 rows and says so.
+/// ARC-003: a big folder is listed whole in each format, and a search
+/// finds every member in it.
 ///
 /// parity: ARC-003, PERF-005
 #[test]
-fn a_listing_stops_at_5000_rows() {
+fn a_big_folder_is_listed_and_searched_whole() {
+    const FILES: usize = 6000;
     let temporary = tempfile::tempdir().expect("create a temporary folder");
-    let members: Vec<TestMember> = (0..=MAX_LISTED_ENTRIES)
-        .map(|index| TestMember::file(&format!("file {index}.txt"), b"").compressed_with(Compression::Stored))
-        .collect();
-    let browser = in_memory_browser(zip_bytes(&members), temporary.path());
+    let folder = temporary.path().join("Reports");
+    fs::create_dir(&folder).expect("a folder");
+    for index in 0..FILES {
+        fs::write(folder.join(format!("report {index}.txt")), b"").expect("a file");
+    }
+    let browser = ArchiveBrowser::new(opener(), temporary.path().join("previews"));
+    let cancel = Cancellation::new();
+    for name in ["many.zip", "many.tar", "many.7z"] {
+        let request = CompressionRequest {
+            uris: vec![file_uri(&folder)],
+            destination_uri: file_uri(temporary.path()),
+            archive_name: name.to_owned(),
+        };
+        let created = ZipCompressor::new()
+            .compress(&request, &cancel)
+            .expect("the archive");
 
-    let listing = browser
-        .list("file:///many.zip", "", &Cancellation::new())
-        .expect("lists");
+        let listing = browser.list(&created.uri, "Reports", &cancel).expect("lists");
+        let found = browser
+            .matching_members(&created.uri, &|name| name.contains("report "), &cancel)
+            .expect("searches");
 
-    assert_eq!(listing.entries.len(), 5000);
-    assert!(listing.is_truncated);
+        assert_eq!(listing.entries.len(), FILES, "{name}");
+        assert_eq!(found.len(), FILES, "{name}");
+    }
 }
 
 /// ARC-004: a name that hides text after a NUL is hidden and counted.

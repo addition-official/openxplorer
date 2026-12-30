@@ -84,9 +84,7 @@ mod zip;
 /// prevents a tiny compressed header from requesting gigabytes.
 const MAX_DECODER_MEMORY_KIB: u32 = 128 * 1024;
 
-pub use browse::{
-    default_preview_root, ArchiveBrowser, ArchiveEntry, ArchiveEntryKind, ArchiveListing, MAX_LISTED_ENTRIES,
-};
+pub use browse::{default_preview_root, ArchiveBrowser, ArchiveEntry, ArchiveEntryKind, ArchiveListing};
 pub use copies::{
     copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies, COPY_LIFETIME,
 };
