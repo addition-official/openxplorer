@@ -114,6 +114,11 @@ impl ItemMark {
         Some(Self::from_info(node, info))
     }
 
+    /// Which file the item is, for a local one.
+    pub(crate) fn file_number(&self) -> Option<FileNumber> {
+        self.file
+    }
+
     /// Whether the item at `node` is still the one marked. A folder on a
     /// drive that keeps no inodes is any folder: its date changes with what
     /// goes in and out of it.

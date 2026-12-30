@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::archive::source::open_archive;
 use crate::archive::path_set::tests::{member, some_names};
+use crate::archive::source::open_archive;
 use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
 use crate::location::file_uri;
 
@@ -1028,6 +1028,8 @@ fn an_archive_opened_through_a_link_is_changed_and_the_link_stays() {
         fs::remove_file(&real).unwrap();
         assert!(!can_edit_archive(&file_uri(&link)));
     }
+}
+
 /// What [`plan_delete`] plans, worked out by comparing every member with
 /// every target.
 fn delete_one_by_one(members: &[ZipMember], targets: &[String]) -> Option<Vec<Output>> {
