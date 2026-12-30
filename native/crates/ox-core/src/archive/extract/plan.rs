@@ -182,9 +182,10 @@ pub(super) fn plan_selected(
     let mut paths = ArchivePaths::ignoring_case();
     let mut planned = Vec::new();
     let mut summary = ExtractionSummary::default();
+    let selected: HashSet<String> = selected.iter().map(|segments| segments.join("/")).collect();
     for (index, member) in members.iter().enumerate() {
         cancel.check()?;
-        if !is_selected(&member.name, selected) {
+        if !is_selected(&member.name, &selected) {
             continue;
         }
         if !crate::archive::browse::is_listable(member) {
@@ -220,13 +221,13 @@ pub(super) fn plan_selected(
     })
 }
 
-/// Whether the member `name` is at or below one of `selected`, compared
-/// segment by segment as the archive browser splits names.
-fn is_selected(name: &str, selected: &[Vec<String>]) -> bool {
-    let segments: Vec<&str> = name.trim_end_matches('/').split('/').collect();
-    selected.iter().any(|chosen| {
-        chosen.len() <= segments.len() && chosen.iter().zip(&segments).all(|(want, have)| want == have)
-    })
+/// Whether the member `name` is one of `selected` (paths without a last
+/// `/`) or below one. Looks each folder of its path up instead of going
+/// through the selection, which may hold as many items as the archive.
+fn is_selected(name: &str, selected: &HashSet<String>) -> bool {
+    let path = name.trim_end_matches('/');
+    let folders = path.match_indices('/').map(|(slash, _)| &path[..slash]);
+    folders.chain([path]).any(|part| selected.contains(part))
 }
 
 /// ARC-017: adds a file of `size` bytes to the summary, refusing an archive

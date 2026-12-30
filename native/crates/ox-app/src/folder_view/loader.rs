@@ -195,9 +195,9 @@ impl Drop for CancelOnDrop {
 
 /// Lists the folder `location` inside a ZIP (ARC-026), as one batch of
 /// read-only rows, then calls `on_done`. The archive reader applies its
-/// usual rules: unsafe names and links are left out, and at most 5,000
-/// rows are listed; `on_done` gets the notice that says so, as the
-/// "Compressed folder" window shows it under its list, or an empty one.
+/// usual rules: unsafe names and links are left out; `on_done` gets the
+/// notice that says so, as the "Compressed folder" window shows it under
+/// its list, or an empty one.
 pub(crate) fn list_archive_folder(
     location: &ArchiveLocation,
     on_batch: impl Fn(Vec<Entry>) + 'static,

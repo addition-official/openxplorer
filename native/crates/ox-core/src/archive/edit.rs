@@ -35,7 +35,7 @@
 //!   new name that an item already has refuses the edit.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -976,6 +976,13 @@ fn is_within(name: &str, target: &str) -> bool {
     name == target || (target.ends_with('/') && name.starts_with(target))
 }
 
+/// Each folder `name` is in, with its `/`, and `name` itself: the paths
+/// [`is_within`] holds for. A folder is there twice.
+fn paths_of(name: &str) -> impl Iterator<Item = &str> {
+    let folders = name.match_indices('/').map(|(slash, _)| &name[..=slash]);
+    folders.chain([name])
+}
+
 /// The folder `member` is in: `Docs/` for `Docs/a.txt` and `Docs/b/`.
 fn parent_of(member: &str) -> &str {
     let trimmed = member.trim_end_matches('/');
@@ -1122,17 +1129,20 @@ fn plan_rename_to(members: &[ZipMember], member: &str, new_name: &str) -> Result
 /// on disk does once its last item is deleted.
 fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<EditPlan, ArchiveError> {
     let mut removed = vec![false; members.len()];
-    for target in targets {
-        let mut found = false;
-        for (index, member) in members.iter().enumerate() {
-            if is_within(&member.name, target) {
+    // Each target with whether a member is at it or in it: a member looks
+    // its own path up, as the targets may be as many as the members.
+    let mut found: HashMap<&str, bool> = targets.iter().map(|target| (target.as_str(), false)).collect();
+    for (index, member) in members.iter().enumerate() {
+        let name = member.name.as_str();
+        for part in paths_of(name) {
+            if let Some(is_found) = found.get_mut(part) {
+                *is_found = true;
                 removed[index] = true;
-                found = true;
             }
         }
-        if !found || target.is_empty() {
-            return Err(ArchiveError::MemberMissing);
-        }
+    }
+    if targets.iter().any(String::is_empty) || found.values().any(|is_found| !is_found) {
+        return Err(ArchiveError::MemberMissing);
     }
     let mut outputs: Vec<Output> = members
         .iter()
@@ -1153,11 +1163,10 @@ fn plan_delete(members: &[ZipMember], targets: &[String], now: u64) -> Result<Ed
 /// Adds to `outputs` the folders that hold nothing once `targets` left
 /// them.
 fn keep_emptied_folders(outputs: &mut Vec<Output>, targets: &[String], now: u64) {
-    let mut kept_folders: HashSet<String> = HashSet::new();
-    for target in targets {
-        let parent = parent_of(target);
+    let parents: BTreeSet<&str> = targets.iter().map(|target| parent_of(target)).collect();
+    for parent in parents {
         let is_removed_too = targets.iter().any(|other| is_within(parent, other));
-        if parent.is_empty() || is_removed_too || kept_folders.contains(parent) {
+        if parent.is_empty() || is_removed_too {
             continue;
         }
         let still_shown = outputs.iter().any(|output| match output {
@@ -1165,7 +1174,6 @@ fn keep_emptied_folders(outputs: &mut Vec<Output>, targets: &[String], now: u64)
             Output::Added(_) => false,
         });
         if !still_shown {
-            kept_folders.insert(parent.to_owned());
             outputs.push(Output::Folder {
                 name: parent.to_owned(),
                 modified: now,
@@ -1184,10 +1192,14 @@ fn plan_move(
     now: u64,
 ) -> Result<EditPlan, ArchiveError> {
     let folder = folder_path(folder)?;
+    // Every path the archive has, folders with their `/`: the targets may
+    // be as many as the members, so none is looked for one by one.
+    let paths: HashSet<&str> = members.iter().flat_map(|member| paths_of(&member.name)).collect();
+    let mut taken_there: HashSet<String> = HashSet::new();
     // Each moved item with its new name.
     let mut moved: Vec<(&str, String)> = Vec::new();
     for target in targets {
-        if target.is_empty() || !members.iter().any(|member| is_within(&member.name, target)) {
+        if target.is_empty() || !paths.contains(target.as_str()) {
             return Err(ArchiveError::MemberMissing);
         }
         let parent = parent_of(target);
@@ -1200,8 +1212,8 @@ fn plan_move(
         let shown = &target[parent.len()..];
         let name = shown.trim_end_matches('/');
         let path = format!("{folder}{name}");
-        let is_moved_there = moved.iter().any(|(_, to)| to.trim_end_matches('/') == path);
-        if is_moved_there || is_taken(members.iter().map(|member| member.name.as_str()), &path) {
+        let is_taken = paths.contains(path.as_str()) || paths.contains(format!("{path}/").as_str());
+        if is_taken || !taken_there.insert(path) {
             return Err(ArchiveError::MemberExists {
                 name: name.to_owned(),
             });
@@ -1215,11 +1227,17 @@ fn plan_move(
             ..EditPlan::default()
         });
     }
+    let places: HashMap<&str, usize> = moved
+        .iter()
+        .enumerate()
+        .map(|(place, (from, _))| (*from, place))
+        .collect();
     let mut outputs: Vec<Output> = members
         .iter()
         .enumerate()
         .map(|(index, member)| {
-            let target = moved.iter().find(|(from, _)| is_within(&member.name, from));
+            let place = paths_of(&member.name).filter_map(|path| places.get(path)).min();
+            let target = place.map(|place| &moved[*place]);
             let name = target.map_or_else(
                 || member.name.clone(),
                 |(from, to)| format!("{to}{}", &member.name[from.len()..]),
