@@ -353,6 +353,17 @@ fn a_temporary_copy_counts_as_no_original() {
     let copy = folder.path().join("a.txt");
     fs::write(&copy, "a").unwrap();
     assert!(!OutsideItem::now(&file_uri(&copy)).is_as_it_was());
+
+    // Nor by way of a link to it, to its folder, or inside a folder.
+    let outside = tempfile::tempdir().unwrap();
+    let path = |name: &str| outside.path().join(name);
+    fs::create_dir(path("folder")).unwrap();
+    std::os::unix::fs::symlink(&copy, path("link.txt")).unwrap();
+    std::os::unix::fs::symlink(folder.path(), path("way")).unwrap();
+    std::os::unix::fs::symlink(&copy, path("folder/link.txt")).unwrap();
+    for name in ["link.txt", "way", "way/a.txt", "folder"] {
+        assert!(!OutsideItem::now(&file_uri(&path(name))).is_as_it_was(), "{name}");
+    }
 }
 
 /// Cancel in the middle of an Undo leaves the archive as it was, and the

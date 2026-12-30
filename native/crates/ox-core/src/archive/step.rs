@@ -29,7 +29,7 @@
 //! - Nothing is kept for a step but names and dates: neither data nor a
 //!   password. An encrypted archive is never changed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
 use sha2::{Digest, Sha256};
@@ -65,9 +65,7 @@ impl OutsideItem {
     /// The item at `uri` as it is now.
     pub fn now(uri: &str) -> Self {
         let file = gio::File::for_uri(uri);
-        let is_temporary = file
-            .path()
-            .is_some_and(|path| path.starts_with(super::copies_root()));
+        let is_temporary = file.path().is_some_and(|path| is_temporary_copy(&path));
         Self {
             uri: uri.to_owned(),
             state: (!is_temporary).then(|| state_of(&file)).flatten(),
@@ -88,6 +86,14 @@ impl OutsideItem {
     pub(super) fn is_known(&self) -> bool {
         self.state.is_some()
     }
+}
+
+/// Whether the item at `path` is one of the app's temporary copies, also by
+/// way of a link.
+fn is_temporary_copy(path: &Path) -> bool {
+    let root = super::copies_root();
+    let is_there = |real: PathBuf| root.canonicalize().is_ok_and(|root| real.starts_with(root));
+    path.starts_with(&root) || path.canonicalize().is_ok_and(is_there)
 }
 
 /// The digest of `file` and everything inside it. What a link leads to counts
@@ -160,6 +166,9 @@ impl State {
         if self.walked.iter().any(|walked| walked.starts_with(&target)) {
             self.digest.update(b"loop");
             return Some(());
+        }
+        if is_temporary_copy(&target) {
+            return None;
         }
         self.add_item(&gio::File::for_path(target), depth + 1)
     }
