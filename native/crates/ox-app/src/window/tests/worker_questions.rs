@@ -78,8 +78,6 @@ fn a_move_is_finished_by_copying_only_when_the_user_agrees() {
 /// parity: XFER-011, XFER-013, OPS-019
 #[gtk::test]
 fn move_by_copying_asks_in_front_of_the_progress_window() {
-    use crate::dialog::Dialog;
-
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let _cancel = start_operation(&test);
@@ -712,8 +710,6 @@ fn an_answered_question_does_not_keep_the_keyboard() {
 /// parity: OPS-047
 #[gtk::test]
 fn a_destination_that_went_away_is_said_to_be_unavailable() {
-    use crate::dialog::Dialog;
-
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     let cancel = start_operation(&test);
