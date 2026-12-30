@@ -14290,6 +14290,26 @@ msgid "{uri} already exists, so the items can't be merged into it as administrat
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” and “{other}” are the same folder on the server: one of them is a link. Deleting one would delete the files in both, so nothing was deleted. Remove the link on the server itself."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” and “{other}” are the same folder on the server: one of them is a link. Moving one would take the files out of both, so nothing was moved. You can copy it instead."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” is a link to another folder on the server. Deleting it here would delete the files in that folder, so nothing was deleted. Remove the link on the server itself."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/folder_links.rs
+msgid "“{name}” is a link to another folder on the server. Moving it would take the files out of that folder, so nothing was moved. You can copy it instead."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/guard.rs
 msgid "Folder nesting exceeds this build’s safety limit ({MAX_DEPTH})."
 msgstr ""

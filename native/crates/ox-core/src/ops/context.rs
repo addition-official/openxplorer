@@ -15,7 +15,7 @@ use std::sync::Arc;
 use super::error::OpsError;
 use crate::transfer::{
     check_write_tree, check_write_tree_reading, Cancellation, CopyOptions, FailedItem, FailureAnswer,
-    MoveByCopyingItem, Node, NodeKind, ResumePoint, SourceChange, TransferEngine, TransferError,
+    FolderLinks, MoveByCopyingItem, Node, NodeKind, ResumePoint, SourceChange, TransferEngine, TransferError,
     TransferJournal, Unreadable, UnstorableAnswer, UnstorableItem, WriteGuard,
 };
 
@@ -268,6 +268,9 @@ pub struct OperationContext {
     /// Records what a copy or move does, so one the app never finished
     /// can be resumed; without it nothing is recorded.
     pub journal: Option<TransferJournal>,
+    /// Tells links an SMB server follows from real folders, before a folder
+    /// there is emptied; without it such a link is taken for a folder.
+    pub folder_links: Option<Arc<dyn FolderLinks>>,
     /// The item an interrupted copy or move was copying, which this one
     /// resumes.
     pub resume: Option<ResumePoint>,
@@ -285,6 +288,7 @@ impl OperationContext {
             replaced_files: ReplacedFiles::default(),
             copy_options: CopyOptions::default(),
             journal: None,
+            folder_links: None,
             resume: None,
         }
     }
@@ -297,6 +301,7 @@ impl OperationContext {
             .install(engine)
             .with_copy_options(self.copy_options)
             .with_journal(self.journal.clone())
+            .with_folder_links(self.folder_links.clone())
             .with_resume(self.resume.clone());
         if let Some(asker) = self.unstorable.clone() {
             engine = engine.with_unstorable_question(move |item: &UnstorableItem| asker.ask(item));
