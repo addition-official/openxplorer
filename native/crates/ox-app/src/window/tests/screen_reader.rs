@@ -359,7 +359,7 @@ fn a_details_row_is_heard_with_its_type_size_and_date() {
     let description = rows[0].description.replace('\u{a0}', " ");
     assert!(description.starts_with("Date modified: "), "{description}");
     assert!(description.contains(", Type: Text Document"), "{description}");
-    assert!(description.contains(", Size: 1 KB"), "{description}");
+    assert!(description.contains(", Size: 20 bytes"), "{description}");
     let folder = bus.find("table row", "Documents");
     assert!(folder[0].description.contains("Type: File folder"), "{folder:?}");
     assert!(
