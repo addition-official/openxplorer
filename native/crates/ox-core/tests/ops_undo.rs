@@ -422,6 +422,11 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
     let UndoRecord::Trash { items, .. } = record else {
         panic!("Move to Trash is undone from the Recycle Bin: {record:?}");
     };
+    // Without its mark the item is told by its time alone.
+    let items = items
+        .into_iter()
+        .map(|item| ox_core::ops::DeletedItem { mark: None, ..item })
+        .collect();
     let later_operation = UndoRecord::Trash {
         items,
         trashed_since: u64::MAX,

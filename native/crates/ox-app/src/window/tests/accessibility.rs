@@ -695,6 +695,8 @@ fn frame_driven_motion() -> Vec<String> {
             if moves
                 && !follows_the_setting
                 && !path.ends_with("snapshot.rs")
+                // Waits for its column's new width and moves nothing.
+                && !path.ends_with("window/file_ops/inline_rename.rs")
                 && !path.ends_with("settings_page/info_bubble.rs")
                 && !path.ends_with("window/folder_pane.rs")
                 && !path.ends_with("folder_view/row_wheel.rs")
