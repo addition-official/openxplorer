@@ -117,6 +117,7 @@ pub use server::{ServerKey, DEFAULT_SMB_PORT};
 pub use session_credentials::SessionCredentials;
 #[cfg(feature = "fuzzing")]
 pub(crate) use shadow_copies::fuzz_snapshot_reply;
+pub use shadow_copies::linked_folders::SmbFolderLinks;
 pub use shadow_copies::SmbShadowCopies;
 pub use sign_out::{
     begin_sign_out, finish_sign_out, SignOutRegistry, SignOutReport, SignOutRequest, SigningOut,
