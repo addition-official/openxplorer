@@ -126,6 +126,9 @@ pub(in crate::window) struct MenuItem {
     /// The file icon it shows instead of its glyph, as Windows 11's New
     /// menu shows the icon of what each item makes.
     pub art: Option<crate::icons::Art>,
+    /// Its action's picture from Windows Explorer's icons folder, where
+    /// there is one, is drawn in place of [`Self::art`].
+    pub picture_before_art: bool,
     /// The entries of the submenu it opens beside the menu, such as a
     /// Templates subfolder's in the New menu (OPS-003); empty for an item
     /// that runs its action.
@@ -180,6 +183,7 @@ impl MenuItem {
             disabled_reason: None,
             application_icon: None,
             art: None,
+            picture_before_art: false,
             submenu: Vec::new(),
             glyph_look: GlyphLook::default(),
             dot_mark: false,
@@ -373,6 +377,17 @@ impl MenuItem {
         Self {
             art: Some(art),
             ..self
+        }
+    }
+
+    /// The Open row of a folder, drive or share, which the app opens
+    /// itself, showing the app's own colored folder, its launcher icon, as
+    /// Windows shows File Explorer's icon there; or the folder's picture
+    /// from Windows Explorer's icons folder, where the user chose one.
+    pub(in crate::window) fn opening_in_the_app(self) -> Self {
+        Self {
+            picture_before_art: true,
+            ..self.with_art(crate::icons::Art::Folder)
         }
     }
 

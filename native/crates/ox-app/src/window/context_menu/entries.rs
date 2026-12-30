@@ -267,7 +267,8 @@ fn for_one_item(item: MenuItem, facts: &ItemFacts, needs_writable: bool) -> Menu
 }
 
 /// Open, the command Enter and a double-click run, with the icon of the
-/// program it starts for a file. Only a folder's draws Windows Explorer's
+/// program it starts for a file, and the app's own for a folder and an
+/// archive the app opens as one. Only a folder's draws Windows Explorer's
 /// open folder picture.
 fn open_item(facts: &ItemFacts) -> MenuEntry {
     let open = item(
@@ -276,7 +277,9 @@ fn open_item(facts: &ItemFacts) -> MenuEntry {
         WindowAction::Open,
     );
     let open = if facts.shape == ItemShape::Folder {
-        open
+        open.opening_in_the_app()
+    } else if facts.archive_folder.is_some() && facts.opened_with.is_none() {
+        open.without_action_picture().opening_in_the_app()
     } else {
         open.without_action_picture()
             .with_application_icon(facts.opened_with.as_deref())
@@ -3212,6 +3215,22 @@ mod tests {
             ..folder()
         };
         assert_eq!(icon(&folder, MenuStyle::Compact), None);
+        let art = |facts: &ItemFacts| {
+            let entries = item_menu(facts, MenuStyle::Compact).entries;
+            let open = items_of(&entries).next().expect("Open").art;
+            open
+        };
+        assert_eq!(art(&folder), Some(crate::icons::Art::Folder));
+        assert_eq!(art(&file()), None, "a file opens in another program");
+        let archive = ItemFacts {
+            shape: ItemShape::ZipArchive,
+            archive_folder: Some(ArchiveFolder {
+                uri: "ox-zip:bundle/".to_owned(),
+                takes_paste: true,
+            }),
+            ..file()
+        };
+        assert_eq!(art(&archive), Some(crate::icons::Art::Folder));
     }
 
     /// A ZIP that opens like a folder has Windows' entries in its order,

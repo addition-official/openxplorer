@@ -2458,7 +2458,12 @@ fn item_content(
     });
     let glyph = swatch
         .or_else(|| application_icon.map(gtk::Image::upcast))
-        .or_else(|| item.art.map(|art| art_slot(art, ROW_ICON)))
+        .or_else(|| {
+            let has_picture =
+                item.picture_before_art && icons::explorer_icons::draws(item.glyph, explorer_spot(item));
+            let art = item.art.filter(|_| !has_picture);
+            art.map(|art| art_slot(art, ROW_ICON))
+        })
         .or_else(|| {
             item.shows_glyph.then(|| {
                 // Windows' two-tone glyph, unless the row draws its glyph
