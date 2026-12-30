@@ -1,6 +1,6 @@
-STATUS: IN WORK (the attack itself is done; two of the smaller things are being fixed: night80-undo-keeps-permissions, night80-share-name-case)
+STATUS: DONE
 OK to install: test-combined-80 (63c2047f) with the four heads below merged in. Deb 80 as it was built is NOT OK: Undo inside an archive could lose the only copy of a file in two ways.
-Merge as well: night80-two-apps-one-archive d0f1115a (finding 3). Very rare, so it does not hold the deb back.
+Merge as well: night80-two-apps-one-archive d0f1115a (finding 3), night80-undo-keeps-permissions 77eb5b34 and night80-share-name-case 7ea6cf9f (both under FIXED LATER). None of them holds the deb back.
 
 THE MERGED STATE
 63c2047f + undo-inside-zip 2164473a + address-line-stuck 79777c86 + wheel-smooth-setting 5b1e0402 + columns-and-rename-box 4a314d0b. No conflict. It was only local (cd047dd3). night80-two-apps-one-archive merges on top without a conflict.
@@ -33,17 +33,39 @@ WHAT WAS RUN
   Disconnect from the menu while the same window copies: refused, the copy goes on. From a second window: it asks, then says the share is in use; the copy goes on, and the share is disconnected when it is done. With Continue the copy or move stops with a message, and the original is whole. Server gone in the middle of a move, both directions: the original is whole.
   Files added to an archive from a share that then goes away: Undo asks before the only copy goes. If the server does not answer, Undo waits and says nothing, but the window can be used.
 - Clicks, right-clicks, drags and Delete during the smooth scroll, deb: about 290 tries in Details, List, Large and Extra large icons. Never the wrong file. Three or four clicks in icon views selected nothing (known, n80-8). A drop always went to the folder named at the pointer. The wheel does nothing during a drag here (X11).
-- Share Folder, deb: share, rename, taken name, forbidden characters, stop sharing. The files are never touched. One fault, see below.
+- Share Folder, deb: share, rename, taken name, forbidden characters, stop sharing. The files are never touched. One fault, see B.
 - Tests on the merged state with branch 3: core archive and journal tests pass; window tests for Undo in archives, the address bar, rename and drops on archives: 67 of 67. On branch 3: core tests 40 of 40, fmt, Clippy, parity and i18n clean.
 
+FIXED LATER, TWO OF THE SMALLER THINGS
+A. night80-undo-keeps-permissions 77eb5b34, two commits on undo-inside-zip 2164473a.
+   Was: Undo of a cut put the items back as new files. A private file (0600) came back readable by everyone, a script was no longer executable, folder dates and a TAR's owner were gone.
+   Cause: a copy outside never gets what the archive recorded, and Undo only had the copy.
+   Now: the cut remembers what the archive recorded about each item, and Undo writes it back: permissions and dates of files and folders in ZIP, TAR (all kinds) and 7z, the DOS attributes of a ZIP and the owner of a TAR.
+   Real app, combined build: ZIP and .tar.gz exactly as before the cut, for a script and for a folder with a private file, an old file and an empty folder in it. 7z the same but for the DOS "archive" mark, which any change of a 7z drops.
+   The untrue reason: when the user changed the archive again in the app, Undo and Redo now say so and blame no other program. The refusal stays.
+   Tests: the way back in .zip, .tar, .tar.gz, .tar.bz2, .tar.xz and .7z; which changes are the app's own; the words after a move between two ZIPs. With the fix switched off the first and the last fail.
+   In plain words: "Undo of a cut puts files back into the archive with their permissions, dates and owner."
+   NOT CHANGED, the copies that land outside: extracted, copied or cut out, every file gets 0644 and every folder 0755 (the usual umask), so a private file is readable by others there, and a script is not executable. That is a rule of the app on purpose (ARC-018, "Extracted files never get archive permissions"), and it is the same after Undo and taking the item out again. While it is unpacked the file is 0600 in a 0700 folder, and the copies for the clipboard lie in a 0700 folder; so nobody else can read it before it is in its place. See QUESTION.
+   A cut from one archive pasted into another goes through such copies too, so there the permissions are lost for good.
+B. night80-share-name-case 7ea6cf9f, one commit on upstream main 627e2230.
+   Was: changing only the case of a share's name ended the sharing without a word. A comment that starts with "-" was read as an option by Samba's net command, and the same went for the share name.
+   Now: another case of the name is the same share, so nothing is dropped after it. The options of the command end before the name and the comment ("--").
+   Real app with Samba 4.19, combined build: Work to work stays shared, comment "-x draft" and name "-odd" are taken as they are, another new name still drops the old one, stop sharing works.
+   Tests: two new ones, both fail without the fix.
+   In plain words: "Changing upper and lower case in a share's name no longer ends the sharing."
+HOW THEY MERGE: A merges into the merged state with branch 3 without a conflict. B conflicts there in the tests at two places (usershare.rs, sharing_panel.rs): keep both sides' tests. Nothing else.
+CHECKS: fmt, Clippy (Rust 1.95.0), parity and i18n clean on both. Combined build: core tests of archives, operations and shares 318 of 318; window tests for Undo in archives 12 of 12, for ZIP menus, sharing and cancelled Undo all pass.
+NEW TEXTS (openxplorer.pot regenerated, no .po file touched)
+- You changed “{name}” again since then, so Undo left it as it is.
+- You changed “{name}” again since then, so Redo left it as it is.
+QUESTION
+- Should a file the archive records as private stay private outside as well? It would only take rights away, never give any, so the reason for ARC-018 (no foreign program becomes executable) would still hold. unzip and tar do so. I changed nothing, as the rule is written down as a must.
+
 SMALLER THINGS, NOT FIXED, NO FILE IS LOST
-- Undo of a cut does not bring back the permissions: a private file (0600) comes back readable by everyone (0644), a script is no longer executable. The owner in a TAR and the dates of folders go too. Of the smaller things I would fix this one first.
-- Share Folder: changing only the case of a share's name (Work to work) ends the sharing without a word. Samba sees one name, and the app deletes the "old" one after making the new one. 1 of 1, and clear in the code. A comment that starts with "-" is refused by Samba's own command, with a page of its help as the answer (command tried, not the dialog).
 - After a crash the hidden .openxplorer-edit-....part file stays for good, as large as the archive.
-- After a move from one ZIP to another, and after Undo of a cut, older steps of that archive are refused with "was changed or moved in the meantime", though nobody else changed it. The refusal is safe, the reason is untrue.
 - Undo after cutting out with Replace takes two presses: the first puts the items back into the archive, the second brings the replaced files back.
 - Undo of thousands of separate files gets slow with the square of their number, as every file is compared with every other (plan_delete and check_held in edit.rs). Undo of 50,000 took 20 s.
-- Any change of an archive turns "\" in a ZIP name into "/", sets dates before 1970 in a TAR to 1970, and drops parts of a second in TAR dates.
+- Any change of an archive turns "\" in a ZIP name into "/", sets dates before 1970 in a TAR to 1970, drops parts of a second in TAR dates, and drops the DOS "archive" mark in a 7z.
 - A read-only folder is reported as "This archive is read-only".
 
 NOT TESTED
@@ -54,4 +76,4 @@ NOT TESTED
 - Real Windows shares or a NAS, and shares that need a password.
 - Bad moments, odd and big archives, shares and scrolling were tried on the deb and not again on the merged build, except where it says merged.
 
-SCREENSHOTS none. NEW TEXTS none.
+SCREENSHOTS none.
