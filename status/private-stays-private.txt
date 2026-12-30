@@ -1,10 +1,14 @@
-STATUS: IN WORK
+STATUS: DONE
 
 private-stays-private, base test-combined-81 (6678b32e). 2026-12-30.
-Head: 6323bdf5, two commits (c632e3ec the change, 6323bdf5 a tidier test), pushed. No pull request.
+Head: 450df819, three commits, pushed. No pull request.
+  c632e3ec private items stay private when they come out
+  6323bdf5 a tidier test
+  450df819 ZIPs made by the app record the real permissions
 
 IN PLAIN WORDS
 A file that an archive records as private stays private when it comes out. The record can only take access away from other accounts, never give any. You can always open, change and delete what you unpacked.
+A ZIP made by the app now records the real permissions, as its TAR and 7z archives do. A private file packed and unpacked by the app stays private.
 
 THE RULE AS BUILT
 New item = its usual mode, less the group and other rights the record lacks.
@@ -31,37 +35,66 @@ EVERY WAY OUT
   Drag out                                    window test: the copy handed over and the dropped file are private
   Open a file from an archive                 core test: 0400 in a 0700 folder, as before
   From one archive into another               window test (ZIP to ZIP, cut) and core test (into ZIP, TAR, .tar.gz, 7z): the whole record goes along, also "executable"
-The last one needed its own fix: a ZIP the app writes to records 0644 for every new file, so a private file moved into another ZIP would have become open there. It holds for copy and drag into another archive as well.
+The last one needed its own fix: the copy in between has only some of the record. It holds for copy and drag into another archive as well.
 
 EVERY FORMAT (core tests with 9 file and 7 folder records each; ISO with one record)
   ZIP, TAR, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, 7z, RAR (through bsdtar), ISO with and without Rock Ridge.
   Again with archives from zip, tar, 7z and genisoimage: right in all (no real rar program here).
 
-WHAT THE APP RECORDS WHEN IT MAKES AN ARCHIVE (not changed)
-  TAR (every compression) and 7z: the real modes. A private file stays private on the way in and out.
-  ZIP: always 0644 for files and 0755 for folders. A private file packed into a ZIP by the app comes out readable for others. That could be a next step.
+WHAT A ZIP MADE BY THE APP RECORDS (new in 450df819)
+- The read, write and execute bits of every file and folder. Never setuid, setgid or sticky.
+- Compress to, a drop on a ZIP, paste into it, items added to a new empty ZIP: all the same.
+- A new folder made inside a ZIP: 0755, as before.
+- Items already in the ZIP keep their record when the app rewrites it.
+- Items taken from another archive keep that archive's record; one without a record gets 0644 or 0755, as before.
+- FAT, exFAT, NTFS, a mounted SMB share, and devices or shares that name no mode: 0644 and 0755, as before. The modes these drives show are made up.
+- For Windows: folders keep the folder mark. A file its owner may not write gets the read-only mark. Nothing else changed there.
+- A file with no permission at all (0000) is recorded as 0400: a recorded 0 means "nothing known" and would come out open.
+
+ROUND TRIPS, packed and unpacked by the app
+  Way in                                      core test   window test
+  Compress to, small                          yes         yes
+  Compress to, over 4 MB (several workers)    yes
+  Compress to, with a password                yes
+  New > Compressed folder, items dropped      yes         yes
+  ... items pasted                                        yes
+  New folder inside, items pasted into it     yes         yes
+Private files and folders come out 0600 and 0700, 0640 as 0640, 0644 files and 0755 folders unchanged. A 0755 file is recorded as 0755 and comes out of the app as 0644, because the app never makes an unpacked file executable (rule ARC-018). Other programs restore 0755.
+
+OTHER PROGRAMS (names with umlauts, Chinese characters and an emoji)
+  unzip, 7z, bsdtar: a small ZIP, one over 4 MB and one with items added later unpack without a message, with the same names, contents and modes. With a password: 7z.
+  Python zipfile: its test finds nothing wrong, names and modes are right (Python itself never restores modes).
+  A folder without write permission (0555) with a file in it unpacks in all four and in the app.
+  Real FAT and NTFS drives (from image files): recorded 0644 and 0755.
 
 GOOD TO KNOW
+- ZIPs the app made before this change still say 0644 for everything; the old record cannot be told from a real one.
+- TAR and 7z still record 0000 as 0, so such a file comes out of them open. Only files that nobody may read are affected, and only an administrator can pack them. Not changed, as the job was about ZIP.
+- An NTFS image file mounted directly, without a drive device, is not recognized as NTFS; the modes it shows are recorded.
+- Files on a mounted CD usually show as read-only, so a ZIP records them so.
 - ZIPs written by Python programs often record 0600 for ordinary files. They now come out as 0600, as unzip does it. For the user alone nothing changes.
 - A file with an open record inside a private folder comes out open; the folder protects it. Copied out alone, or unpacked into a folder that already exists and is open, only its own record counts.
 - A RAR made on Windows: bsdtar reports 0644 and 0755 for it, and the app cannot tell that from a real record. With the usual umask nothing changes.
 
 FILES
-Rule: ox-core/src/archive/extract/output.rs (narrowed), source.rs (recorded_permissions). Folders: extract/unpack.rs. Between archives: copies.rs (Origin), edit.rs (recorded_elsewhere).
-ARC-018 in features.toml has a new title, behavior and note. The module descriptions are updated; no guide or help page described the old rule. No new setting, no new text, no .po file.
+Rule: ox-core/src/archive/extract/output.rs (narrowed), source.rs (recorded_permissions). Folders: extract/unpack.rs. Between archives: copies.rs (Origin), edit.rs (permissions, origin). Into a ZIP: create/zip_writer.rs, create.rs (own_mode, stores_modes), transfer/limits.rs (stores_unix_modes).
+ARC-018 in features.toml has a new title, behavior and note; ARC-023 says what each format records. The module descriptions are updated; no guide or help page described the old rule. No new setting, no new text, no .po file.
 
 TESTS
 - New: tests/archive_private.rs (9) and window/tests/private_items.rs (6).
 - archive_permissions_are_never_applied and extraction_through_gio_never_applies_archive_permissions now use a record of 7777 and still prove that nothing is given.
-- Core, archive tests: 315 passed. Window: 103 passed (private_items 6, archives 28, zip_folder 30, zip_menus 10, undo_in_archives 12, 7z 6, passwords 5, drop_on_zip 6).
-- With the rule switched off, 13 of the 15 new tests fail. The other two check what must not change: ZIPs made on Windows, and files opened from an archive.
+- New for ZIPs: tests/archive_zip_modes.rs (5), window/tests/private_into_zips.rs (3), 2 unit tests, more cases in the test of drive types.
+- At 450df819, window: 106 passed (private_into_zips 3, private_items 6, archives 28, zip_folder 36, zip_menus 10, undo_in_archives 12, drop_on_zip 6, new_items_at_end 5).
+- Core, all archive tests: 374 passed just before the last touch of style in one file; after it, the tests of that part again (33 passed).
+- With recording switched off, 9 of the 10 new ZIP tests fail; the tenth checks how a mode is turned into a record. For the first part, 13 of its 15 tests fail without the rule; the other two check what must not change.
 - fmt, parity and i18n clean; clippy shows nothing in the changed lines.
 
 OTHER BRANCHES
 - Upstream main f7225625: #708 and #709 changed the archive code. test-combined-81 already conflicts with them in five archive files (archive.rs, browse.rs, edit.rs, edit/tests.rs, extract/plan.rs). This branch adds no conflict: the same files and the same 3 places in edit.rs. #709 keeps only the list of a large TAR and is not used for unpacking. The merge with main was not built.
-- The four loss-* branches on the fork merge without a conflict.
+- The five loss-* branches on the fork merge without a conflict.
 
 COULD NOT TRY
-- A real FAT or exFAT drive: the kernel here has none. The FAT helper program refuses the mode change, and no error came up, but it loses subfolders on any rename, also with plain mv, so its result says nothing more. exFAT could not be written to at all. NTFS through ntfs-3g: no error, modes as the drive gives them.
+- A real FAT or exFAT drive: the kernel here has none. The FAT helper program refuses the mode change, and no error came up, but it loses subfolders on any rename, also with plain mv, so its result for unpacking says nothing more. exFAT could not be written to at all. NTFS through ntfs-3g: no error, modes as the drive gives them.
+- Windows itself: the marks for Windows were read back with Python, not in Explorer.
 - SMB, phones, a RAR from the rar program, unar in place of bsdtar, archives made on macOS or by Windows' own Explorer, drives with ACLs.
 - The app by hand; the window tests run the real window and its commands.
