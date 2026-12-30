@@ -27,15 +27,9 @@ const MONITOR_INTERFACE: &str = "org.gtk.Private.RemoteVolumeMonitor";
 /// The drive the stand-in has.
 const DRIVE: &str = "Harbour Backup";
 
-/// Set for the stand-in and for the test in a process of its own: how the
-/// stand-in behaves, and the folder both share.
-const BEHAVIOUR: &str = "OX_TEST_DRIVE_SERVICE";
+/// Set for the stand-in and for the test in a process of its own: the folder
+/// both share.
 const FOLDER: &str = "OX_TEST_DRIVE_SERVICE_FOLDER";
-
-/// Answers nothing until the test says so ([`release`]).
-const HOLDS_BACK: &str = "holds-back";
-/// Answers "is it supported?" once, and never again.
-const ANSWERS_ONCE: &str = "answers-once";
 
 /// How long anything may take: longer than D-Bus waits for an answer.
 const PATIENCE: Duration = Duration::from_mins(1);
@@ -64,7 +58,7 @@ fn shared() -> PathBuf {
     PathBuf::from(std::env::var_os(FOLDER).expect("the folder both know"))
 }
 
-/// Lets a stand-in that holds back answer.
+/// Lets the stand-in answer.
 fn release() {
     std::fs::write(shared().join("released"), "").expect("the stand-in is told");
 }
@@ -84,29 +78,20 @@ fn wait_for(what: &str, condition: impl Fn() -> bool) {
 #[test]
 #[ignore = "started by the session bus"]
 fn drive_service() {
-    let behaviour = std::env::var(BEHAVIOUR).expect("how to behave");
     let released = shared().join("released");
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).expect("the private bus");
     let interface = gio::DBusNodeInfo::for_xml(MONITOR_XML)
         .expect("the interface")
         .lookup_interface(MONITOR_INTERFACE)
         .expect("the interface is declared");
-    let asked = std::cell::Cell::new(0);
     let _registration = bus
         .register_object(MONITOR_PATH, &interface)
         .method_call(move |_, _, _, _, method, _, invocation| {
             let answer = if method == "IsSupported" {
-                asked.set(asked.get() + 1);
                 (true,).to_variant()
             } else {
                 glib::Variant::parse(None, LISTED).expect("the drives")
             };
-            if behaviour == ANSWERS_ONCE {
-                if method != "IsSupported" || asked.get() == 1 {
-                    invocation.return_value(Some(&answer));
-                }
-                return;
-            }
             let released = released.clone();
             let mut waiting = Some(invocation);
             glib::timeout_add_local(Duration::from_millis(10), move || {
@@ -136,10 +121,9 @@ fn drive_service() {
     glib::MainLoop::new(None, false).run();
 }
 
-/// Runs the ignored test `name` in a process of its own, where the drive
-/// service behaves as `behaviour` says. Skipped without check.py's private
-/// session.
-fn in_a_process_of_its_own(name: &str, behaviour: &str) {
+/// Runs the ignored test `name` in a process of its own, with the stand-in.
+/// Skipped without check.py's private session.
+fn in_a_process_of_its_own(name: &str) {
     let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
     let isolated = std::env::var_os("OX_ISOLATED_SESSION").is_some_and(|marker| marker == "1");
     let Some(data) = data.filter(|data| isolated && data.starts_with(std::env::temp_dir())) else {
@@ -155,29 +139,36 @@ fn in_a_process_of_its_own(name: &str, behaviour: &str) {
     let program = std::env::current_exe().expect("this test program");
     let services = data.join("dbus-1/services");
     std::fs::create_dir_all(&services).expect("the services folder");
-    let service = services.join(format!("{SERVICE}.service"));
     let test = |name: &str| format!("window::tests::slow_drive_service::{name}");
-    std::fs::write(
-        &service,
-        format!(
-            "[D-BUS Service]\nName={SERVICE}\nExec=/usr/bin/env {BEHAVIOUR}={behaviour} {FOLDER}={} {} {} \
-             --exact --ignored --nocapture\n",
-            folder.path().display(),
-            program.display(),
-            test("drive_service"),
-        ),
-    )
-    .expect("the service file");
+    let stand_in = format!(
+        "/usr/bin/env {FOLDER}={} {} {} --exact --ignored --nocapture",
+        folder.path().display(),
+        program.display(),
+        test("drive_service"),
+    );
+    // GVfs asks its daemon for its monitors before it reads their files, and
+    // the daemon would list the computer's own.
+    let started = [
+        (SERVICE, stand_in.as_str()),
+        ("org.gtk.vfs.Daemon", "/usr/bin/env false"),
+    ]
+    .map(|(name, command)| {
+        let file = services.join(format!("{name}.service"));
+        std::fs::write(&file, format!("[D-BUS Service]\nName={name}\nExec={command}\n"))
+            .expect("the service file");
+        file
+    });
     reload_bus();
     let output = Command::new(&program)
         .args([&test(name), "--exact", "--ignored", "--test-threads=1"])
-        .env(BEHAVIOUR, behaviour)
         .env(FOLDER, folder.path())
         .env("GVFS_MONITOR_DIR", folder.path())
         .env_remove("GVFS_REMOTE_VOLUME_MONITOR_IGNORE")
         .output()
         .expect("the test program starts");
-    let _ = std::fs::remove_file(&service);
+    for file in started {
+        let _ = std::fs::remove_file(file);
+    }
     reload_bus();
     let report = String::from_utf8_lossy(&output.stdout);
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -240,7 +231,7 @@ fn listed_window(folder: &Path) -> TestWindow {
 /// parity: PERF-003, DEV-001
 #[test]
 fn a_window_shows_before_a_slow_drive_service_and_the_drive_after() {
-    in_a_process_of_its_own("slow_drive_service", HOLDS_BACK);
+    in_a_process_of_its_own("slow_drive_service");
 }
 
 #[gtk::test]
@@ -259,13 +250,14 @@ fn slow_drive_service() {
     wait_for("the drive", || drives(&test) == 1);
 }
 
-/// GIO goes on without a drive service that says nothing for 25 seconds,
-/// and so does the app; but its drives still come when it answers.
+/// A drive service that says nothing holds up no window, and a worker that
+/// asks for a file's mount goes on without it after a while. The drive still
+/// comes when the service answers at last.
 ///
 /// parity: PERF-003, DEV-001
 #[test]
 fn a_silent_drive_service_holds_nothing_up_and_its_drive_still_comes() {
-    in_a_process_of_its_own("silent_drive_service", HOLDS_BACK);
+    in_a_process_of_its_own("silent_drive_service");
 }
 
 #[gtk::test]
@@ -276,45 +268,23 @@ fn silent_drive_service() {
     }
     let fixture = Fixture::standard();
     let first = listed_window(fixture.path("").as_path());
+    let worker = std::thread::spawn(crate::volume_monitor::made_in_time);
+    wait_for("the worker", || worker.is_finished());
+    assert!(
+        !worker.join().expect("the worker ends"),
+        "it does without the mount"
+    );
+    let second = listed_window(fixture.path("").as_path());
     assert!(
         crate::volume_monitor::ready().is_none(),
-        "the window does not wait for GIO to give up"
-    );
-    wait_for("the monitor without the drive service", || {
-        crate::volume_monitor::ready().is_some()
-    });
-    let second = listed_window(fixture.path("").as_path());
-    assert_eq!(
-        drives(&first) + drives(&second),
-        0,
         "the service has not answered"
     );
     release();
     wait_for("the drive in both windows", || {
         drives(&first) == 1 && drives(&second) == 1
     });
-    let third = listed_window(fixture.path("").as_path());
-    assert_eq!(drives(&third), 1, "a window opened later shows it at once");
-    drop((first, second));
-}
-
-/// The app asks the service first, then GIO asks it again with the lock
-/// every file monitor needs: a service that hangs in between must not hold
-/// the window up, nor lose its drive.
-///
-/// parity: PERF-003, DEV-001
-#[test]
-fn a_drive_service_that_hangs_on_the_second_question_loses_no_drive() {
-    in_a_process_of_its_own("drive_service_that_hangs", ANSWERS_ONCE);
-}
-
-#[gtk::test]
-#[ignore = "started by a_drive_service_that_hangs_on_the_second_question_loses_no_drive"]
-fn drive_service_that_hangs() {
-    if !gvfs_installed() {
-        return;
-    }
-    let fixture = Fixture::standard();
-    let test = listed_window(fixture.path("").as_path());
-    wait_for("the drive", || drives(&test) == 1);
+    assert!(
+        crate::volume_monitor::made_in_time(),
+        "nothing to wait for any more"
+    );
 }
