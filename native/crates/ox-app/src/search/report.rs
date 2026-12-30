@@ -6,6 +6,8 @@
 //! empty-state message of `renderRows` in `v2.0.0:desktop/ui/app.js` (SRCH-012,
 //! SRCH-013, VIEW-050), with their wording.
 
+use std::borrow::Cow;
+
 use super::source::SearchSource;
 
 /// The results a cached search shows at most (`slice(0,500)` in
@@ -42,15 +44,26 @@ pub(crate) struct SearchReport {
     pub coverage: SearchSource,
     /// How far it has got.
     pub progress: SearchProgress,
+    /// The place that went away before it was searched, such as a server.
+    pub unreached: Option<String>,
+}
+
+/// Why the results are not all there are: `place` went away.
+pub(crate) fn incomplete_message(place: &str) -> String {
+    ox_core::i18n::gettext("The search is incomplete: “{place}” could not be reached.")
+        .replace("{place}", place)
 }
 
 impl SearchReport {
     /// The strip's caption: the error, "Searching…", or where it looked.
-    pub(crate) fn caption(&self) -> &str {
+    pub(crate) fn caption(&self) -> Cow<'_, str> {
+        if let Some(place) = &self.unreached {
+            return incomplete_message(place).into();
+        }
         match &self.progress {
-            SearchProgress::Failed(message) => message,
-            SearchProgress::Searching => ox_core::i18n::gettext_static("Searching…"),
-            SearchProgress::Shown { .. } => self.source.caption(),
+            SearchProgress::Failed(message) => message.into(),
+            SearchProgress::Searching => ox_core::i18n::gettext_static("Searching…").into(),
+            SearchProgress::Shown { .. } => self.source.caption().into(),
         }
     }
 
@@ -88,10 +101,12 @@ impl SearchReport {
             SearchProgress::Shown { is_truncated } => CountProgress::Shown {
                 is_truncated,
                 is_cached: self.source.uses_cache(),
+                is_incomplete: self.unreached.is_some(),
             },
             SearchProgress::Failed(_) => CountProgress::Shown {
                 is_truncated: false,
                 is_cached: true,
+                is_incomplete: false,
             },
         };
         SearchCount { shown, progress }
@@ -142,6 +157,8 @@ pub(crate) enum CountProgress {
         is_truncated: bool,
         /// They came from the cache.
         is_cached: bool,
+        /// A server went away before all of it was searched.
+        is_incomplete: bool,
     },
 }
 
@@ -153,6 +170,7 @@ impl SearchCount {
         let CountProgress::Shown {
             is_truncated,
             is_cached,
+            is_incomplete,
         } = self.progress
         else {
             return ox_core::i18n::gettext("Searching…");
@@ -168,6 +186,10 @@ impl SearchCount {
             text.push_str(" · ");
             text.push_str(&ox_core::i18n::gettext("Cached"));
         }
+        if is_incomplete {
+            text.push_str(" · ");
+            text.push_str(&ox_core::i18n::gettext("Incomplete"));
+        }
         text
     }
 }
@@ -181,11 +203,29 @@ mod tests {
             source,
             coverage: source,
             progress,
+            unreached: None,
         }
     }
 
     fn shown(is_truncated: bool) -> SearchProgress {
         SearchProgress::Shown { is_truncated }
+    }
+
+    /// A search whose server went away says that something is missing and
+    /// where, not that this is all there is.
+    ///
+    /// parity: SRCH-012, SRCH-013
+    #[test]
+    fn a_search_that_lost_its_server_says_that_it_is_incomplete() {
+        let mut lost = report(SearchSource::CurrentFolder, shown(false));
+        assert_eq!(lost.count(1).text(), "1 item");
+        lost.unreached = Some("nas".to_owned());
+
+        assert_eq!(
+            lost.caption(),
+            "The search is incomplete: “nas” could not be reached."
+        );
+        assert_eq!(lost.count(1).text(), "1 item · Incomplete");
     }
 
     /// Ported from `renderSearchInfo` in `v2.0.0:desktop/ui/app.js`.

@@ -6,6 +6,7 @@
 //! | Case file | What it covers |
 //! |---|---|
 //! | `operations` | Copy, move and delete on local files |
+//! | `endless` | Files on a share that never end |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `retry_after_disconnect` | Try Again once the server a copy goes to is back |
@@ -25,6 +26,7 @@
 //! | `gio_engine` | File names that are not valid UTF-8 through GIO |
 //! | `staging_cleanup` | Local staging cleanup through GIO |
 //! | `limits` | Free space, file size, names and links the destination cannot hold |
+//! | `linked_folders` | Folders on a share that are links on the server |
 //! | `copy_resume` | Resuming a copy the app never finished from its transfer journal |
 //! | `silent_server` | Cancel while the server a copy goes to does not answer |
 //! | `copy_verify` | Verified and speed-limited copies, with faults injected into what they write |
@@ -51,6 +53,8 @@ mod device_replace;
 mod devices;
 #[path = "transfer_cases/elevation.rs"]
 mod elevation;
+#[path = "transfer_cases/endless.rs"]
+mod endless;
 #[path = "transfer_cases/error_names.rs"]
 mod error_names;
 #[path = "transfer_cases/failures.rs"]
@@ -61,6 +65,8 @@ mod gio_engine;
 mod gio_integration;
 #[path = "transfer_cases/limits.rs"]
 mod limits;
+#[path = "transfer_cases/linked_folders.rs"]
+mod linked_folders;
 #[path = "transfer_cases/modes.rs"]
 mod modes;
 #[path = "transfer_cases/mtp_adapter.rs"]

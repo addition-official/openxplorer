@@ -29,7 +29,8 @@ pub enum SizeEntryKind {
 }
 
 /// The device and inode of a local file, so hard links to one file are
-/// counted once.
+/// counted once, or what an SMB server numbers a folder with, so a link the
+/// server follows does not lead a scan round in circles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileIdentity {
     /// `st_dev`.
@@ -104,4 +105,16 @@ pub trait SizeProvider: fmt::Debug {
         cancel: &Cancellation,
         visit: &mut dyn FnMut(SizeEntry) -> ControlFlow<()>,
     ) -> Result<(), EntryError>;
+
+    /// The folders above the one at `uri`, where the backend may show a
+    /// link back to one of them as a folder; empty where it never does.
+    fn folders_above(&self, _uri: &str, _cancel: &Cancellation) -> Vec<FileIdentity> {
+        Vec::new()
+    }
+
+    /// The bytes the drive that holds `uri` can store, where its backend
+    /// may list files that claim more; `None` when that is not known.
+    fn capacity(&self, _uri: &str, _cancel: &Cancellation) -> Option<u64> {
+        None
+    }
 }

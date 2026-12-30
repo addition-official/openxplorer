@@ -13,6 +13,7 @@ use gtk::subclass::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 use ox_core::entry::Entry;
+use ox_core::location::{is_server_location, split_location};
 use ox_core::search::{
     home_left_out, matches_by_contents, other_disks, walk_search, LiveSearch, LiveSearchEnd, NamePattern,
     SearchError, SearchIn,
@@ -20,7 +21,7 @@ use ox_core::search::{
 
 use crate::folder_view::filter::Visibility;
 use crate::folder_view::item::FileItem;
-use crate::search::{listed_matches_passing, Listing, SearchRun, RESULT_LIMIT};
+use crate::search::{incomplete_message, listed_matches_passing, Listing, SearchRun, RESULT_LIMIT};
 
 use super::BrowserWindow;
 use crate::locations::Page;
@@ -70,7 +71,7 @@ fn walk_with_disks(
     } else {
         None
     };
-    let mut is_truncated = false;
+    let mut before = None;
     if let Some(folder) = home {
         let search = LiveSearch {
             folder,
@@ -79,13 +80,17 @@ fn walk_with_disks(
             ..search.clone()
         };
         match walk_search(&search, cancellable, found) {
-            Ok(home) => is_truncated = home.is_truncated,
+            Ok(home) => before = Some(home),
             Err(SearchError::Cancelled) => return Err(SearchError::Cancelled),
             Err(_) => {}
         }
     }
     let mut end = walk_search(search, cancellable, found)?;
-    end.is_truncated |= is_truncated;
+    let mut add = |other: LiveSearchEnd| {
+        end.is_truncated |= other.is_truncated;
+        end.unreached = end.unreached.take().or(other.unreached);
+    };
+    before.into_iter().for_each(&mut add);
     let disks = if whole_computer {
         other_disks().unwrap_or_default()
     } else {
@@ -97,7 +102,7 @@ fn walk_with_disks(
             ..search.clone()
         };
         match walk_search(&search, cancellable, found) {
-            Ok(disk) => end.is_truncated |= disk.is_truncated,
+            Ok(disk) => add(disk),
             Err(SearchError::Cancelled) => return Err(SearchError::Cancelled),
             Err(_) => {}
         }
@@ -222,8 +227,12 @@ impl BrowserWindow {
             }
             let outcome = walk.await.unwrap_or(Err(SearchError::Cancelled));
             if let Some(window) = window.upgrade() {
-                let outcome = outcome.map(|end| end.is_truncated || is_truncated);
-                let rows = (shows_rows || outcome.as_ref().is_ok_and(|truncated| *truncated)).then_some(rows);
+                let outcome = outcome.map(|mut end| {
+                    end.is_truncated |= is_truncated;
+                    end
+                });
+                let is_cut_off = outcome.as_ref().is_ok_and(|end| end.is_truncated);
+                let rows = (shows_rows || is_cut_off).then_some(rows);
                 window.finish_walk(&run, rows, outcome);
             }
         });
@@ -414,26 +423,67 @@ impl BrowserWindow {
 
     /// Shows the rows the walk of `run` found, or why it failed; a late
     /// answer never replaces a newer one (SAFE-013). `outcome` says
-    /// whether more matched than are shown. Without `rows` the walk found
+    /// whether more matched than are shown, and which folder's server went
+    /// away before it was searched: what was found stays, and the window
+    /// says that the search is incomplete. Without `rows` the walk found
     /// nothing past the folder's own matches, which the filtered listing
     /// keeps showing.
-    fn finish_walk(&self, run: &SearchRun, rows: Option<gio::ListStore>, outcome: Result<bool, SearchError>) {
+    fn finish_walk(
+        &self,
+        run: &SearchRun,
+        rows: Option<gio::ListStore>,
+        outcome: Result<ox_core::search::LiveSearchEnd, SearchError>,
+    ) {
         let is_current = self.imp().search.borrow().is_current(run);
         let is_same_folder = self.searched_folder().as_deref() == Some(run.folder.as_str());
         if !is_current || !is_same_folder {
             return;
         }
         match outcome {
-            Ok(is_truncated) => match rows {
-                Some(rows) => self.imp().search.borrow_mut().finish(run, rows, is_truncated),
-                None => self.imp().search.borrow_mut().finish_on_listing(run),
-            },
+            Ok(end) => {
+                match rows {
+                    Some(rows) => self.imp().search.borrow_mut().finish(run, rows, end.is_truncated),
+                    None => self.imp().search.borrow_mut().finish_on_listing(run),
+                }
+                if let Some(folder) = end.unreached {
+                    self.say_search_incomplete(&folder);
+                }
+            }
             Err(SearchError::Cancelled) => return,
             Err(error) => self.imp().search.borrow_mut().fail(run, error.to_string()),
         }
         self.show_searched_items();
         self.show_search_state();
         self.restore_results_view();
+    }
+}
+
+impl BrowserWindow {
+    /// Says that the finished search is incomplete, as the server or drive
+    /// of `folder` went away: in a message, and beside the results for as
+    /// long as they show.
+    pub(super) fn say_search_incomplete(&self, folder: &str) {
+        let place = self.place_name(folder);
+        self.show_message(&incomplete_message(&place));
+        self.imp().search.borrow_mut().mark_incomplete(place);
+        self.show_search_state();
+    }
+
+    /// What the user calls the place that holds `folder`: its server, or
+    /// the name of a folder on this computer, such as a mounted share.
+    fn place_name(&self, folder: &str) -> String {
+        let server = split_location(folder).ok().filter(|_| is_server_location(folder));
+        let host = server.map(|parts| parts.authority).unwrap_or_default();
+        let host = host.rsplit_once('@').map_or(host.as_str(), |(_, host)| host);
+        // Not the port, nor a part of an IPv6 address.
+        let host = match host.rsplit_once(':') {
+            Some((name, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => name,
+            _ => host,
+        };
+        if host.is_empty() {
+            return self.imp().locations.borrow().base_name(folder);
+        }
+        host.to_owned()
     }
 }
 

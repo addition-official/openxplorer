@@ -33,6 +33,7 @@
 //! | `mounts` | The mount points of this process |
 //! | `error` | [`SizeError`] |
 
+mod entered;
 mod error;
 mod gio_provider;
 mod local_provider;
@@ -46,6 +47,7 @@ pub mod treemap;
 
 pub use error::SizeError;
 pub use gio_provider::GioSizeProvider;
+pub(crate) use gio_provider::{folder_identity, folders_above, identity_at};
 pub use local_provider::LocalSizeProvider;
 pub use provider::{FileIdentity, SizeEntry, SizeEntryKind, SizeProvider};
 pub use result::{FolderSize, PartialReason, ScanStatus};

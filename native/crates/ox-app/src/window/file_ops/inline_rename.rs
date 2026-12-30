@@ -42,7 +42,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::entry::Entry;
-use ox_core::ops::{rename_item, OpsError, RenamedItem};
+use ox_core::ops::{OpsError, RenamedItem};
 
 use super::failure_dialog::RenameAnswer;
 use super::name_balloon::refuse_forbidden_characters;
@@ -505,6 +505,11 @@ impl BrowserWindow {
         // A refused rename asks to try again, as Windows does; Try Again
         // renames to the same name once more.
         while let Err(error) = &renamed {
+            if error.is_cancelled() {
+                self.take_rename_next();
+                self.keep_editing(editor, target);
+                return;
+            }
             match self
                 .ask_to_rename_again(&target.uri, &target.name, target.is_folder, error)
                 .await
@@ -596,7 +601,7 @@ impl BrowserWindow {
         };
         // Its player stops before the file is renamed.
         let _players = crate::media_player::hold_players_within(&[uri.to_owned()]).await;
-        Some(rename_item(uri, name, &context).await)
+        Some(self.rename_with_sign(uri, name, &context).await)
     }
 
     /// Gives every item of `several` the name typed for the edited one,

@@ -31,7 +31,7 @@ use folder::{FolderSearch, Found, Reading, Subfolder};
 use tree::SearchTree;
 pub use tree::{is_local_search_folder, walks_subfolders};
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex, PoisonError};
@@ -51,6 +51,7 @@ use crate::archive::ArchiveBrowser;
 use crate::entry::Entry;
 use crate::integration::ChooserListing;
 use crate::location::{file_uri, normalise_item};
+use crate::sizes::{folders_above, identity_at, FileIdentity};
 
 /// Deepest level walked below the searched folder (`MAX_DEPTH` of a scan).
 const MAX_DEPTH: usize = 128;
@@ -127,10 +128,13 @@ pub fn matches_by_contents(pattern: &NamePattern, entry: &Entry) -> bool {
 }
 
 /// How a walk that was not cancelled ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveSearchEnd {
     /// More items matched than the limit; the walk stopped early.
     pub is_truncated: bool,
+    /// The folder whose server or drive had gone when its turn came: what is
+    /// in it, and in the folders after it, was not searched.
+    pub unreached: Option<String>,
 }
 
 /// A folder waiting to be read, and how deep it is.
@@ -144,9 +148,9 @@ struct PendingFolder {
 ///
 /// # Errors
 ///
-/// Why the searched folder could not be read, or why its server or drive
-/// went away before the walk was done, with what was found until then
-/// handed over; and [`SearchError::Cancelled`] once `cancellable` is cancelled.
+/// Why the searched folder could not be read, and
+/// [`SearchError::Cancelled`] once `cancellable` is cancelled. A server or
+/// drive that goes away ends the walk with what was found until then.
 pub fn walk_search(
     search: &LiveSearch,
     cancellable: &gio::Cancellable,
@@ -236,6 +240,11 @@ fn walk_with_mounts(
         tree: SearchTree::of(&folder, Some(mounts)),
         cancellable,
     };
+    let mut entered = HashSet::new();
+    if reader.tree == SearchTree::Smb {
+        entered.extend(folders_above(&folder, cancellable));
+        entered.extend(identity_at(&folder, cancellable));
+    }
     let mut walk = Walk {
         search,
         scope: IndexScope::for_walk(&folder, mounts).cancelled_by(cancellable),
@@ -248,7 +257,8 @@ fn walk_with_mounts(
             uri: folder,
             depth: 0,
         }]),
-        lost: None,
+        entered,
+        unreached: None,
     };
     let may_share = walk.tree == SearchTree::Local;
     if walk.read_here(reader, may_share)? == Progress::Unfinished
@@ -256,7 +266,7 @@ fn walk_with_mounts(
     {
         walk.read_here(reader, false)?;
     }
-    walk.end()
+    Ok(walk.end())
 }
 
 /// How far a walk came.
@@ -281,9 +291,13 @@ struct Walk<'a> {
     matched: usize,
     /// The folders to read, the next one first.
     pending: VecDeque<PendingFolder>,
-    /// Why a subfolder could not be read when its server or drive had gone:
-    /// what is in it, and in the folders after it, was not searched.
-    lost: Option<SearchError>,
+    /// The folders of an SMB share the walk was in or that are above the
+    /// searched one. The server follows its own links and shows them as
+    /// folders, so on a shared system drive one leads back up, and the walk
+    /// would go round in circles and find everything again and again.
+    entered: HashSet<FileIdentity>,
+    /// The folder whose server or drive had gone, which ended the walk.
+    unreached: Option<String>,
 }
 
 impl Walk<'_> {
@@ -297,7 +311,7 @@ impl Walk<'_> {
             let outcome = reader.read(&folder.uri, &mut |found| {
                 self.take(found, &folder, &mut subfolders)
             });
-            if self.finish_folder(outcome, folder.depth, subfolders)? == Progress::Finished {
+            if self.finish_folder(outcome, &folder, subfolders)? == Progress::Finished {
                 return Ok(Progress::Finished);
             }
             read += 1;
@@ -313,12 +327,12 @@ impl Walk<'_> {
     /// the rest is wanted.
     fn take(&mut self, found: Found, folder: &PendingFolder, subfolders: &mut Vec<Subfolder>) -> Reading {
         if folder.depth < MAX_DEPTH {
-            subfolders.extend(
-                found
-                    .folders
-                    .into_iter()
-                    .filter(|folder| self.enters(&folder.uri)),
-            );
+            for folder in found.folders {
+                let is_new = |identity| self.entered.insert(identity);
+                if folder.identity.is_none_or(is_new) && self.enters(&folder.uri) {
+                    subfolders.push(folder);
+                }
+            }
         }
         for entry in found.matches {
             if !self.keep(entry) {
@@ -335,7 +349,7 @@ impl Walk<'_> {
     fn finish_folder(
         &mut self,
         outcome: Result<(), SearchError>,
-        depth: usize,
+        folder: &PendingFolder,
         mut subfolders: Vec<Subfolder>,
     ) -> Result<Progress, SearchError> {
         if self.matched > self.search.limit {
@@ -348,16 +362,21 @@ impl Walk<'_> {
                     subfolders.sort_by_key(|folder| std::cmp::Reverse(folder.modified));
                 }
                 self.pending
-                    .extend(subfolders.into_iter().map(|folder| PendingFolder {
-                        uri: folder.uri,
-                        depth: depth + 1,
+                    .extend(subfolders.into_iter().map(|subfolder| PendingFolder {
+                        uri: subfolder.uri,
+                        depth: folder.depth + 1,
                     }));
             }
             Err(error) if error.is_cancelled() => return Err(SearchError::Cancelled),
-            Err(error) if depth == 0 => return Err(error),
-            // The search is incomplete, which its end says: "No items found
-            // in this folder" would be about files it never saw.
-            Err(error) if error.is_lost_connection() => self.lost = Some(error),
+            // The folders after it are on the same server: each would only
+            // wait for it again. The end says what was not searched, as "No
+            // items found" would be about files nobody saw.
+            Err(error) if error.is_lost_connection() => {
+                self.unreached = Some(folder.uri.clone());
+                self.hand_over();
+                return Ok(Progress::Finished);
+            }
+            Err(error) if folder.depth == 0 => return Err(error),
             // A subfolder that cannot be read is left out.
             Err(_) => {}
         }
@@ -401,17 +420,11 @@ impl Walk<'_> {
     }
 
     /// Hands the last matches over and says how the walk ended.
-    ///
-    /// # Errors
-    ///
-    /// Why the server or drive went away during the walk, unless more
-    /// matched than the limit before.
-    fn end(mut self) -> Result<LiveSearchEnd, SearchError> {
+    fn end(mut self) -> LiveSearchEnd {
         self.hand_over();
-        let is_truncated = self.matched > self.search.limit;
-        match self.lost {
-            Some(error) if !is_truncated => Err(error),
-            _ => Ok(LiveSearchEnd { is_truncated }),
+        LiveSearchEnd {
+            is_truncated: self.matched > self.search.limit,
+            unreached: self.unreached,
         }
     }
 }
@@ -491,7 +504,7 @@ fn take_in_order(
                 Err(_) => return Err(SearchError::Cancelled),
             }
         };
-        if walk.finish_folder(outcome, folder.depth, subfolders)? == Progress::Finished {
+        if walk.finish_folder(outcome, &folder, subfolders)? == Progress::Finished {
             return Ok(());
         }
     }
@@ -526,6 +539,60 @@ mod tests {
     use super::*;
     use crate::location::ArchiveLocation;
 
+    /// parity: SRCH-035
+    #[test]
+    fn a_folder_a_server_shows_again_is_entered_once() {
+        let search = search_of(std::path::Path::new("/srv"), "a", 500);
+        let number = |inode| Some(FileIdentity { device: 1, inode });
+        let folder = |name: &str, identity| Subfolder {
+            uri: format!("smb://nas/drive/home/{name}"),
+            modified: None,
+            identity,
+        };
+        let mut walk = Walk {
+            search: &search,
+            scope: IndexScope::for_walk("smb://nas/drive/home", &[]),
+            tree: SearchTree::Smb,
+            found: &mut |_| {},
+            batch: Vec::new(),
+            handed_over: Instant::now(),
+            matched: 0,
+            pending: VecDeque::new(),
+            // The drive and `home`.
+            entered: HashSet::from([number(1).unwrap(), number(2).unwrap()]),
+            unreached: None,
+        };
+        let mut enter = |folders| {
+            let mut subfolders = Vec::new();
+            let home = PendingFolder {
+                uri: "smb://nas/drive/home".to_owned(),
+                depth: 0,
+            };
+            let found = Found {
+                folders,
+                ..Found::default()
+            };
+            walk.take(found, &home, &mut subfolders);
+            let names = subfolders
+                .iter()
+                .filter_map(|folder| folder.uri.rsplit('/').next());
+            names.map(str::to_owned).collect::<Vec<_>>()
+        };
+
+        let first = vec![
+            folder("ana", number(3)),
+            folder("drive", number(1)),
+            folder("self", number(2)),
+        ];
+        assert_eq!(enter(first), ["ana"], "nothing leads back up");
+        let below = vec![folder("ana/latest", number(3)), folder("ana/plain", None)];
+        assert_eq!(
+            enter(below),
+            ["plain"],
+            "a server without numbers is walked as before"
+        );
+    }
+
     pub(super) fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
         LiveSearch {
             folder: gio::File::for_path(folder).uri().into(),
@@ -553,16 +620,16 @@ mod tests {
     }
 
     /// A server that goes away during a search leaves folders unsearched:
-    /// the search says so, not that nothing matched. A folder that may not
-    /// be read is left out, as before.
+    /// the walk ends there and says which was not reached, not that nothing
+    /// matched. A folder that may not be read is left out, as before.
     ///
     /// parity: SRCH-035
     #[test]
-    fn a_server_that_goes_away_during_a_search_fails_it() {
+    fn a_server_that_goes_away_ends_a_search_as_incomplete() {
         use crate::entry::EntryError;
 
         let search = search_of(std::path::Path::new("/srv"), "report", 500);
-        let end_after = |error: EntryError| {
+        let end_after = |error: EntryError, depth: usize| {
             let mut found = |_: Vec<Entry>| {};
             let mut walk = Walk {
                 search: &search,
@@ -573,27 +640,35 @@ mod tests {
                 handed_over: Instant::now(),
                 matched: 0,
                 pending: VecDeque::new(),
-                lost: None,
+                entered: HashSet::new(),
+                unreached: None,
             };
-            walk.finish_folder(Err(error.into()), 1, Vec::new())
-                .expect("the walk goes on");
-            walk.end().map_err(|error| error.to_string())
+            let folder = PendingFolder {
+                uri: "smb://nas/share/plans".to_owned(),
+                depth,
+            };
+            let progress = walk.finish_folder(Err(error.into()), &folder, Vec::new())?;
+            Ok::<_, SearchError>((progress, walk.end().unreached))
         };
         let refused = crate::system_error::CONNECTION_REFUSED.message();
+        let unreached = Some("smb://nas/share/plans".to_owned());
 
-        assert_eq!(
-            end_after(EntryError::Failed(refused.clone())),
-            Err(refused.clone())
-        );
-        assert_eq!(
-            end_after(EntryError::NotMounted("Gone.".into())),
-            Err("Gone.".to_owned())
-        );
+        for lost in [
+            EntryError::Failed(refused),
+            EntryError::NotMounted("Gone.".into()),
+        ] {
+            for depth in [0, 1] {
+                let end = end_after(lost.clone(), depth).expect("the walk ends");
+                assert_eq!(end, (Progress::Finished, unreached.clone()));
+            }
+        }
         for harmless in [
             EntryError::PermissionDenied("Access is denied.".into()),
             EntryError::Failed("The data is invalid.".into()),
         ] {
-            assert_eq!(end_after(harmless), Ok(LiveSearchEnd { is_truncated: false }));
+            let end = end_after(harmless.clone(), 1).expect("the walk goes on");
+            assert_eq!(end, (Progress::Unfinished, None));
+            assert!(end_after(harmless, 0).is_err(), "the searched folder itself");
         }
     }
 

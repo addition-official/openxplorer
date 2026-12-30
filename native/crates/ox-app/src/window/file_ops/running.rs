@@ -212,6 +212,8 @@ impl BrowserWindow {
         // XFER-011 and XFER-013: a move the location cannot do natively is
         // finished by copying only when the user agrees.
         context.move_by_copying = Some(self.move_by_copying_asker());
+        context.folder_links = self.context().folder_links();
+        context.uncertain_links = Some(self.uncertain_links_asker());
         // OPS-047: an item that fails asks whether to retry, skip or
         // cancel.
         context.item_failure = Some(self.failure_asker(&context.cancel));
@@ -246,7 +248,35 @@ impl BrowserWindow {
         // The file and archive commands wait while it writes.
         self.update_file_commands();
         self.update_archive_actions();
-        let panel_timer = glib::timeout_add_local(
+        Some(QuickWrite {
+            panel_timer: self.show_panel_when_slow(label, cancel),
+        })
+    }
+
+    /// Shows the panel reading `label`, whose Cancel stops `cancel`, once
+    /// the work it belongs to has run for [`QUICK_WRITE_PANEL_DELAY`] and no
+    /// other work holds the panel. For New folder and Rename, which hold
+    /// nothing else up: a server that does not answer otherwise leaves the
+    /// window as it was, as if nothing had been asked. End it with
+    /// [`Self::end_slow_sign`].
+    pub(super) fn begin_slow_sign(&self, label: &'static str, cancel: &Cancellation) -> QuickWrite {
+        QuickWrite {
+            panel_timer: self.show_panel_when_slow(label, cancel),
+        }
+    }
+
+    /// Takes the sign of [`Self::begin_slow_sign`] away, if it showed.
+    pub(super) fn end_slow_sign(&self, sign: QuickWrite, cancel: &Cancellation) {
+        sign.panel_timer.remove();
+        if self.transfer_panel().runs(cancel) {
+            self.transfer_panel().finish();
+            self.update_file_commands();
+            self.update_archive_actions();
+        }
+    }
+
+    fn show_panel_when_slow(&self, label: &'static str, cancel: &Cancellation) -> glib::SourceId {
+        glib::timeout_add_local(
             QUICK_WRITE_PANEL_DELAY,
             glib::clone!(
                 #[weak(rename_to = window)]
@@ -269,8 +299,7 @@ impl BrowserWindow {
                     glib::ControlFlow::Continue
                 }
             ),
-        );
-        Some(QuickWrite { panel_timer })
+        )
     }
 
     /// Forgets the write of [`Self::begin_quick_write`] and hides its

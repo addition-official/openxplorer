@@ -14,7 +14,8 @@ use crate::search::text::local_path;
 const SMB_ATTRIBUTES: &str = concat!(
     "standard::name,standard::display-name,standard::type,standard::is-hidden,",
     "standard::is-symlink,standard::is-virtual,standard::size,standard::target-uri,",
-    "standard::fast-content-type,time::modified,time::created,time::access",
+    "standard::fast-content-type,time::modified,time::created,time::access,",
+    "time::modified-usec,unix::device,unix::inode",
 );
 
 /// Only local searches may read file contents or enter archives.
