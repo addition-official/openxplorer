@@ -187,6 +187,8 @@ impl BrowserWindow {
                 if window.is_on_empty_title_bar(x, y) {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
                     window.show_window_menu_at(x, y);
+                } else {
+                    window.release_title_bar_button(x, y);
                 }
             }
         ));
@@ -225,6 +227,21 @@ impl BrowserWindow {
         std::iter::successors(Some(target), gtk::Widget::parent)
             .take_while(|widget| *widget != bar)
             .all(|widget| !widget.is::<gtk::Button>() && !widget.has_css_class("tab"))
+    }
+
+    /// Draws the button at (`x`, `y`) of the tab row as released right after
+    /// a right-click. The "+" and the caption buttons leave it to the tab
+    /// row, whose menu, GTK's or the desktop's, takes the release with it,
+    /// and the button would stay drawn as pressed.
+    fn release_title_bar_button(&self, x: f64, y: f64) {
+        let Some(target) = self.imp().tab_bar.pick(x, y, gtk::PickFlags::DEFAULT) else {
+            return;
+        };
+        glib::idle_add_local_once(move || {
+            for widget in std::iter::successors(Some(target), gtk::Widget::parent) {
+                widget.unset_state_flags(gtk::StateFlags::ACTIVE);
+            }
+        });
     }
 
     /// Opens the window menu at (`x`, `y`) of the tab row, as a
