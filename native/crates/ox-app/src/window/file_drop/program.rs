@@ -422,6 +422,7 @@ impl BrowserWindow {
 /// True when the local file at `uri` is on a drive that can be ejected or
 /// removed, such as a USB stick or an SD card. Blocks; run it on a worker.
 fn is_on_removable_drive(uri: &str) -> bool {
+    crate::volume_monitor::wait_on_worker();
     let file = gio::File::for_uri(uri);
     let Ok(mount) = file.find_enclosing_mount(None::<&gio::Cancellable>) else {
         return false;

@@ -16,9 +16,18 @@
 //! monitor while a reference to it is held; the worker keeps its own until
 //! the main thread holds one, so the monitor is made once. Its signals are
 //! delivered on the main loop: the worker has no main context of its own.
+//!
+//! GIO asks its *native* monitor, `GVfs`'s for `UDisks2`, while it holds a lock
+//! the main thread needs for every file monitor, so that one is asked
+//! before GIO asks it ([`native`]). When it takes longer than GIO would
+//! have waited, the monitor is made without it, as GIO makes it, and its
+//! drives are added whenever it answers ([`when_late`]).
+
+mod native;
 
 use std::cell::RefCell;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, OnceLock};
 use std::time::Duration;
 
 use gtk::prelude::*;
@@ -40,9 +49,25 @@ enum State {
     Ready(gio::VolumeMonitor),
 }
 
+/// The native monitor that answered after the monitor was made.
+enum Late {
+    /// None, so far; these run once there is one.
+    Awaited(Waiting),
+    /// Its drives are shown beside the monitor's.
+    Ready(gio::VolumeMonitor),
+    /// There is none to come.
+    Never,
+}
+
 thread_local! {
     static STATE: RefCell<State> = const { RefCell::new(State::NotStarted) };
+    static LATE: RefCell<Late> = const { RefCell::new(Late::Awaited(Vec::new())) };
 }
+
+/// Whether the monitor is being made, and set once it is made: for
+/// [`wait_on_worker`], on any thread.
+static STARTED: AtomicBool = AtomicBool::new(false);
+static MADE: OnceLock<()> = OnceLock::new();
 
 /// Starts making the monitor on a worker thread, unless that started
 /// already. Call it on the main thread.
@@ -58,21 +83,27 @@ pub(crate) fn start() {
     if !starts {
         return;
     }
-    let (made, ready) = async_channel::bounded::<()>(1);
+    STARTED.store(true, Ordering::Release);
+    let (made, ready) = async_channel::bounded::<Option<native::LateMonitor>>(2);
     let (held, holding) = mpsc::channel::<()>();
     let spawned = std::thread::Builder::new()
         .name("ox-volume-monitor".to_owned())
         .spawn(move || {
-            let monitor = gio::VolumeMonitor::get();
-            let _ = made.send_blocking(());
+            let (monitor, unanswered) = native::make();
+            let _ = MADE.set(());
+            let _ = made.send_blocking(None);
             // GIO drops the monitor with its last reference: this one is
             // kept until the main thread holds its own, or gives up.
             let _ = holding.recv();
             drop(monitor);
+            if let Some(late) = unanswered.and_then(native::Unanswered::wait) {
+                let _ = made.send_blocking(Some(late));
+            }
         });
     if spawned.is_err() {
         // No thread could be started: the monitor is made here instead.
         become_ready(&gio::VolumeMonitor::get());
+        let _ = MADE.set(());
         return;
     }
     glib::spawn_future_local(async move {
@@ -82,7 +113,51 @@ pub(crate) fn start() {
         let monitor = gio::VolumeMonitor::get();
         let _ = held.send(());
         become_ready(&monitor);
+        // The worker ends without another word unless a native monitor
+        // answers late.
+        let late = ready.recv().await.ok().flatten();
+        become_late(late.and_then(native::LateMonitor::get));
     });
+}
+
+/// Keeps the native monitor that answered late, if one did, and runs what
+/// waited for it.
+fn become_late(monitor: Option<gio::VolumeMonitor>) {
+    let now = monitor.clone().map_or(Late::Never, Late::Ready);
+    let before = LATE.with_borrow_mut(|late| std::mem::replace(late, now));
+    if let (Some(monitor), Late::Awaited(waiting)) = (monitor, before) {
+        for run in waiting {
+            run(&monitor);
+        }
+    }
+}
+
+/// Runs `then` with the native monitor that answered after the monitor was
+/// ready: now when it has, else if it ever does. The monitor's signals say
+/// nothing of its drives, so who follows the monitor follows it too.
+pub(crate) fn when_late(then: impl FnOnce(&gio::VolumeMonitor) + 'static) {
+    let mut then: Option<Then> = Some(Box::new(then));
+    let now = LATE.with_borrow_mut(|late| match late {
+        Late::Ready(monitor) => Some(monitor.clone()),
+        Late::Awaited(waiting) => {
+            waiting.extend(then.take());
+            None
+        }
+        Late::Never => None,
+    });
+    if let (Some(monitor), Some(then)) = (now, then) {
+        then(&monitor);
+    }
+}
+
+/// Waits until the monitor is made. A worker calls this before it asks GIO
+/// for the mount a local file is on: GIO would ask the native monitor for
+/// that, with the lock held that [`native`] keeps free. Never call it on
+/// the main thread.
+pub(crate) fn wait_on_worker() {
+    if STARTED.load(Ordering::Acquire) {
+        MADE.wait();
+    }
 }
 
 /// Keeps `monitor` and runs what waited for it.
@@ -128,13 +203,33 @@ pub(crate) fn when_ready(then: impl FnOnce(&gio::VolumeMonitor) + 'static) {
 
 /// The mounts the monitor knows, none before it is ready.
 pub(crate) fn mounts() -> Vec<gio::Mount> {
-    ready().map(|monitor| monitor.mounts()).unwrap_or_default()
+    known(VolumeMonitorExt::mounts)
 }
 
 /// The volumes the monitor knows, none before it is ready.
 pub(crate) fn volumes() -> Vec<gio::Volume> {
-    ready().map(|monitor| monitor.volumes()).unwrap_or_default()
+    known(VolumeMonitorExt::volumes)
 }
+
+/// What `read` gives of the monitor, and of the native one that answered
+/// late. GIO's stand-in for that one lists the same drives, so what it
+/// lists is left out then.
+fn known<T: IsA<glib::Object>>(read: impl Fn(&gio::VolumeMonitor) -> Vec<T>) -> Vec<T> {
+    let mut all = ready().map(|monitor| read(&monitor)).unwrap_or_default();
+    let late = LATE.with_borrow(|late| match late {
+        Late::Ready(monitor) => Some(monitor.clone()),
+        Late::Awaited(_) | Late::Never => None,
+    });
+    if let Some(late) = late {
+        all.retain(|item| !item.type_().name().starts_with(STAND_IN));
+        all.extend(read(&late));
+    }
+    all
+}
+
+/// How GIO names the classes of its own mounts and volumes, those it reads
+/// from the system's tables when no native monitor is supported.
+const STAND_IN: &str = "GUnix";
 
 /// The monitor, waiting at most `patience` for it to be ready.
 pub(crate) async fn within(patience: Duration) -> Option<gio::VolumeMonitor> {

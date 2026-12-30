@@ -52,12 +52,15 @@ impl BrowserWindow {
         self.read_volumes();
         self.render_places();
         self.context().refresh_stable_mounts();
-        let window = self.downgrade();
-        crate::volume_monitor::when_ready(move |monitor| {
-            if let Some(window) = window.upgrade() {
-                window.follow_volume_monitor(monitor);
+        let follow = |window: glib::WeakRef<Self>| {
+            move |monitor: &gio::VolumeMonitor| {
+                if let Some(window) = window.upgrade() {
+                    window.follow_volume_monitor(monitor);
+                }
             }
-        });
+        };
+        crate::volume_monitor::when_ready(follow(self.downgrade()));
+        crate::volume_monitor::when_late(follow(self.downgrade()));
         let places = self.context().connect_places_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -105,10 +108,12 @@ impl BrowserWindow {
             ),
         );
         let mut external = self.imp().handlers.borrow_mut();
-        external.volumes.extend(handlers);
-        external.volumes.push(removed);
+        let handlers = handlers.into_iter().chain([removed]);
+        external
+            .volumes
+            .extend(handlers.map(|handler| (monitor.clone(), handler)));
         drop(external);
-        let known = volumes::from_monitor(monitor);
+        let known = volumes::from_monitor();
         if *self.imp().volumes.borrow() != known {
             self.volumes_changed();
         }
@@ -116,9 +121,7 @@ impl BrowserWindow {
 
     /// Reads the volume monitor and rebuilds the device names.
     fn read_volumes(&self) {
-        let rows = crate::volume_monitor::ready()
-            .map(|monitor| volumes::from_monitor(&monitor))
-            .unwrap_or_default();
+        let rows = volumes::from_monitor();
         let mut context = locations::location_context(glib::home_dir(), &rows);
         // Snapshot folders are read-only and mark the tabs inside them.
         context.snapshot_roots = self.context().previous_versions().snapshot_roots();

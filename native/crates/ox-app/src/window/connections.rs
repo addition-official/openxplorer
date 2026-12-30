@@ -11,9 +11,9 @@
 //! and disconnected in `dispose`, so a closed window leaves nothing
 //! connected behind.
 
-use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{gio, glib};
 
 use super::gestures;
 use super::BrowserWindow;
@@ -31,7 +31,7 @@ pub(super) struct ExternalHandlers {
     /// On the application's `folder-views-changed` signal.
     pub(super) folder_views: Option<glib::SignalHandlerId>,
     /// On the volume monitor's mount and volume signals.
-    pub(super) volumes: Vec<glib::SignalHandlerId>,
+    pub(super) volumes: Vec<(gio::VolumeMonitor, glib::SignalHandlerId)>,
     /// On the application's `journal-changed` signal, which relabels Undo
     /// and Redo.
     pub(super) journal: Option<glib::SignalHandlerId>,
@@ -95,10 +95,8 @@ impl BrowserWindow {
         if let Some(handler) = handlers.clipboard {
             self.clipboard().disconnect(handler);
         }
-        if let Some(monitor) = crate::volume_monitor::ready() {
-            for handler in handlers.volumes {
-                monitor.disconnect(handler);
-            }
+        for (monitor, handler) in handlers.volumes {
+            monitor.disconnect(handler);
         }
         for handler in handlers.search_cache {
             self.context().search_cache().disconnect(handler);

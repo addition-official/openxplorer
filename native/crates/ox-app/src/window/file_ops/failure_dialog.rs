@@ -496,6 +496,7 @@ async fn drive_of(uri: &str) -> (String, Option<(u64, u64)>) {
     // a moment, off the main thread.
     let looked = file.clone();
     let asked = gio::spawn_blocking(move || {
+        crate::volume_monitor::wait_on_worker();
         looked
             .find_enclosing_mount(gio::Cancellable::NONE)
             .map(|mount| mount.name().to_string())

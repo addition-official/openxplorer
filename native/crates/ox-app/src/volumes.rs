@@ -346,11 +346,17 @@ pub(crate) fn locations(mounts: &[MountFacts], volumes: &[VolumeFacts]) -> Vec<V
     mounted.chain(mountable).collect()
 }
 
-/// Reads the rows from a real volume monitor. Reading the monitor's state
-/// never mounts, probes or lists a device.
-pub(crate) fn from_monitor(monitor: &gio::VolumeMonitor) -> Vec<VolumeRow> {
-    let mounts: Vec<MountFacts> = monitor.mounts().iter().map(MountFacts::from_mount).collect();
-    let volumes: Vec<VolumeFacts> = monitor.volumes().iter().map(VolumeFacts::from_volume).collect();
+/// Reads the rows from the real volume monitor, none before it is ready.
+/// Reading its state never mounts, probes or lists a device.
+pub(crate) fn from_monitor() -> Vec<VolumeRow> {
+    let mounts: Vec<MountFacts> = crate::volume_monitor::mounts()
+        .iter()
+        .map(MountFacts::from_mount)
+        .collect();
+    let volumes: Vec<VolumeFacts> = crate::volume_monitor::volumes()
+        .iter()
+        .map(VolumeFacts::from_volume)
+        .collect();
     locations(&mounts, &volumes)
 }
 
