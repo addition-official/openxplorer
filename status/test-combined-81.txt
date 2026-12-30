@@ -1,0 +1,2 @@
+STATUS: IN WORK
+Test deb 81 is being built from test-combined-80 63c2047f with the step-1 branches; step 2 (night80-all-on-test-80) follows when status/n80-3-network.txt says DONE. This file will be replaced with the full report.
