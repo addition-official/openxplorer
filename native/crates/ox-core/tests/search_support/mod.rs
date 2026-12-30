@@ -29,6 +29,7 @@ use ox_core::search::{
     Caching, FolderReader, GioFolderReader, HiddenItems, IndexRoot, IndexService, IndexSettings, ListedItem,
     RootStatus, SearchError, SearchIndex, SearchQuery,
 };
+use ox_core::sizes::FileIdentity;
 use tempfile::TempDir;
 
 /// How long [`tick_until`] waits; Python's `until` waited five seconds.
@@ -217,6 +218,22 @@ enum ShareAnswer {
 struct ShareContents {
     answer: ShareAnswer,
     folders: BTreeMap<String, Vec<ListedItem>>,
+    /// The folders that are links on the server, with where they lead.
+    links: BTreeMap<String, String>,
+}
+
+impl ShareContents {
+    /// The real address of `uri`, with every link on the way followed.
+    fn real(&self, uri: &str) -> String {
+        let below = uri
+            .strip_prefix(MemoryShare::URI)
+            .expect("an address on the share");
+        let names = below.split('/').filter(|name| !name.is_empty());
+        names.fold(MemoryShare::URI.to_owned(), |folder, name| {
+            let uri = format!("{folder}/{name}");
+            self.links.get(&uri).cloned().unwrap_or(uri)
+        })
+    }
 }
 
 /// An SMB share held in memory, so the tests never reach a network, with
@@ -236,6 +253,7 @@ impl MemoryShare {
         let contents = ShareContents {
             answer: ShareAnswer::Items,
             folders,
+            links: BTreeMap::new(),
         };
         Self {
             contents: Arc::new(Mutex::new(contents)),
@@ -272,6 +290,13 @@ impl MemoryShare {
     /// Adds an empty folder `name` to `folder` and returns its URI.
     pub fn add_folder(&self, folder: &str, name: &str) -> String {
         self.add(folder, name, EntryKind::Directory)
+    }
+
+    /// Adds a link `name` to `folder` that the server follows to the folder
+    /// `target`: every listing shows a folder.
+    pub fn add_link(&self, folder: &str, name: &str, target: &str) {
+        let uri = self.add_folder(folder, name);
+        self.contents().links.insert(uri, target.to_owned());
     }
 
     /// Adds a folder `name` to `folder` whose own listing fails, as a
@@ -335,7 +360,11 @@ impl FolderReader for MemoryShare {
     ) -> Result<(), SearchError> {
         let (answer, items) = {
             let contents = self.contents();
-            (contents.answer, contents.folders.get(folder).cloned())
+            let mut items = contents.folders.get(&contents.real(folder)).cloned();
+            for item in items.iter_mut().flatten() {
+                item.uri = format!("{folder}/{}", item.name);
+            }
+            (contents.answer, items)
         };
         match answer {
             ShareAnswer::Items => {
@@ -347,6 +376,17 @@ impl FolderReader for MemoryShare {
             }
             ShareAnswer::Stalled => Self::wait_for_cancel(cancellable),
         }
+    }
+
+    fn folder_numbers(&self, folder: &str, _with_above: bool, _: &gio::Cancellable) -> Vec<FileIdentity> {
+        let contents = self.contents();
+        let real = contents.real(folder);
+        let number = contents.folders.keys().position(|uri| *uri == real);
+        let inode = number.map(|number| number as u64 + 1);
+        inode
+            .map(|inode| FileIdentity { device: 1, inode })
+            .into_iter()
+            .collect()
     }
 }
 

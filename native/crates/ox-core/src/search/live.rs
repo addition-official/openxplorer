@@ -31,7 +31,7 @@ use folder::{FolderSearch, Found, Reading, Subfolder};
 use tree::SearchTree;
 pub use tree::{is_local_search_folder, walks_subfolders};
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex, PoisonError};
@@ -51,6 +51,7 @@ use crate::archive::ArchiveBrowser;
 use crate::entry::Entry;
 use crate::integration::ChooserListing;
 use crate::location::normalise_item;
+use crate::sizes::{folders_above, identity_at, FileIdentity};
 
 /// Deepest level walked below the searched folder (`MAX_DEPTH` of a scan).
 const MAX_DEPTH: usize = 128;
@@ -167,6 +168,11 @@ fn walk_with_mounts(
         tree: SearchTree::of(&folder, Some(mounts)),
         cancellable,
     };
+    let mut entered = HashSet::new();
+    if reader.tree == SearchTree::Smb {
+        entered.extend(folders_above(&folder, cancellable));
+        entered.extend(identity_at(&folder, cancellable));
+    }
     let mut walk = Walk {
         search,
         scope: IndexScope::for_walk(&folder, mounts).cancelled_by(cancellable),
@@ -179,6 +185,7 @@ fn walk_with_mounts(
             uri: folder,
             depth: 0,
         }]),
+        entered,
     };
     let may_share = walk.tree == SearchTree::Local;
     if walk.read_here(reader, may_share)? == Progress::Unfinished
@@ -211,6 +218,11 @@ struct Walk<'a> {
     matched: usize,
     /// The folders to read, the next one first.
     pending: VecDeque<PendingFolder>,
+    /// The folders of an SMB share the walk was in or that are above the
+    /// searched one. The server follows its own links and shows them as
+    /// folders, so on a shared system drive one leads back up, and the walk
+    /// would go round in circles and find everything again and again.
+    entered: HashSet<FileIdentity>,
 }
 
 impl Walk<'_> {
@@ -240,12 +252,12 @@ impl Walk<'_> {
     /// the rest is wanted.
     fn take(&mut self, found: Found, folder: &PendingFolder, subfolders: &mut Vec<Subfolder>) -> Reading {
         if folder.depth < MAX_DEPTH {
-            subfolders.extend(
-                found
-                    .folders
-                    .into_iter()
-                    .filter(|folder| self.enters(&folder.uri)),
-            );
+            for folder in found.folders {
+                let is_new = |identity| self.entered.insert(identity);
+                if folder.identity.is_none_or(is_new) && self.enters(&folder.uri) {
+                    subfolders.push(folder);
+                }
+            }
         }
         for entry in found.matches {
             if !self.keep(entry) {
@@ -442,6 +454,59 @@ mod tests {
 
     use super::*;
     use crate::location::ArchiveLocation;
+
+    /// parity: SRCH-035
+    #[test]
+    fn a_folder_a_server_shows_again_is_entered_once() {
+        let search = search_of(std::path::Path::new("/srv"), "a", 500);
+        let number = |inode| Some(FileIdentity { device: 1, inode });
+        let folder = |name: &str, identity| Subfolder {
+            uri: format!("smb://nas/drive/home/{name}"),
+            modified: None,
+            identity,
+        };
+        let mut walk = Walk {
+            search: &search,
+            scope: IndexScope::for_walk("smb://nas/drive/home", &[]),
+            tree: SearchTree::Smb,
+            found: &mut |_| {},
+            batch: Vec::new(),
+            handed_over: Instant::now(),
+            matched: 0,
+            pending: VecDeque::new(),
+            // The drive and `home`.
+            entered: HashSet::from([number(1).unwrap(), number(2).unwrap()]),
+        };
+        let mut enter = |folders| {
+            let mut subfolders = Vec::new();
+            let home = PendingFolder {
+                uri: "smb://nas/drive/home".to_owned(),
+                depth: 0,
+            };
+            let found = Found {
+                folders,
+                ..Found::default()
+            };
+            walk.take(found, &home, &mut subfolders);
+            let names = subfolders
+                .iter()
+                .filter_map(|folder| folder.uri.rsplit('/').next());
+            names.map(str::to_owned).collect::<Vec<_>>()
+        };
+
+        let first = vec![
+            folder("ana", number(3)),
+            folder("drive", number(1)),
+            folder("self", number(2)),
+        ];
+        assert_eq!(enter(first), ["ana"], "nothing leads back up");
+        let below = vec![folder("ana/latest", number(3)), folder("ana/plain", None)];
+        assert_eq!(
+            enter(below),
+            ["plain"],
+            "a server without numbers is walked as before"
+        );
+    }
 
     pub(super) fn search_of(folder: &std::path::Path, text: &str, limit: usize) -> LiveSearch {
         LiveSearch {

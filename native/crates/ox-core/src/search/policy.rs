@@ -47,7 +47,7 @@ enum Marker {
 /// project file that made it, so a `target` folder of sales plans or a
 /// `vendor` folder of invoices is still indexed. `build` and `dist` are left
 /// out because no project file tells their output apart from a real folder.
-const DEPENDENCY_FOLDERS: [(&str, Marker); 9] = [
+const DEPENDENCY_FOLDERS: [(&str, Marker); 11] = [
     ("node_modules", Marker::Beside(&["package.json"])),
     ("target", Marker::Beside(&["Cargo.toml", "pom.xml"])),
     ("__pycache__", Marker::Name),
@@ -65,6 +65,11 @@ const DEPENDENCY_FOLDERS: [(&str, Marker); 9] = [
     ),
     ("bower_components", Marker::Beside(&["bower.json"])),
     ("vendor", Marker::Beside(&["composer.json", "go.mod", "Gemfile"])),
+    // On a shared system drive: what the kernel of that computer makes up
+    // while it is read, tens of thousands of items that are nobody's files.
+    // A drive of this computer has them as mounts, which are left out.
+    ("proc", Marker::Inside(&["kallsyms", "kcore", "kmsg"])),
+    ("sys", Marker::Inside(&["kernel/uevent_seqnum"])),
 ];
 
 /// Whether the file `name` is one that shows what a folder beside it, or
@@ -498,6 +503,9 @@ mod tests {
             "php/composer.json",
             "php/vendor/acme/src/Client.php",
             "src/main.rs",
+            "drive/proc/kallsyms",
+            "drive/proc/1/status",
+            "drive/sys/kernel/uevent_seqnum",
         ]);
         let project = scope(&root, &[]);
         let uri = |path: &str| format!("{root}/{path}");
@@ -508,6 +516,8 @@ mod tests {
         assert!(!project.admits(&uri("app/__pycache__/views.pyc")));
         assert!(!project.admits(&uri("app/.venv/lib/python3.13/site-packages")));
         assert!(!project.admits(&uri("php/vendor/acme/src/Client.php")));
+        assert!(!project.admits(&uri("drive/proc/1/status")));
+        assert!(!project.admits(&uri("drive/sys/kernel")));
         assert!(project.admits(&uri("web/package.json")));
         assert!(project.admits(&uri("src/main.rs")));
     }
@@ -526,6 +536,7 @@ mod tests {
             "Course/node_modules/notes.txt",
             "Garden/.gradle/beds.txt",
             "Garden/bower_components/list.txt",
+            "Course/proc/minutes.txt",
         ]);
         let home = scope(&root, &[]);
         let uri = |path: &str| format!("{root}/{path}");
@@ -537,6 +548,7 @@ mod tests {
         assert!(home.admits(&uri("Course/node_modules/notes.txt")));
         assert!(home.admits(&uri("Garden/.gradle/beds.txt")));
         assert!(home.admits(&uri("Garden/bower_components/list.txt")));
+        assert!(home.admits(&uri("Course/proc/minutes.txt")));
     }
 
     /// Names are compared as whole path components: a folder or file that

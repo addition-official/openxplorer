@@ -21,6 +21,7 @@ use super::{matches_by_contents, LiveSearch};
 use crate::archive::{is_supported_archive, ArchiveEntryKind};
 use crate::entry::{Entry, EntryError, EntryKind, FolderSpelling};
 use crate::location::ArchiveLocation;
+use crate::sizes::{folder_identity, FileIdentity};
 use crate::transfer::Cancellation;
 
 /// What GIO reads from the directory itself, without looking at the items.
@@ -49,6 +50,8 @@ pub(super) struct Subfolder {
     /// When it was modified; only known, and only needed, while the walk
     /// enters the newest folders first.
     pub modified: Option<i64>,
+    /// What an SMB server numbers it with, to tell the links it follows.
+    pub identity: Option<FileIdentity>,
 }
 
 /// Whether the walk wants the rest of a folder.
@@ -179,6 +182,7 @@ impl FolderSearch<'_> {
                 found.folders.push(Subfolder {
                     uri: folder.child(&item.name).uri().into(),
                     modified: None,
+                    identity: None,
                 });
             }
             if index % ITEMS_PER_REPORT == ITEMS_PER_REPORT - 1
@@ -264,6 +268,9 @@ impl FolderSearch<'_> {
             found.folders.push(Subfolder {
                 uri: entry.uri.clone(),
                 modified: entry.modified,
+                identity: (self.tree == SearchTree::Smb)
+                    .then(|| folder_identity(info))
+                    .flatten(),
             });
         }
         let members = self.archive_matches(&entry);

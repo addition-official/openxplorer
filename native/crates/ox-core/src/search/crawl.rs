@@ -7,6 +7,7 @@
 //! what it did not see.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::error::{check_cancelled, SearchError};
@@ -15,6 +16,7 @@ use super::root::{IndexRoot, RootOrigin};
 use super::scan::{ListedItem, RunningScan, ScanOutcome};
 use super::state::Shared;
 use super::text::unix_now;
+use crate::sizes::FileIdentity;
 
 /// Deepest folder level a scan descends to below its root.
 const MAX_DEPTH: usize = 128;
@@ -172,6 +174,25 @@ impl EntryLimit {
 struct PendingFolder {
     uri: String,
     depth: usize,
+    /// The folders it was reached through.
+    through: Option<Rc<Through>>,
+}
+
+/// A folder on a share the scan went through, and the one before it. A
+/// folder that is one of these is a link the server follows back up: a scan
+/// that enters it goes round in circles. A folder merely seen before is read
+/// again, as the first place may have been the link.
+#[derive(Debug)]
+struct Through {
+    number: FileIdentity,
+    before: Option<Rc<Through>>,
+}
+
+impl Through {
+    /// Whether the folder `number` is this one or one before it.
+    fn has(&self, number: FileIdentity) -> bool {
+        self.number == number || self.before.as_ref().is_some_and(|before| before.has(number))
+    }
 }
 
 /// One running scan.
@@ -195,6 +216,8 @@ struct Crawl<'a> {
     /// Folders still to read; the last is read next, so the walk is depth
     /// first, as in Python.
     pending: Vec<PendingFolder>,
+    /// The folder being read, with those it was reached through.
+    through: Option<Rc<Through>>,
     /// Spaces the progress reports.
     progress: ProgressPacer,
 }
@@ -223,6 +246,7 @@ impl<'a> Crawl<'a> {
             errors: Vec::new(),
             visited: HashSet::new(),
             pending: Vec::new(),
+            through: None,
             progress: ProgressPacer::new(Instant::now()),
         }
     }
@@ -248,6 +272,7 @@ impl Crawl<'_> {
         self.pending.push(PendingFolder {
             uri: root.clone(),
             depth: 0,
+            through: None,
         });
         while let Some(folder) = self.pending.pop() {
             check_cancelled(&self.job.cancellable)?;
@@ -256,6 +281,9 @@ impl Crawl<'_> {
             }
             if folder.depth > MAX_DEPTH {
                 self.errors.push(crate::i18n::gettext(TOO_DEEP_MESSAGE));
+                continue;
+            }
+            if self.leads_back_up(&folder) {
                 continue;
             }
             self.shared.watch_folder(&root, &folder.uri, self.storage);
@@ -274,6 +302,29 @@ impl Crawl<'_> {
             }
         }
         check_cancelled(&self.job.cancellable)
+    }
+
+    /// Whether `folder` is one it was reached through; else goes into it.
+    fn leads_back_up(&mut self, folder: &PendingFolder) -> bool {
+        self.through.clone_from(&folder.through);
+        if self.storage != RootStorage::Network {
+            return false;
+        }
+        let is_root = folder.depth == 0;
+        let numbers = self
+            .shared
+            .reader
+            .folder_numbers(&folder.uri, is_root, &self.job.cancellable);
+        for number in numbers {
+            if !is_root && self.through.as_ref().is_some_and(|through| through.has(number)) {
+                return true;
+            }
+            self.through = Some(Rc::new(Through {
+                number,
+                before: self.through.take(),
+            }));
+        }
+        false
     }
 
     /// How the scan ended once every folder was tried.
@@ -342,6 +393,7 @@ impl Crawl<'_> {
             .map(|item| PendingFolder {
                 uri: item.uri.clone(),
                 depth,
+                through: self.through.clone(),
             });
         self.pending.extend(folders);
     }

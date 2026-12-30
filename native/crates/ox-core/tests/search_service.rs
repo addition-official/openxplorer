@@ -236,6 +236,28 @@ fn signing_in_does_not_rescan_a_partly_unreadable_share() {
     assert_eq!(found_names(&cache.index, "bank"), ["bank.pdf"]);
 }
 
+/// A server follows its own links and shows them as folders, so a link that
+/// leads back up would be scanned as `self/self/self/…` without end. A link
+/// to another folder is still indexed, and so is that folder.
+///
+/// parity: SRCH-031
+#[test]
+fn a_scan_does_not_go_round_in_circles_through_links_back_up() {
+    let cache = TemporaryCache::new();
+    let share = MemoryShare::new();
+    let home = share.add_folder(MemoryShare::URI, "home");
+    let plans = share.add_folder(&home, "plans");
+    share.add_file(&plans, "roof.pdf");
+    share.add_link(&home, "self", &home);
+    share.add_link(&plans, "drive", MemoryShare::URI);
+    share.add_link(MemoryShare::URI, "latest", &plans);
+    cache.index_share(&share);
+
+    let root = root_state(&cache.index, MemoryShare::URI);
+    assert_eq!(root.status, RootStatus::Ready, "{root:?}");
+    assert_eq!(found_names(&cache.index, "roof"), ["roof.pdf", "roof.pdf"]);
+}
+
 /// Stop cancels a running scan; the scan counts as incomplete and the
 /// earlier results stay.
 ///
