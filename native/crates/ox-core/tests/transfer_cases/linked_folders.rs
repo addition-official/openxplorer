@@ -263,7 +263,9 @@ fn a_folder_with_a_link_back_up_is_never_deleted() {
     assert!(questions.lock().unwrap()[0].contains("so nothing was deleted"));
     assert_eq!(read(&fixture.source_folder.join("other.txt")), "precious");
     assert_eq!(read(&home.join("Documents/notes.txt")), "notes");
-/// Without a password or a guest's way in, nobody can tell: the user is
+}
+
+/// Without a password nobody can tell: the user is
 /// asked before anything is touched, once for the operation, and No ends it.
 ///
 /// parity: XFER-015
