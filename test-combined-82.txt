@@ -1,0 +1,13 @@
+STATUS: FAILED (GitHub Actions deb build; step: build / authors (Check the commit authors))
+HEAD: test-combined-82 445ae17fb57746b169d8610ec5f536c0b0155072
+STEP: build / authors (Check the commit authors)
+RUN: https://github.com/addition-official/openxplorer/actions/runs/52823703700
+LOG (last 30 lines of the failing step):
+  387 commits on top of upstream main f72256253897849711e18b35ca98b3d72299264c.
+  Commits with an author other than addition-official or AKolenda:
+  77b3f8b27129e9b6d0217b9836cfb938220e355f
+  58b4c934fff42db872900d69f21ef8016f166adf
+  c1b45686483e3f78752bf86e1e4b118367f7e6cc
+  a6a56f3d1eff33895fb277b7e116a9a8a70699e8
+  8562a7b4b49721eb9de40ad915ba930f1c0db139
+  ba2f066c3d281a48d1e4ceb3fe201bd196359320
