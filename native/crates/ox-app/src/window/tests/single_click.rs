@@ -440,7 +440,7 @@ fn pointing_with_ctrl_or_shift_extends_the_selection_in_gallery() {
 /// parity: SEL-018
 #[gtk::test]
 fn a_quick_click_on_an_icon_after_one_beside_it_opens_it() {
-    let fixture = Fixture::standard();
+    let fixture = super::pointer_feedback::projects_with_a_long_name();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     single_click(&test, PreferencesUpdate::default());

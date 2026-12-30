@@ -13,7 +13,7 @@ use gtk::prelude::*;
 use ox_core::location::{file_uri, same_location};
 use ox_core::settings::{EmptySpaceDoubleClick, PreferencesUpdate};
 
-use super::pointer_feedback::points_round_an_icon;
+use super::pointer_feedback::{points_round_an_icon, projects_with_a_long_name};
 use super::right_drag::{blank_on_screen, PROBE};
 use super::selection::show_view;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
@@ -284,7 +284,7 @@ fn a_click_after_a_short_band_does_not_go_up() {
 /// double-click is on empty space too.
 #[gtk::test]
 fn a_double_click_between_two_icons_selects_all() {
-    let fixture = Fixture::standard();
+    let fixture = projects_with_a_long_name();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     choose(&test, EmptySpaceDoubleClick::SelectAll);
