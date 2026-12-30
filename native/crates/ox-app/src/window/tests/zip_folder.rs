@@ -9,6 +9,7 @@
 use std::fs;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::ObjectSubclassIsExt;
 use gtk::{gdk, gio};
 use ox_core::archive::{CompressionRequest, ZipCompressor};
 use ox_core::location::ArchiveLocation;
@@ -1203,4 +1204,50 @@ fn a_picture_inside_a_zip_has_a_thumbnail_and_previews() {
     wait_until("the picture in the quick preview", || {
         test.window.quick_preview_shows() == Some(crate::window::quick_preview::Shows::Picture)
     });
+}
+
+/// A window keeps what an archive holds for the next folder in it, shows
+/// the new contents once another file has replaced the archive, and keeps
+/// nothing after it closes.
+///
+/// parity: ARC-003, ARC-026
+#[gtk::test]
+fn a_replaced_archive_shows_its_new_contents() {
+    let fixture = Fixture::standard();
+    write_tar_named(&fixture, "Bundle.tar.gz");
+    let test = opening_zips_as_folders(&fixture);
+    test.wait_for_listing("the folder");
+    let kept = || format!("{:?}", test.window.imp().archive_indexes.borrow());
+    let show = |uri: &str| {
+        test.window.navigate(uri).expect("a folder in the archive");
+        test.wait_for_listing("its listing");
+        test.names()
+    };
+    // One that changed a moment ago is read each time.
+    std::thread::sleep(std::time::Duration::from_millis(3100));
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.tar.gz"));
+    assert_eq!(show(&root.uri()), ["Docs", "readme.txt"]);
+    assert_eq!(kept(), "KeptIndexes { archives: 1 }");
+    assert_eq!(show(&root.member("Docs/").uri()), ["a.txt"]);
+
+    let script = "import os, sys, tarfile\n\
+                  with tarfile.open(sys.argv[1] + '.new', 'w:gz') as archive:\n\
+                  \x20   archive.addfile(tarfile.TarInfo('new.txt'))\n\
+                  os.replace(sys.argv[1] + '.new', sys.argv[1])\n";
+    let status = std::process::Command::new("python3")
+        .args(["-c", script])
+        .arg(fixture.path("Bundle.tar.gz"))
+        .status()
+        .expect("Python 3 replaces the archive");
+    assert!(status.success());
+    assert_eq!(show(&root.uri()), ["new.txt"]);
+
+    std::thread::sleep(std::time::Duration::from_millis(3100));
+    test.activate("refresh", None);
+    test.wait_for_listing("the archive again");
+    wait_until("the new contents kept", || {
+        kept() == "KeptIndexes { archives: 1 }"
+    });
+    test.window.close();
+    wait_until("nothing kept", || kept() == "KeptIndexes { archives: 0 }");
 }

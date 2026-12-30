@@ -13,12 +13,13 @@ use std::path::Path;
 use std::{fs, io, mem};
 
 use gio::prelude::*;
-use rustix::fs::{FsWord, Mode, OFlags};
+use rustix::fs::{Mode, OFlags};
 
 use super::changes::HIDDEN_LIST;
 use super::error::{check_cancelled, SearchError};
 use super::root::HiddenItems;
 use super::scan::ListedItem;
+use crate::drive::is_linux_magic;
 use crate::entry::{entry_from_info, EntryError, FolderSpelling, ATTRIBUTES};
 use crate::location::normalise;
 
@@ -254,27 +255,16 @@ fn is_found_in_other_case(path: &Path, metadata: &fs::Metadata) -> bool {
             .is_ok_and(|other| other.dev() == metadata.dev() && other.ino() == metadata.ino())
 }
 
-/// The `statfs` types of the disk filesystems that find a file by the
-/// name it was given and no other. FAT, exFAT and NTFS ignore case and
-/// have second, short names.
-const EXACT_FILESYSTEMS: [FsWord; 8] = [
-    0xef53,      // ext2, ext3 and ext4
-    0x9123_683e, // Btrfs
-    0x5846_5342, // XFS
-    0xf2f5_2010, // F2FS
-    0x2fc1_2fc1, // ZFS
-    0xca45_1a4e, // bcachefs
-    0x794c_7630, // overlayfs
-    0x0102_1994, // tmpfs
-];
-
-/// Whether the folder `path` can be listed and is on a filesystem in
-/// [`EXACT_FILESYSTEMS`].
+/// Whether the folder `path` can be listed and is on a filesystem that
+/// finds a file by the name it was given and no other.
 fn keeps_names_exact(path: &Path) -> bool {
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let folder = rustix::fs::open(path, flags, Mode::empty());
     let filesystem = folder.and_then(rustix::fs::fstatfs);
-    filesystem.is_ok_and(|filesystem| EXACT_FILESYSTEMS.contains(&filesystem.f_type))
+    // `f_type` is narrower than i64 on some targets.
+    #[allow(clippy::useless_conversion)]
+    let is_exact = filesystem.is_ok_and(|filesystem| is_linux_magic(i64::from(filesystem.f_type)));
+    is_exact
 }
 
 /// Reads every item of `enumerator` and hands them over in batches.

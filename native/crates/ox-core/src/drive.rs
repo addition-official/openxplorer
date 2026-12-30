@@ -298,6 +298,25 @@ fn refuses_folder_renames(filesystem: &str, options: &str) -> bool {
     filesystem == "overlay" && !options.split(',').any(|option| option == "redirect_dir=on")
 }
 
+/// True for the magic numbers (`statfs`'s `f_type`) of the disk
+/// filesystems made for Linux. They find a file by the name it was given
+/// and no other, and give it an inode number and a time of its last change
+/// that no program can set. FAT, exFAT and NTFS ignore case and have
+/// second, short names; they and network places need not keep either.
+pub(crate) fn is_linux_magic(magic: i64) -> bool {
+    const LINUX: &[i64] = &[
+        0xEF53,      // ext2, ext3 and ext4
+        0x9123_683E, // Btrfs
+        0x5846_5342, // XFS
+        0xF2F5_2010, // F2FS
+        0x2FC1_2FC1, // ZFS
+        0xCA45_1A4E, // bcachefs
+        OVERLAY_MAGIC,
+        0x0102_1994, // tmpfs
+    ];
+    LINUX.contains(&magic)
+}
+
 /// True for the filesystem types of network places: kernel network
 /// filesystems, and FUSE mounts other than a local disk's (`fuseblk`),
 /// such as SSHFS, rclone or `GVfs`.
@@ -413,6 +432,10 @@ mod tests {
         }
         assert!(is_network_magic(0xFF53_4D42), "CIFS");
         assert!(!is_network_magic(0xEF53), "ext4");
+        assert!(is_linux_magic(0xEF53), "ext4");
+        for other in [0xFF53_4D42, 0x6573_5546, 0x4D44, 0x2011_BAB0, 0x5346_544E] {
+            assert!(!is_linux_magic(other), "CIFS, FUSE, FAT, exFAT and NTFS");
+        }
     }
 
     /// parity: DND-017

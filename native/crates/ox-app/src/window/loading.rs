@@ -643,6 +643,7 @@ impl BrowserWindow {
         }
         if let Some(inside) = ArchiveLocation::from_uri(&start.uri) {
             return loader::list_archive_folder(
+                self.listing_browser(),
                 &inside,
                 glib::clone!(
                     #[weak(rename_to = window)]

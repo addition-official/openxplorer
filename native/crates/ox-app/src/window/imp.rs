@@ -350,6 +350,10 @@ pub(crate) struct BrowserWindow {
     /// in memory until the window closes (`archive_password`).
     pub(super) archive_passwords:
         RefCell<std::collections::HashMap<String, ox_core::archive::ArchivePassword>>,
+    /// What the archives browsed last hold, so that a folder inside one
+    /// opens without reading the archive again, until the window closes
+    /// (`zip_folder`).
+    pub(super) archive_indexes: RefCell<ox_core::archive::KeptIndexes>,
     /// In tests, a gate New ▸ Text document waits at before it creates
     /// the file, standing in for a slow share or phone.
     #[cfg(test)]
@@ -564,6 +568,7 @@ impl ObjectImpl for BrowserWindow {
         self.obj().end_size_scans();
         self.obj().close_properties_windows();
         self.obj().forget_archive_passwords();
+        self.archive_indexes.take();
         self.obj().end_band();
         self.obj().disconnect_external_handlers();
         self.obj().close_network();
@@ -624,6 +629,7 @@ impl WindowImpl for BrowserWindow {
         self.obj().end_size_scans();
         self.obj().close_properties_windows();
         self.obj().forget_archive_passwords();
+        self.archive_indexes.take();
         // A file dialog closed without a choice answers Cancelled
         // (INT-032).
         self.obj().end_picking_on_close();

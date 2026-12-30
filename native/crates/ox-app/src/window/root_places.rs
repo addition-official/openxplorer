@@ -115,7 +115,9 @@ impl BrowserWindow {
             anchor,
             async move {
                 let desktop_folders = match desktop {
-                    Some(uri) => super::crumb_menus::list_subfolders(&uri, show_hidden).await,
+                    Some(uri) => {
+                        super::crumb_menus::list_subfolders(window.listing_browser(), &uri, show_hidden).await
+                    }
                     None => Vec::new(),
                 };
                 let desktop_folders: Vec<(String, String)> = desktop_folders
