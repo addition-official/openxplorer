@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: IN WORK (review corrections of n80-8-review, part 1, point 6)
 
 Job: Help as a window that can stay open (night job n80)
 Branch: help-window, head 4d2319ac, on top of help-readable faccc4fb. No pull request.
