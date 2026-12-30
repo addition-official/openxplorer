@@ -1,0 +1,2 @@
+STATUS: IN WORK
+Test deb 82 is being built from test-combined-81 6678b32e: upstream main, the owner's open pull requests, open-icon-folders and private-stays-private; step 2 (loss-all-on-81) follows when status/loss-hunt.txt says DONE. This file will be replaced with the full report.
