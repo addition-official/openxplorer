@@ -31,10 +31,9 @@ use ox_core::transfer::{Cancellation, Node, NodeFactory};
 use ox_core::versions::snapshot_location;
 
 use crate::archive_view::{
-    archive_browser, archive_dialog, compressed_file_name, compression_failure_text, extract_dialog,
-    extraction_failure_text, extraction_success_text, unique_folder_names, ArchiveDialogActions,
-    ArchiveTarget, ExtractDialogSetup, COMPRESSION_STOPPED, EXTRACTION_STOPPED, SEVEN_ZIP_ENDING, TAR_ENDING,
-    ZIP_ENDING,
+    archive_dialog, compressed_file_name, compression_failure_text, extract_dialog, extraction_failure_text,
+    extraction_success_text, unique_folder_names, ArchiveDialogActions, ArchiveTarget, ExtractDialogSetup,
+    COMPRESSION_STOPPED, EXTRACTION_STOPPED, SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
 };
 use crate::locations::Page;
 
@@ -162,7 +161,7 @@ impl BrowserWindow {
             return;
         };
         let shown_path = self.imp().locations.borrow().display_location(&archive.uri);
-        let browser = archive_browser();
+        let browser = self.listing_browser();
         let actions = ArchiveDialogActions {
             extract_all: Box::new(glib::clone!(
                 #[weak(rename_to = window)]

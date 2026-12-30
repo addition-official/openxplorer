@@ -25,7 +25,7 @@ use ox_core::network::{service_row_name, DiscoveredComputer};
 use ox_core::transfer::Cancellation;
 
 use super::recent_locations::list_recent_locations;
-use crate::archive_view::{archive_browser, listing_notice};
+use crate::archive_view::listing_notice;
 use crate::network::{discover_computers, Discoverer, DiscoveryProblem};
 
 /// A running listing. Dropping it cancels the listing.
@@ -192,19 +192,19 @@ impl Drop for CancelOnDrop {
     }
 }
 
-/// Lists the folder `location` inside a ZIP (ARC-026), as one batch of
-/// read-only rows, then calls `on_done`. The archive reader applies its
+/// Lists the folder `location` inside a ZIP (ARC-026) with `browser`, as
+/// one batch of read-only rows, then calls `on_done`. The archive reader applies its
 /// usual rules: unsafe names and links are left out, and at most 5,000
 /// rows are listed; `on_done` gets the notice that says so, as the
 /// "Compressed folder" window shows it under its list, or an empty one.
 pub(crate) fn list_archive_folder(
+    browser: ArchiveBrowser,
     location: &ArchiveLocation,
     on_batch: impl Fn(Vec<Entry>) + 'static,
     on_done: impl FnOnce(Result<String, EntryError>) + 'static,
 ) -> Listing {
     let location = location.clone();
     Listing::spawn(async move {
-        let browser = archive_browser();
         let guard = CancelOnDrop(Cancellation::new());
         match archive_listing(&browser, &location, &guard.0).await {
             Ok(listing) => {

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! An archive in the quick preview: what its top folder holds, listed by
-//! the app's archive browser ([`crate::archive_view::archive_browser`]) on
-//! a worker thread, with the same limits and the same hiding of unsafe
-//! names as opening it like a folder (ARC-004). Nothing is extracted.
+//! the window's archive browser on a worker thread, with the same limits
+//! and the same hiding of unsafe names as opening it like a folder
+//! (ARC-004). Nothing is extracted.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use ox_core::archive::{ArchiveEntry, ArchiveEntryKind, ArchiveListing};
+use ox_core::archive::{ArchiveBrowser, ArchiveEntry, ArchiveEntryKind, ArchiveListing};
 use ox_core::i18n::{gettext, ngettext};
 
 use crate::icons::{Art, ArtImage};
@@ -17,10 +17,11 @@ const MEMBER_ICON: i32 = 16;
 /// What the top of the archive at `uri` holds, or `None` when it cannot
 /// be read (damaged, encrypted names, or cancelled).
 pub(super) async fn list_archive(
+    browser: ArchiveBrowser,
     uri: String,
     cancellation: ox_core::transfer::Cancellation,
 ) -> Option<ArchiveListing> {
-    crate::archive_view::archive_browser()
+    browser
         .list_in_background(uri, String::new(), cancellation)
         .await
         .ok()

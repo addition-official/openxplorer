@@ -20,6 +20,7 @@
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
+use ox_core::archive::ArchiveBrowser;
 use ox_core::entry::{enumerate_folder, EntryKind};
 use ox_core::location::{same_location, ArchiveLocation, NETWORK_URI, PC_URI, TRASH_URI};
 
@@ -46,16 +47,17 @@ pub(super) struct Subfolder {
 }
 
 /// The subfolders of `uri` in natural order; hidden ones only when
-/// `show_hidden`. A folder that cannot be listed has none.
-pub(super) async fn list_subfolders(uri: &str, show_hidden: bool) -> Vec<Subfolder> {
+/// `show_hidden`; `archives` lists those inside an archive. A folder that
+/// cannot be listed has none.
+pub(super) async fn list_subfolders(
+    archives: ArchiveBrowser,
+    uri: &str,
+    show_hidden: bool,
+) -> Vec<Subfolder> {
     let mut folders = Vec::new();
     if let Some(inside) = ArchiveLocation::from_uri(uri) {
         // Inside a ZIP opened like a folder, the archive reader lists them.
-        let browser = ox_core::archive::ArchiveBrowser::new(
-            std::sync::Arc::new(ox_core::archive::GioArchiveOpener),
-            ox_core::archive::default_preview_root(),
-        );
-        let listed = browser
+        let listed = archives
             .list_in_background(
                 inside.archive_uri.clone(),
                 inside.listing_prefix(),
@@ -268,7 +270,7 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let folders = list_subfolders(&folder, show_hidden).await;
+                let folders = list_subfolders(window.listing_browser(), &folder, show_hidden).await;
                 let entries = subfolder_menu(&folders, &folder, &shown);
                 window.popup_crumb_menu(&folder, entries, true);
             }

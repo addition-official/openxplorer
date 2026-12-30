@@ -6,15 +6,17 @@
 //! and nothing is written (ARC-003). Members with unsafe names, altered
 //! names, links and special files are left out and counted (ARC-004).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use super::extract::check_link_target;
+use super::kept_index::{FileStamp, KeptIndexes};
 use super::member_names::{is_previewable, is_safe_member};
 use super::preview::MAX_PREVIEW_BYTES;
-use super::source::{open_archive, ArchiveOpener};
+use super::source::{open_archive, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, ZipMember};
 use super::{ArchiveError, ArchivePassword};
@@ -33,6 +35,8 @@ pub struct ArchiveBrowser {
     pub(super) preview_root: PathBuf,
     /// The password encrypted members are opened with.
     pub(super) password: Option<ArchivePassword>,
+    /// What the archives listed last hold, when listings are to use it.
+    kept: Option<KeptIndexes>,
 }
 
 impl fmt::Debug for ArchiveBrowser {
@@ -105,6 +109,7 @@ impl ArchiveBrowser {
             opener,
             preview_root,
             password: None,
+            kept: None,
         }
     }
 
@@ -112,6 +117,14 @@ impl ArchiveBrowser {
     #[must_use]
     pub fn with_password(mut self, password: ArchivePassword) -> Self {
         self.password = Some(password);
+        self
+    }
+
+    /// This browser, listing an archive it has read before from `kept`
+    /// while its file is still the same, and keeping there what it reads.
+    #[must_use]
+    pub fn with_kept_indexes(mut self, kept: KeptIndexes) -> Self {
+        self.kept = Some(kept);
         self
     }
 
@@ -129,18 +142,17 @@ impl ArchiveBrowser {
         cancel: &Cancellation,
     ) -> Result<ArchiveListing, ArchiveError> {
         let prefix = folder_prefix(prefix)?;
-        let archive = open_archive(&self.opener, uri, cancel)?;
-        let mut rows = ListingRows::new(prefix);
-        let link_targets = archive.link_targets();
-        for (index, member) in archive.members().iter().enumerate() {
-            cancel.check()?;
-            let link_target = link_targets.and_then(|targets| targets.get(&index));
-            rows.add(member, link_target.map(String::as_str));
-            if rows.is_full() {
-                break;
+        let stamp = self.kept.as_ref().and_then(|_| self.opener.stamp(uri));
+        if let (Some(kept), Some(stamp)) = (&self.kept, &stamp) {
+            if let Some(index) = kept.find(uri, stamp) {
+                return listing(&index.members, index.link_targets.as_ref(), prefix, uri, cancel);
             }
         }
-        Ok(rows.into_listing(uri))
+        let stamp = stamp.filter(|stamp| stamp.is_settled(SystemTime::now()));
+        let archive = open_archive(&self.opener, uri, cancel)?;
+        let listing = listing(archive.members(), archive.link_targets(), prefix, uri, cancel)?;
+        self.keep_index(uri, stamp, &archive);
+        Ok(listing)
     }
 
     /// [`Self::list`] on a GIO worker thread, for the main loop to await.
@@ -157,6 +169,45 @@ impl ArchiveBrowser {
         let browser = self.clone();
         on_worker(move || browser.list(&uri, &prefix, &cancel)).await
     }
+}
+
+impl ArchiveBrowser {
+    /// Keeps what `archive`, read from the archive at `uri`, holds, if the
+    /// file is still the one `stamp` described before it was read. A 7z's
+    /// headers are kept by its reader already.
+    fn keep_index(&self, uri: &str, stamp: Option<FileStamp>, archive: &OpenedArchive) {
+        let (Some(kept), Some(stamp)) = (&self.kept, stamp) else {
+            return;
+        };
+        let is_kept_already = matches!(archive, OpenedArchive::SevenZip(_));
+        if !is_kept_already && self.opener.stamp(uri) == Some(stamp) {
+            kept.keep(uri, stamp, archive.members(), archive.link_targets());
+        }
+    }
+}
+
+/// The folder `prefix` of the archive at `uri`, which holds `members`.
+///
+/// # Errors
+///
+/// [`ArchiveError::Cancelled`].
+fn listing(
+    members: &[ZipMember],
+    link_targets: Option<&HashMap<usize, String>>,
+    prefix: String,
+    uri: &str,
+    cancel: &Cancellation,
+) -> Result<ArchiveListing, ArchiveError> {
+    let mut rows = ListingRows::new(prefix);
+    for (index, member) in members.iter().enumerate() {
+        cancel.check()?;
+        let link_target = link_targets.and_then(|targets| targets.get(&index));
+        rows.add(member, link_target.map(String::as_str));
+        if rows.is_full() {
+            break;
+        }
+    }
+    Ok(rows.into_listing(uri))
 }
 
 /// Where the app copies opened members: a folder in the user's private
@@ -256,6 +307,8 @@ struct ListingRows {
     /// The member paths already shown, so a folder appears once however
     /// many members are inside it.
     shown: HashSet<String>,
+    /// The member path of the subfolder looked up last.
+    subfolder: String,
     hidden_unsafe_count: usize,
 }
 
@@ -265,6 +318,7 @@ impl ListingRows {
             prefix,
             entries: Vec::new(),
             shown: HashSet::new(),
+            subfolder: String::new(),
             hidden_unsafe_count: 0,
         }
     }
@@ -284,6 +338,15 @@ impl ListingRows {
             Some(relative) if !relative.is_empty() => relative,
             _ => return,
         };
+        // A subfolder is shown once: the members after its first need no
+        // row, whose date alone looks up the time zone.
+        if let Some((name, _)) = relative.split_once('/') {
+            self.subfolder.clear();
+            self.subfolder.extend([self.prefix.as_str(), name, "/"]);
+            if self.shown.contains(&self.subfolder) {
+                return;
+            }
+        }
         let mut entry = entry_for(&self.prefix, relative, member);
         if is_link && matches!(entry.kind, ArchiveEntryKind::File { .. }) {
             // A link holds no data of its own to open as a copy.
