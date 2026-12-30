@@ -306,6 +306,8 @@ impl BrowserWindow {
         }
         self.render_landing();
         self.update_content();
+        // Home shows none of the view the folder before it had.
+        self.show_pane_view_state();
     }
 
     fn clear_rows(&self, id: TabId) {

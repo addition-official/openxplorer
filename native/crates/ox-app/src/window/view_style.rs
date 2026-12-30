@@ -240,6 +240,8 @@ impl BrowserWindow {
         if shown != style.grouping() {
             self.show_group_by(style.grouping());
         }
+        // The view stays as it was, but Home shows another in its place.
+        self.show_pane_view_state();
     }
 
     /// Brings `pane`, shown in place of `hidden` by a tab switch

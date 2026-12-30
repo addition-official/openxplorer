@@ -14,7 +14,7 @@ use ox_core::settings::{PreferencesUpdate, Settings};
 
 use super::context_menus::position_of;
 use crate::app_context::add_to_desktop_history;
-use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::home_page;
 
 /// The Home page's address.
@@ -373,6 +373,44 @@ fn a_quick_access_tile_shows_its_name_its_location_and_a_pin() {
         "a pinned folder shows the pin"
     );
     assert_eq!(home_page::tile_icon_size(body(&test), "Projects"), 48);
+}
+
+/// Home's view buttons look the same whichever view the folder before it
+/// had, as none of them is Home's own, and the folder has its own again
+/// after Home, also while all folders share one view.
+///
+/// parity: VIEW-020
+#[gtk::test]
+fn home_does_not_keep_the_view_buttons_of_the_folder_before_it() {
+    let fixture = Fixture::standard();
+    for shared in [false, true] {
+        let test = TestWindow::open(&fixture.uri());
+        open_quick_access_on_home(&test, true);
+        if shared {
+            test.share_one_view();
+        }
+        let buttons = || test.window.status_bar().active_view_buttons();
+        for (view, button) in [("details", "Details view"), ("large", "Large icons")] {
+            test.activate("view", Some(view));
+            assert_eq!(buttons(), [button], "{view}");
+
+            test.window.navigate(HOME_PAGE).expect("Home");
+            wait_for_frames(&test.window, 2);
+
+            assert_eq!(buttons(), Vec::<String>::new(), "Home after {view}");
+            assert_eq!(
+                test.action_state("view").as_deref(),
+                Some("tiles"),
+                "after {view}"
+            );
+
+            // In the same tab: a new one takes its view up anew.
+            test.window.navigate(&fixture.uri()).expect("the folder");
+            test.wait_for_listing("the folder");
+            assert_eq!(buttons(), [button], "{view} again after Home");
+            assert_eq!(test.action_state("view").as_deref(), Some(view), "after Home");
+        }
+    }
 }
 
 /// The Recent and Favorites switcher has a glyph on each of its tabs

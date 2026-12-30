@@ -27,7 +27,7 @@ use ox_core::search::SearchFacets;
 use crate::locations::Page;
 
 use super::actions::toggle_action;
-use super::folder_pane::FolderPane;
+use super::folder_pane::{FolderPane, FolderView};
 use super::loading::LoadMode;
 use super::navigation::FocusOnShow;
 use super::pane_content::{show_pane_state, PaneState};
@@ -635,9 +635,15 @@ impl BrowserWindow {
 
     /// Shows the active pane's own view and sort order in the View and
     /// Sort menus and the status bar: each pane of a split tab keeps its
-    /// own, as in Dolphin.
+    /// own, as in Dolphin. Home has no view to choose: its tiles show as
+    /// Tiles, whatever the pane showed before Home.
     pub(super) fn show_pane_view_state(&self) {
-        let view = self.folder_pane().view();
+        let page = self.current_uri().and_then(|uri| Page::from_uri(&uri));
+        let view = if page == Some(Page::Home) {
+            FolderView::Tiles
+        } else {
+            self.folder_pane().view()
+        };
         self.status_bar().show_view(view);
         self.command_bar().show_view(view);
         self.set_action_state(WindowAction::View, &view.as_str().to_variant());
