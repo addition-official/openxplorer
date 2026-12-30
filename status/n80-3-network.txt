@@ -1,0 +1,4 @@
+STATUS: IN WORK
+
+Night job 3 for build 80: a waiting sign for servers that hang, searches that lose their server, and a whole Linux system drive shared over Samba.
+No findings yet.
