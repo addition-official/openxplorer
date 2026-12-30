@@ -100,12 +100,11 @@ impl LinkSearch<'_> {
             }
         }
         for child in folder.planning_children(self.cancel)? {
-            let (kind, mark) = match child.facts {
-                Some((kind, _)) => (kind, child.mark),
-                None => {
-                    let info = child.node.info(Some(self.cancel))?;
-                    (info.kind, info.folder_mark())
-                }
+            let (kind, mark) = if let Some((kind, _)) = child.facts {
+                (kind, child.mark)
+            } else {
+                let info = child.node.info(Some(self.cancel))?;
+                (info.kind, info.folder_mark())
             };
             if kind != NodeKind::Directory {
                 continue;
