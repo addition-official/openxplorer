@@ -384,3 +384,40 @@ fn undo_puts_cut_items_back_into_the_zip() {
         assert_eq!(pasted.exists(), is_changed);
     }
 }
+
+/// The question before an only copy leaves a ZIP is about the files it
+/// names. When the original of another one goes while it is open, Yes takes
+/// neither out, and the next Undo asks about both.
+///
+/// parity: ARC-030, OPS-029, OPS-016
+#[gtk::test]
+fn yes_takes_out_only_what_the_question_named() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    fs::write(fixture.path("plan.txt"), "plan").expect("a file");
+    let test = beside_a_writable_zip(&fixture);
+    wait_until("the new file", || test.names().contains(&"plan.txt".to_owned()));
+    drop_on_the_zip(&test, &fixture, &["Notes 2.txt", "plan.txt"]);
+    let with = members(&fixture);
+    fs::remove_file(fixture.path("Notes 2.txt")).expect("another program deletes it");
+
+    test.activate("undo", None);
+    let question = open_dialog(&test);
+    fs::remove_file(fixture.path("plan.txt")).expect("and the other one");
+    question.press("Yes");
+    wait_until("why nothing was done", || {
+        test.window.dialog_layer().shown().is_some()
+    });
+    assert_eq!(members(&fixture), with, "both stay");
+    test.window.dialog_layer().shown().expect("the message").close();
+    wait_until("the message to close", || {
+        test.window.dialog_layer().shown().is_none()
+    });
+
+    test.activate("undo", None);
+    let question = open_dialog(&test);
+    assert_eq!(question.title_text(), "Delete Multiple Items");
+    question.press("No");
+    wait_for_no_dialog(&test);
+    assert_eq!(members(&fixture), with);
+}

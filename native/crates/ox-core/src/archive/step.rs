@@ -29,6 +29,7 @@
 //! - Nothing is kept for a step but names and dates: neither data nor a
 //!   password. An encrypted archive is never changed.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gio::prelude::*;
@@ -360,19 +361,23 @@ impl ArchiveStep {
         let Change::Add { items, folder } = &**again else {
             return Vec::new();
         };
-        let root = ArchiveLocation::root(&self.archive_uri);
         items
             .iter()
             .filter(|item| !item.is_as_it_was())
-            .map(|item| {
-                let name = name_of(&item.uri);
-                (root.member(&format!("{folder}{name}")).uri(), name)
-            })
+            .map(|item| self.added(item, folder))
             .collect()
     }
 
-    /// Takes the step with `editor`. With `may_lose_copies` the user agreed
-    /// that added items go though they may be the only copies. Blocking.
+    /// The address in the archive and the name of `item`, added to `folder`.
+    fn added(&self, item: &OutsideItem, folder: &str) -> (String, String) {
+        let name = name_of(&item.uri);
+        let root = ArchiveLocation::root(&self.archive_uri);
+        (root.member(&format!("{folder}{name}")).uri(), name)
+    }
+
+    /// Takes the step with `editor`. `may_go` are the items of
+    /// [`Self::only_copies`] the user agreed to lose: any other added item
+    /// leaves only while its original is as it was. Blocking.
     ///
     /// # Errors
     ///
@@ -380,7 +385,7 @@ impl ArchiveStep {
     pub fn take(
         &self,
         editor: ArchiveEditor,
-        may_lose_copies: bool,
+        may_go: &[(String, String)],
         cancel: &Cancellation,
     ) -> Result<StepTaken, StepError> {
         let changed = |items: &[OutsideItem]| {
@@ -391,8 +396,11 @@ impl ArchiveStep {
         let edit = match &self.change {
             Change::Remove { members, held, again } => {
                 editor = editor.expecting_held(members.clone(), *held);
-                if let (Change::Add { items, .. }, false) = (&**again, may_lose_copies) {
-                    let items = items.clone();
+                if let Change::Add { items, folder } = &**again {
+                    let may_go: HashSet<&(String, String)> = may_go.iter().collect();
+                    let is_agreed = |item: &&OutsideItem| may_go.contains(&self.added(item, folder));
+                    let kept_safe = items.iter().filter(|item| !is_agreed(item));
+                    let items: Vec<OutsideItem> = kept_safe.cloned().collect();
                     editor = editor.checking_last(move || items.iter().all(OutsideItem::is_as_it_was));
                 }
                 ArchiveEdit::DeleteMembers {
@@ -469,11 +477,11 @@ impl ArchiveStep {
     pub async fn take_in_background(
         &self,
         editor: ArchiveEditor,
-        may_lose_copies: bool,
+        may_go: Vec<(String, String)>,
         cancel: &Cancellation,
     ) -> Result<StepTaken, StepError> {
         let (step, cancel) = (self.clone(), cancel.clone());
-        on_worker(move || Ok(step.take(editor, may_lose_copies, &cancel)))
+        on_worker(move || Ok(step.take(editor, &may_go, &cancel)))
             .await
             .map_err(StepError::Failed)?
     }

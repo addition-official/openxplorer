@@ -117,7 +117,7 @@ impl TestBox {
     /// Takes the next step; a refusal uses it up, a failure does not.
     fn walk(&mut self, direction: JournalDirection) -> Result<StepTaken, StepError> {
         let step = self.next(direction);
-        let taken = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let taken = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         self.walked(direction, &step, taken)
     }
 
@@ -273,7 +273,7 @@ fn the_only_copy_never_leaves_without_a_question() {
         assert_eq!(test.contents(), with, "{case}: nothing left the archive");
         test.assert_tidy();
 
-        let taken = step.take(ArchiveEditor::new(), true, &Cancellation::new());
+        let taken = step.take(ArchiveEditor::new(), &step.only_copies(), &Cancellation::new());
         let taken = test.walked(JournalDirection::Undo, &step, taken).unwrap();
         assert_eq!(taken.inverse, None, "{case}: no Redo");
         assert!(!test.contents().contains_key("Docs/added.txt"));
@@ -330,7 +330,7 @@ fn cancel_leaves_the_archive_and_the_step() {
                 stopping.cancel();
             }
         });
-        let taken = step.take(editor, false, &cancel);
+        let taken = step.take(editor, &[], &cancel);
 
         let taken = test.walked(JournalDirection::Undo, &step, taken);
         assert_eq!(taken.map(|_| ()), Err(StepError::Failed(ArchiveError::Cancelled)));
@@ -394,7 +394,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         // One changed since: nothing is done.
         let kept = test.root.path().join("first/kept.txt");
         fs::write(&kept, "changed").unwrap();
-        let refused = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let refused = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         assert_eq!(
             refused.map(|_| ()),
             Err(StepError::Refused(StepRefusal::ItemChanged(
@@ -406,7 +406,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         fs::write(&kept, "kept").unwrap();
         let step = ArchiveStep::putting_back(&members, copies(), &edited).unwrap();
         let taken = step
-            .take(ArchiveEditor::new(), false, &Cancellation::new())
+            .take(ArchiveEditor::new(), &[], &Cancellation::new())
             .expect(name);
         assert_eq!(test.contents(), before, "{name}");
         assert_eq!(
@@ -463,4 +463,35 @@ fn the_state_of_a_folder_covers_what_is_inside() {
         .unwrap();
     assert_eq!(read, "b");
     assert!(!OutsideItem::now("file:///nowhere/at-all").is_as_it_was());
+}
+
+/// The user agrees to lose the items the question named. One that became the
+/// only copy while the question was open is not among them: nothing goes.
+///
+/// parity: ARC-030, OPS-029, OPS-016
+#[test]
+fn an_item_nobody_was_asked_about_does_not_go_with_the_others() {
+    let mut test = TestBox::new("box.zip");
+    test.add(&["added.txt", "Photos"], "Docs/");
+    let with = test.contents();
+    let path = |name: &str| test.root.path().join(name);
+    fs::remove_file(path("added.txt")).unwrap();
+    let step = test.next(JournalDirection::Undo);
+    let asked = step.only_copies();
+    assert_eq!(asked.len(), 1);
+    fs::remove_dir_all(path("Photos")).unwrap();
+
+    let taken = step.take(ArchiveEditor::new(), &asked, &Cancellation::new());
+    assert_eq!(
+        taken.map(|_| ()),
+        Err(StepError::Failed(ArchiveError::OriginalsChanged))
+    );
+    assert_eq!(test.contents(), with, "nothing left the archive");
+    test.assert_tidy();
+
+    let asked = step.only_copies();
+    assert_eq!(asked.len(), 2, "both are asked about now");
+    step.take(ArchiveEditor::new(), &asked, &Cancellation::new())
+        .unwrap();
+    assert!(!test.contents().contains_key("Docs/added.txt"));
 }

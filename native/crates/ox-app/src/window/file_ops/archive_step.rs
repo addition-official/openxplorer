@@ -5,9 +5,10 @@
 //!
 //! Added items that may be the only copies by now, as what they were copied
 //! from is gone or was changed, leave the archive only after Delete's own
-//! question about a permanent delete. A step that can never be taken any
-//! more, as the archive was changed by another program, is said so and used
-//! up; one that was cancelled or failed stays the next step.
+//! question about a permanent delete, and only those it named. A step that
+//! can never be taken any more, as the archive was changed by another program,
+//! is said so and used up; one that was cancelled or failed stays the next
+//! step.
 
 use gtk::gio;
 use gtk::subclass::prelude::*;
@@ -62,7 +63,7 @@ impl BrowserWindow {
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&context.cancel));
         let taken = step
-            .take_in_background(editor, !only_copies.is_empty(), &context.cancel)
+            .take_in_background(editor, only_copies, &context.cancel)
             .await;
         if let Ok(taken) = &taken {
             self.context()
