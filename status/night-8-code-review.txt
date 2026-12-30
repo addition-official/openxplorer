@@ -1,4 +1,5 @@
 STATUS: DONE
+UPDATE 2026-12-30: columns-and-rename-box is now 4a314d0b. The order and seven of the texts are replaced by status/n80-8-review.txt and status/n80-8-pr-texts.txt.
 Night 8: strict reading of our 30 branches, and the pull requests made ready. Texts: status/night-8-pr-texts.txt.
 
 IN SHORT

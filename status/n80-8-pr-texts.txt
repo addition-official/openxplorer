@@ -1,1 +1,750 @@
-STATUS: IN WORK
+STATUS: DONE
+Pull request texts, 2026-12-30. They go with status/n80-8-review.txt, which has the plan and the reasons.
+Written out here: the 17 new pull requests, and 7 of last night's 30 whose text changes because a night fix moves in. For the other 23 the texts in status/night-8-pr-texts.txt stay as they are.
+All texts are in the order for opening. The numbers are those of the new order.
+
+BEFORE YOU PASTE ONE
+- "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
+- "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn. Keep it only if you mean it.
+- "Trial" means: joined on this machine only, on upstream main 627e2230. The branches for the pull requests are not made yet. When they are, run the tests again and change the numbers.
+- "Takes in" lists what the branch must hold before the pull request is opened. It is not part of the text.
+
+================================================================
+1. undo-honest   (group 1)
+================================================================
+Branch undo-honest 7ed3ed93. Takes in: night1-undo-order 8454f484, night6-delete-speed c315b3bc.
+
+Title: fix(undo): Never undo an older step in place of the one the user means
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Undo could pass over the step the user meant and reverse an older one elsewhere without a word.
+
+- After a change inside an archive, a permanent delete (also in the Recycle Bin or by emptying it), formatting a drive, changed properties or color tags, or rotated pictures, Ctrl+Z reversed the operation before it. Undo now stops there, says that it cannot take the change back, names the step before it and does nothing else. The next Undo goes on with that step. Redo is empty then, as after any new operation.
+- Cancel during an Undo or a Redo dropped what was not reversed yet. It stays the next step now, and what came back can be taken back with the other command.
+- A step put back after Cancel at a question went on top, also above newer steps of another window. It keeps its place now, so the newest step is always the next.
+- For a copy that is no longer where it was put, Undo asked whether to delete it permanently. It only says now that the item could not be found.
+- Undo of a delete or a Replace took the newest item from the same place in the Recycle Bin, so it could bring back another file of that name. Each item is marked right before it goes, by file number and creation time, and only that very item comes back, links included. On a drive that keeps no file numbers (FAT, some network drives) size and date decide, and two items alike in both cannot be told apart there.
+- A previous version restored as a copy can be undone.
+
+Undo inside archives is not part of this. The stop is recorded in ui-spec 1.2, rule 2, with its reason, as it differs from Windows and has no setting.
+
+## Validation
+
+- `cargo test -p ox-core`: ops_undo_cancel 11, ops_undo 14, ops_name_conflicts 42, ops_restore_conflicts 20, ops_recycle_bin 23, ops_partial_failures 12, ops_organizer 3, and the unit tests of ops, transfer and the marks 240: pass. transfer 170: pass (`a_resumed_copy_leaves_out_the_items_that_ended` failed once in an earlier run and passed 13 of 13 times since).
+- `cargo test -p ox-app --lib`, the Undo, restore, rename, Recycle Bin, ZIP folder, file operation, Properties, color tag and rotate tests: 431 of 432 pass. The other one, `yes_leaves_another_item_alone_that_took_the_name_of_the_one_asked_about`, fails in the same way on main when it runs in a large group, and passes alone.
+- By hand in the app under Xvfb, with main merged and before the last fix for links: rename, permanent delete, copy, move, a copy that replaces a file, and two deletes of different files with one name, then all of it undone, partly redone and undone again. The files' checksums matched the earlier state after every step.
+- Trial join of the branches on main 627e2230: unit tests of ox-core for operations and transfers 242, ops_undo 14, ops_undo_cancel 11: pass; the Undo and Recycle Bin tests of the window 73 of 74, the one that fails is the one named above. The test of the order fails without the change.
+- Deleting 5,000 files, optimized build, medians: 0.47 s on main of 2026-12-28, 0.49 s with this change.
+- Not run: the full suite, Wayland, SMB, a FAT or NTFS drive, formatting.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Six new messages, which need translations. No change to saved data (Undo steps are never saved), desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+2. refused-rename   (group 1)
+================================================================
+Branch refused-rename e4d05f03. Takes in: night1-rename-keeps-name 0f27d7bd.
+
+Title: fix(rename): End a refused rename instead of asking again at every click
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+After a rename the system refused, Cancel gave the name box the keyboard back. Leaving it tried the same name again, so "File Access Denied" came back at every click, and only Escape ended it.
+
+Cancel now ends the rename with the old name. A name refused for another reason (taken, too long, not allowed, or Cancel at "Rename and hide?") still leaves the box open for another try, but leaving it with that same name ends the rename too. Enter tries it again, and another name typed there is still used when the box is left.
+
+A name being typed was also lost when the file itself changed meanwhile, as a download does: the box closed, and Enter opened the file instead. The box now stays, and the new size or date shows once the rename is done. If the row is scrolled far out of view while typing, the box still goes, as before.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the rename tests, with main merged: 101 pass, as an ordinary user.
+- By hand under Xvfb, before and after the change: a rename in a read-only folder, Cancel, then clicks elsewhere; Try Again once the folder may be written.
+- Trial join of the branches on main 627e2230: the rename and list update tests 59 pass. The test of a growing file fails without the change.
+- A name typed for a growing file, under Xvfb: lost in 5 of 5 tries on main, in 0 of 10 with the change.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+3. share-limits   (group 1)
+================================================================
+New branch, made from: night3-link-to-share 094d2f59, night3-share-names 58b68a7e, night3-declined-move 9f03d356.
+
+Title: fix(transfer): Ask about what a share cannot hold instead of failing the whole folder
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- A folder with one symbolic link in it could not be copied to an SMB or WebDAV share at all: "The request is not supported.", with only OK, and without naming the link. The app now asks about the link, as it already does on FAT, and copies the rest. A move keeps the original folder then, because its copy is not complete.
+- A name with a character SMB does not allow, such as "what: now?.txt", failed with "The parameter is incorrect.". It now gets the question FAT and NTFS drives already have, "Name not supported", with Replace invalid characters.
+- After Cancel at "Move by copying?" with the server gone, every further file asked again. Files on another server than the target are not asked about any more; those that can be moved directly still are.
+
+## Validation
+
+- New tests: six. The ones for the link, the names and the declined move fail without the change.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial: the unit tests of ox-core 1,687, transfer 178, archive_extract 18, archive_extract_checks 21, archive_browse 24, archive_tar 6, archive_progress 7 and gio_node 28: pass.
+- By hand under Xvfb against local Samba, SFTP and WebDAV servers, before and after.
+- Not run: the full suite, a share on Windows, kernel (cifs) mounts.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+4. archive-extract   (group 1)
+================================================================
+New branch, made from: night4-damaged-tar 89bb129a, night4-names-by-case 715269e0, night4-small-ratio 821501dd.
+
+Title: fix(archives): Refuse damaged TARs and extract what was refused by mistake
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- A damaged .tar.gz or .tar.xz was extracted with wrong contents and "Success", because reading stopped before the checksum at its end. Changing such an archive wrote it with a new checksum, so nothing could find the damage any more. It is refused now before anything is written, opened or changed. Listing it still works.
+- An archive with README and readme was refused, also one the app had made itself. The app now tries in its hidden working folder whether the drive keeps both. If not, the job stops as before and nothing is written.
+- Very compressible files, such as 100 KB of zeros in a 7z, were refused by a safety limit. The ratio now counts only when the whole archive unpacks to more than 1 GiB. The limits of 8 GB per file, 20 GB in total and 100,000 items stay.
+
+Known limits: .tar.zst still extracts without its checksum being looked at, which would need one more dependency. Names that differ only in case are still refused at network addresses and when items are copied out of an archive.
+
+## Validation
+
+- New and changed tests: a wrong checksum in gzip and XZ, joined gzip streams with padding, names that differ only in case on drives that keep both and that do not, and the ratio. The first and the third fail without the change; the changed ratio tests cannot be built without it.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial: the unit tests of ox-core 1,687, transfer 178, archive_extract 18, archive_extract_checks 21, archive_browse 24, archive_tar 6, archive_progress 7 and gio_node 28: pass.
+- By hand and with a small harness: 300 MB of zeros as ZIP, 7z, .tar.gz and .tar.xz extract; 1.2 GB of zeros in a 1.2 MB ZIP is refused at once; the same ZIP claiming small sizes is refused and leaves nothing; a drive that ignores case (NTFS mounted that way) refuses and leaves nothing.
+- Not run: the full suite, a folder of ext4 set to ignore case.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+The safety limit for the ratio is looser below 1 GiB; please check that you agree. No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+5. dialogs   (group 1)
+================================================================
+New branch, made from: night7-typed-name-without-extension 7bba726e, night7-name-too-long de930e5f, night7-choice-colon c22213ab, night7-dialog-folder-gone 30de36ea, night7-name-end-space 7f9455b0.
+
+Title: fix(dialogs): Give programs only the file or folder the user chose
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Five faults of the Open and Save windows that other programs show through the desktop portal:
+
+- When the folder shown was deleted or renamed outside, the window moved to the nearest folder that exists, and Save or Select folder answered with that one, once the whole Home folder. The window now stays, says that the folder is gone, and waits until another place is opened.
+- Typing a file's name as the list shows it, without its hidden extension, was "not found". It is opened now if only one listed file shows that name.
+- A name that is too long to save under was reported as a missing folder. The message now says that the name is too long.
+- "a.txt " with a space at the end was saved as "a.txt .txt". Spaces after a known file type are dropped now.
+- A program's own list was labeled "Character Encoding::". There is one colon now.
+
+## Validation
+
+- New tests: six; each fails on main for the reason above. One older check used a name of 300 letters as its example of an unknown error and expects "too long" now.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the Open and Save window tests and the other listing tests: pass.
+- By hand with GNOME Text Editor, Firefox and Chromium through xdg-desktop-portal 1.18.4 under Xvfb. The extra space was checked by its test only.
+- Not run: the full suite, KDE and GNOME sessions, Wayland, Flatpak or Snap programs.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+6. keys   (group 1)
+================================================================
+New branch, made from: night6-page-keys-freeze 81399313, night2-key-after-back 88748673, night6-type-doubled-letter 06f1dc09.
+
+Title: fix(navigation): Do not freeze or pick the wrong file for a key pressed early
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- A key such as End, Page Down or Down, pressed the moment This PC opened, could freeze the app for good. GtkFlowBox does not know how many tiles a row has until it is drawn once, and counts with zero. Such keys are ignored until then, on Home, This PC and the smaller grids.
+- An arrow, Page, Home, End, Space or Enter key pressed right after Back, Forward or Up selected the first file instead of the one left, so Delete or F2 could hit another file. These keys do nothing until the folder is back. Letters, Ctrl+A, Escape and clicks work as before.
+- Typing "aar" stopped at "Abacus" instead of "Aaron", because the second equal letter only stepped on. Names that start with a doubled letter or digit are found now; repeating one letter still steps through the names.
+
+## Validation
+
+- New tests: four. Those for the freeze, for the key after Back and for the doubled letter fail without the change. The one for the key after Back also ran on GTK 4.22.4.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the landing page, Home, history, type-ahead, listing and selection tests: pass.
+- By hand under Xvfb: the freeze came in 3 of 3 starts before and in 0 of 60 tries after. Down right after Back took the first file 16 of 16 times before; 40 of 40 were right after.
+- Not run: the full suite, a slow network folder, where these keys now wait until it is listed.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+7. icon-view-blank   (group 1)
+================================================================
+Branch icon-view-blank 52c19424. Takes in: night2-blank-tab 12c4815a (one more test, no other change).
+
+Title: fix(views): Never leave a list blank after a jump or Back
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A file list could be scrolled down but show no files, and stay blank until it was scrolled again. Two causes:
+
+- GTK 4.14 divides by zero when a list takes the keyboard before its first layout, and then looks up the next jump at the top.
+- The app put a scroll position back, as after Back, while GTK was laying the list out and not listening.
+
+The list now has GTK find its place again after its first layout, and tells it of a restored position once the layout is done.
+
+## Validation
+
+- The test of the first layout fails without the change. The test of Back fails without it in about half of the runs, as the bug depends on timing. A third test jumps down in every view; it is a guard, as it also passes without the change.
+- `cargo test -p ox-app --lib`, the list, view, tab, history and wheel tests, with main merged: 234 pass.
+- Seen in the test window only; it could not be provoked by hand in the running app.
+- A test for going back to another tab was added. Trial join of the branches on main 627e2230: the first layout, tab, listing and history tests 130 pass.
+- Not run: the full suite, a GTK other than 4.14.5.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No change to saved data, desktop integration, dependencies or license notices. No new text. Test files have made-up names.
+
+================================================================
+8. photos   (group 1)
+================================================================
+New branch, made from: night5-gallery-undrawn-photo ae5368d6, night5-gallery-first-end d463ed91, night5-thumbnail-service-gaps d7e14600.
+
+Title: fix(gallery): Leave no photo without a picture or an icon
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- A photo that cannot be drawn (damaged, empty, or a type without a decoder) was an empty light tile in Gallery for good. It shows the icon of its type now, and its picture once the file is repaired.
+- In a folder of 500 new pictures a few kept the plain icon although nothing was wrong with them: the thumbnail service (tumbler 4.18.1) reported them as done without making them. The app makes those itself.
+- The first press of End in Gallery went to the first photo instead of the last. Home and End are right at the first press, also on the number pad.
+
+## Validation
+
+- New tests: three, one for each point; each fails without the change.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the Gallery, thumbnail and address input tests: pass.
+- By hand under Xvfb. With tumbler, 500 pictures in Large icons: some stayed without a picture in 5 of 6 starts before, in 0 of 5 after. Gallery with 3,000 photos: every tile had the right picture.
+- Not run: the full suite, Wayland, a graphics card.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+9. server-words   (group 1)
+================================================================
+New branch, made from: night3-dropped-connection-words 1e326597, night3-server-names-in-messages 8194e40d, night3-search-lost-server 07ce5270.
+
+Title: fix(network): Name the server and say that it is gone
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- A search of a share whose server vanished meanwhile said "No items found in this folder or its subfolders." It now says that the server cannot be reached, and keeps the results found before.
+- A dropped connection showed "HTTP Error: (null)", "The data is invalid." or an error code. It now says "The specified network name is no longer available.", a text the app has already.
+- Messages called the top of a share "/" and left the server out, as in "Five" cannot be moved directly to "/". They now give the share's name and the whole address.
+
+Known limits: when some results were found before the server went away, nothing says that the list is incomplete. In languages other than English a dropped SFTP connection keeps its old words, because it is recognized by GVfs's English ones.
+
+## Validation
+
+- New tests: four. The one for the search fails without the change; those for the words and names were not run without it.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial: the unit tests of ox-core 1,687, transfer 178, archive_extract 18, archive_extract_checks 21, archive_browse 24, archive_tar 6, archive_progress 7 and gio_node 28: pass.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the network and live search tests: pass.
+- By hand under Xvfb against local Samba, SFTP and WebDAV servers that were stopped during a search and a copy.
+- Not run: the full suite, a share on Windows.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+10. archive-window   (group 1)
+================================================================
+New branch, made from: night1-zip-in-two-windows 4df8a221, night4-drop-on-itself 62010f43, night4-cancel-preparing f5657be2.
+
+Title: fix(archives): Update every window of an archive, and say nothing where nothing is wrong
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- With one archive open in two windows, a change in one did not show in the other, which went on listing items that were gone. Every window updates now.
+- Dropping an item of an archive back onto its own list showed an error. Nothing happens now, and nothing is unpacked for it. A folder dropped on itself is refused with the words an ordinary folder uses.
+- Cancel while the items of a Compress were still being counted showed "Compression stopped. The operation was canceled by the user." It says nothing now, as Cancel does everywhere else.
+
+## Validation
+
+- New tests: three, one for each point; each fails without the change.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the archive, ZIP folder and drop tests: pass. Joined on main 627e2230 with nine other groups of fixes, as a trial: the unit tests of ox-core 1,687, transfer 178, archive_extract 18, archive_extract_checks 21, archive_browse 24, archive_tar 6, archive_progress 7 and gio_node 28: pass.
+- By hand under Xvfb: each point before and after.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+11. tiles   (group 1)
+================================================================
+New branch, made from: night5-content-view-names e517c5f1, night2-check-box-cut 437d7540.
+
+Title: fix(views): Keep names in Content readable and the check box on a tile whole
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- In the Content view in a narrow window with larger text (700 px, 125 %) every name was "...", because the date column always kept its full width. The name now keeps room for about ten letters; a column that no longer fits is left out, first the picture's type, then the date. With enough room nothing changes.
+- The item check box on Medium, Large and Extra large icons was cut off in the first row: it was pulled up by a fixed amount made for wider tiles. It stands 5 px inside the tile's corner now, in every spacing.
+
+## Validation
+
+- New tests: two, one for each point (the box in three sizes and four spacings); each fails without the change.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the check box, Tiles and Content tests: pass. The check box, view, selection, focus, Gallery and theme tests passed on GTK 4.22.4 and 4.14.5 on its branch alone (360).
+- Seen in the app under Xvfb at 100, 125 and 150 %, narrow and wide.
+- Not run: the full suite, right-to-left languages.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+12. invalid-name-type   (group 1)
+================================================================
+New branch, made from: night5-invalid-name-type ead31739.
+
+Title: fix(views): Give files whose names are not UTF-8 their type
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A file from an old archive whose name is not valid UTF-8 had the type "JPG (INVALID ENCODING) File", showed its extension while others were hidden, and a plain rename asked about a changed extension. The system adds " (invalid encoding)" to such a name, in the user's language, and the app took it for the end of the extension.
+
+The name is made without these words, so type, extension and rename work as for any other file. The letter that cannot be shown stays marked.
+
+## Validation
+
+- New tests in ox-core and ox-app; the one in ox-core fails without the change. Entry 87, file name extension 7, rename 45, Recycle Bin 39 and search 69 tests: pass, on this branch alone.
+- By hand under Xvfb: list, Details pane, rename, Undo, Recycle Bin, search.
+- Not run: the full suite.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+13. address-line-stuck   (group 1)
+================================================================
+Branch address-line-stuck 79777c86.
+
+Title: fix(address): Show the address bar's line only while an address is typed
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+After a click on a breadcrumb, the accent line under the address stayed, also after Back, Forward and switching tabs, until the address was edited once. Opening the crumb's folder draws the crumbs anew and destroys the one with the keyboard; GTK tells the widgets around it nothing, so `:focus-within` stays set.
+
+The keyboard no longer rests on a crumb that is destroyed, and the line follows the text field instead of anything inside the bar. A crumb with the keyboard has its own ring, as before, without the line. With "Type addresses instead of breadcrumbs" the line also shows only while the keyboard is in the field.
+
+## Validation
+
+- New tests: two. One looks at the painted edge after a click on a crumb, Enter on a crumb, the keyboard on a crumb, typing and Escape; it fails without the change. The other keeps the keyboard on its crumb when a drive is plugged in.
+- `cargo test -p ox-app --lib`, the address bar, address input, focus, tab order, search box, theme and look tests: 268 pass.
+- By hand, before the last commit: GTK 4.14.5 on X11, and GTK 4.22.2 on X11 and with KWin on Wayland.
+- Not run: the full suite, another program's window taking the keyboard, several windows.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+17. menu-missing-entries   (group 1)
+================================================================
+Branch menu-missing-entries 18ee0b2a. Takes in: night1-rotate-messages 653c4f6d.
+
+Title: feat(menus): Offer Rotate, desktop background and Favorites for files as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The right-click menu of pictures lacked Rotate and Set as desktop background, files could not be added to Favorites from every menu, and Open was offered for files of different types.
+
+The menu now has these entries where they work. Rotate shows for JPEG and PNG. A JPEG only gets a new orientation mark; a PNG is turned without loss and no longer loses color depth or metadata. A picture that cannot be turned safely (animated, or with parts a turn could make wrong) is refused, and one that may not be changed says whether it is read-only or access is denied. When several pictures cannot be turned, a window names each with its reason, up to ten and then how many more. Set as desktop background uses the desktop's own dialog, or KDE Plasma directly, and is left out where neither exists. As in Windows, files of different types have no Open; Enter still opens them.
+
+Two things to decide: leaving Open out has no setting, and Favorites hold 500 files, so a larger selection is cut without a message.
+
+## Validation
+
+- `cargo test -p ox-core --lib` for pictures and Favorites: 10 pass. A new test adds 3,000 files to Favorites at once. After the last commit, on the refusals: the picture tests of ox-core 5 and of ox-app 14 pass.
+- `cargo test -p ox-app --lib`, the rotate, picture menu, Gallery, Home and context menu tests, with main merged: 112 pass.
+- Trial join of the branches on main 627e2230: the rotate, Gallery and context menu tests 103 pass.
+- Tried in the app under Xvfb, also a full disk, a read-only folder and 14 pictures of which 13 could not be turned.
+- Not run: the full suite, a real GNOME or KDE desktop, real photos.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Four new messages. No new dependency or stored setting. A rotated file keeps its permissions, access list, `user.*` attributes and owner; where the owner cannot be kept, the turn is refused. Test files have made-up names.
+
+================================================================
+23. icon-views-like-windows   (group 1)
+================================================================
+Branch icon-views-like-windows c2c31121. Takes in: night5-icon-name-width 448de9a0.
+
+Title: fix(views): Space the icon views, List and Tiles as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Long names in the icon views are cut after two lines; Windows 11 (26200.9974) shows up to four and makes the row as tall as its longest name needs. Its rows are 117 px apart in Large icons with one-line names, 84 in Medium with two lines, 31 in Small icons, 33 in List and 56 in Tiles. A List column is as wide as its longest name, a folder's name stands at the top of its tile, and names in Content are larger than the other lines.
+
+The app now does the same. Two values are ours: List cuts a name after 100 letters, and Content's names are 15 px, as we saw that they are larger but did not measure by how much. Known limit: a list wider than about 3,100 px that holds only very short names leaves an empty band at its right.
+
+It also ends a GTK warning about a name width below zero that the icon views wrote for every short name (about 85 lines for 34 files). Nothing changes on screen.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the view, group, spacing, This PC and selection tests, with main merged: 218 pass. Three new tests: rows of one and of four lines, List's distance at every window height, and that a grouped List hides no row.
+- Seen in the app under Xvfb in all six views before and after, before the last commit.
+- Trial join of the branches on main 627e2230: the font and view tests 33 pass. The test of the width fails without the change.
+- Not run: the full suite, Wayland.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+25. server-copies   (group 2)
+================================================================
+New branch, made from: night3-cancel-silent-server 794d901a, night3-leftover-after-retry 7931b860 (contains the first), night3-retry-reconnects fb9bdc77.
+
+Title: fix(transfer): End, resume and clean up a copy whose server is gone
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+When a server or drive goes away during a copy, three things went wrong:
+
+- Cancel did nothing while the server hung: "Cancelling..." stayed until it answered again. It now ends the copy within about 6 to 9 seconds, also with a speed limit or "Verify copied files". The unfinished hidden copy is removed when the server answers again, for ten minutes and while the app is open; a message says so and names it.
+- After a successful Try Again, the hidden folder of the interrupted first attempt stayed for good, and nothing said so. It is removed once the copy is through.
+- Try Again could never work on SFTP, because the sign-in is lost with the connection. It now connects to the server again, and asks for the password if it is not saved.
+
+Known limit: an SFTP server that was gone needs a new sign-in, so what is left there can only be removed if the server is opened again within the ten minutes.
+
+## Validation
+
+- New tests: seven, among them a server that hangs, one that refuses connections and a retry after a lost connection. The ones for the retry, for what it leaves and for refused connections fail without the change; the one for Cancel needs the new code, so the fault was shown in the app instead.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial: the unit tests of ox-core 1,687, transfer 178, archive_extract 18, archive_extract_checks 21, archive_browse 24, archive_tar 6, archive_progress 7 and gio_node 28: pass.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the tests of questions from a running job, network and failures: pass.
+- By hand under Xvfb against local Samba, SFTP and WebDAV servers behind a relay that can stop or hang: Cancel, Try Again, and what stays on the server. Moved files matched by checksum.
+- Measured in a debug build, two runs each: 2,000 small files to SMB take about 4 % longer (5.5 to 5.8 s), with "Verify copied files" about 3 %.
+- Not run: the full suite, kernel (cifs) mounts, a real USB stick, NTFS after a drive came back.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+Two new messages, which need translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+26. archive-rewrite   (group 2)
+================================================================
+New branch, made from: night4-empty-tar e0f7f469, night4-archive-names ccea431c, night4-archive-tags 7100446e, night4-exact-times 7792e185, night4-archive-by-link 65d28811, night4-archive-leftovers 87f0c158, night4-compress-hidden-first 73aa13a2 (contains leftovers).
+
+Title: fix(archives): Lose nothing of an archive when it is written or changed
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Changing or making an archive could lose something the user did not touch:
+
+- Names in an old encoding were destroyed by any change. A ZIP now keeps them byte for byte; a TAR with such names is refused, like one with hard links.
+- Names in a ZIP made with `zip` on Linux came out wrong ("├£bersicht.txt"), because `zip` does not mark them as UTF-8. A name from Unix or macOS that is valid UTF-8 is read as that. ZIPs from Windows and MS-DOS programs are read as before.
+- Color tags and other extended attributes of the archive were dropped.
+- TAR and 7z dates before 1980 or with odd seconds were changed, and a missing date became 1 January 1970.
+- A plain TAR whose last item was deleted was called damaged afterwards. It opens as an empty folder and takes items again.
+- An archive opened through a link was offered for changes and then refused. The file the link leads to is changed, and the link stays.
+- Compress wrote under the final name from the start, so after a crash half an archive looked finished. It is written under a hidden name first and never replaces a file that appears meanwhile. What a killed job leaves is named at the next start; nothing is deleted by itself.
+
+## Validation
+
+- New tests: nine, for each point above. Those that check behavior fail without the change.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial: the unit tests of ox-core 1,687, transfer 178, archive_extract 18, archive_extract_checks 21, archive_browse 24, archive_tar 6, archive_progress 7 and gio_node 28: pass.
+- Joined on main 627e2230 with nine other groups of fixes, as a trial, `cargo test -p ox-app --lib`: the archive, ZIP folder, Extract and Compress tests: pass.
+- By hand under Xvfb: names from `zip`, a change through a link, a job killed at 60 % and at random moments as ZIP, .tar.gz and 7z, Cancel, and a file put under the final name meanwhile. Results compared with unzip, 7z and bsdtar.
+- Not run: the full suite.
+- `cargo fmt --check`, `native/parity/check.py`, `native/tools/i18n.py check`: clean on each branch. Clippy with the documented flags (Rust 1.95.0) is clean on the trial join.
+
+## Compatibility and release impact
+
+One new message (what a stopped job left), which needs translations. A new archive shows in the list only once it is whole. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+28. help-readable   (group 2)
+================================================================
+Branch help-readable faccc4fb. DRAFT: its session is still changing it; five findings are open.
+
+Title: feat(help): Show the built-in manual as topics with headings and steps
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Help was one long text per topic without headings, bullets or steps, hard to read and to translate.
+
+The topics are a list at the left now, with the chosen topic beside it as short sections with headings, bullets and numbered steps. Below 760 px the list is a drop-down. F1 opens the topic for what the window shows. The manual is still built in and needs no network. Each heading, paragraph, bullet and step is one message for translators.
+
+"Settings and privacy" is two topics now, and the text was written anew.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the Help and manual tests: 14 pass. The Help, dialog, About, network bar, command bar and accessibility tests, 306, passed before the last commit.
+- By hand under Xvfb: every topic in light and dark, a 700 px window, 150 and 200 % text, Compact view, keyboard only.
+- Not run: the full suite, a screen reader, high contrast, other languages.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+All of the manual's text needs new translations except 13 topic titles; Help shows English until then. The guide has one more sentence. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+31. zip-menu-tabs   (group 3)
+================================================================
+Branch zip-menu-tabs f2f7e34e. Takes in: night1-zip-to-zip-move 15122f94, night2-undo-after-zip-cut 8a5d1383 (its one commit), night4-drag-out-name 15767cd8.
+
+Title: feat(archives): Open a ZIP in a new tab and show Windows' columns, Cut and Properties inside it
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A ZIP could not be opened in a new tab or window, and its view lacked Cut, Properties and the columns Windows shows.
+
+- The menu of a ZIP offers Open in new tab and Open in new window.
+- Inside a .zip there are Compressed size, Password protected and Ratio, in Windows' order for people who never changed the columns. TAR and 7z store no size per item and keep the usual columns.
+- Cut leaves the archive alone until the paste. Then an item leaves it only if the archive did not change since, the pasted copy has its type, size and children, and the copy is written out to its drive. Otherwise it stays in the archive and a message says so. As the pasted items are then the only copies, Undo never takes them away: it says that it cannot take back the change of the archive, and goes on with the step before.
+- Items cut in an archive and pasted into another folder of it move in one rewrite. Pasted into another archive, they leave theirs only once that one is written, read back from the disk and holds the same bytes. A taken name refuses the paste and changes neither. If they cannot leave their archive, they are copied and a message says so.
+- The progress window names the archive items come from, instead of the app's temporary folder.
+- Properties inside an archive has a General tab. What Windows lists there, and how it counts Ratio, was not measured.
+- Copy as path, Rename and Extract all inside a ZIP show only with "Show OpenXplorer's own commands in menus", as Windows has none of them there.
+
+Known limits: a folder pasted with Replace onto one of the same name also stays in the ZIP, and Cut is offered in archives that then cannot be changed, such as password-protected ones; the paste works and a message says that the archive was not changed.
+
+## Validation
+
+- `cargo test -p ox-core --lib`: the archive tests 111 and gio_node 42: pass.
+- `cargo test -p ox-app --lib`, the ZIP, archive, Properties, column, details, accessibility and menu tests: 668 of 671 pass, one is ignored, and two context menu tests (`a_pinned_folder_menu_is_windows_11...`, `the_compact_menu_has_the_strip...`) fail in the same way on main in a large group. The test that a pasted item is written out before it leaves the ZIP fails without that step.
+- Trial join of the branches on main 627e2230: the archive and operation unit tests of ox-core 293, and the ZIP, archive, Undo, drop, clipboard and progress window tests 344 pass. The tests of the move into an archive and of Undo after a cut fail without the changes.
+- Tried in the app under Xvfb before main was merged. Moves between archives also with a full disk, a source changed or made read-only meanwhile, Cancel and eleven kills at different moments: every item was whole in at least one archive.
+- Not run: the full suite, SMB, a USB stick, another program taking the cut.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+New messages and column names need translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+37. eject-button-hidden   (group 4)
+================================================================
+Branch eject-button-hidden de007be2.
+
+Title: fix(sidebar): Hide every Eject button with the extra rows, and offer it in the menu
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+With "Show more items in the navigation pane" off, network rows had no Eject button but drives still did. Now no row has one then, and the name takes its room. With the setting on, everything is as before.
+
+A connected SMB share had no Disconnect in its right-click menu, so without the button there was no way to disconnect it from its row. The menu now follows the same rule as the button, for every drive and share, with the setting on or off.
+
+## Validation
+
+- A new test looks at a USB stick, a card, an SMB and an SFTP share with the setting off and on, and at the menu by pointer and keyboard; it fails without the change.
+- `cargo test -p ox-app --lib`, the navigation pane, its menus, This PC, places, devices and network tests: 142 pass in the last run.
+- By hand on GTK 4.22 with a local Samba share: the button and Disconnect with the setting on, only Disconnect with it off.
+- Not run: the full suite, a real USB drive, disc or mounted ISO.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+The setting's description changed and needs a new translation; it shows in English until then. The guide is updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+38. one-share-button   (group 4)
+================================================================
+Branch one-share-button 00382a34.
+
+Title: fix(properties): Keep one Share button and say what is missing for sharing
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The Sharing tab had two buttons, Share... and Advanced Sharing..., that opened the same window, and a sentence that promised permissions and several shares, which the app does not offer. Only Share... stays. The window is called "Share Folder".
+
+Where folders cannot be shared, the tab now says which part is missing, instead of one sentence for every case: Samba is not installed, not set up, turned off (`usershare max shares`), or the account is not in the group that may share, which it names. The empty Network Path is hidden then. The app installs and sets up nothing.
+
+Known limit: when Samba is installed but not running, the tab looks normal and only OK fails, with Samba's own message.
+
+## Validation
+
+- `cargo test`: usershare and translation tests of ox-core 10, sharing, Properties and dialog tests of ox-app 160: pass. New tests: each of Samba's answers gives the right sentence, the group's name, one button only, and the tab without Samba.
+- By hand under Xvfb with Samba 4.19, light and dark: Samba missing, partly installed, account not in the group, turned off, not shared, shared.
+- Not run: the full suite, opening the share from another computer, other Samba versions. Samba's answers are recognized by its English words; any other answer is shown as it is.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+New and changed messages need translations. The access key D (Advanced Sharing) is gone. ui-spec and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+43. columns-and-rename-box   (group 6)
+================================================================
+Branch columns-and-rename-box 4a314d0b. Takes in: nothing; only its head changed.
+
+Title: fix(details): Fit columns, titles and the rename box as Windows 11 does
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Measured on Windows 11 (26200.9974, 100 %, dark): Date modified 144 px, Type 120, Size 80; 4 px from icon to name; column titles 25 px high with a #636363 line after each, the last one too; the focused row's outline #c3c3c3; the navigation pane's icons 34 and names 55 px in; a rename box as wide as the name.
+
+The app now does the same, except for Size: it starts as wide as "9,999,999 KB" needs in the font, 92 px here, so that no size is cut. Only columns that nobody resized change. A type text between about 106 and 111 px, whole before, now ends in "...". The rename box grows and shrinks while the name is typed and stops at the end of the column, also on an item F2 had to scroll to. In List, whose columns may be only as wide as the names, the box takes what its name needs, up to the width of the view; the column grows with it and the view scrolls along. Under an icon the box stays as wide as the tile, as before.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the rename, new folder, column, details, folder tree, theme and spacing tests, with main merged: 326 pass. After the last commit, on the box in List: the rename, column, spacing and view tests, 250 pass. After the change of how that box is scrolled into view: the 48 rename tests and the check that nothing moves with animations off. Three new tests of the rename box, one of them for List, left to right and right to left.
+- Measured in the app under Xvfb before and after; renaming with the keyboard, typing a long name, in Details, List, Content and the icon views.
+- Not run: the full suite, Wayland, input methods.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+Saved column widths are kept. No new text. ui-spec and features.toml are updated. No change to dependencies or license notices. The website's pictures of the app show the old look until they are captured again. Test files have made-up names.
+
+================================================================
+44. wheel-smooth-setting   (group 6)
+================================================================
+Branch wheel-smooth-setting 5b1e0402.
+
+Title: feat(views): Add a setting for smooth scrolling with the mouse wheel
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+With the wheel going by whole rows, a list jumps at each notch. Some people prefer to see it move.
+
+"Smooth scrolling with the mouse wheel" (Settings, Appearance, Window and layout) is off by default. With it on, a list glides to the place where the jump would end, in 150 ms, fast at first. More notches on the way go further; the other direction turns it round at once; a click, a key, the scroll bar or another folder end it. It never runs when the desktop turns animations off. Touchpads, fine-step wheels, Ctrl or Shift with the wheel, and Gallery are unchanged. Pure Windows mode turns the setting off.
+
+Based on wheel-whole-rows, which has to be merged first.
+
+## Validation
+
+- New tests with a real wheel: the same end as the jump in all eight views, notches on the way, turning round, a click, a key, the scroll bar, another folder, the setting switched during a glide, and desktop animations off.
+- `cargo test`: wheel, setting and glide tests of ox-app 28, settings tests of ox-core 111: pass in the last run.
+- Measured in an optimized build on X11 and under KWin and Weston: 10 and 20 quick notches end at the same pixel as the jumps.
+- Known limit: a click while the list glides never takes another file, but may select nothing (left button 15 of 150 tries, up to 35 ms after six quick notches). A second click works.
+- Not run: the full suite, a real mouse, a touchpad, a graphics card, a screen faster than 60 Hz.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+One new preference, off by default; older versions ignore it. New texts need translations. The guide, ui-spec and features.toml are updated. No change to desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+47. undo-inside-zip   (group 7)
+================================================================
+Branch undo-inside-zip 2164473a. To be cut anew, see the plan.
+
+Title: feat(archives): Undo and redo changes inside an archive
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Undo stopped at every change inside an archive and said that it could not take it back. It can now, in ZIP, TAR and 7z archives the app can change:
+
+- Added items: Undo removes exactly those. If an item has no unchanged original any more, also where a link led to it, the one in the archive may be the only copy. Undo then asks the question of a permanent delete, whatever the settings say, and there is no Redo. Yes counts only for the items the question names.
+- Rename, New folder and a move inside one archive: Undo and Redo.
+- Items cut out into a folder: Undo puts them back, reads them back, compares them byte by byte, and only then moves the copies to the Recycle Bin. No Redo. Where that is not possible, Undo leaves the items and says so.
+
+A delete inside an archive, and a move from one archive into another, still cannot be undone, and Undo says why. Each step belongs to one exact state of the archive file; if another program changed it, nothing is touched. Each step writes a finished new file that replaces the archive in one rename, so Cancel or a failure leaves the old one.
+
+Known limits:
+
+- Renaming a pasted copy and back makes Undo refuse to put it back, with "changed or moved in the meantime". Restoring a deleted original makes Undo ask although it is there again.
+- After a cut from one archive is pasted into another, the older steps of the second one are refused.
+- An added name with a backslash in a ZIP or 7z is refused and stays; one with a replacement character (U+FFFD) in a TAR makes that archive unchangeable, so Undo stays at that step.
+- Undo of a cut from a TAR does not restore the recorded owner.
+- An original deleted in the moment between the last check and the rename cannot be noticed.
+
+## Validation
+
+- New tests in ox-core and in the window, among them: every kind of step undone and redone in ZIP, .tar, .tar.gz and 7z; an archive changed meanwhile; Cancel halfway; two windows; only copies, also by way of links; an original that goes while the question is open; cut items put back.
+- On main 627e2230 with the branches it needs, as a trial: `cargo test -p ox-core` archive and undo unit tests 306, ops_undo 14, ops_undo_cancel 11; `cargo test -p ox-app --lib` ZIP, archive, Undo, drop and clipboard tests 334: pass.
+- 400 random chains of 24 actions with changes from outside, contents compared after each: nothing lost.
+- By hand under Xvfb, before the last fixes: drop, paste, rename and new folder in a ZIP with Undo and Redo, the question with No and Yes, cut out and Undo. The archives were read with other tools after each step.
+- Not run: the full suite, .tar.bz2 and .tar.xz with Undo, very large archives, FAT, network shares.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+
+## Compatibility and release impact
+
+New messages replace the ones for changes Undo cannot take back, and need translations. Undo steps are never saved. Nothing is kept for a step but names, dates and digests. No change to desktop integration, dependencies or license notices. Test files have made-up names.
+

@@ -1,3 +1,217 @@
-STATUS: IN WORK
-Review of the six new branches (undo-inside-zip 9853d7b7 first), then the plan and texts for the night branches.
-Upstream main is still 627e2230.
+STATUS: DONE
+Night 80, session 8: strict reading of the six new branches, and the plan for the pull requests. 2026-12-30.
+Texts: status/n80-8-pr-texts.txt. Upstream main is still 627e2230. No pull request was opened, nothing was written upstream.
+
+IN SHORT
+- undo-inside-zip could lose the only copy of a file in two ways. Both are proven, fixed and tested, with two smaller faults.
+- address-line-stuck took the keyboard away from the path when a drive was plugged in. Fixed.
+- eject-button-hidden and one-share-button: no fault found.
+- wheel-smooth-setting: a click during a glide sometimes selects nothing. Harmless, not fixed, now said in its notes.
+- help-readable: five findings for its session, nothing changed.
+- The animations check is cured on columns-and-rename-box.
+- Plan: 47 pull requests in 7 groups. 45 night branches and the six new ones become 17 new pull requests; 9 night fixes move into six of last night's 30.
+- The largest clash with the owner is #712, which does part of undo-honest's work. Do not open undo-honest before #712 is decided.
+
+NEW HEADS (ordinary pushes, author and committer addition-official, no trailers, no .po file)
+  undo-inside-zip         2164473a  was 9853d7b7
+  address-line-stuck      79777c86  was 5c4b4491
+  wheel-smooth-setting    5b1e0402  was f5fabcfd (one sentence in features.toml)
+  columns-and-rename-box  4a314d0b  was d9c7d94f
+  Unchanged: eject-button-hidden de007be2, one-share-button 00382a34, help-readable faccc4fb.
+For the next test deb: all four merge into test-combined-80 (63c2047f) without a conflict, one after the other. On that merge the tests of all four parts pass, 69 of 69. It was only local.
+
+==================== PART 1: THE BRANCHES ====================
+
+1. undo-inside-zip, read at 9853d7b7. Fixed. Ready once the branches below it are in.
+   FIXED, each with a test that fails without the fix:
+   a. FILE LOSS, ac3ac533, ox-core/src/archive/step.rs. The archive holds what a link leads to, but Undo only looked whether the link was still there. Steps: add link.txt, which leads to real.txt; delete or edit real.txt; Ctrl+Z. The only copy left the archive without a question. Same for a link inside an added folder. Seen in ZIP, .tar, .tar.gz and 7z.
+   b. FILE LOSS, 1d256824, step.rs and ox-app/src/window/file_ops/archive_step.rs. Undo asks about one item whose original is gone. While the question is open, the original of a second item goes too. Yes took both, the second one unasked. Yes now counts only for the items named; otherwise nothing is done, and the next Undo asks about both.
+   c. 199869bc, step.rs. A temporary copy in the app's cache counted as an original when it was reached through a link. The cache is emptied after a day.
+   d. 894e05fc, window/file_ops/journal.rs. A second Ctrl+Z while the first was still working or asking used up the step before it, with the untrue words that another program had changed the archive. That step now waits. The second Ctrl+Z does nothing and says nothing.
+   e. 2164473a, a test only: a cut item pasted under a number is never taken away. The old test for that had been removed with the old behavior.
+   NOT FIXED, no data at risk:
+   - Rename the pasted copy and undo that rename: Undo then refuses to put the item back into the archive ("changed or moved in the meantime"). In the same way, Undo asks "permanently delete?" although a deleted original is back. The time of the last change of the file's record is compared, and a rename changes it. For added items this must stay, as it catches a changed file with the same size and date. For cut items it could go, because the bytes are compared anyway. See QUESTIONS.
+   - After a cut from archive A is pasted into B, all older steps of B are refused. Do not simply let them go on: they compare names and sizes only, so a newer item of the same name and size could be removed. The refusal is the safe side.
+   - A name with a backslash added to a ZIP or 7z can't be undone. A name with a replacement character (U+FFFD) added to a TAR makes the app refuse every change of that TAR, so Undo stays at that step.
+   - Undo of a cut from a TAR does not restore the recorded owner.
+   - Already on main, archive/edit.rs, publish: if another program replaces the archive in the very moment the new one is put in place, one version stays as a hidden .openxplorer-edit-....part file. Only seen with a program that replaced it without a pause.
+   TRIED FOR LOSS: originals deleted, edited with the same size and date, renamed, linked, temporary; Cancel; read-only folder; full drive; two windows; the archive renamed, touched or replaced; 400 random chains of 24 actions, contents compared: nothing else lost. Read only, not tried: a crash in the middle, two running apps. An original deleted between the last check and the replacement cannot be noticed.
+   TESTS on 2164473a: core 162, ops_undo 14, ops_undo_cancel 11; window 390 of 391, the one that fails is yes_leaves_another_item_alone..., known from main. fmt, Clippy, parity, i18n clean.
+   RULES: ui-spec 1.2 says where Undo stops, but not that Undo works inside archives. If Windows does not undo changes in a ZIP, a line with the reason is needed. No report says what Windows does.
+   ITS REPORT IS INCOMPLETE: .tar.bz2 and .tar.xz are not in the Undo tests, and five branches are missing below it (see the cut).
+
+2. address-line-stuck, read at 5c4b4491. Fixed, ready.
+   - FIXED, 79777c86, window/address_bar.rs, show_crumb_buttons: the path is also drawn anew when a drive is plugged in or a share is mounted. The branch then took the keyboard from the path and gave it to nothing. Now only a part that goes gives it up, and the same folder gives it back. New test, fails without the fix.
+   - The stuck line itself is really cured. Tests: 268 pass.
+
+3. eject-button-hidden, read at de007be2. Ready, no fault found. Tests: 142 pass.
+   - Good to know: whoever has Pure Windows mode on, or the extra rows off, now also loses the button of USB sticks and discs. The menu has Eject or Disconnect in every case.
+
+4. one-share-button, read at 00382a34. Ready, no fault found. Tests: 170 pass.
+   - Both old buttons opened the same window, so nothing is lost. Samba's answers are known by its English words; any other answer is shown as it is.
+
+5. wheel-smooth-setting, read at f5fabcfd against 74a74367. Ready, with a known limit.
+   - NOT FIXED, folder_view/row_wheel/glide.rs, show_what_is_pressed: a click up to 35 ms after fast notches selected nothing in 15 of 150 tries, and cleared the selection. Never another file. With the setting off 0 of 60. Most likely GTK sends the click to the gap between two rows. A cure needs another way to find the file; I saw no safe one.
+   - features.toml said that a click takes what is under the pointer. Corrected (5b1e0402).
+   - From reading: whatever_else_is_used_ends_a_glide could fail now and then on a busy machine for that reason. Tests: 139 pass.
+
+6. help-readable, read at faccc4fb. Wait. Nothing changed; these are for its session:
+   - window/help.rs, text_line: text can be selected, but Ctrl+C does not copy it, as the keyboard stays on the list. Tried.
+   - manual.md, "Make searches instant": "It holds names and paths only" is untrue. The list also holds size, date and kind (ox-core/src/search/schema.rs). Never what is in the files: that is right.
+   - manual.md, "Delete items": on a USB stick, Delete is for good when "Delete files on removable drives permanently" is on, which Pure Windows mode turns on.
+   - manual.md, "Delete items": "asks first" is true only while the confirmation "Deleting permanently" is on (the default).
+   - manual.md, "Unplug a drive safely": some cards and drives have Disconnect, not Eject.
+   - Already on main: docs/interface.md says Alt+P shows the details pane. It is the preview pane.
+
+7. columns-and-rename-box: the check animations_stay_off_when_the_desktop_turns_them_off is green again. The rename box in List is now scrolled into view once, at the end of the frame that widens its column, as the tab strip does it. No callback for every frame, no exception in the check. 48 rename tests and the check pass, the List test 6 times in a row. (4a314d0b only avoids a conflict with refused-rename.)
+
+HOW THEY MEET, test-combined-80 (63c2047f)
+- The lines the first five add are in it. One long paragraph of docs/interface.md, features.toml and the generated files were not compared word by word.
+- With 26 of the owner's open pull requests on top (all but #705, #708, #709, #712 and #728, which conflict) it compiles, 1,744 core tests and 222 window tests of the parts they share pass. So no hidden clash was found there.
+- No security finding.
+
+==================== PART 2: THE PLAN ====================
+
+A. INTO LAST NIGHT'S BRANCHES (9 night branches)
+  undo-honest             + night1-undo-order: same journal, same few lines.
+                          + night6-delete-speed: cures the slowdown undo-honest itself brought.
+  refused-rename          + night1-rename-keeps-name: same name box. They need one line that no merge shows: in inline_rename.rs, leave_name(), "if cell.hide_name_editor() { self.list_active_folder_again(); }".
+  icon-view-blank         + night2-blank-tab: only one more test for it.
+  icon-views-like-windows + night5-icon-name-width: same rule in theme/fonts.rs. Keep the branch's "line" and "below", add "least".
+  menu-missing-entries    + night1-rotate-messages: built on it. Keep the branch's "Denied" and drop "FolderReadOnly".
+  zip-menu-tabs           + night1-zip-to-zip-move: built on it.
+                          + night2-undo-after-zip-cut: without it, Undo moves the only copies of cut items to the Recycle Bin.
+                          + night4-drag-out-name: same file; keep both sides.
+  I joined each of these here on main and ran their tests; all pass, but for the one known from main. In zip-menu-tabs and undo-honest the only other conflicts are a comment and the wording of ARC-030.
+
+B. NEW PULL REQUESTS FROM THE NIGHT BRANCHES (36 branches, 11 pull requests)
+  server-copies    night3-cancel-silent-server 794d901a, night3-leftover-after-retry 7931b860 (contains the first), night3-retry-reconnects fb9bdc77
+  share-limits     night3-link-to-share 094d2f59, night3-share-names 58b68a7e, night3-declined-move 9f03d356
+  server-words     night3-dropped-connection-words 1e326597, night3-server-names-in-messages 8194e40d, night3-search-lost-server 07ce5270
+  archive-rewrite  night4-empty-tar e0f7f469, night4-archive-names ccea431c, night4-archive-tags 7100446e, night4-exact-times 7792e185, night4-archive-by-link 65d28811, night4-archive-leftovers 87f0c158, night4-compress-hidden-first 73aa13a2 (contains leftovers)
+  archive-extract  night4-damaged-tar 89bb129a, night4-names-by-case 715269e0, night4-small-ratio 821501dd
+  archive-window   night1-zip-in-two-windows 4df8a221, night4-drop-on-itself 62010f43, night4-cancel-preparing f5657be2
+  photos           night5-gallery-undrawn-photo ae5368d6, night5-gallery-first-end d463ed91, night5-thumbnail-service-gaps d7e14600
+  keys             night6-page-keys-freeze 81399313, night2-key-after-back 88748673, night6-type-doubled-letter 06f1dc09
+  tiles            night5-content-view-names e517c5f1, night2-check-box-cut 437d7540
+  invalid-name-type night5-invalid-name-type ead31739
+  dialogs          night7-typed-name-without-extension 7bba726e, night7-name-too-long de930e5f, night7-choice-colon c22213ab, night7-dialog-folder-gone 30de36ea, night7-name-end-space 7f9455b0
+  Why so: each one is a single subject with one set of files, so one reader can judge it. Branches whose tests clash with each other are together.
+  All of them joined on main: 1,969 core tests and 722 window tests pass. Each pull request alone compiles with fmt, parity and i18n clean.
+  Before opening server-copies: Clippy 1.95.0 stops at two lines of night3-cancel-silent-server. In ox-core/tests/transfer_cases/silent_server.rs write Duration::from_mins(1) for Duration::from_secs(60). With that, everything joined is clean.
+  Conflicts inside: archive-rewrite, the tests at the end of archive/edit/tests.rs (keep all), and in edit.rs keep old_encoded_name and drop exact_modified. archive-extract, two import lists in the tests.
+  night3-all-on-test-78 is a helper and becomes nothing.
+
+C. THE SIX NEW ONES stay six pull requests. wheel-smooth-setting is a new choice the owner may not want, so it stays apart from wheel-whole-rows.
+
+D. THE TWO CUT FROM A COMBINED BRANCH
+  night2-undo-after-zip-cut (8a5d1383) needs: undo-honest, night1-undo-order, zip-menu-tabs, night1-zip-to-zip-move. It does not need drop-on-zip.
+    Cut: on a branch that holds these four, git cherry-pick 8a5d1383. Tried: only ARC-030 in features.toml conflicts. Write its two paragraphs from what is in by then; the commit's own text also speaks of drop-on-zip.
+  undo-inside-zip (six commits, 9853d7b7 to 2164473a) needs: undo-honest, drop-on-zip, zip-menu-tabs with everything under A, busy-across-windows, and archive-rewrite. From archive-rewrite it uses empty-tar, archive-by-link and archive-leftovers.
+    The branch's report names five. Missing there: night1-zip-to-zip-move, busy-across-windows, night4-empty-tar, night4-archive-by-link, night4-archive-leftovers.
+    Cut: once these are merged upstream, a new branch from main, then git cherry-pick 2829f6b5..2164473a. Tried on main with exactly these: one conflict, the head of move_tab_out_of_removed_folder in window/loading/removed_folder.rs. Without tab-follows-parent keep main's body and only add "pub(in crate::window)". With tab-follows-parent in, that conflict should go. It compiles; 306 + 14 + 11 core tests and 334 window tests pass.
+    Its tests fail without empty-tar: a TAR emptied by a cut counts as damaged.
+  Do not open either from the branch as it is: it would show 238 other commits.
+
+E. undo-honest AND undo-inside-zip: keep two pull requests.
+  - undo-honest cures faults that main has today and needs nothing. undo-inside-zip needs five others first. Joined, the cure would wait for all of them, and the change would be too large to judge.
+  - But give undo-honest the final words before it is opened, so nobody translates them twice. In window/file_ops/journal.rs take these four from undo-inside-zip:
+      Permanently deleted items are gone for good, so they can't come back.
+      Formatting erased everything on the drive, so there is nothing to bring back.
+      The old properties were not saved, so Undo can't bring them back. You can change them again in Properties.
+      Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead.
+    "Undo can't take back the changes inside “{name}”." stays until undo-inside-zip replaces it.
+  - Its text in n80-8-pr-texts.txt fits both ways.
+
+F. THE NEW ORDER
+Inside a group nothing conflicts with each other or with main, apart from generated files (openxplorer.pot, apps/web/public: run i18n.py extract and sync-docs.py). Open a group when the one before is merged. "After" names what must be merged first, with the reason in brackets if it is more than a text conflict.
+Do not open all of group 1 at once: the first seven cure faults that lose, damage, misplace or freeze something. Six to eight open at a time is enough for one reader.
+
+  Group 1
+     1. undo-honest              [with night fixes]
+     2. refused-rename           [with night fixes]
+     3. share-limits             [new]
+     4. archive-extract          [new]
+     5. dialogs                  [new]
+     6. keys                     [new]
+     7. icon-view-blank          [with night fixes]
+     8. photos                   [new]
+     9. server-words             [new]
+    10. archive-window           [new]
+    11. tiles                    [new]
+    12. invalid-name-type        [new]
+    13. address-line-stuck       [new]
+    14. pins-follow-rename
+    15. true-texts
+    16. drop-on-zip
+    17. menu-missing-entries     [with night fixes]
+    18. menu-text-14
+    19. menu-frames
+    20. blue-icon-parts
+    21. hover-and-text-colors
+    22. size-column-like-windows
+    23. icon-views-like-windows  [with night fixes]
+    24. properties-several-files
+
+  Group 2
+    25. server-copies            [new]              after refused-rename
+    26. archive-rewrite          [new]              after undo-honest, archive-extract
+    27. row-height-28                               after size-column-like-windows, icon-views-like-windows
+    28. help-readable            [new]              after true-texts, menu-frames
+    29. wheel-whole-rows                            after true-texts
+
+  Group 3
+    30. unreadable-subfolder                        after refused-rename, server-copies
+    31. zip-menu-tabs            [with night fixes] after archive-extract, drop-on-zip, menu-missing-entries, size-column-like-windows, archive-rewrite, undo-honest (code)
+    32. honest-controls                             after archive-extract, true-texts, archive-rewrite
+    33. window-bars-like-windows                    after address-line-stuck, blue-icon-parts, row-height-28
+
+  Group 4
+    34. busy-across-windows                         after server-copies, unreadable-subfolder
+    35. menu-details                                after menu-missing-entries, menu-text-14, zip-menu-tabs
+    36. pages-like-windows                          after zip-menu-tabs
+    37. eject-button-hidden      [new]              after pins-follow-rename, true-texts, honest-controls
+    38. one-share-button         [new]              after true-texts, honest-controls
+
+  Group 5
+    39. no-windows-error-codes                      after true-texts, unreadable-subfolder, busy-across-windows
+    40. narrow-window                               after icon-view-blank, zip-menu-tabs, pages-like-windows, window-bars-like-windows
+    41. tab-follows-parent                          after busy-across-windows
+    42. sidebar-arrows                              after eject-button-hidden
+
+  Group 6
+    43. columns-and-rename-box                      after refused-rename, hover-and-text-colors, size-column-like-windows, icon-views-like-windows, unreadable-subfolder, zip-menu-tabs, row-height-28, pages-like-windows, window-bars-like-windows, narrow-window, sidebar-arrows
+    44. wheel-smooth-setting     [new]              after true-texts, sidebar-arrows, wheel-whole-rows (code)
+    45. light-properties                            after properties-several-files, sidebar-arrows
+
+  Group 7
+    46. new-items-at-end                            after pins-follow-rename, sidebar-arrows, wheel-whole-rows, wheel-smooth-setting, light-properties
+    47. undo-inside-zip          [new]              after see D (code)
+
+  tab-follows-parent after busy-across-windows still needs the patch at the end of night-8-code-review.txt.
+  server-copies after refused-rename: both add a function to failure_dialog.rs, keep both. Clippy then finds a function too long; test-combined-79 solves it with question_text() (01918f30).
+  busy-across-windows after server-copies, transfer/engine.rs: the check of the server first, then "let mut root".
+  test-combined-79 and test-combined-80 hold a tested solution of nearly every conflict.
+
+G. THE OWNER'S OPEN PULL REQUESTS
+Compared: #683 and #705 to #734, each as it is today. They are the ones whose number is not on main; one of them may have been closed. Each of ours was merged with each of theirs.
+  #712 "Put the replaced file back when a restore finds its item gone" clashes most: undo-honest in 8 files and 15 places. It holds #705 and goes further. It also remembers which file each deleted item was, so that Undo finds it in the Recycle Bin. undo-honest does the same in its own way (Trashed and ItemMark against TrashedFiles). Both must not go in. If #712 is merged first, take the owner's way and drop ours from undo-honest: a real rework of that part. The rest of undo-honest stays. The branches on top of it (zip-menu-tabs, undo-inside-zip) inherit this.
+  #705 the same with less: undo-honest, one place in ops/resolved_transfer.rs.
+  #708 "Copy, delete and add many items of a big ZIP in one pass": archive-rewrite, archive-extract (only tests at the end of a file), zip-menu-tabs and undo-inside-zip (one place in archive/edit.rs).
+  #709 "Open the next folder of an archive without reading it all again": archive-rewrite (browse.rs, source.rs), zip-menu-tabs (browse.rs), undo-inside-zip, tab-follows-parent (one place in drive.rs). I read how it keeps an archive's list: it is dropped when the file changes, so it does not show old items after a change of ours.
+  #728 "Skip failures already shown": unreadable-subfolder, one test file.
+  The other 26 conflict with none of ours.
+  Advice: let #712, #708 and #709 be decided first, or ask the owner. Until then open from group 1 everything but undo-honest; only archive-extract touches one of them, in its tests.
+
+H. TEXTS THAT CHANGED
+undo-honest, refused-rename, icon-view-blank, icon-views-like-windows, menu-missing-entries, zip-menu-tabs (night fixes moved in) and columns-and-rename-box (tests). The other 23 stay as in night-8-pr-texts.txt. Where Windows is named, the words are last night's, with their measurements; the new texts claim nothing about Windows.
+
+QUESTIONS (none blocks)
+1. undo-inside-zip: may Undo put a cut item back after its copy was renamed and renamed back? The bytes are compared anyway. My advice: yes.
+2. Does Windows undo changes inside a ZIP? If not, ui-spec 1.2 needs a line.
+3. New branches for the 11 pull requests under B and for the cut of undo-inside-zip: I may not create them without the user's own word. The joins above exist only on this machine.
+
+NOT DONE
+- The full test suite, Wayland, a real USB drive, real shares, a mouse and touchpad. No real app was started for part 1; the reading used window tests.
+- The night branches themselves were read as far as the plan needs it, not line by line like the six. Their faults and tries are quoted from the night reports; the test numbers called "joined" or "trial" are mine.
+- The ZIP, TAR and 7z writers in detail, generated files.
