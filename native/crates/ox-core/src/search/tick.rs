@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::changes::{ChangedItem, ChangedItems};
 use super::error::SearchError;
 use super::index::SearchIndex;
-use super::mounts::read_mounts;
+use super::mounts::{read_mounts, Mount};
 use super::policy::RootStorage;
 use super::requests::IndexRequest;
 use super::root::IndexRoot;
@@ -19,12 +19,13 @@ use super::service::{AutoIndex, IndexService, IndexSettings, ScanTrigger};
 use super::state::{DirtyFolder, FolderKey, NetworkPoll, PollCursor};
 use super::watch::{LocalWatch, WatchEvent};
 
-/// How long a folder must stay unchanged before it is re-read, so a burst
-/// of events causes one update.
-const CHANGE_DEBOUNCE: Duration = Duration::from_millis(350);
-
-/// Most changed folders handed to the worker per tick.
+/// Most changed folders handed to the worker per tick, for each kind of
+/// storage.
 const MAX_UPDATES_PER_TICK: usize = 64;
+
+/// Updates up to which [`IndexService::continue_updates`] fills the worker's
+/// queue. Few enough that a scan the user starts gets its turn soon.
+const MAX_QUEUED_UPDATES: usize = 128;
 
 /// Folders checked per tick across all polled roots.
 const CHECKS_PER_TICK: usize = 4;
@@ -89,8 +90,45 @@ impl IndexService {
             return Ok(());
         }
         self.rescan_forced_roots(&roots, &mut writes)?;
-        self.update_changed_folders(&roots, &mut writes)?;
-        self.check_unwatched_roots(&roots, settings.network_interval, &mut writes)
+        if roots.is_empty() {
+            return Ok(());
+        }
+        let mounts = read_mounts().ok();
+        let mounts = mounts.as_deref();
+        for storage in [RootStorage::Local, RootStorage::Network] {
+            let roots = roots_on(storage, &roots, mounts);
+            self.update_changed_folders(&roots, MAX_UPDATES_PER_TICK, &mut writes)?;
+        }
+        self.check_unwatched_roots(&roots, mounts, settings.network_interval, &mut writes)
+    }
+
+    /// Goes on with the changed folders of local roots that the last tick
+    /// left waiting, and returns whether any still wait. The app calls it a
+    /// few times a second while they do, so a program that touches thousands
+    /// of folders does not leave the search out of date for a minute.
+    /// Network roots keep the pace of [`IndexService::tick`].
+    ///
+    /// # Errors
+    ///
+    /// Database errors; the next tick tries again.
+    pub fn continue_updates(&self) -> Result<bool, SearchError> {
+        let room = {
+            let state = self.shared.state();
+            let is_paused = state.settings.auto_index == AutoIndex::Paused;
+            if state.closed || is_paused || !state.can_continue_updates() {
+                return Ok(false);
+            }
+            MAX_QUEUED_UPDATES.saturating_sub(state.updates.len())
+        };
+        if room == 0 {
+            return Ok(true);
+        }
+        let mut roots = self.index().roots()?;
+        roots.retain(IndexRoot::is_enabled);
+        let mounts = read_mounts().ok();
+        let roots = roots_on(RootStorage::Local, &roots, mounts.as_deref());
+        let handed_out = self.update_changed_folders(&roots, room, &mut WriteCheck::default())?;
+        Ok(handed_out == room)
     }
 
     /// Does what other processes asked for, oldest request first.
@@ -241,16 +279,16 @@ impl IndexService {
     }
 
     /// Updates the folders that changed and then stayed unchanged for
-    /// [`CHANGE_DEBOUNCE`], oldest first (SRCH-028).
+    /// `CHANGE_DEBOUNCE`, at most `limit` of those below `roots`, oldest
+    /// first (SRCH-028). Returns how many were handed to the worker.
     fn update_changed_folders(
         &self,
-        roots: &[IndexRoot],
+        roots: &[&IndexRoot],
+        limit: usize,
         writes: &mut WriteCheck,
-    ) -> Result<(), SearchError> {
-        for (key, change) in self.settled_changes() {
-            let Some(root) = roots.iter().find(|root| root.uri == key.root) else {
-                continue;
-            };
+    ) -> Result<usize, SearchError> {
+        let mut handed_out = 0;
+        for (root, key, change) in self.settled_changes(roots, limit) {
             // A separate statement, so the state lock is released before
             // `start_update` takes it again.
             let is_paused = self.shared.state().is_paused(&root.uri);
@@ -261,6 +299,7 @@ impl IndexService {
             if !self.start_update(root, &key.folder, change.items) {
                 continue;
             }
+            handed_out += 1;
             let mut state = self.shared.state();
             // A newer change of the same folder waits for its own update.
             let newest = state.dirty.get(&key).map(|dirty| dirty.changed_at);
@@ -268,22 +307,31 @@ impl IndexService {
                 state.dirty.remove(&key);
             }
         }
-        Ok(())
+        Ok(handed_out)
     }
 
-    /// Up to [`MAX_UPDATES_PER_TICK`] changed folders that have settled.
-    fn settled_changes(&self) -> Vec<(FolderKey, DirtyFolder)> {
+    /// Up to `limit` changed folders below `roots` that have settled, each
+    /// with its root.
+    fn settled_changes<'a>(
+        &self,
+        roots: &[&'a IndexRoot],
+        limit: usize,
+    ) -> Vec<(&'a IndexRoot, FolderKey, DirtyFolder)> {
         let state = self.shared.state();
         let mut settled: Vec<_> = state
             .dirty
             .iter()
-            .filter(|(_, dirty)| dirty.changed_at.elapsed() > CHANGE_DEBOUNCE)
+            .filter(|(_, dirty)| dirty.is_settled())
+            .filter_map(|(key, dirty)| {
+                let root = roots.iter().find(|root| root.uri == key.root)?;
+                Some((*root, key, dirty))
+            })
             .collect();
-        settled.sort_by_key(|(_, dirty)| dirty.changed_at);
-        settled.truncate(MAX_UPDATES_PER_TICK);
+        settled.sort_by_key(|(_, _, dirty)| dirty.changed_at);
+        settled.truncate(limit);
         settled
             .into_iter()
-            .map(|(key, dirty)| (key.clone(), dirty.clone()))
+            .map(|(root, key, dirty)| (root, key.clone(), dirty.clone()))
             .collect()
     }
 
@@ -294,19 +342,16 @@ impl IndexService {
     fn check_unwatched_roots(
         &self,
         roots: &[IndexRoot],
+        mounts: Option<&[Mount]>,
         interval: Duration,
         writes: &mut WriteCheck,
     ) -> Result<(), SearchError> {
-        if roots.is_empty() {
-            return Ok(());
-        }
-        let mounts = read_mounts().ok();
         let mut budget = CHECKS_PER_TICK;
         for root in roots {
             if budget == 0 {
                 break;
             }
-            let storage = RootStorage::of(&root.uri, mounts.as_deref());
+            let storage = RootStorage::of(&root.uri, mounts);
             let Some(cursor) = self.due_check(root, storage, interval) else {
                 continue;
             };
@@ -362,19 +407,84 @@ impl IndexService {
     }
 }
 
+/// Those of `roots` whose files are on `storage`.
+fn roots_on<'a>(
+    storage: RootStorage,
+    roots: &'a [IndexRoot],
+    mounts: Option<&[Mount]>,
+) -> Vec<&'a IndexRoot> {
+    let is_there = |root: &&IndexRoot| RootStorage::of(&root.uri, mounts) == storage;
+    roots.iter().filter(is_there).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
+    use std::time::Instant;
 
     use rusqlite::Connection;
 
+    use super::{MAX_QUEUED_UPDATES, MAX_UPDATES_PER_TICK};
+    use crate::search::changes::ChangedItem;
     use crate::search::fixtures::{found_names, wait_until, LocalRoot};
     use crate::search::limits::ServiceLimits;
     use crate::search::requests::IndexRequest;
-    use crate::search::root::RootStatus;
+    use crate::search::root::{Caching, HiddenItems, RootStatus};
     use crate::search::service::{IndexService, IndexSettings};
+    use crate::search::state::{FolderKey, CHANGE_DEBOUNCE};
     use crate::search::SearchIndex;
+
+    /// Between two ticks the worker goes on with the changed folders a tick
+    /// left over, in one update each, and stops when none is left. A folder
+    /// on the network waits for the next tick.
+    ///
+    /// parity: SRCH-028, SRCH-030
+    #[test]
+    fn many_changed_folders_do_not_wait_for_a_tick_each() {
+        const FOLDERS: usize = 200;
+        let local = LocalRoot::new();
+        let folder = |number: usize| local.tree.join(format!("folder {number}"));
+        for number in 0..FOLDERS {
+            fs::create_dir(folder(number)).unwrap();
+        }
+        let service = local.start_service(ServiceLimits::default());
+        local.tick_until(&service, "the first scan is ready", |root| {
+            root.status == RootStatus::Ready
+        });
+        for number in 0..FOLDERS {
+            fs::write(folder(number).join("new.txt"), "x").unwrap();
+        }
+        std::thread::sleep(CHANGE_DEBOUNCE * 2);
+        let on_share = FolderKey {
+            root: "smb://nas/share".to_owned(),
+            folder: "smb://nas/share/Plans".to_owned(),
+        };
+        let found = || found_names(&local.index, "new.txt").len();
+
+        service.tick(&IndexSettings::default()).unwrap();
+        local
+            .index
+            .configure(&on_share.root, Caching::Enabled, "", HiddenItems::Skip)
+            .unwrap();
+        service.shared.state().record_dirty_folder(
+            &on_share.root,
+            &on_share.folder,
+            ChangedItem::Unknown,
+            Instant::now().checked_sub(CHANGE_DEBOUNCE * 2).unwrap(),
+        );
+        let waiting = service.shared.state().dirty.len() - 1;
+        assert_eq!(waiting, FOLDERS - MAX_UPDATES_PER_TICK);
+        let go_on = || {
+            service.continue_updates().unwrap();
+            assert!(service.shared.state().updates.len() <= MAX_QUEUED_UPDATES);
+        };
+        wait_until("every folder is updated", go_on, || found() == FOLDERS);
+
+        assert!(!service.continue_updates().unwrap(), "nothing is left");
+        let state = service.shared.state();
+        assert_eq!(state.dirty.keys().collect::<Vec<_>>(), [&on_share]);
+    }
 
     /// A service whose first scan of `local` is done and that has nothing
     /// left to do.
@@ -460,7 +570,7 @@ mod tests {
             state
                 .dirty
                 .values()
-                .any(|dirty| dirty.changed_at.elapsed() > super::CHANGE_DEBOUNCE * 2)
+                .any(|dirty| dirty.changed_at.elapsed() > CHANGE_DEBOUNCE * 2)
         });
         let refusal = refusal.expect("the tick reports that the cache cannot be written");
         assert!(refusal.to_string().contains("disk is full"), "{refusal}");
@@ -507,6 +617,13 @@ mod tests {
             let is_refused = |error: &String| error.contains("full");
             root.watch_error.as_ref().is_some_and(is_refused)
         });
+        // Another folder that waits is left to the ticks until then.
+        let settled = Instant::now().checked_sub(CHANGE_DEBOUNCE * 2).unwrap();
+        service
+            .shared
+            .state()
+            .record_dirty_folder(&local.root, &local.root, ChangedItem::Unknown, settled);
+        assert!(!service.shared.state().can_continue_updates());
 
         limit_pages(u32::MAX - 1);
         local.tick_until(&service, "the refused change is stored", |_| {

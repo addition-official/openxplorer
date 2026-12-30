@@ -28,6 +28,10 @@ use super::watch::{LocalWatch, WatchError, Watching};
 /// (the `cacheChanged` event of the Python app).
 pub(crate) type ChangeListener = Box<dyn Fn() + Send + Sync>;
 
+/// How long a folder must stay unchanged before it is re-read, so a burst
+/// of events causes one update.
+pub(super) const CHANGE_DEBOUNCE: Duration = Duration::from_millis(350);
+
 /// Most changed folders waiting for live updates.
 const MAX_DIRTY_FOLDERS: usize = 8192;
 
@@ -49,6 +53,13 @@ pub(super) struct DirtyFolder {
     pub(super) changed_at: Instant,
     /// Everything that changed in it.
     pub(super) items: ChangedItems,
+}
+
+impl DirtyFolder {
+    /// Whether the folder stayed unchanged for [`CHANGE_DEBOUNCE`].
+    pub(super) fn is_settled(&self) -> bool {
+        self.changed_at.elapsed() > CHANGE_DEBOUNCE
+    }
 }
 
 /// Where the timed checks of one root continue.
@@ -89,6 +100,8 @@ pub(super) struct ServiceState {
     /// The subfolders deleted or moved since each folder was last read as a
     /// whole. One that is there again has other contents than are cached.
     replaced_folders: HashMap<FolderKey, HashSet<String>>,
+    /// When the cache last refused to store a live update for now.
+    refused_at: Option<Instant>,
     /// Roots that need a full rescan, after an overflow.
     pub(super) forced_rescans: HashSet<String>,
     /// SMB hosts the user is signing out of.
@@ -116,6 +129,7 @@ impl ServiceState {
             dirty: HashMap::new(),
             unread: HashSet::new(),
             replaced_folders: HashMap::new(),
+            refused_at: None,
             forced_rescans: HashSet::new(),
             paused_hosts: HashSet::new(),
             failed_watches: HashMap::new(),
@@ -202,12 +216,22 @@ impl ServiceState {
         if self.closed || self.settings.auto_index == AutoIndex::Paused {
             return;
         }
-        let retry_at = Instant::now() + UPDATE_RETRY_PAUSE;
+        let refused_at = Instant::now();
+        self.refused_at = Some(refused_at);
+        let retry_at = refused_at + UPDATE_RETRY_PAUSE;
         for folder in folders {
             // Also over an earlier entry: the tick that handed this update
             // out removes the one it saw, by its time.
             self.record_dirty_folder(root, folder, ChangedItem::Unknown, retry_at);
         }
+    }
+
+    /// Whether a changed folder has settled and waits for its update, and the
+    /// cache takes updates. While it refuses them, each one tried reads its
+    /// folder for nothing, so the ticks alone try.
+    pub(super) fn can_continue_updates(&self) -> bool {
+        let is_recent = |at: Instant| at.elapsed() <= UPDATE_RETRY_PAUSE * 2;
+        !self.refused_at.is_some_and(is_recent) && self.dirty.values().any(DirtyFolder::is_settled)
     }
 
     /// Gives up ownership once the service closed and no job runs
@@ -423,6 +447,15 @@ impl Shared {
             state.release_if_idle();
         }
         self.notify();
+    }
+
+    /// Whether updates of other folders below the root of `key` are queued.
+    pub(super) fn has_other_updates(&self, key: &FolderKey) -> bool {
+        let state = self.state();
+        state
+            .updates
+            .keys()
+            .any(|other| other.root == key.root && other != key)
     }
 
     /// Ends the bookkeeping of a live update.

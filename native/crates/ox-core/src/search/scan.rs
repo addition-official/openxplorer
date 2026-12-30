@@ -16,7 +16,7 @@ use rusqlite::types::{ToSql, ValueRef};
 use rusqlite::{OptionalExtension, Statement, Transaction};
 
 use super::error::{check_cancelled, SearchError};
-use super::index::{begin_immediate, SearchIndex, MAX_ERROR_CHARS};
+use super::index::{begin_immediate, without_sync, SearchIndex, MAX_ERROR_CHARS};
 use super::root::{HiddenItems, IndexRoot, RootStatus, ScanGeneration};
 use super::text::{
     display_path, fold, folder_prefix, is_at_or_below, is_same_folder, parent_uri, truncate_chars, unix_now,
@@ -461,26 +461,27 @@ impl SearchIndex {
     ) -> Result<FolderWrite, SearchError> {
         let FolderListing { folder, items, .. } = *listing;
         let children = children_of(&root.uri, folder, items)?;
-        let mut connection = self.connect()?;
-        let transaction = begin_immediate(&mut connection)?;
-        check_cancelled(cancellable)?;
-        if let Some(refused) = refused_write(&transaction, root, folder, listing.must_be_cached)? {
-            return Ok(refused);
-        }
-        let mut cached = cached_children(&transaction, &root.uri, folder)?;
-        let replaced = listing.replaced.iter();
-        let replaced = replaced.filter(|uri| cached.remove(*uri).is_some());
-        delete_subtrees(&transaction, &root.uri, replaced.map(String::as_str))?;
-        store_children(&transaction, root, folder, &children, &cached)?;
-        store_modified(&transaction, &root.uri, folder, listing.modified)?;
-        check_cancelled(cancellable)?;
-        transaction.commit()?;
-        let new_folders = children
-            .into_iter()
-            .filter(|(uri, item)| item.is_dir && cached.get(uri) != Some(&true))
-            .map(|(uri, _)| uri)
-            .collect();
-        Ok(FolderWrite::Stored { new_folders })
+        without_sync(&mut *self.connect()?, |connection| {
+            let transaction = begin_immediate(connection)?;
+            check_cancelled(cancellable)?;
+            if let Some(refused) = refused_write(&transaction, root, folder, listing.must_be_cached)? {
+                return Ok(refused);
+            }
+            let mut cached = cached_children(&transaction, &root.uri, folder)?;
+            let replaced = listing.replaced.iter();
+            let replaced = replaced.filter(|uri| cached.remove(*uri).is_some());
+            delete_subtrees(&transaction, &root.uri, replaced.map(String::as_str))?;
+            store_children(&transaction, root, folder, &children, &cached)?;
+            store_modified(&transaction, &root.uri, folder, listing.modified)?;
+            check_cancelled(cancellable)?;
+            transaction.commit()?;
+            let new_folders = children
+                .into_iter()
+                .filter(|(uri, item)| item.is_dir && cached.get(uri) != Some(&true))
+                .map(|(uri, _)| uri)
+                .collect();
+            Ok(FolderWrite::Stored { new_folders })
+        })
     }
 
     /// [`SearchIndex::replace_folder_contents`] for the files at `changed`
@@ -501,27 +502,28 @@ impl SearchIndex {
         cancellable: &gio::Cancellable,
     ) -> Result<FolderWrite, SearchError> {
         let children = children_of(&root.uri, folder, items)?;
-        let mut connection = self.connect()?;
-        let transaction = begin_immediate(&mut connection)?;
-        check_cancelled(cancellable)?;
-        if let Some(refused) = refused_write(&transaction, root, folder, true)? {
-            return Ok(refused);
-        }
-        let mut cached = HashMap::new();
-        let mut find = transaction.prepare("SELECT is_dir FROM entries WHERE root=?1 AND uri=?2")?;
-        for uri in changed {
-            let found = find.query_row((&root.uri, uri), |row| row.get(0));
-            if let Some(is_dir) = found.optional()? {
-                cached.insert(uri.clone(), is_dir);
+        without_sync(&mut *self.connect()?, |connection| {
+            let transaction = begin_immediate(connection)?;
+            check_cancelled(cancellable)?;
+            if let Some(refused) = refused_write(&transaction, root, folder, true)? {
+                return Ok(refused);
             }
-        }
-        drop(find);
-        store_children(&transaction, root, folder, &children, &cached)?;
-        store_modified(&transaction, &root.uri, folder, modified)?;
-        check_cancelled(cancellable)?;
-        transaction.commit()?;
-        Ok(FolderWrite::Stored {
-            new_folders: Vec::new(),
+            let mut cached = HashMap::new();
+            let mut find = transaction.prepare("SELECT is_dir FROM entries WHERE root=?1 AND uri=?2")?;
+            for uri in changed {
+                let found = find.query_row((&root.uri, uri), |row| row.get(0));
+                if let Some(is_dir) = found.optional()? {
+                    cached.insert(uri.clone(), is_dir);
+                }
+            }
+            drop(find);
+            store_children(&transaction, root, folder, &children, &cached)?;
+            store_modified(&transaction, &root.uri, folder, modified)?;
+            check_cancelled(cancellable)?;
+            transaction.commit()?;
+            Ok(FolderWrite::Stored {
+                new_folders: Vec::new(),
+            })
         })
     }
 
