@@ -14,6 +14,7 @@ use std::fmt;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::folders_above::FoldersAbove;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::node::{Node, NodeKind};
 
@@ -41,14 +42,15 @@ pub(crate) enum Blocked {
 
 /// Refuses `source`, of `kind`, when it or a folder in it is a link on the
 /// server. Nothing below a link is looked at. Where the server does not say
-/// what a folder is, nothing is refused, as before.
+/// what a folder is, or there are no `links` to ask, only a link that leads
+/// back to a folder it is in is refused, as the listings show that one.
 ///
 /// # Errors
 ///
 /// [`TransferError::Failed`] naming the link, a folder that cannot be
 /// listed, the nesting limit or [`TransferError::Cancelled`].
 pub(crate) fn refuse_linked_folders(
-    links: &dyn FolderLinks,
+    links: Option<&dyn FolderLinks>,
     source: &dyn Node,
     kind: NodeKind,
     blocked: Blocked,
@@ -58,35 +60,66 @@ pub(crate) fn refuse_linked_folders(
         return Ok(());
     }
     // Inside the item both would go, so only the item itself matters.
-    if let Some(twin) = links.twin(&source.uri(), cancel) {
+    if let Some(twin) = links.and_then(|links| links.twin(&source.uri(), cancel)) {
         return Err(twin_refusal(&source.display_name(), &twin, blocked));
     }
-    let mut pending = vec![(None, 0)];
-    while let Some((folder, depth)) = pending.pop() {
-        cancel.check()?;
+    let mut search = LinkSearch {
+        links,
+        blocked,
+        cancel,
+        above: FoldersAbove::of(source, cancel),
+    };
+    search.look_through(source, 0)
+}
+
+/// Looks for a link in the tree of one item.
+struct LinkSearch<'a> {
+    /// Whom to ask, until the server says nothing.
+    links: Option<&'a dyn FolderLinks>,
+    blocked: Blocked,
+    cancel: &'a Cancellation,
+    above: FoldersAbove,
+}
+
+impl LinkSearch<'_> {
+    /// Refuses the folder `folder`, at nesting `depth`, when it or one in it
+    /// is a link.
+    fn look_through(&mut self, folder: &dyn Node, depth: usize) -> Result<(), TransferError> {
+        self.cancel.check()?;
         if depth > MAX_DEPTH {
             return Err(nesting_error());
         }
-        let folder: &dyn Node = folder.as_deref().unwrap_or(source);
-        match links.leads_elsewhere(&folder.uri(), cancel) {
-            Some(true) => return Err(refusal(&folder.display_name(), blocked)),
-            Some(false) => {}
-            None => {
-                cancel.check()?;
-                return Ok(());
+        if let Some(links) = self.links {
+            match links.leads_elsewhere(&folder.uri(), self.cancel) {
+                Some(true) => return Err(refusal(&folder.display_name(), self.blocked)),
+                Some(false) => {}
+                None => {
+                    self.cancel.check()?;
+                    self.links = None;
+                }
             }
         }
-        for child in folder.planning_children(cancel)? {
-            let kind = match child.facts {
-                Some((kind, _)) => kind,
-                None => child.node.info(Some(cancel))?.kind,
+        for child in folder.planning_children(self.cancel)? {
+            let (kind, mark) = match child.facts {
+                Some((kind, _)) => (kind, child.mark),
+                None => {
+                    let info = child.node.info(Some(self.cancel))?;
+                    (info.kind, info.folder_mark())
+                }
             };
-            if kind == NodeKind::Directory {
-                pending.push((Some(child.node), depth + 1));
+            if kind != NodeKind::Directory {
+                continue;
             }
+            let child = child.node.as_ref();
+            if self.above.has(child, mark, self.cancel) {
+                return Err(refusal(&child.display_name(), self.blocked));
+            }
+            self.above.enter(child, mark);
+            self.look_through(child, depth + 1)?;
+            self.above.leave();
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Why nothing was done to the folder `name`, which is the folder `other`

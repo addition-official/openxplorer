@@ -1479,10 +1479,7 @@ impl TransferEngine {
         blocked: Blocked,
         cancel: &Cancellation,
     ) -> Result<(), TransferError> {
-        match &self.folder_links {
-            Some(links) => refuse_linked_folders(links.as_ref(), source, kind, blocked, cancel),
-            None => Ok(()),
-        }
+        refuse_linked_folders(self.folder_links.as_deref(), source, kind, blocked, cancel)
     }
 
     /// The write guard, when the app installed one.

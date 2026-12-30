@@ -79,6 +79,7 @@ mod deletion_progress;
 mod engine;
 mod error;
 mod folder_links;
+mod folders_above;
 mod gone_drive;
 mod guard;
 mod item_failure;
@@ -112,6 +113,7 @@ pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
 pub use folder_links::FolderLinks;
+pub use folders_above::FolderMark;
 pub use guard::MAX_DEPTH;
 pub(crate) use guard::{
     check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
