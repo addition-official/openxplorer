@@ -1,0 +1,3 @@
+STATUS: IN WORK
+
+Branch help-window on top of help-readable faccc4fb: Help as a window of its own that can stay open. Started.
