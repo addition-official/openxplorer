@@ -23,9 +23,9 @@ use std::sync::Mutex;
 use smb::{Directory, FileIdBothDirectoryInformation, Resource};
 
 use super::{
-    catch_unwind, client_config, locked, mpsc, resolve, saved_account, sign_in, take_turn, Account, Arc,
-    AssertUnwindSafe, Cancellation, Client, FileAccessMask, FileCreateArgs, Instant, Password, ServerKey,
-    SignInTurn, SmbShadowCopies, SmbTarget, UncPath, CANCEL_POLL, LOG_DOMAIN, LOOKUP_DEADLINE, STALL_GRACE,
+    catch_unwind, client_config, locked, mpsc, resolve, saved_account, sign_in, take_turn, Arc,
+    AssertUnwindSafe, Cancellation, Client, FileAccessMask, FileCreateArgs, Instant, ServerKey, SignInTurn,
+    SmbShadowCopies, SmbTarget, UncPath, CANCEL_POLL, LOG_DOMAIN, LOOKUP_DEADLINE, STALL_GRACE,
 };
 use crate::location::{is_smb_server, parent_location};
 use crate::transfer::FolderLinks;
@@ -188,11 +188,7 @@ impl SmbShadowCopies {
     /// Connects the share of `target` on a thread that answers questions
     /// until the sender is dropped; `None` when nobody can sign in.
     fn connect(&self, target: &SmbTarget, cancel: &Cancellation) -> Option<Sender<Question>> {
-        let saved = saved_account(&self.store, target).ok().flatten();
-        // Without one the mount may be a guest's: only file numbers are read,
-        // so nothing the guest may see matters.
-        let is_guest = saved.is_none();
-        let (account, generation) = saved.unwrap_or_else(|| (guest(), self.store.generation_of(&target.key)));
+        let (account, generation) = saved_account(&self.store, target).ok()??;
         let refusal = Self::refusal_key(&target.key, &account);
         if locked(&self.refused).contains(&refusal)
             || !self.stalled.wait_until_free(&target.key, STALL_GRACE, cancel)
@@ -221,10 +217,7 @@ impl SmbShadowCopies {
                 generation,
                 deadline,
             };
-            let mut config = client_config(&target);
-            // A guest has no key to sign with; no password is ever sent so.
-            config.connection.allow_unsigned_guest_access = is_guest;
-            let client = Client::new(config);
+            let client = Client::new(client_config(&target));
             let signed_in = sign_in(&client, &server, &target, &account, &mut turn, &cancel_sign_in);
             turn.guard = None;
             match signed_in {
@@ -248,14 +241,6 @@ impl SmbShadowCopies {
             .ok()?;
         wait_for_answer(&connected, cancel)?;
         Some(questions)
-    }
-}
-
-/// Whom servers that let guests in take for one.
-fn guest() -> Account {
-    Account {
-        user: "guest".to_owned(),
-        password: Password::default(),
     }
 }
 

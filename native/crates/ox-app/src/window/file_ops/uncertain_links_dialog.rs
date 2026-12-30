@@ -2,8 +2,9 @@
 //! The question before a folder on a share is emptied although nobody can
 //! tell whether it is, or holds, a link to another folder on the server
 //! (XFER-015). An SMB server shows such links as folders, and says which
-//! they are only to someone signed in: without a saved password, on a
-//! server that lets no guest in, the app cannot ask. Cancel is the default
+//! they are only to a connection of the app's own, which needs the password
+//! in the keyring, for the session or for good: as a guest, with Kerberos or
+//! without a keyring the app cannot ask. Cancel is the default
 //! and leaves everything as it is; the other button counts for the
 //! operation.
 

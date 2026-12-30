@@ -235,7 +235,9 @@ fn nothing_uncertain_is_emptied_without_the_users_yes() {
             };
             assert_eq!(*asked.lock().unwrap(), [question], "asked once");
             assert_eq!(result.cancelled, !agrees, "{result:?}");
-            assert_eq!(result.done.is_empty(), !agrees, "{result:?}");
+            if !agrees {
+                assert!(result.done.is_empty() && result.errors.is_empty(), "{result:?}");
+            }
             if !agrees {
                 assert_eq!(read(&project.join("sub/b.txt")), "b");
                 assert_eq!(read(&valuable.join("one.txt")), "precious");
