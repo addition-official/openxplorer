@@ -117,7 +117,7 @@ impl TestBox {
     /// Takes the next step; a refusal uses it up, a failure does not.
     fn walk(&mut self, direction: JournalDirection) -> Result<StepTaken, StepError> {
         let step = self.next(direction);
-        let taken = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let taken = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         self.walked(direction, &step, taken)
     }
 
@@ -261,7 +261,7 @@ fn the_only_copy_never_leaves_without_a_question() {
         };
         let with = test.contents();
         let step = test.next(JournalDirection::Undo);
-        let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+        let (agreed, named): (Vec<String>, Vec<String>) = step.only_copies().into_iter().unzip();
         assert_eq!(named, [lost], "{case}");
 
         // Not agreed, as when it changed after the question was skipped.
@@ -273,10 +273,67 @@ fn the_only_copy_never_leaves_without_a_question() {
         assert_eq!(test.contents(), with, "{case}: nothing left the archive");
         test.assert_tidy();
 
-        let taken = step.take(ArchiveEditor::new(), true, &Cancellation::new());
+        // Agreed about that one, but another lost its original since.
+        let other = if lost == "Photos" { "added.txt" } else { "Photos" };
+        let aside = test.root.path().join("aside");
+        fs::rename(test.root.path().join(other), &aside).unwrap();
+        let refused = step.take(ArchiveEditor::new(), &agreed, &Cancellation::new());
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(StepError::Failed(ArchiveError::OriginalsChanged)),
+            "{case}"
+        );
+        assert_eq!(test.contents(), with, "{case}: not agreed about {other}");
+        let agreed: Vec<String> = step.only_copies().into_iter().map(|(place, _)| place).collect();
+        assert_eq!(agreed.len(), 2);
+
+        let taken = step.take(ArchiveEditor::new(), &agreed, &Cancellation::new());
         let taken = test.walked(JournalDirection::Undo, &step, taken).unwrap();
         assert_eq!(taken.inverse, None, "{case}: no Redo");
         assert!(!test.contents().contains_key("Docs/added.txt"));
+    }
+}
+
+/// An archive holds what a link leads to, not the link. Once that is gone or
+/// was edited, the link alone is no original, also inside an added folder.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn a_link_is_no_original_once_what_it_leads_to_is_gone() {
+    use std::os::unix::fs::symlink;
+
+    for name in FORMATS {
+        for added in ["link.txt", "Photos", "linked"] {
+            for is_gone in [true, false] {
+                let mut test = TestBox::new(name);
+                let path = |name: &str| test.root.path().join(name);
+                fs::create_dir(path("away")).unwrap();
+                fs::write(path("away/real.txt"), "real").unwrap();
+                symlink("away/real.txt", path("link.txt")).unwrap();
+                symlink("../away/real.txt", path("Photos/link.txt")).unwrap();
+                symlink("..", path("Photos/loop")).unwrap();
+                symlink("nowhere", path("Photos/broken")).unwrap();
+                symlink("away", path("linked")).unwrap();
+                let real = path("away/real.txt");
+                test.add(&[added], "");
+                let with = test.contents();
+                let step = test.next(JournalDirection::Undo);
+                assert!(step.only_copies().is_empty(), "{name}, {added}: all there");
+                if is_gone {
+                    fs::remove_file(&real).unwrap();
+                } else {
+                    fs::write(&real, "REAL").unwrap();
+                }
+
+                let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+                assert_eq!(named, [added], "{name}");
+                assert_eq!(
+                    test.walk(JournalDirection::Undo).map(|_| ()),
+                    Err(StepError::Failed(ArchiveError::OriginalsChanged))
+                );
+                assert_eq!(test.contents(), with, "{name}, {added}: nothing left the archive");
+            }
+        }
     }
 }
 
@@ -310,6 +367,17 @@ fn a_temporary_copy_counts_as_no_original() {
     let copy = folder.path().join("a.txt");
     fs::write(&copy, "a").unwrap();
     assert!(!OutsideItem::now(&file_uri(&copy)).is_as_it_was());
+
+    // Nor by way of a link to it, to its folder, or inside a folder.
+    let outside = tempfile::tempdir().unwrap();
+    let path = |name: &str| outside.path().join(name);
+    fs::create_dir(path("folder")).unwrap();
+    std::os::unix::fs::symlink(&copy, path("link.txt")).unwrap();
+    std::os::unix::fs::symlink(folder.path(), path("way")).unwrap();
+    std::os::unix::fs::symlink(&copy, path("folder/link.txt")).unwrap();
+    for name in ["link.txt", "way", "way/a.txt", "folder"] {
+        assert!(!OutsideItem::now(&file_uri(&path(name))).is_as_it_was(), "{name}");
+    }
 }
 
 /// Cancel in the middle of an Undo leaves the archive as it was, and the
@@ -330,7 +398,7 @@ fn cancel_leaves_the_archive_and_the_step() {
                 stopping.cancel();
             }
         });
-        let taken = step.take(editor, false, &cancel);
+        let taken = step.take(editor, &[], &cancel);
 
         let taken = test.walked(JournalDirection::Undo, &step, taken);
         assert_eq!(taken.map(|_| ()), Err(StepError::Failed(ArchiveError::Cancelled)));
@@ -394,7 +462,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         // One changed since: nothing is done.
         let kept = test.root.path().join("first/kept.txt");
         fs::write(&kept, "changed").unwrap();
-        let refused = step.take(ArchiveEditor::new(), false, &Cancellation::new());
+        let refused = step.take(ArchiveEditor::new(), &[], &Cancellation::new());
         assert_eq!(
             refused.map(|_| ()),
             Err(StepError::Refused(StepRefusal::ItemChanged(
@@ -406,7 +474,7 @@ fn what_was_cut_out_is_put_back_before_its_copies_go() {
         fs::write(&kept, "kept").unwrap();
         let step = ArchiveStep::putting_back(&members, copies(), &edited).unwrap();
         let taken = step
-            .take(ArchiveEditor::new(), false, &Cancellation::new())
+            .take(ArchiveEditor::new(), &[], &Cancellation::new())
             .expect(name);
         assert_eq!(test.contents(), before, "{name}");
         assert_eq!(

@@ -29,7 +29,7 @@
 //! - Nothing is kept for a step but names and dates: neither data nor a
 //!   password. An encrypted archive is never changed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
 use sha2::{Digest, Sha256};
@@ -42,6 +42,9 @@ use crate::transfer::{Cancellation, Node};
 
 /// The deepest folder looked into for an item's state.
 const MAX_DEPTH: usize = 128;
+/// The most items looked at for an item's state, as links can lead to the
+/// same folder again and again; no more go into an archive at once.
+const MAX_ITEMS: usize = 1_000_000;
 
 /// What is read of each item for its state.
 const STATE_ATTRIBUTES: &str = "standard::name,standard::type,standard::size,standard::symlink-target,\
@@ -62,9 +65,7 @@ impl OutsideItem {
     /// The item at `uri` as it is now.
     pub fn now(uri: &str) -> Self {
         let file = gio::File::for_uri(uri);
-        let is_temporary = file
-            .path()
-            .is_some_and(|path| path.starts_with(super::copies_root()));
+        let is_temporary = file.path().is_some_and(|path| is_temporary_copy(&path));
         Self {
             uri: uri.to_owned(),
             state: (!is_temporary).then(|| state_of(&file)).flatten(),
@@ -87,50 +88,112 @@ impl OutsideItem {
     }
 }
 
-/// The digest of `file` and everything inside it.
-fn state_of(file: &gio::File) -> Option<[u8; 32]> {
-    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
-    let info = file
-        .query_info(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
-        .ok()?;
-    let mut digest = Sha256::new();
-    add_state(file, &info, 0, &mut digest)?;
-    Some(digest.finalize().into())
+/// Whether the item at `path` is one of the app's temporary copies, also by
+/// way of a link.
+fn is_temporary_copy(path: &Path) -> bool {
+    let root = super::copies_root();
+    let is_there = |real: PathBuf| root.canonicalize().is_ok_and(|root| real.starts_with(root));
+    path.starts_with(&root) || path.canonicalize().is_ok_and(is_there)
 }
 
-/// Adds what `info` says of `file`, then of each item inside it by name.
-fn add_state(file: &gio::File, info: &gio::FileInfo, depth: usize, digest: &mut Sha256) -> Option<()> {
-    use std::os::unix::ffi::OsStrExt;
+/// The digest of `file` and everything inside it. What a link leads to counts
+/// as well: the archive holds that, not the link.
+fn state_of(file: &gio::File) -> Option<[u8; 32]> {
+    let mut state = State::default();
+    // The folder that holds the item counts as walked, as when it is added.
+    let folder = file.parent().and_then(|folder| folder.path());
+    state
+        .walked
+        .extend(folder.and_then(|folder| folder.canonicalize().ok()));
+    state.add_item(file, 0)?;
+    Some(state.digest.finalize().into())
+}
 
-    if depth > MAX_DEPTH {
-        return None;
+/// The digest of an item while it is walked, in the way it is added to an
+/// archive (`create::plan`).
+#[derive(Default)]
+struct State {
+    digest: Sha256,
+    items: usize,
+    /// The real paths of the folders being walked, so a link back up is not
+    /// followed.
+    walked: Vec<PathBuf>,
+}
+
+impl State {
+    /// Adds what `file` is, then what it leads to or holds.
+    fn add_item(&mut self, file: &gio::File, depth: usize) -> Option<()> {
+        let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+        let info = file
+            .query_info(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
+            .ok()?;
+        self.add(file, &info, depth)
     }
-    let name = info.name();
-    let name = name.as_os_str().as_bytes();
-    digest.update((name.len() as u64).to_le_bytes());
-    digest.update(name);
-    for attribute in STATE_ATTRIBUTES.split(',').skip(1) {
-        let value = info.attribute_as_string(attribute.trim());
-        digest.update(value.as_deref().unwrap_or("-").as_bytes());
-        digest.update([0]);
+
+    /// Adds what `info` says of `file`, then what it leads to, or each item
+    /// inside it by name.
+    fn add(&mut self, file: &gio::File, info: &gio::FileInfo, depth: usize) -> Option<()> {
+        use std::os::unix::ffi::OsStrExt;
+
+        self.items += 1;
+        if depth > MAX_DEPTH || self.items > MAX_ITEMS {
+            return None;
+        }
+        let name = info.name();
+        let name = name.as_os_str().as_bytes();
+        self.digest.update((name.len() as u64).to_le_bytes());
+        self.digest.update(name);
+        for attribute in STATE_ATTRIBUTES.split(',').skip(1) {
+            let value = info.attribute_as_string(attribute.trim());
+            self.digest.update(value.as_deref().unwrap_or("-").as_bytes());
+            self.digest.update([0]);
+        }
+        match info.file_type() {
+            gio::FileType::Directory => self.add_children(file, depth),
+            gio::FileType::SymbolicLink => self.add_target(file, depth),
+            _ => Some(()),
+        }
     }
-    if info.file_type() != gio::FileType::Directory {
-        return Some(());
+
+    /// Adds what the link `link` leads to. One that leads nowhere or back up,
+    /// or is on a share, is never in the archive.
+    fn add_target(&mut self, link: &gio::File, depth: usize) -> Option<()> {
+        let path = link.path().filter(|_| link.has_uri_scheme("file"));
+        let Some(target) = path.and_then(|path| path.canonicalize().ok()) else {
+            self.digest.update(b"nowhere");
+            return Some(());
+        };
+        if self.walked.iter().any(|walked| walked.starts_with(&target)) {
+            self.digest.update(b"loop");
+            return Some(());
+        }
+        if is_temporary_copy(&target) {
+            return None;
+        }
+        self.add_item(&gio::File::for_path(target), depth + 1)
     }
-    let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
-    let listing = file
-        .enumerate_children(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
-        .ok()?;
-    let mut children = Vec::new();
-    while let Some(child) = listing.next_file(gio::Cancellable::NONE).ok()? {
-        children.push(child);
+
+    /// Adds each item inside `folder`.
+    fn add_children(&mut self, folder: &gio::File, depth: usize) -> Option<()> {
+        let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+        let listing = folder
+            .enumerate_children(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
+            .ok()?;
+        let mut children = Vec::new();
+        while let Some(child) = listing.next_file(gio::Cancellable::NONE).ok()? {
+            children.push(child);
+        }
+        children.sort_by_key(gio::FileInfo::name);
+        self.digest.update((children.len() as u64).to_le_bytes());
+        let depth_walked = self.walked.len();
+        let real = folder.path().and_then(|path| path.canonicalize().ok());
+        self.walked.extend(real);
+        for child in children {
+            self.add(&folder.child(child.name()), &child, depth + 1)?;
+        }
+        self.walked.truncate(depth_walked);
+        Some(())
     }
-    children.sort_by_key(gio::FileInfo::name);
-    digest.update((children.len() as u64).to_le_bytes());
-    for child in children {
-        add_state(&file.child(child.name()), &child, depth + 1, digest)?;
-    }
-    Some(())
 }
 
 /// What taking a step does.
@@ -360,19 +423,23 @@ impl ArchiveStep {
         let Change::Add { items, folder } = &**again else {
             return Vec::new();
         };
-        let root = ArchiveLocation::root(&self.archive_uri);
         items
             .iter()
             .filter(|item| !item.is_as_it_was())
-            .map(|item| {
-                let name = name_of(&item.uri);
-                (root.member(&format!("{folder}{name}")).uri(), name)
-            })
+            .map(|item| (self.place_of(item, folder), name_of(&item.uri)))
             .collect()
     }
 
-    /// Takes the step with `editor`. With `may_lose_copies` the user agreed
-    /// that added items go though they may be the only copies. Blocking.
+    /// The address in the archive of `item`, added to `folder`.
+    fn place_of(&self, item: &OutsideItem, folder: &str) -> String {
+        let root = ArchiveLocation::root(&self.archive_uri);
+        root.member(&format!("{folder}{}", name_of(&item.uri))).uri()
+    }
+
+    /// Takes the step with `editor`. The user agreed that the added items at
+    /// the addresses `agreed` go though they may be the only copies
+    /// ([`Self::only_copies`]); each other one still needs its original.
+    /// Blocking.
     ///
     /// # Errors
     ///
@@ -380,7 +447,7 @@ impl ArchiveStep {
     pub fn take(
         &self,
         editor: ArchiveEditor,
-        may_lose_copies: bool,
+        agreed: &[String],
         cancel: &Cancellation,
     ) -> Result<StepTaken, StepError> {
         let changed = |items: &[OutsideItem]| {
@@ -391,8 +458,10 @@ impl ArchiveStep {
         let edit = match &self.change {
             Change::Remove { members, held, again } => {
                 editor = editor.expecting_held(members.clone(), *held);
-                if let (Change::Add { items, .. }, false) = (&**again, may_lose_copies) {
-                    let items = items.clone();
+                if let Change::Add { items, folder } = &**again {
+                    let is_agreed = |item: &&OutsideItem| agreed.contains(&self.place_of(item, folder));
+                    let items: Vec<OutsideItem> =
+                        items.iter().filter(|item| !is_agreed(item)).cloned().collect();
                     editor = editor.checking_last(move || items.iter().all(OutsideItem::is_as_it_was));
                 }
                 ArchiveEdit::DeleteMembers {
@@ -469,11 +538,11 @@ impl ArchiveStep {
     pub async fn take_in_background(
         &self,
         editor: ArchiveEditor,
-        may_lose_copies: bool,
+        agreed: &[String],
         cancel: &Cancellation,
     ) -> Result<StepTaken, StepError> {
-        let (step, cancel) = (self.clone(), cancel.clone());
-        on_worker(move || Ok(step.take(editor, may_lose_copies, &cancel)))
+        let (step, agreed, cancel) = (self.clone(), agreed.to_vec(), cancel.clone());
+        on_worker(move || Ok(step.take(editor, &agreed, &cancel)))
             .await
             .map_err(StepError::Failed)?
     }

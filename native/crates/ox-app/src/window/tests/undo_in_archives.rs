@@ -190,6 +190,44 @@ fn undo_asks_before_the_only_copy_leaves_a_zip() {
     assert_eq!(labels(&test), ["Undo Delete", "Redo"], "nothing to add again");
 }
 
+/// The answer is about the items asked about: one that loses its original
+/// while the question is open stays in the ZIP, and the next Undo asks about
+/// both.
+///
+/// parity: ARC-030, OPS-029, OPS-016
+#[gtk::test]
+fn yes_is_only_for_the_items_the_question_was_about() {
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    let test = beside_a_writable_zip(&fixture);
+    fs::write(fixture.path("Documents/plan.txt"), "plan").expect("a file");
+    drop_on_the_zip(&test, &fixture, &["Notes 2.txt", "Documents"]);
+    let with = members(&fixture);
+    fs::remove_file(fixture.path("Notes 2.txt")).expect("another program deletes it");
+
+    test.activate("undo", None);
+    let question = open_dialog(&test);
+    assert_eq!(question.title_text(), "Delete File");
+    fs::remove_file(fixture.path("Documents/plan.txt")).expect("and then this one");
+    question.press("Yes");
+    let layer = test.window.dialog_layer();
+    wait_until("the message", || layer.shown().is_some());
+    let message = layer.shown().expect("the message");
+    let texts = crate::test_support::harness::shown_texts(&message);
+    let said = "The original files changed meanwhile. Nothing was done. Try again.";
+    assert!(texts.iter().any(|(_, text)| text == said), "{texts:?}");
+    message.close();
+    wait_until("the message to close", || layer.shown().is_none());
+    assert_eq!(members(&fixture), with, "both stay");
+
+    test.activate("undo", None);
+    let question = open_dialog(&test);
+    assert_eq!(question.title_text(), "Delete Multiple Items");
+    question.press("No");
+    wait_for_no_dialog(&test);
+    assert_eq!(members(&fixture), with);
+}
+
 /// A ZIP another program changed since is left as it is: Undo says so,
 /// names the step before, and only the next Undo takes that one.
 ///
@@ -290,6 +328,54 @@ fn another_window_undoes_a_change_inside_a_zip() {
     assert_eq!(labels(&second), ["Undo Copy", "Redo Rename"]);
 }
 
+/// While Undo looks at one step inside a ZIP, or asks about it, the step
+/// before it waits: a second Undo, here or in another window, does not take
+/// it for one of an archive another program changed, and it is not lost.
+///
+/// parity: ARC-030, OPS-029
+#[gtk::test]
+fn a_second_undo_waits_for_the_first_inside_a_zip() {
+    let fixture = fixture_with_zip();
+    let first = inside_a_writable_zip(&fixture);
+    first.window.navigate(&fixture.uri()).expect("the folder");
+    wait_until("the folder", || first.names().contains(&"Bundle.zip".to_owned()));
+    let second = first.open_beside(&fixture.uri());
+    second.wait_for_listing("the folder");
+    drop_on_the_zip(&first, &fixture, &["Notes 10.txt"]);
+    let with = members(&fixture);
+    drop_on_the_zip(&first, &fixture, &["Notes 2.txt"]);
+    let with_both = members(&fixture);
+
+    // Asked about in the first window.
+    fs::remove_file(fixture.path("Notes 2.txt")).expect("another program deletes it");
+    first.activate("undo", None);
+    let question = open_dialog(&first);
+    second.activate("undo", None);
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(
+        dialog_over(&second).is_none(),
+        "nothing is said of the older step"
+    );
+    question.press("Yes");
+    wait_until("the first Undo", || {
+        !first.window.is_writing_files() && members(&fixture) == with
+    });
+    wait_for_no_dialog(&first);
+    assert_ne!(with, with_both);
+
+    // Twice at once in one window.
+    fs::write(fixture.path("Notes 2.txt"), "again").expect("a file");
+    drop_on_the_zip(&first, &fixture, &["Notes 2.txt"]);
+    first.activate("undo", None);
+    first.activate("undo", None);
+    wait_until("one Undo", || {
+        !first.window.is_writing_files() && members(&fixture) == with
+    });
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert!(dialog_over(&first).is_none(), "nothing is said");
+    walk(&first, &fixture, "undo", &AT_FIRST);
+}
+
 /// Cancel while Undo writes a big ZIP leaves it whole, byte for byte, and
 /// the step to be taken again.
 ///
@@ -382,5 +468,50 @@ fn undo_puts_cut_items_back_into_the_zip() {
         test.activate("undo", None);
         wait_until("the older step", || fixture.path("Notes 10.txt").is_file());
         assert_eq!(pasted.exists(), is_changed);
+    }
+}
+
+/// A cut item pasted under a number, as its name was taken, can't go back
+/// into the ZIP as it was. It is the only copy: Undo says that it stays, and
+/// neither it nor the file whose name it had is touched by the older steps.
+///
+/// parity: ARC-030, OPS-028, OPS-029
+#[gtk::test]
+fn undo_never_takes_a_cut_item_it_cannot_put_back() {
+    use super::name_conflicts::{button, conflict_window, question_window};
+
+    require_private_trash();
+    let fixture = fixture_with_zip();
+    fs::write(fixture.path("Documents/readme.txt"), "mine").expect("a file");
+    let test = beside_a_writable_zip(&fixture);
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    wait_until("the ZIP", || test.names() == ["Docs", "readme.txt"]);
+    cut_and_go_to_uri(&test, &["readme.txt"], &fixture.uri_of("Documents"));
+    test.activate("paste", None);
+    let question = question_window(&test);
+    button(&question, "Compare info for both files").emit_clicked();
+    let conflicts = conflict_window(&question);
+    let (incoming, existing) = conflicts.row_checks(0);
+    incoming.set_active(true);
+    existing.set_active(true);
+    button(&conflicts, "Continue").emit_clicked();
+    wait_until("the item to leave the ZIP", || {
+        !test.window.is_writing_files() && members(&fixture) == ["Docs/", "Docs/a.txt"]
+    });
+
+    undo_stops_and_says(
+        &test,
+        "What you moved out of “Bundle.zip” is now only in its new place, so Undo leaves it there.",
+        Some("Undo Delete"),
+    );
+    test.activate("undo", None);
+    wait_until("the older step", || {
+        fixture.path("Notes 10.txt").is_file() && !test.window.is_writing_files()
+    });
+    assert!(!is_enabled(&test, "undo"), "nothing else to undo");
+    for (name, text) in [("readme (2).txt", "read me"), ("readme.txt", "mine")] {
+        let kept = fs::read_to_string(fixture.path(&format!("Documents/{name}")));
+        assert_eq!(kept.expect("still there"), text, "{name}");
     }
 }
