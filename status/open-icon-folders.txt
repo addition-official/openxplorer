@@ -1,10 +1,6 @@
-STATUS: BLOCKED
+STATUS: DONE
 
-The work is finished and tested, but the branch open-icon-folders is NOT pushed.
-Another session asked for it, and the owner's own permission names other
-branches. The owner has been asked. Once they agree it only needs a push.
-
-Branch open-icon-folders, from test-combined-81 6678b32e, two commits:
+Branch open-icon-folders, from test-combined-81 6678b32e, two commits, pushed:
   9fa2196d  the classic menus' text starts at the same x
   9422158d  the colored folder on Open (head)
 
