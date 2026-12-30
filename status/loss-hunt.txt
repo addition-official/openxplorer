@@ -1,24 +1,88 @@
-STATUS: IN WORK
+STATUS: DONE
 Base test-combined-81 6678b32e. Compared with upstream main f7225625.
+RESULT: four faults, all fixed. Merged: loss-all-on-81 5d53581c. No new texts.
+Several cells of the table are NOT TESTED or read only: see there.
 
 CONFIRMED FAULTS
 1. A file moved onto itself is deleted, and the app says it was moved. The file is seen under two paths: a folder mounted at a second place (bind mount), a drive mounted twice, or a drive that ignores upper and lower case with the address typed in other letters. Needs "Replaced files" set to overwrite, which Pure Windows mode does. Moving a folder onto itself this way empties it.
-   6 of 6 ways lost. Also in main. How likely: rare.
-   FIXED: loss-same-folder-two-paths ce0282a4. No new texts.
+   6 of 6 ways lost. Also in main (6 of 6). How likely: rare.
+   FIXED: loss-same-folder-two-paths 814d0558. A move onto itself now does nothing or is refused.
 2. FTP: a folder renamed to the name of another folder is moved inside that folder, and the app says it was renamed. Undo then renames the other folder. No file is lost, but the folder seems gone.
    Also in main. How likely: rare, FTP only.
-   FIXED: loss-ftp-rename-onto-folder a110247d. No new texts.
+   FIXED: loss-ftp-rename-onto-folder a110247d. The rename is refused.
 3. SMB and SFTP: the connection breaks while a file is being replaced. The old file is already deleted and the new one has not got its name, so neither is there. With a copy the new file still exists at the source; the old one is gone for good.
-   Seen on SMB with test-combined-81 (several times) and with main (once), on SFTP with test-combined-81 (once). The SFTP case was not seen on main. How likely: rare, but with ordinary steps: Replace on a share over a weak connection.
-   FIXED: loss-replace-on-shares deb07249. The old file is renamed aside first and gets its name back when the connection breaks. If the server stays away longer than about 5 seconds, the old file is still there under the hidden name .winspace-replaced-(letters).backup, which the error message gives. No new texts.
+   Seen on SMB with test-combined-81 (3 times) and main (once), on SFTP once, with test-combined-81. SFTP was not seen on main. How likely: rare, but with ordinary steps: Replace on a share over a weak connection.
+   FIXED: loss-replace-on-shares deb07249. The old file is renamed aside first and gets its name back when the connection breaks. If the server stays away longer than about 5 seconds, the old file stays there under the hidden name .winspace-replaced-(letters).backup, which the error message gives.
+   After the fix: 330 runs with a broken connection, no file gone.
+4. Properties, Shortcut tab: a changed launcher (.desktop file) was rewritten in place. On a full disk it is cut short and its command is gone. Also: a changed link was put over whatever had its name by then, even a file.
+   Shown by the tests and by the same kind of write on a full test disk (2 of 2), not clicked through in the app. Main has the same code; not run there. How likely: very rare.
+   FIXED: loss-shortcut-properties a6fb4f22. The new launcher takes the old one's place in one step. Side effect: a launcher in a folder you may not write to can no longer be changed.
 
 THE CHECK IS PROVEN: it catches the link fault on main (3 of 3 runs lost files through links on SMB). test-combined-81 asks first and lost nothing (3 of 3).
 
-FINISHED PARTS (core driver; every name, content and date of the test area and the Recycle Bin compared)
-- Copy and move of 30 odd items (links, link to a parent, broken link, hard links, names not in UTF-8, case and Unicode twins, 250-byte name, 40 folders deep, sparse file, pipe, socket, folder without permission) with Replace, Skip and keep both, with replaced files to the Recycle Bin and overwritten: home to home, ext4, NTFS, exFAT, tmpfs, ext4 to home. Also over SMB, SFTP, FTP and WebDAV.
-- Delete and Recycle Bin of folders with another drive, a second mount or a mounted file inside, also Empty Recycle Bin: always refused, nothing lost.
-- Cancel at 378 random moments, kill -9 at 243, disk full 26, files edited by another program meanwhile 149: no file lost, no half file under its name.
-- Server connection killed in the middle, about 280 runs in the first round: only fault 3.
-- Random chains of 6 to 16 steps through links and second mounts on ext4, xfs, NTFS and exFAT: about 2,000 runs with the fixes, nothing lost. In 3 runs an empty hidden folder stayed behind.
+DECIDED, NOT CHANGED
+- Two chosen files whose names differ only in case, moved to a place that ignores case, with Replace: the second replaces the first. The app asks about it first.
+- Without a Recycle Bin (tmpfs, shares) or with "overwrite", Replace deletes the old file, as chosen.
+- A finished copy is not forced onto the disk. A drive pulled out right after "done" can hold incomplete copies; the originals are still there. A move does wait for the disk.
+- WebDAV: a typed address of a link, deleted, can empty the folder it leads to on a server that follows links (seen with Apache). Such links are not shown in the list, so they cannot be chosen there. OPEN: other WebDAV servers may list them.
+- An empty hidden folder .winspace-transfer-(letters).part can stay behind when the target folder itself is moved in the same step.
 
-NOT DONE YET: drive pulled out, files over 4 GB onto FAT, read-only places, two copies of the app, Pause, admin://, MTP, compress and extract, file picker, runs in the real app, the full table, the list from the code.
+TABLE
+fine = tested, every name and content of the test area and the Recycle Bin compared. core = the app's own engine run by a test program, app = the real app clicked through. read only = looked at in the code.
+
+Place            copy, move,        delete, bin,     rename, case,   broken off
+                 Replace, Skip,     restore, empty   batch, new,     (see below)
+                 both, merge                         duplicate, Undo
+home             fine core + app    fine core + app  fine core + app fine core
+ext4             fixed 1, core      fine core        fine core       fine core
+xfs              fixed 1, core      fine core        fine core       fine core
+NTFS             fixed 1, core      fine core        fine core       fine core
+exFAT            fixed 1, core      fine core        fine core       fine core
+FAT              NOT TESTED but one case: a file over 4 GB is refused, copy and move, source kept. The FAT driver here damages files by itself; the kernel has none.
+tmpfs            fine core          fine core        read only       fine core
+SMB signed in    fixed 3, core      fine core        fine core       fixed 3, core
+SFTP             fixed 3, core      fine core        fine core       fixed 3, core
+FTP              fine core          fine core        fixed 2, core   fine core
+WebDAV           fine core          open, see above  fine core       fine core
+SMB guest        NOT TESTED: the test server refused guests writing. Saved password in the app: NOT TESTED.
+admin://         read only: needs a password window.
+MTP              only the project's simulated phone tests, all pass.
+second mount     fixed 1, core      refused, nothing lost (mounts inside the folder, also in Empty Recycle Bin)
+read-only        fine core: a drive that turns read-only in the middle, 249 runs
+disk full        fine core (copy, move). Quota: NOT TESTED, reports the same error.
+
+Drag and drop    fine app (folder on folder, on itself, on empty space, with Ctrl). From other programs: read only.
+Cut, paste       fine app, with Replace, Skip, Escape, Undo, Redo
+Shift+Delete, Empty Recycle Bin   fine app: asks first. Yes is the default, as before.
+Extract all      fine app: into a folder with the same names, Replace, Skip, Undo, Redo
+Extract here     fine app, with Undo and Redo
+Compress         fine app: a taken name gives "one (2).zip"
+Archive add, delete, rename, cut out: tested in the earlier rounds (n80-1 and night-1 reports), not again
+Two copies of the app on the same files   fine: 679 runs core, 1 app. Two windows of one copy: NOT TESTED
+Organizer, location of Documents and the like, earlier versions, rotate a picture, hidden list, tags: read only
+
+Special items: links to files, folders, a parent, broken; hard links; names not in UTF-8; case and Unicode twins; 250-byte name (not 255); 40 folders deep; sparse file; pipe; socket; folder without permission: fine core on all places above but xfs and FAT.
+Interruptions (core): Cancel 662 runs, kill -9 389, disk full 38, files edited meanwhile 196, Pause in 489 of all these, drive pulled out 326 (ext4, xfs, NTFS), server gone about 480 before and with the fixes.
+Random chains of steps through links and second mounts: 1,580 chains with the fixes, 1,226 without them; 3,198 single moves and copies with overwrite and the fixes. Nothing lost but by the faults above.
+(The line "about 2,000 with the fixes" in my last report was wrong: 1,580.)
+
+LIST FROM THE CODE: what removes or overwrites, what is checked before, what if it changed meanwhile
+- Copy, move (transfer/): written under a hidden name, then renamed to a name that must be free. Source deleted only when all of it arrived and it still is what was read; else it stays.
+- Replace: old file to the Recycle Bin first, or overwritten in one step; on phones, SMB and SFTP renamed aside first.
+- Delete (gio_node/local_delete, admin_delete): works on the opened folder, stops when the name is another item now, never enters a link or another drive. On servers: kind asked again before each folder.
+- Recycle Bin restore, delete, empty: only the item that was shown, by its number and date; restore never over a taken name without asking.
+- Rename, batch, numbered rename, duplicate, new item, from template, shortcut: name must be free, checked by the system in the same step. FTP: asked first.
+- Undo, Redo: only items that are still what the step left; else reported and left.
+- Archive changes: new archive beside the old, exchanged in one step, put back if the old one changed.
+- Extract, compress: hidden name first, then a free name.
+- Organizer: size and date as in the preview, else left. Removes only empty folders it made.
+- Moving Documents and the like: only after the question, through the same move.
+- Rotate picture: new file in one step, only if the old one did not change.
+- Launcher and link in Properties: fault 4.
+- .directory, .hidden, bookmarks, recent files, settings, sessions: new file, then renamed over in one step. An unreadable settings file is kept aside.
+- File picker: writes and removes only its own test file with a random name; the program that asked saves the file.
+- Leftovers after a crash: listed at the next start, only empty hidden folders are removed.
+- Thumbnails, icons, previews, copies out of archives: only the app's own folders in the cache; copies go after a day, links are not followed.
+
+TESTS on loss-all-on-81: transfer 195 of 195; name conflicts 42 of 42; engine and file parts 123 of 123; formatting, clippy, parity and text check clean.
+Shortcut tab 10 of 10, on its own branch (same file). The tests of all four fixes were added with them; those of 1, 3 and 4 were run without the fix and fail. The test of 2 was not run without the fix; there the real FTP server showed the difference.
