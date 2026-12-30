@@ -72,12 +72,16 @@ enum FolderUpdate {
     Missing,
 }
 
-/// Runs `job`, records the result and ends its bookkeeping.
-pub(super) fn run_update(shared: &Shared, job: &UpdateJob) {
+/// Runs `job`, records the result and ends its bookkeeping. Returns where
+/// the files of its root are.
+pub(super) fn run_update(shared: &Shared, job: &UpdateJob) -> RootStorage {
     let root = &job.root.uri;
     let storage = RootStorage::current(root);
     let mut pending = vec![job.folder.clone()];
     match update_folders(shared, job, storage, &mut pending) {
+        // The status needs a write of its own, so the last of many updates
+        // records it for all of them.
+        Ok(UpdateEnd::Finished) if shared.has_other_updates(&job.key()) => {}
         Ok(UpdateEnd::Finished) => shared.report_monitoring(root, storage),
         Ok(UpdateEnd::Abandoned) => {}
         Err(error) if error.is_cancelled() => {}
@@ -92,6 +96,7 @@ pub(super) fn run_update(shared: &Shared, job: &UpdateJob) {
         }
     }
     shared.finish_update_job(&job.key());
+    storage
 }
 
 /// Re-reads the `pending` folder and every folder that appeared below it.

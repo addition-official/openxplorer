@@ -437,6 +437,31 @@ pub(super) fn begin_immediate(connection: &mut Connection) -> rusqlite::Result<T
     connection.transaction_with_behavior(TransactionBehavior::Immediate)
 }
 
+/// Runs `write`, which stores a live update through `connection`, without
+/// waiting until the disk has its commit. A program that touches thousands of
+/// folders would otherwise wait for the disk once for each.
+///
+/// With a write-ahead log this cannot damage the cache: `SQLite` still waits
+/// before it moves the log into the database. A power cut can lose the last
+/// updates, which the scan of every root at the next start finds again.
+/// Everything else the cache holds, such as the roots themselves, is written
+/// as before.
+///
+/// # Errors
+///
+/// The error of `write`, and database errors.
+pub(super) fn without_sync<T>(
+    connection: &mut Connection,
+    write: impl FnOnce(&mut Connection) -> Result<T, SearchError>,
+) -> Result<T, SearchError> {
+    const NORMAL: i64 = 1;
+    let before: i64 = connection.pragma_query_value(None, "synchronous", |row| row.get(0))?;
+    connection.pragma_update(None, "synchronous", before.min(NORMAL))?;
+    let result = write(connection);
+    connection.pragma_update(None, "synchronous", before)?;
+    result
+}
+
 /// The canonical URI of a folder that may be indexed.
 ///
 /// Safety rules "no devices, no server lists" (SRCH-021): a phone or camera
@@ -473,8 +498,29 @@ pub(super) fn root_label(label: &str, uri: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::search::fixtures::{found_names, listed_file, open_index, root_state, ScannedShare, SHARE};
     use crate::search::root::{RootOrigin, UpdateMode};
+
+    /// Only the write itself goes without waiting for the disk: the
+    /// connection, which others use after it, waits again.
+    #[test]
+    fn a_write_without_sync_leaves_the_connection_as_it_was() {
+        let share = ScannedShare::new();
+        let mut connection = share.index.connect().unwrap();
+        let level = |connection: &Connection| -> i64 {
+            let level = connection.pragma_query_value(None, "synchronous", |row| row.get(0));
+            level.unwrap()
+        };
+        connection.pragma_update(None, "synchronous", 2).unwrap();
+
+        let during = without_sync(&mut connection, |connection| Ok(level(connection))).unwrap();
+        let failed: Result<(), _> = without_sync(&mut connection, |_| Err(SearchError::Cancelled));
+
+        assert_eq!(during, 1);
+        assert!(failed.is_err());
+        assert_eq!(level(&connection), 2);
+    }
 
     /// parity: SRCH-021
     #[test]
