@@ -50,6 +50,7 @@ use super::folder_pane::FolderPane;
 use super::{BrowserWindow, ButtonStyle, WindowAction};
 use crate::dialog::{DialogFrame, DialogWidth};
 use crate::folder_view::filter::ChooserListing;
+use crate::folder_view::item::FileItem;
 use local_paths::{ask_for_path, path_at_once, Known, LocalPaths};
 use probe::{all_writable, probe, test_folder, test_replace, test_write, Probe, WriteTest};
 
@@ -389,6 +390,14 @@ fn address_on_mount(location: &str, roots: &[String]) -> Option<String> {
     found.all(|other| other == first).then_some(first)
 }
 
+/// The dialog's message for a folder that is not there.
+fn no_such_folder(folder: &Path) -> String {
+    ox_core::i18n::format_message(
+        "The folder “{folder}” does not exist.",
+        &[("folder", &shown_path(folder))],
+    )
+}
+
 /// The dialog's message when the caller could not write `name` in
 /// `folder`, in Windows' words; `Ok` when it can.
 fn write_refusal(test: WriteTest, folder: &Path, name: &str) -> Result<(), String> {
@@ -408,6 +417,7 @@ fn write_refusal(test: WriteTest, folder: &Path, name: &str) -> Result<(), Strin
             "There is not enough space in “{folder}” to save the file.",
             &[("folder", &folder_text)],
         )),
+        WriteTest::NameTooLong => Err(ox_core::i18n::gettext("The filename or extension is too long.")),
         WriteTest::Unavailable => Err(ox_core::i18n::format_message(
             "“{folder}” is not available. If it is on a network, make sure the share is still connected.",
             &[("folder", &folder_text)],
@@ -498,6 +508,17 @@ fn has_known_extension(name: &str) -> bool {
     }
     let (guessed, _) = gio::content_type_guess(Some(name), None);
     !gio::content_type_is_unknown(&guessed)
+}
+
+/// `typed` without the spaces after a known extension, which would hide
+/// the extension and get it added again.
+fn without_spaces_after_extension(typed: &str) -> &str {
+    let name = typed.trim_end();
+    if has_known_extension(name) {
+        name
+    } else {
+        typed
+    }
 }
 
 /// The name File name takes when a Save dialog's type changes from
@@ -1106,7 +1127,18 @@ impl BrowserWindow {
             ChooserMode::Open {
                 directory: true,
                 multiple,
-            } => self.chosen_folders(&selected, *multiple).await,
+            } => {
+                let folders = self.chosen_folders(&selected, *multiple).await?;
+                for folder in &folders {
+                    match probe(folder).await {
+                        Probe::Folder => {}
+                        Probe::NoAnswer => return Err(not_answering(folder)),
+                        Probe::Unreachable => return Err(unavailable(folder)),
+                        Probe::File | Probe::Missing => return Err(no_such_folder(folder)),
+                    }
+                }
+                Ok(folders)
+            }
             ChooserMode::Save { .. } => self.chosen_save(picker).await,
             ChooserMode::SaveFiles { names } => {
                 let folder = self.chosen_folder(&selected).await?;
@@ -1225,7 +1257,8 @@ impl BrowserWindow {
             return Ok(Vec::new());
         };
         // The name with the extension File name hides, while it hides one.
-        let typed = picker.named(&name_box.text());
+        let text = name_box.text();
+        let typed = picker.named(without_spaces_after_extension(&text));
         // Enter with no name does what the Save button, off then, does.
         if typed.trim().is_empty() {
             return Ok(Vec::new());
@@ -1241,15 +1274,9 @@ impl BrowserWindow {
             self.navigate_or_report(&gio::File::for_path(&path).uri());
             return Ok(Vec::new());
         }
-        let missing = |folder: &Path| {
-            ox_core::i18n::format_message(
-                "The folder “{folder}” does not exist.",
-                &[("folder", &shown_path(folder))],
-            )
-        };
         // A path that ends in a slash names a folder, never a file.
         if typed.ends_with('/') {
-            return Err(missing(&path));
+            return Err(no_such_folder(&path));
         }
         let bad_name =
             || ox_core::i18n::format_message("“{name}” is not a valid file name.", &[("name", &typed)]);
@@ -1258,7 +1285,7 @@ impl BrowserWindow {
             Probe::Folder => {}
             Probe::NoAnswer => return Err(not_answering(&folder)),
             Probe::Unreachable => return Err(unavailable(&folder)),
-            Probe::File | Probe::Missing => return Err(missing(&folder)),
+            Probe::File | Probe::Missing => return Err(no_such_folder(&folder)),
         }
         let written = path
             .file_name()
@@ -1461,7 +1488,25 @@ impl BrowserWindow {
             Probe::Unreachable => return Some(Err(unavailable(&path))),
             Probe::Missing => {}
         }
+        if let Some(uri) = self.file_shown_as(&typed) {
+            let path = self.local_path_now(&uri).await;
+            return Some(path.map(|path| vec![path]).ok_or_else(not_local));
+        }
         Some(Err(ox_core::i18n::format_message(NOT_FOUND, &[("name", &typed)])))
+    }
+
+    /// The listed file whose name shows as `typed` while its extension is
+    /// hidden; `None` when several files show that name.
+    fn file_shown_as(&self, typed: &str) -> Option<String> {
+        use crate::folder_view::shown_name::{shown_name, shows_whole};
+        let extensions = self.file_name_extensions();
+        self.folder_pane().model().with_shown_items(|items| {
+            let mut found = items.iter().map(FileItem::entry).filter(|entry| {
+                !entry.is_dir && shown_name(&entry.name, shows_whole(entry), extensions) == typed
+            });
+            let first = found.next()?.opened_uri().to_owned();
+            found.next().is_none().then_some(first)
+        })
     }
 
     /// In a dialog that chooses one item, a second item selected with
@@ -1873,8 +1918,12 @@ fn choice_controls(fields: &gtk::Grid, row: &mut i32, request: &ChooserRequest) 
             let ids: Vec<String> = choice.options.iter().map(|(id, _)| id.clone()).collect();
             let initial = ids.iter().position(|id| *id == choice.initial).unwrap_or(0);
             list.set_selected(u32::try_from(initial).unwrap_or(0));
-            // The caller's words as they are: an underscore is not a key.
-            let caption = format!("{}:", choice.label.replace('_', "__"));
+            // The caller's words as they are: an underscore is not a key,
+            // and a colon of its own is enough.
+            let mut caption = choice.label.replace('_', "__");
+            if !caption.trim_end().ends_with([':', '：']) {
+                caption.push(':');
+            }
             attach_field(fields, *row, &caption, &list);
             choices.push(ChoiceControl::List(choice.id.clone(), ids, list));
             *row += 1;
@@ -4601,6 +4650,87 @@ mod tests {
         assert_eq!(response, RESPONSE_CANCELLED);
     }
 
+    /// A dialog whose folder is deleted stays there and says so, instead of
+    /// moving to a folder the user did not choose: nothing is answered
+    /// until the user opens another one.
+    ///
+    /// parity: INT-032, NAV-039
+    #[gtk::test]
+    fn a_dialog_whose_folder_is_gone_answers_no_other_folder() {
+        for (method, options, chosen) in [
+            (
+                "SaveFile",
+                vec![("current_name", "new.txt".to_variant())],
+                "Other/new.txt",
+            ),
+            ("OpenFile", vec![("directory", true.to_variant())], "Other"),
+            (
+                "SaveFiles",
+                vec![("files", vec![b"new.txt\0".to_vec()].to_variant())],
+                "Other/new.txt",
+            ),
+        ] {
+            let fixture = Fixture::empty();
+            let shown = fixture.path("Letters/2026");
+            fs::create_dir_all(&shown).expect("folders");
+            fs::create_dir(fixture.path("Other")).expect("a folder");
+            let portal = Portal::new();
+            let mut options = options;
+            options.push(("current_folder", path_variant(&shown.display().to_string())));
+            let answer = portal.call(method, &options);
+            let window = &portal.test.window;
+            wait_until("the folder's listing", || window.is_listed());
+            let address = window.current_uri();
+
+            fs::remove_dir_all(fixture.path("Letters")).expect("removable");
+            portal.test.activate("refresh", None);
+            wait_until("the dialog to say so", || window.load_error().is_some());
+            assert_eq!(window.current_uri(), address, "{method} stays where the user was");
+            let accept = window.picker().expect("a picker").accept.clone();
+            accept.emit_clicked();
+            wait_until("the refusal", || !window.shown_message().is_empty());
+            assert!(answer.borrow().is_none(), "{method} answers nothing");
+
+            window
+                .navigate(&fixture.uri_of("Other"))
+                .expect("the user opens another folder");
+            wait_until("the other folder", || window.is_listed());
+            accept.emit_clicked();
+            let (response, uris) = Portal::finish(&answer);
+            assert_eq!(response, RESPONSE_SUCCESS);
+            assert_eq!(uris, [fixture.uri_of(chosen)]);
+        }
+    }
+
+    /// A folder that vanished before the dialog noticed is not the answer.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn a_folder_dialog_never_answers_a_folder_that_is_gone() {
+        let fixture = Fixture::empty();
+        let shown = fixture.path("Letters");
+        fs::create_dir(&shown).expect("a folder");
+        let portal = Portal::new();
+        let answer = portal.call(
+            "OpenFile",
+            &[
+                ("directory", true.to_variant()),
+                ("current_folder", path_variant(&shown.display().to_string())),
+            ],
+        );
+        let window = &portal.test.window;
+        wait_until("the folder's listing", || window.is_listed());
+        let picker = window.picker().expect("a picker");
+
+        fs::remove_dir(&shown).expect("removable");
+        picker.accept.emit_clicked();
+
+        wait_until("the refusal", || {
+            window.shown_message().contains("does not exist")
+        });
+        assert!(answer.borrow().is_none(), "nothing is answered");
+    }
+
     /// Opens a dialog of `method` with `entries` on `fixture`'s folder.
     fn dialog_on(
         portal: &Portal,
@@ -4636,6 +4766,31 @@ mod tests {
             portal.test.context.recorded_launches().is_empty(),
             "nothing opened"
         );
+    }
+
+    /// A name longer than the folder takes is what the dialog names, not a
+    /// folder that is there and answers.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn saving_under_a_name_that_is_too_long_says_so() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let answer = dialog_on(&portal, &fixture, "SaveFile", Vec::new());
+        let window = &portal.test.window;
+        let name = name_box(window);
+
+        name.set_text(&"n".repeat(300));
+        enter(&name);
+        wait_until("a message", || !window.shown_message().is_empty());
+        assert_eq!(window.shown_message(), "The filename or extension is too long.");
+        assert!(answer.borrow().is_none(), "nothing is answered");
+
+        name.set_text("short.txt");
+        enter(&name);
+        let (response, uris) = Portal::finish(&answer);
+        assert_eq!(response, RESPONSE_SUCCESS);
+        assert_eq!(uris, [fixture.uri_of("short.txt")]);
     }
 
     /// The Open dialog's File name box: a selected file fills it in, a
@@ -4677,6 +4832,36 @@ mod tests {
         let (response, uris) = Portal::finish(&answer);
         assert_eq!(response, RESPONSE_SUCCESS);
         assert_eq!(uris, [fixture.uri_of("letter.odt")]);
+    }
+
+    /// With extensions hidden, a file is found by the name the list shows
+    /// for it. A name two listed files show is not guessed at.
+    ///
+    /// parity: INT-032, VIEW-069
+    #[gtk::test]
+    fn with_extensions_hidden_the_open_dialog_takes_the_name_the_list_shows() {
+        let fixture = Fixture::empty();
+        for file in ["notes.txt", "plan.md", "plan.txt"] {
+            fixture.write(file);
+        }
+        let portal = Portal::hiding_extensions();
+        let answer = dialog_on(&portal, &fixture, "OpenFile", Vec::new());
+        let window = &portal.test.window;
+        wait_until("the folder's listing", || portal.test.names().len() == 3);
+        let name = name_box(window);
+
+        name.set_text("plan");
+        enter(&name);
+        wait_until("the dialog to say so", || {
+            window.shown_message().contains("was not found")
+        });
+        assert!(answer.borrow().is_none(), "neither plan is guessed");
+
+        name.set_text("notes");
+        enter(&name);
+        let (response, uris) = Portal::finish(&answer);
+        assert_eq!(response, RESPONSE_SUCCESS);
+        assert_eq!(uris, [fixture.uri_of("notes.txt")]);
     }
 
     /// Several files selected in an Open dialog for several files are all
@@ -6125,6 +6310,35 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
+    /// Spaces typed after a name's extension are not part of the name, so
+    /// the extension is not added a second time. A name without an
+    /// extension keeps them.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn saving_drops_the_spaces_typed_after_an_extension() {
+        for (typed, saved) in [("summary.txt ", "summary.txt"), ("summary ", "summary .txt")] {
+            for portal in [Portal::new(), Portal::hiding_extensions()] {
+                let fixture = Fixture::empty();
+                let answer = dialog_on(
+                    &portal,
+                    &fixture,
+                    "SaveFile",
+                    vec![
+                        ("current_name", "report.txt".to_variant()),
+                        ("filters", two_text_types()),
+                    ],
+                );
+                let name = name_box(&portal.test.window);
+                name.set_text(typed);
+                enter(&name);
+                let (response, uris) = Portal::finish(&answer);
+                assert_eq!(response, RESPONSE_SUCCESS);
+                assert_eq!(uris, [fixture.uri_of(saved)], "{typed:?}");
+            }
+        }
+    }
+
     /// A caller's choice as the portal sends it: ID, label, options and
     /// the option chosen at first.
     type ChoiceParts = (String, String, Vec<(String, String)>, String);
@@ -6208,6 +6422,40 @@ mod tests {
                 ("filter".to_owned(), "false".to_owned()),
                 ("version".to_owned(), "v13".to_owned()),
             ]
+        );
+    }
+
+    /// A list the caller labelled with a colon, as GNOME Text Editor labels
+    /// "Character Encoding:", gets no second one.
+    ///
+    /// parity: INT-032
+    #[gtk::test]
+    fn a_callers_list_has_one_colon() {
+        let fixture = Fixture::empty();
+        let portal = Portal::new();
+        let options = vec![("utf8".to_owned(), "UTF-8".to_owned())];
+        let choice = |id: &str, label: &str| -> ChoiceParts {
+            (
+                id.to_owned(),
+                label.to_owned(),
+                options.clone(),
+                "utf8".to_owned(),
+            )
+        };
+        let choices = vec![
+            choice("encoding", "Character Encoding:"),
+            choice("version", "Version"),
+        ];
+        let _answer = dialog_on(
+            &portal,
+            &fixture,
+            "SaveFile",
+            vec![("choices", choices.to_variant())],
+        );
+
+        assert_eq!(
+            bar_captions(&portal.test.window),
+            ["File name:", "Character Encoding:", "Version:"]
         );
     }
 
