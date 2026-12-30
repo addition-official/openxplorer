@@ -89,6 +89,7 @@ mod light_properties;
 mod listing;
 mod look;
 pub(super) mod memory;
+mod menu_icons;
 mod menu_sweep;
 mod middle_click;
 mod more_explorer_keys;
