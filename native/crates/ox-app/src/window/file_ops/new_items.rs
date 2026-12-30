@@ -118,8 +118,29 @@ impl BrowserWindow {
                 return;
             }
         };
+        let Some(origin) = self.imp().session.borrow().active_id() else {
+            return;
+        };
+        let generation = self.imp().input_generation.get();
         let name = ox_core::i18n::gettext_static(NEW_FOLDER_NAME);
-        self.rename_created(create_numbered_folder(&folder, name, &context).await);
+        let label = ox_core::i18n::gettext_static("Creating a new folder…");
+        let sign = self.begin_slow_sign(label, &context.cancel);
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(&folder)).await;
+        let created = match context.cancel.check() {
+            Ok(()) => create_numbered_folder(&folder, name, &context).await,
+            Err(cancelled) => Err(cancelled.into()),
+        };
+        self.end_slow_sign(sign, &context.cancel);
+        match created {
+            Err(error) if error.is_cancelled() => {}
+            // The user went on meanwhile: what is shown is left alone.
+            Ok(created) if !self.is_undisturbed_since(generation, origin, &folder) => {
+                self.context().record_operation(created.undo_record());
+                self.mark_changed(&folder);
+            }
+            created => self.rename_created(created),
+        }
     }
 
     /// New folder with selection (Ctrl+Alt+N): makes a new folder here,
