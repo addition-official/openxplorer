@@ -80,7 +80,7 @@ impl BrowserWindow {
             UnstorableReason::SymbolicLink => None,
         }
         .map(|label| dialog.add_button(label, ButtonStyle::Accent));
-        dialog.open();
+        crate::window::progress_window::keyboard::open_question(&dialog);
         let pressed = dialog.next_response().await;
         let for_all = for_all.is_active();
         dialog.finish();

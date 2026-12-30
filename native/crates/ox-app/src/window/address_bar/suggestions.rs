@@ -110,7 +110,11 @@ impl AddressBar {
         focus.connect_leave(glib::clone!(
             #[weak(rename_to = bar)]
             self,
-            move |_| bar.hide_suggestions()
+            move |_| {
+                if !bar.is_interrupted() {
+                    bar.hide_suggestions();
+                }
+            }
         ));
         imp.entry.add_controller(focus);
     }

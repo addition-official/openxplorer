@@ -28,8 +28,10 @@
 //!
 //! The window shows once an action has run for [`SHOW_DELAY`], so a
 //! quick operation shows nothing, and it does not take the focus (the UX
-//! guidance: "Don't steal input focus to show a progress update"). It
-//! closes when its last action ends. Closing it cancels every action, as
+//! guidance: "Don't steal input focus to show a progress update"): a
+//! desktop that gives it the keyboard anyway gets it taken back
+//! ([`keyboard`]), the window stays above that window at first, and it waits while a menu is open, which would close,
+//! or while the user works in another application. It closes when its last action ends. Closing it cancels every action, as
 //! each action's Cancel does: finished work stays (OPS-022). It belongs
 //! to no browsing window and sets no position: the desktop places it, as
 //! Wayland requires, and closing a browsing window still asks first
@@ -39,6 +41,10 @@
 //! desktop keeps it above the dialog and lets it be used while the
 //! dialog is modal for its caller.
 
+pub(crate) mod keyboard;
+
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::glib;
@@ -55,6 +61,9 @@ use crate::window::transfer_panel::TransferPanel;
 /// progress for an operation that ends at once; the UX guidance counts
 /// "operations that take two seconds or longer" as needing it.
 pub(crate) const SHOW_DELAY: Duration = Duration::from_secs(1);
+
+/// How often a window that could not open yet tries again.
+const RETRY_DELAY: Duration = Duration::from_millis(250);
 
 /// The edge of the "More details" chevron.
 const CHEVRON_SIZE: i32 = 16;
@@ -96,6 +105,10 @@ mod imp {
         /// The window group of this window and its File Conflict window
         /// alone, so that window blocks only this one.
         pub(super) group: gtk::WindowGroup,
+        /// The window this one opened over and stays above for now.
+        pub(super) over: glib::WeakRef<gtk::Window>,
+        /// Leaves the keyboard with the user as the window opens.
+        pub(super) keyboard: std::cell::OnceCell<super::keyboard::KeyboardKeeper>,
         /// The File Conflict window an action opened, while it shows.
         pub(super) conflict_window: glib::WeakRef<FileConflictWindow>,
     }
@@ -122,6 +135,8 @@ mod imp {
             self.show_delay.set(SHOW_DELAY);
             let window = self.obj();
             self.group.add_window(&*window);
+            let keeper = super::keyboard::KeyboardKeeper::watch(window.upcast_ref());
+            self.keyboard.get_or_init(|| keeper);
             self.details_button.connect_clicked(glib::clone!(
                 #[weak]
                 window,
@@ -217,11 +232,48 @@ impl ProgressWindow {
     /// where its File Conflict window blocks it alone.
     fn follow_dialog(&self) {
         let dialog = self.actions().iter().find_map(TransferPanel::dialog);
-        let parent = dialog.as_ref().map(Cast::upcast_ref::<gtk::Window>);
-        if self.transient_for().as_ref() != parent {
-            self.set_transient_for(parent);
+        let parent = dialog.map(Cast::upcast).or_else(|| self.imp().over.upgrade());
+        if self.transient_for() != parent {
+            self.set_transient_for(parent.as_ref());
             self.imp().group.add_window(self);
         }
+    }
+
+    /// Keeps the window above `owner`, which gets the keyboard back and
+    /// would come to the front with it, until the user clicks there or
+    /// leaves it. From then on the window stands alone again.
+    fn stay_over(&self, owner: &gtk::Window) {
+        self.imp().over.set(Some(owner));
+        self.follow_dialog();
+        let click = gtk::GestureClick::builder()
+            .button(0)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        owner.add_controller(click.clone());
+        let left: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let stand_alone = {
+            let (window, owner) = (self.downgrade(), owner.downgrade());
+            let (click, left) = (click.downgrade(), Rc::clone(&left));
+            Rc::new(move || {
+                if let (Some(owner), Some(left)) = (owner.upgrade(), left.take()) {
+                    owner.disconnect(left);
+                    if let Some(click) = click.upgrade() {
+                        owner.remove_controller(&click);
+                    }
+                }
+                if let Some(window) = window.upgrade() {
+                    window.imp().over.set(None);
+                    window.follow_dialog();
+                }
+            })
+        };
+        let clicked = Rc::clone(&stand_alone);
+        click.connect_pressed(move |_, _, _, _| clicked());
+        left.set(Some(owner.connect_is_active_notify(move |owner| {
+            if !owner.is_active() && !keyboard::is_typing_interrupted(owner) {
+                stand_alone();
+            }
+        })));
     }
 
     /// Takes `action`, which has ended, out; the window closes with its
@@ -346,8 +398,20 @@ impl ProgressWindow {
         if self.is_visible() || self.actions().is_empty() {
             return;
         }
+        if !keyboard::may_open(self.upcast_ref()) {
+            self.show_after(RETRY_DELAY);
+            return;
+        }
+        if let Some(owner) = self.keyboard().progress_opens(self.upcast_ref()) {
+            self.stay_over(&owner);
+        }
         self.set_visible(true);
         self.forget_focus();
+    }
+
+    /// What leaves the keyboard with the user.
+    fn keyboard(&self) -> &keyboard::KeyboardKeeper {
+        self.imp().keyboard.get().expect("set when the window was made")
     }
 
     /// Shows the window once [`SHOW_DELAY`] has passed with an action
@@ -357,7 +421,11 @@ impl ProgressWindow {
         if self.is_visible() || imp.showing.borrow().is_some() {
             return;
         }
-        let delay = imp.show_delay.get();
+        self.show_after(imp.show_delay.get());
+    }
+
+    /// Shows the window after `delay`, if an action still runs then.
+    fn show_after(&self, delay: Duration) {
         let timer = glib::timeout_add_local_once(
             delay,
             glib::clone!(
@@ -369,7 +437,7 @@ impl ProgressWindow {
                 }
             ),
         );
-        imp.showing.replace(Some(timer));
+        self.imp().showing.replace(Some(timer));
     }
 
     /// Shows the window at once, and in front, for an action that asks
@@ -379,6 +447,7 @@ impl ProgressWindow {
             timer.remove();
         }
         self.refresh();
+        self.keyboard().question_opens(self.upcast_ref());
         self.present();
         // As in Windows, nothing shows a focus ring until the keyboard
         // is used; Tab reaches the rows.

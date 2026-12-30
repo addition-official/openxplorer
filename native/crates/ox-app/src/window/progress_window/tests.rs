@@ -9,6 +9,8 @@ use ox_core::transfer::{Cancellation, Progress, ProgressScope};
 
 use super::ProgressWindow;
 use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::window::address_bar::AddressMode;
 use crate::window::transfer_panel::{Action, TransferKind, TransferPanel, Verb};
 use crate::window::BrowserWindow;
 
@@ -163,7 +165,9 @@ fn closing_the_window_cancels_every_action() {
 }
 
 /// The window belongs to no browsing window and is not modal: the
-/// desktop places it, as Wayland requires, and browsing goes on.
+/// desktop places it, as Wayland requires, and browsing goes on. Only
+/// until the user clicks in the window it opened over does it stay above
+/// that one.
 #[gtk::test]
 fn the_window_has_no_parent_and_is_not_modal() {
     let fixture = Fixture::standard();
@@ -171,8 +175,12 @@ fn the_window_has_no_parent_and_is_not_modal() {
     let window = window_of(&test);
     let (action, _) = start_copy(&test, &fixture, 1);
     wait_until("the window to show", || window.is_visible());
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(&mut pointer, &test.window, (640.0, 20.0), (720, 500));
+    pointer.move_to(x, y);
+    pointer.tap(Button::Primary);
 
-    assert!(window.transient_for().is_none());
+    wait_until("the window alone", || window.transient_for().is_none());
     assert!(!window.is_modal());
     assert!(
         window.application().is_none(),
@@ -443,4 +451,124 @@ fn a_full_drive_leaves_more_details_offered() {
 
     assert!(offered);
     action.finish();
+}
+
+/// Gives the desktop's keyboard to `window`, as `KWin` does with every new
+/// window; the tests' display has no window manager to do it. Asks until
+/// the window has had it, as the display refuses it to a window it has not
+/// shown yet.
+fn give_keyboard(window: &ProgressWindow, keyboard: &mut Pointer) {
+    let had_it = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = std::rc::Rc::clone(&had_it);
+    let watch = window.connect_is_active_notify(move |window| seen.set(seen.get() || window.is_active()));
+    for _ in 0..40 {
+        // The display goes by the time of the last key.
+        keyboard.tap_key(gtk::gdk::Key::Shift_L);
+        window.present();
+        wait_for(Duration::from_millis(50));
+        if had_it.get() {
+            break;
+        }
+    }
+    assert!(had_it.get(), "the window got the keyboard");
+    window.disconnect(watch);
+    wait_for(Duration::from_millis(200));
+}
+
+/// The window opens while an address is typed: the keyboard goes back at
+/// once, the text stays, and every letter arrives, also those typed while
+/// the new window had the keyboard.
+///
+/// parity: OPS-019
+#[gtk::test]
+fn an_address_typed_as_the_window_opens_stays_whole() {
+    let fixture = Fixture::standard();
+    let mut keyboard = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the keyboard", || test.window.is_active());
+    test.window.edit_address();
+    let bar = test.window.address_bar();
+    wait_until("the address entry", || bar.mode() == AddressMode::Entry);
+    bar.entry().set_text("");
+    let window = window_of(&test);
+    keyboard.tap_key(gtk::gdk::Key::a);
+    keyboard.tap_key(gtk::gdk::Key::b);
+
+    let (action, _) = start_copy(&test, &fixture, 3);
+    wait_until("the window", || window.is_visible());
+    keyboard.tap_key(gtk::gdk::Key::c);
+    give_keyboard(&window, &mut keyboard);
+    keyboard.tap_key(gtk::gdk::Key::d);
+
+    wait_until("the whole text", || bar.entry().text() == "abcd");
+    assert_eq!(bar.mode(), AddressMode::Entry);
+    assert!(test.window.is_active(), "the keyboard is back");
+    assert_eq!(
+        window.transient_for().as_ref(),
+        Some(test.window.upcast_ref()),
+        "the progress stays in sight above it"
+    );
+    action.finish();
+}
+
+/// Chosen by the user later on, the window keeps the keyboard and its
+/// buttons take keys.
+///
+/// parity: OPS-019
+#[gtk::test]
+fn the_window_keeps_the_keyboard_the_user_gives_it() {
+    let fixture = Fixture::standard();
+    let mut keyboard = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the keyboard", || test.window.is_active());
+    let window = window_of(&test);
+    let (action, _) = start_copy(&test, &fixture, 3);
+    wait_until("the window", || window.is_visible());
+    give_keyboard(&window, &mut keyboard);
+    wait_until("the keyboard to go back", || test.window.is_active());
+
+    give_keyboard(&window, &mut keyboard);
+    eprintln!(
+        "DBG {} {} {:?}",
+        window.is_active(),
+        test.window.is_active(),
+        window.transient_for()
+    );
+
+    assert!(window.is_active());
+    assert_eq!(window.transient_for(), None, "it stands alone again");
+    assert!(action.focus_pause());
+    keyboard.tap_key(gtk::gdk::Key::space);
+    wait_until("Pause", || action.has_css_class("paused"));
+    action.finish();
+}
+
+/// Keys typed as a question comes up do not answer it, and once the
+/// keyboard has rested they do.
+///
+/// parity: OPS-019, OPS-006
+#[gtk::test]
+fn a_key_typed_as_a_question_opens_does_not_answer_it() {
+    let fixture = Fixture::standard();
+    let mut keyboard = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let window = window_of(&test);
+    let (action, cancel) = start_copy(&test, &fixture, 1);
+    let scan = taken_name(&fixture);
+    let asked = action.clone();
+    gtk::glib::spawn_future_local(async move { asked.ask_about_conflicts(&scan).await });
+    wait_until("the question", || {
+        window.is_visible() && action.asks_about_names()
+    });
+    wait_until("the keyboard", || window.is_active());
+
+    keyboard.tap_key(gtk::gdk::Key::a);
+    keyboard.tap_key(gtk::gdk::Key::Escape);
+    keyboard.tap_key(gtk::gdk::Key::Escape);
+    assert!(action.asks_about_names(), "still asking");
+    assert!(!cancel.is_cancelled());
+
+    wait_for(Duration::from_millis(700));
+    keyboard.tap_key(gtk::gdk::Key::Escape);
+    wait_until("the answer", || cancel.is_cancelled());
 }

@@ -68,7 +68,7 @@ impl BrowserWindow {
             ox_core::i18n::gettext_static(COPY_AND_REMOVE),
             ButtonStyle::Accent,
         );
-        dialog.open();
+        crate::window::progress_window::keyboard::open_question(&dialog);
         let pressed = dialog.next_response().await;
         dialog.finish();
         pressed == Some(copy)

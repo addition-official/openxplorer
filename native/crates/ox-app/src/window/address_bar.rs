@@ -306,7 +306,8 @@ impl AddressBar {
     }
 
     /// Leaving the entry, for another widget or another window, returns to
-    /// the breadcrumbs (`blur` → `finishAddress`).
+    /// the breadcrumbs (`blur` → `finishAddress`); not for a progress window
+    /// or a question that opened by itself, as the user is still typing.
     fn show_crumbs_when_focus_leaves(&self) {
         let focus = gtk::EventControllerFocus::new();
         focus.connect_leave(glib::clone!(
@@ -314,12 +315,18 @@ impl AddressBar {
             self,
             move |_| {
                 // Hiding the entry makes it lose focus again; do nothing then.
-                if bar.mode() == AddressMode::Entry && !bar.is_always_editable() {
+                if bar.mode() == AddressMode::Entry && !bar.is_always_editable() && !bar.is_interrupted() {
                     bar.imp().stack.set_visible_child_name(AddressMode::Crumbs.name());
                 }
             }
         ));
         self.imp().entry.add_controller(focus);
+    }
+
+    /// Whether the window lost the keyboard to one that opened by itself.
+    fn is_interrupted(&self) -> bool {
+        let window = self.root().and_downcast::<gtk::Window>();
+        window.is_some_and(|window| crate::window::progress_window::keyboard::is_typing_interrupted(&window))
     }
 
     /// Calls `on_submitted` with the typed address when Enter is pressed
