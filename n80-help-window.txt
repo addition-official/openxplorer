@@ -1,7 +1,8 @@
-STATUS: IN WORK (review corrections of n80-8-review, part 1, point 6)
+STATUS: DONE
 
 Job: Help as a window that can stay open (night job n80)
-Branch: help-window, head 4d2319ac, on top of help-readable faccc4fb. No pull request.
+Branch: help-window, head 5b76bccd, on top of help-readable faccc4fb. No pull request.
+(Round 1 ended at 4d2319ac. Round 2, the review corrections, is section 10 below.)
 
 Commits (all as addition-official, no trailers, no .po file touched)
   bb032d86  Help: a window of its own that can stay open
@@ -151,7 +152,73 @@ Steps of the manual that were only read in the code last time:
 Posted in the chat, not on the fork: X11 light beside the browsing window, dark wide, narrow light
 and dark, larger text, Wayland dark, two revised topics.
 
+10. ROUND 2: ANSWERS AND REVIEW CORRECTIONS (n80-8-review part 1, point 6)
+New commits on top of 4d2319ac, ordinary push:
+  492fb471  fix(dialogs): Draw every dialog's drop-down with its frame
+  cbde1c61  fix(help): Ctrl+C copies the text selected in a topic
+  5b76bccd  fix(help): Correct four statements of the manual and one of the docs
+The two conditional commits e9e1f0c5 and 4d2319ac now lie below these three. To leave one out of
+a build, revert it; neither touches a line the later commits changed.
+
+Answers taken in
+  1. Debian and wsdd: Help stays silent (no change needed).
+  2. KWin: tried on kwin_wayland 5.27.11 (Ubuntu 24.04 package, run nested in Xvfb, real keys and
+     clicks). With the browsing window in front, F1 raised Help and made it the active window by
+     itself: the hide-and-show did NOT run (checked with a temporary trace, removed again). Help
+     had been dragged to another place before and was still there after F1, so it keeps its
+     place. The hide-and-show stays in the code for compositors like weston that do not raise.
+     Not tried: Plasma 6 KWin, which this system's packages do not have.
+
+Corrections
+  - Copy: Ctrl+C and Ctrl+Insert now copy the text selected in a topic although the keyboard stays
+    on the list. A new selection ends the one before. Real input on X11: double-click a word,
+    Ctrl+C: the word was on the clipboard; drag over a line, Ctrl+C: that part of the line;
+    Ctrl+C without a selection: clipboard unchanged.
+  - Make searches instant
+      was: It holds names and paths only, never what is in the files, and stays on this computer.
+      now: It holds the name, path, size, date and kind of each file, never what is in the files,
+           and stays on this computer.
+    (The index table has name, path, size, date modified, kind and type; no contents.)
+    Same claim elsewhere: Settings says "index the names and paths" and "File contents are never
+    cached" (Search page, Indexed folders), and the cache notice says "Caching filenames and paths
+    in the background. No file contents are downloaded." None says "only", so I left them: they
+    are translated strings, and changing them would leave them untranslated until the .po files
+    follow. The website docs and PRIVACY.md do not make the claim. Say if Settings should name
+    size, date and kind too.
+  - Delete items
+      now: Press Delete to move the selected items to the Recycle Bin.
+      now: Press Shift+Delete to delete them for good.
+      now: Where there is no Recycle Bin, as on many network shares, Delete deletes for good too.
+      new: On a USB stick or memory card, Delete deletes for good while Settings > Files & folders
+           > Delete files on removable drives permanently (like Windows) is on.
+      new: OpenXplorer asks before it deletes for good, unless you turned Deleting permanently off
+           in Settings > Confirmations.
+  - Unplug a drive safely
+      was: A drive with neither has Disconnect, which asks first. After that it can be unplugged too.
+      now: A drive or memory card with neither has Disconnect, which asks first. After that it can
+           be taken out too.
+    Steps 1 to 3 (Eject, or Safely remove where the drive has it) are unchanged.
+  - docs/interface.md (from apps/web/lib/docs.json): "Alt+P shows the details pane like
+    Alt+Shift+P" is now "Alt+P shows the preview pane".
+  - night80-help-topic-list c64e4581 is taken in as 492fb471. Its rule for every dialog's
+    drop-down is kept, so Map network drive's drive letters have their frame (seen in the app),
+    and it now also names the Help window, which is no dialog any more. Its test line (the
+    drop-down is at least 30 px high) is in the Help window's narrow test.
+
+Checks of round 2
+  cargo fmt --all --check: pass. clippy with -D warnings: pass. parity check: exit 0. i18n check:
+  exit 0. ox-app tests for Help, manual, service actions, dialogs, Map network drive: 31 passed,
+  0 failed. test_i18n: 4 tests OK. Not run: the full suite.
+  Real app: copy as above; narrow Help with the framed Topic drop-down and its open list; Map
+  network drive dialog.
+
+Conflicts with test-combined-80 63c2047f, now: dialogs.css (Help block: take this branch's; the
+  drop-down rule: take this branch's, it contains c64e4581's), ui-spec.md (as in section 8),
+  markdown.json (regenerate).
+
 QUESTIONS
+(1 and 2 below are answered; kept for the record.)
+3. Should the Settings texts about the search index name size, date and kind as Help now does?
 1. Debian stable has no wsdd package, so Help does not name Debian for it. Should Help say that
    Debian users get it from backports or testing, or stay silent as now?
 2. On Wayland compositors that do not raise a presented window, Help is hidden and shown again so it
