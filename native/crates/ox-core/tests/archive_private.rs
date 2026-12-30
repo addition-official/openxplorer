@@ -48,7 +48,7 @@ const FOLDERS: [(u32, u32); 7] = [
 /// The usual mode `usual` less what `recorded` lacks for group and others.
 fn less(usual: u32, recorded: u32) -> u32 {
     let usual = usual & !process_umask();
-    if recorded & 0o777 == 0 {
+    if recorded == 0 {
         usual
     } else {
         usual & (recorded | 0o700)
