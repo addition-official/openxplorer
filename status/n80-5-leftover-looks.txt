@@ -1,2 +1,102 @@
-STATUS: IN WORK
-Night job on test-combined-80: looks that stay behind after an action, and old faults that were noted and left.
+STATUS: DONE
+Night job on test-combined-80 (63c2047f): looks that stay behind after an action, and old faults that were noted and left.
+
+IN SHORT
+- 429 combinations compared by script on build 80, every one with a fresh window: 293 in Pure Windows mode, dark, Compact view on; 136 with the mode off, light.
+- Three faults found and fixed, each on its own branch with a test that fails without the fix.
+- Four more things found, only listed.
+- Of the old "noted and left" faults, 4 are gone, 4 did not show again, and 9 are still there when tried. The rest are listed as not tried.
+
+BRANCHES (from upstream main 627e2230, pushed to the fork, no pull request)
+  night80-pressed-buttons       195de427   buttons that stay pressed after a right-click
+  night80-this-pc-empty-click   0cd2dbe9   a drive that stays selected in This PC
+  night80-home-view-look        441c50ac   Home keeps the last folder's view buttons
+All three also go onto test-combined-80 one after the other without a conflict. That build was made and tried. No new texts, no .po files, no saved data touched.
+
+================ PART 1: STATES THAT STAY BEHIND ================
+
+FIXED
+
+1. A button stays drawn as pressed for good after a right-click.
+   Steps: Right-click Back, a folder in the address bar, one of the address bar's arrows, "+" beside the tabs, or the X of a tab. Close the menu with Escape or a click elsewhere. Move the mouse away.
+   What you see: The button keeps its gray pressed box until you click it again or go elsewhere.
+   What should be there: The button as before.
+   How often: every time, both modes. On main too (the new test fails there).
+   Cause: The menu opens while the mouse button is still down and takes the release with it. GTK then never tells the button that it was let go.
+   Fix: A menu notes what is drawn as pressed when it opens and lets go of it when it closes. "+" opens the desktop's window menu instead of one of ours; it is let go of right after the click.
+   After the fix: the same 48 right-click comparisons in each mode show nothing left behind.
+
+2. In This PC a drive stays selected after a click on empty space.
+   Steps: This PC, click Local Disk, click the empty space below.
+   What you see: The drive stays selected; only Escape lets go of it. In Home and in every folder the same click does let go.
+   How often: every time, on 80 and on main.
+   Fix: This PC uses the handler Home already has. Tried in the app.
+
+3. Home keeps the view buttons of the folder before it.
+   Only with "Open Quick access on Home" on (Pure Windows mode turns it on).
+   Steps: Look at a folder in Details, go to Home. Or come from large icons.
+   What you see: In the status bar "Details" (or "Large icons") stays marked, and the View button keeps that icon, though Home shows tiles. Two fresh Home windows can look different.
+   What should be there: The same look every time. Now none of the two buttons is marked and View has the Tiles icon; the folder has its own view again afterwards, also with one view for all folders.
+
+FOUND, NOT FIXED
+
+4. A right-click menu stays open above another program's window when that window takes the keyboard (Alt+Tab, a new window). It goes at the next click. The menus of New, Sort and View do close. Seen on X11. I think it is how GTK handles such menus on X11, and that Wayland closes them itself; I did not try Wayland. A fix looked riskier than the fault.
+
+5. After Escape in a right-click menu the keyboard is sometimes not where it was: after a tab's menu the frame is on Back or on the tab's X, after a folder in the address bar it is on the first arrow, after any row of the navigation pane it is on the row of the open folder. It goes at the next click in the list. I have no source for what Windows does.
+
+6. A right-click on "+" opens a plain window menu (Restore, Minimize, Maximize, Close) that looks different from the window menu on the empty title bar. The code leaves buttons out on purpose, so I did not change it.
+
+7. A ZIP with more than 5,000 entries lists the first 5,000. A message says so for a few seconds; after that the status bar just says "5,000 items", and Ctrl+A with Copy takes only those (6,000 files tried). The limit is written down in features.toml. Something that stays visible would help.
+
+NOT A FAULT, looked at one by one
+- Paste is active after Copy or Cut, and a cut file stays pale after Escape. I have no source that says it should not.
+- Search results stay after Escape; "Close search" ends them, by design.
+- Some differences came from my script: a click on a neighbor row because rows are higher in normal mode, a drag that was really dropped, a double-click that closed a tab. These say nothing about the app.
+
+WHAT WAS COMPARED
+Click, right-click and keyboard on every part of the window; menus left with Escape, a click elsewhere and by another window; dialogs and commands opened and cancelled; drags dropped, cancelled and dragged out of the window; twelve ways to a folder and back; Home, Gallery, This PC, Network, Recycle Bin, Settings; tabs opened, closed, moved, reopened, switched and left while a folder of 15,000 files loads; search; rename cancelled; details and preview pane, split view; small, big, maximized, full screen, minimized; a second window. After each action: one picture as it is, for most also one after a click that puts the keyboard back, compared with a fresh window. The app never crashed and wrote no GTK critical.
+In normal mode the script's positions were partly those of Compact view, so a few of the 136 hit something else than planned (at least 2 of the 13 page cases and 3 of the 15 drags). Clicks with the left button and menus left through another window ran in Pure Windows mode only.
+
+================ PART 2: NOTED AND LEFT, CHECKED ON 80 ================
+
+GONE
+- Gray row after Back (test-combined-79).
+- Tooltip above a tab's menu, and the drop outline that stayed on the navigation pane (tabs and windows).
+- With single-click on, the underline stayed on a file after scrolling (codex-fixes).
+- Paste from a ZIP named the app's own temporary folder, "copy-50b0a..." (night-1). It says "from big.zip" now.
+
+DID NOT SHOW AGAIN (tried once or twice at most, so not proven gone)
+- Ctrl+L did not take the keyboard after a failed New folder (overnight-review-7). Tried in a simpler order than the old report's.
+- Empty Gallery in full screen used a whole processor core (overnight-review-7): 0.5 % now, over 10 seconds.
+- OxOverflowName warnings.
+- New > Text Document lost the typed name once (bug-hunt-75): not tried on purpose, not seen.
+
+STILL THERE, tried
+- The progress window takes the keyboard. Paste many files, press Ctrl+L at once and type: about a second later the typed address is gone (overnight-review-7; 1 of 1 now). This is the one I would look at first.
+- After a longer Compress the new archive is not selected for renaming; after a quick one it is (night-4, J; 2 of 2). Read in the code: the app renames only while its window is the active one, and by then its own progress window has the keyboard. So both probably have the same root.
+- Ctrl+L, then Ctrl+Tab: the tab does not change (address-line-and-eject). The same in the search and rename boxes. The code says a text field keeps these keys, so it is a decision. It also happens for a moment right after Enter in the address bar.
+- An address "Z:" is refused when no drive has that letter (settings-export-letters).
+- An archive changed by another program keeps its old list until F5 (night-4, E).
+- Files with a line break in the name are packed without a word; when the ZIP is opened, "1 unsafe name or link is hidden." (night-4, C).
+- Copying such a file into the same folder is refused with a message (night-5).
+- A cut-off PNG has a half gray small picture, but "No preview available." in the Preview pane (night-5).
+- Page Down in List does nothing when all files fit in one column (keyboard-pass).
+
+STILL THERE BY READING THE CODE OR THE REPORTS, not tried
+- "Share..." and "Advanced Sharing..." open the same window (your decision).
+- Archives of more than 100,000 items can be made but not opened (night-4, C): the limits are 1,000,000 for making and 100,000 for opening.
+- Changing a ZIP drops comments on single files (night-4, F).
+- If the app is killed while it changes a ZIP, the hidden .openxplorer-edit file stays, but the app now reports it at the next start.
+- The tooltip of a share says "Connected" as long as the desktop lists it, also when its server has stopped (network-deep).
+
+NOT CHECKED
+- What needs a server, Samba, a drive or a phone: the waiting sign on a hanging server (night-3), "This folder is empty." after Stop on a hanging share (pass-5), sharing with Samba installed but not running (one-share-button).
+- Recent files, saved tab sessions, saved searches and organizer rules after a rename or move (fix-folders-zip); a deleted folder with an unreadable name (codex-fixes); Alt+Down on the command bar's buttons (my try did not reach a button).
+- What was put down to GTK or KDE: cut letter tops and the menu's gray edge at 150 % (night-2-new-gtk).
+- I searched the old reports by words such as "not changed", "left" and "still". A fault described in other words can be missing here.
+
+================ TESTS ================
+- New tests, each red without its fix and green with it: a_button_whose_menu_closed_is_not_left_pressed, a_click_on_this_pcs_blank_space_selects_nothing, home_does_not_keep_the_view_buttons_of_the_folder_before_it.
+- Tests of the touched parts passed: pressed buttons 179 (title bar, menus, tab menu, context menus, address bar, history, command bar); This PC 57 (landing pages, Home); Home 434 (Home, landing pages, views, view styles, status bar, Gallery, tabs, panes).
+- rustfmt, parity check and i18n check pass on all three. Clippy: nothing in the lines I changed.
+- Not run: the full test suite, the deb, Wayland, a real GNOME or KDE desktop, 125 % and 150 %.
