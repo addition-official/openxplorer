@@ -227,10 +227,19 @@ fn a_real_drag_from_beside_a_details_name_draws_a_band() {
     );
 }
 
+/// "Example projects" with a name that takes several lines in Large icons,
+/// so its row is taller than the boxes of the names of one line beside it.
+pub(super) fn projects_with_a_long_name() -> Fixture {
+    let fixture = Fixture::standard();
+    let name = "Notes 11 with a name that is long enough for several lines.txt";
+    std::fs::write(fixture.path(name), b"Synthetic test data\n").expect("fixture file");
+    fixture
+}
+
 /// Points in Large icons, in `view`'s coordinates: on the middle of the
 /// first item's box, between its box and the next one's in the same row,
 /// and under its box in the slot of its row, which reaches lower than a
-/// box with a one-line name.
+/// box with a one-line name in [`projects_with_a_long_name`].
 pub(super) fn points_round_an_icon(test: &TestWindow, view: &gtk::Widget) -> [(f64, f64); 3] {
     let owners = test.window.folder_pane().owners();
     let bounds = |position: u32| {
@@ -275,7 +284,7 @@ pub(super) fn points_round_an_icon(test: &TestWindow, view: &gtk::Widget) -> [(f
 /// parity: SEL-002
 #[gtk::test]
 fn a_real_pointer_between_and_under_icons_is_on_blank_space() {
-    let fixture = Fixture::standard();
+    let fixture = projects_with_a_long_name();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("large"));
