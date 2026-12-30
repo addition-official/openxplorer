@@ -33,6 +33,7 @@
 //! | `mounts` | The mount points of this process |
 //! | `error` | [`SizeError`] |
 
+mod entered;
 mod error;
 mod gio_provider;
 mod local_provider;

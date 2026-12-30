@@ -4,21 +4,24 @@
 //!
 //! Ports `GioSizeProvider` in `v2.0.0:desktop/folder_sizes.py`: only the
 //! attributes below are queried, never file contents, and links are not
-//! followed. GIO reports no inode, so hard links on these locations are
-//! counted once per name.
+//! followed. Hard links on these locations are counted once per name. The
+//! numbers an SMB server gives its folders are read, to tell the links it
+//! follows itself (see [`super::entered`]).
 
 use std::ops::ControlFlow;
 
 use gio::prelude::*;
 
-use super::{SizeEntry, SizeEntryKind, SizeProvider};
+use super::{FileIdentity, SizeEntry, SizeEntryKind, SizeProvider};
 use crate::entry::EntryError;
+use crate::location::{is_smb_location, is_smb_server, parent_location};
 use crate::transfer::Cancellation;
 
 /// The metadata a scan reads; `id::filesystem` tells a subfolder on
 /// another filesystem apart.
 const ATTRIBUTES: &str =
-    "standard::name,standard::type,standard::size,standard::allocated-size,standard::is-symlink,id::filesystem";
+    "standard::name,standard::type,standard::size,standard::allocated-size,standard::is-symlink,id::filesystem,\
+     unix::device,unix::inode,time::modified,time::modified-usec";
 
 /// The [`SizeProvider`] for `smb://` and other GIO locations. It blocks, so
 /// call it on a worker thread.
@@ -53,6 +56,33 @@ impl SizeProvider for GioSizeProvider {
         // read.
         let _ = enumerator.close(gio::Cancellable::NONE);
         visited
+    }
+
+    fn folders_above(&self, uri: &str, cancel: &Cancellation) -> Vec<FileIdentity> {
+        let mut above = Vec::new();
+        let mut folder = uri.to_owned();
+        // Only an SMB server follows its links, and nothing leads out of
+        // the share.
+        while is_smb_location(&folder) && !cancel.is_cancelled() {
+            let Some(parent) = parent_location(&folder).filter(|parent| !is_smb_server(parent)) else {
+                break;
+            };
+            above.extend(
+                self.inspect(&parent, cancel)
+                    .ok()
+                    .and_then(|entry| entry.identity),
+            );
+            folder = parent;
+        }
+        above
+    }
+
+    fn capacity(&self, uri: &str, cancel: &Cancellation) -> Option<u64> {
+        let size = gio::FILE_ATTRIBUTE_FILESYSTEM_SIZE;
+        let info = gio::File::for_uri(uri)
+            .query_filesystem_info(size, Some(cancel.cancellable()))
+            .ok()?;
+        Some(info.attribute_uint64(size)).filter(|size| *size > 0)
     }
 }
 
@@ -97,9 +127,26 @@ fn size_entry(file: &gio::File, info: &gio::FileInfo) -> SizeEntry {
         size,
         allocated,
         filesystem: filesystem.map(String::from),
-        identity: None,
+        identity: folder_identity(info),
         is_mount_point: false,
     }
+}
+
+/// What an SMB server numbers the folder of `info` with; `None` for a file
+/// or a server that numbers nothing. The time of its last change is part of
+/// it, so two folders a careless server gives one number are not taken for
+/// one.
+fn folder_identity(info: &gio::FileInfo) -> Option<FileIdentity> {
+    let inode = info.attribute_uint64("unix::inode");
+    if inode == 0 || kind_of(info) != SizeEntryKind::Folder {
+        return None;
+    }
+    let changed = info.attribute_uint64("time::modified").wrapping_mul(1_000_000);
+    let changed = changed.wrapping_add(u64::from(info.attribute_uint32("time::modified-usec")));
+    Some(FileIdentity {
+        device: (u64::from(info.attribute_uint32("unix::device")) << 32) ^ changed,
+        inode,
+    })
 }
 
 /// What a queried item is to the scan. A link is a link whatever GIO says
