@@ -570,6 +570,11 @@ mod tests {
         let chooser = help_chooser(&dialog).and_downcast::<gtk::DropDown>();
         let chooser = chooser.expect("a drop-down over a narrow window");
         assert_eq!(shown_title(&dialog), "Search");
+        let (_, height, _, _) = chooser.measure(gtk::Orientation::Vertical, -1);
+        assert!(
+            height >= 30,
+            "the drop-down has no room around its text: {height}"
+        );
         chooser.set_selected(0);
         assert_eq!(shown_title(&dialog), FIRST_TOPIC);
         dialog.finish();
