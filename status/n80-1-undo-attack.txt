@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: IN WORK (the attack itself is done; two of the smaller things are being fixed: night80-undo-keeps-permissions, night80-share-name-case)
 OK to install: test-combined-80 (63c2047f) with the four heads below merged in. Deb 80 as it was built is NOT OK: Undo inside an archive could lose the only copy of a file in two ways.
 Merge as well: night80-two-apps-one-archive d0f1115a (finding 3). Very rare, so it does not hold the deb back.
 
