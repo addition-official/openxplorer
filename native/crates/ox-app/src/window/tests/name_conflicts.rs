@@ -45,13 +45,15 @@ fn assert_no_report_of_skipped_files(test: &TestWindow) {
     assert!(dialog_over(test).is_none(), "no report of the skipped files");
 }
 
-/// The progress window, once it shows the question.
+/// The progress window, once it shows the question and the keyboard has
+/// rested, as it does while a user reads it.
 pub(super) fn question_window(test: &TestWindow) -> ProgressWindow {
     wait_until("the Replace or Skip Files question", || {
         test.context.progress_window().is_some_and(|window| {
             window.is_visible() && window.title().as_deref() == Some("Replace or Skip Files")
         })
     });
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(600));
     test.context.progress_window().expect("it shows")
 }
 

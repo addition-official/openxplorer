@@ -703,7 +703,7 @@ impl BrowserWindow {
             None => crate::dialog::Dialog::error_box(self, &title, &text),
         };
         dialog.add_button(&gettext("OK"), crate::window::ButtonStyle::Accent);
-        dialog.open();
+        crate::window::progress_window::keyboard::open_question(&dialog);
         dialog.next_response().await;
         dialog.finish();
         FailureAnswer::Cancel

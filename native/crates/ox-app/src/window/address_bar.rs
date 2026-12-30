@@ -325,12 +325,19 @@ impl AddressBar {
             move |_| {
                 bar.remove_css_class(TYPING_CLASS);
                 // Hiding the entry makes it lose focus again; do nothing then.
-                if bar.mode() == AddressMode::Entry && !bar.is_always_editable() {
+                if bar.mode() == AddressMode::Entry && !bar.is_always_editable() && !bar.is_interrupted() {
                     bar.imp().stack.set_visible_child_name(AddressMode::Crumbs.name());
                 }
             }
         ));
         self.imp().entry.add_controller(focus);
+    }
+
+    /// Whether the window lost the keyboard to one that opened by itself,
+    /// progress or a question: the user is still typing the address.
+    fn is_interrupted(&self) -> bool {
+        let window = self.root().and_downcast::<gtk::Window>();
+        window.is_some_and(|window| crate::window::progress_window::keyboard::is_typing_interrupted(&window))
     }
 
     /// Calls `on_submitted` with the typed address when Enter is pressed
