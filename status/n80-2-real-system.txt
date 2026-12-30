@@ -1,2 +1,6 @@
-STATUS: IN WORK
-Deb 80 on Ubuntu 26.04, GTK 4.22.4, KWin on Wayland, dark, Pure Windows mode, Compact view. Started 2026-12-30 04:20 UTC. Nothing found yet.
+STATUS: IN WORK (night job deb 80, real-system check; the two-hour run is still going)
+So far: OK to install. No crash, no hang, no wrong file.
+Found and being fixed: branch night80-help-topic-list (drop-down lists in dialogs
+have no frame and no room around their text; 79 has it too).
+Checked so far: smooth scrolling, address bar, navigation pane, ZIP with Undo and
+Redo, Help, Sharing tab. The full list follows with STATUS: DONE.
