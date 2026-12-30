@@ -9,9 +9,17 @@
 
 mod archive_support;
 
-use ox_core::archive::{ArchiveError, ExtractionLimits};
+use std::sync::Arc;
 
-use archive_support::{file_type, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
+use ox_core::archive::{
+    ArchiveError, CompressionRequest, ExtractionLimits, ExtractionOutput, GioExtractionOutput, OutputFile,
+    ZipCompressor,
+};
+use ox_core::transfer::{Cancellation, Node, TransferError};
+
+use archive_support::{
+    file_type, file_uri, gio_factory, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG,
+};
 
 /// Member paths that all meet the same refusal.
 struct UnsafePaths {
@@ -140,7 +148,7 @@ struct AliasCase {
 ///
 /// parity: ARC-015
 #[test]
-fn names_differing_only_in_case_or_unicode_form_are_refused() {
+fn names_differing_only_in_case_or_unicode_form_need_a_folder_that_keeps_both() {
     let cases = [
         AliasCase {
             first: "Note.txt",
@@ -165,13 +173,52 @@ fn names_differing_only_in_case_or_unicode_form_are_refused() {
             TestMember::file(case.second, b"b"),
         ]);
 
+        // A folder that ignores case, as one on ext4 can: nothing is
+        // written, and nothing of the test for it stays.
+        let mut extractor = fixture.extractor_with(gio_factory(), Arc::new(IgnoringCase));
+        let refused = fixture.extract_with(&mut extractor, "Unpacked");
         assert_eq!(
-            refusal(&fixture),
+            refused.unwrap_err(),
             case.expected,
             "{} and {}",
             case.first,
             case.second
         );
+        fixture.assert_no_output();
+
+        // An ordinary folder on Linux keeps both.
+        fixture.extract("Unpacked").expect("extracts");
+        let unpacked = fixture.destination.join("Unpacked");
+        assert_eq!(std::fs::read(unpacked.join(case.first)).expect("the first"), b"a");
+        assert_eq!(
+            std::fs::read(unpacked.join(case.second)).expect("the second"),
+            b"b"
+        );
+        assert_eq!(std::fs::read_dir(&unpacked).expect("lists").count(), 2);
+        std::fs::remove_dir_all(unpacked).expect("cleaned up");
+    }
+}
+
+/// Creates files as a folder that ignores case and Unicode composition
+/// does: a name taken in another spelling is taken.
+struct IgnoringCase;
+
+impl ExtractionOutput for IgnoringCase {
+    fn create(&self, file: &dyn Node, cancel: &Cancellation) -> Result<Box<dyn OutputFile>, TransferError> {
+        let key = |name: &str| {
+            let composed = glib::normalize(name, glib::NormalizeMode::DefaultCompose);
+            glib::casefold(composed)
+        };
+        let path = file.path().expect("a local file");
+        let name = key(&path.file_name().expect("a name").to_string_lossy());
+        let siblings = std::fs::read_dir(path.parent().expect("a folder")).expect("lists");
+        if siblings
+            .flatten()
+            .any(|other| key(&other.file_name().to_string_lossy()) == name)
+        {
+            return Err(TransferError::Exists("taken".to_owned()));
+        }
+        GioExtractionOutput.create(file, cancel)
     }
 }
 
@@ -434,6 +481,7 @@ fn a_member_compressed_beyond_the_ratio_limit_is_refused() {
     fixture.write_zip(&[TestMember::file("large", &vec![b'0'; 50_000])]);
     let limits = ExtractionLimits {
         max_ratio: 3,
+        ratio_free_bytes: 49_999,
         ..ExtractionLimits::default()
     };
 
@@ -441,6 +489,56 @@ fn a_member_compressed_beyond_the_ratio_limit_is_refused() {
 
     assert_eq!(error, ArchiveError::MemberTooLarge);
     assert!(error.to_string().contains("decompression"));
+}
+
+/// A small archive may hold what compresses beyond the ratio limit, as an
+/// empty disk image does; the app makes such archives itself. The limits on
+/// a file's size and on all of them together hold for it as for any other.
+///
+/// parity: ARC-017
+#[test]
+fn a_very_compressible_file_extracts_from_a_small_archive() {
+    for name in ["image.7z", "image.tar.xz"] {
+        let fixture = ExtractionFixture::new();
+        let source = fixture.archive.with_file_name("disk.img");
+        std::fs::write(&source, vec![0_u8; 3_000_000]).expect("a source file");
+        let request = CompressionRequest {
+            uris: vec![file_uri(&source)],
+            destination_uri: file_uri(source.parent().expect("a folder")),
+            archive_name: name.to_owned(),
+        };
+        let archive = ZipCompressor::new()
+            .compress(&request, &fixture.cancel)
+            .expect("compresses");
+        let packed = std::fs::metadata(source.with_file_name(name))
+            .expect("written")
+            .len();
+        assert!(packed * 1000 < 3_000_000, "{name}: {packed} bytes");
+        std::fs::rename(source.with_file_name(name), &fixture.archive).expect("moved");
+        assert!(archive.uri.ends_with(name));
+
+        for limits in [
+            ExtractionLimits {
+                max_member_bytes: 2_999_999,
+                ..ExtractionLimits::default()
+            },
+            ExtractionLimits {
+                max_total_bytes: 2_999_999,
+                ..ExtractionLimits::default()
+            },
+            ExtractionLimits {
+                ratio_free_bytes: 2_999_999,
+                ..ExtractionLimits::default()
+            },
+        ] {
+            refusal_with(&fixture, limits);
+        }
+        fixture.extract("Unpacked").expect(name);
+
+        let image = std::fs::read(fixture.destination.join("Unpacked/disk.img")).expect("the file");
+        assert_eq!(image.len(), 3_000_000);
+        assert!(image.iter().all(|&byte| byte == 0));
+    }
 }
 
 /// A member whose data ends before its declared size, with a matching
