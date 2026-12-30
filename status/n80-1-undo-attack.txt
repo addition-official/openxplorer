@@ -1,4 +1,15 @@
 STATUS: IN WORK
+NOT OK to install so far: two ways to lose the only copy of a file with Undo inside an archive.
 
-Attack on deb 80, above all Undo and Redo inside archives. test-combined-80 63c2047f.
-No finds yet.
+Attack on deb 80, above all Undo and Redo inside archives. test-combined-80 63c2047f, tried with the program out of the deb.
+
+1. LOSS. A link added to an archive is packed as the file it leads to, but Undo only checks that the link is still there.
+   Steps: paste ln.txt, a link to another folder's real.txt, into box.zip. Another program deletes or overwrites real.txt. Ctrl+Z.
+   What happened: the item leaves the ZIP without a question. That was the only copy left. The same with a folder that has such a link inside.
+   How often: 2 of 2 for each way.
+   Being fixed.
+2. LOSS. The question about one only copy also lets a second one go.
+   Steps: paste one.txt and two.txt into box.zip. Another program deletes one.txt. Ctrl+Z asks about one.txt. While the question is open, two.txt is deleted too. Yes.
+   What happened: both leave the ZIP. Nobody asked about two.txt, and it was the only copy.
+   How often: 2 of 2.
+   Being fixed.
