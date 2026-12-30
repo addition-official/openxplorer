@@ -280,6 +280,49 @@ fn the_only_copy_never_leaves_without_a_question() {
     }
 }
 
+/// An archive holds what a link leads to, not the link. Once that is gone or
+/// was edited, the link alone is no original, also inside an added folder.
+///
+/// parity: ARC-030, OPS-029
+#[test]
+fn a_link_is_no_original_once_what_it_leads_to_is_gone() {
+    use std::os::unix::fs::symlink;
+
+    for name in FORMATS {
+        for added in ["link.txt", "Photos", "linked"] {
+            for is_gone in [true, false] {
+                let mut test = TestBox::new(name);
+                let path = |name: &str| test.root.path().join(name);
+                fs::create_dir(path("away")).unwrap();
+                fs::write(path("away/real.txt"), "real").unwrap();
+                symlink("away/real.txt", path("link.txt")).unwrap();
+                symlink("../away/real.txt", path("Photos/link.txt")).unwrap();
+                symlink("..", path("Photos/loop")).unwrap();
+                symlink("nowhere", path("Photos/broken")).unwrap();
+                symlink("away", path("linked")).unwrap();
+                let real = path("away/real.txt");
+                test.add(&[added], "");
+                let with = test.contents();
+                let step = test.next(JournalDirection::Undo);
+                assert!(step.only_copies().is_empty(), "{name}, {added}: all there");
+                if is_gone {
+                    fs::remove_file(&real).unwrap();
+                } else {
+                    fs::write(&real, "REAL").unwrap();
+                }
+
+                let named: Vec<String> = step.only_copies().into_iter().map(|(_, name)| name).collect();
+                assert_eq!(named, [added], "{name}");
+                assert_eq!(
+                    test.walk(JournalDirection::Undo).map(|_| ()),
+                    Err(StepError::Failed(ArchiveError::OriginalsChanged))
+                );
+                assert_eq!(test.contents(), with, "{name}, {added}: nothing left the archive");
+            }
+        }
+    }
+}
+
 /// Redo adds the originals again only as they were.
 ///
 /// parity: ARC-030, OPS-031
