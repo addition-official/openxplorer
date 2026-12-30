@@ -1,4 +1,4 @@
-STATUS: DONE
+STATUS: IN WORK
 
 private-stays-private, base test-combined-81 (6678b32e). 2026-12-30.
 Head: 6323bdf5, two commits (c632e3ec the change, 6323bdf5 a tidier test), pushed. No pull request.
