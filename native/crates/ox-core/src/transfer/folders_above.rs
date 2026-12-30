@@ -7,6 +7,7 @@
 //! say that such a folder is a link, but the server numbers its files, and a
 //! folder with the number of one above it is that folder.
 
+use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use super::cancellation::Cancellation;
@@ -39,23 +40,21 @@ impl NodeInfo {
 #[derive(Default)]
 pub(crate) struct FoldersAbove {
     on_share: bool,
+    /// The item, until the folders above it have been asked about: only an
+    /// item with a folder in it needs that.
+    item: Option<Box<dyn Node>>,
     folders: Vec<(Option<FolderMark>, Box<dyn Node>)>,
 }
 
 impl FoldersAbove {
-    /// For a walk that starts in the folder `item`. A folder above it that
-    /// cannot be asked about is left out.
-    pub(crate) fn of(item: &dyn Node, cancel: &Cancellation) -> Self {
-        let mut above = Self {
-            on_share: item.is_on_share(),
+    /// For a walk that starts in the folder `item`.
+    pub(crate) fn of(item: &dyn Node) -> Self {
+        let on_share = item.is_on_share();
+        Self {
+            on_share,
+            item: on_share.then(|| same_node(item)).flatten(),
             folders: Vec::new(),
-        };
-        let mut folder = above.on_share.then(|| same_node(item)).flatten();
-        while let Some(node) = folder.filter(|node| !is_smb_server(&node.uri())) {
-            folder = node.parent();
-            above.folders.push((mark_of(node.as_ref(), cancel), node));
         }
-        above
     }
 
     /// Goes into the folder `node`, which `mark` tells from others.
@@ -74,17 +73,20 @@ impl FoldersAbove {
 
     /// Whether the folder `node`, which `mark` tells from others, is one the
     /// walk is in already.
-    pub(crate) fn has(&self, node: &dyn Node, mark: Option<FolderMark>, cancel: &Cancellation) -> bool {
+    pub(crate) fn has(&mut self, node: &dyn Node, mark: Option<FolderMark>, cancel: &Cancellation) -> bool {
         let Some(mark) = mark.filter(|_| self.on_share) else {
             return false;
         };
+        if let Some(item) = self.item.take() {
+            self.folders.splice(0..0, item_and_above(item, cancel));
+        }
         let mut same_number = self
             .folders
             .iter()
             .filter_map(|(above, folder)| above.map(|above| (above, folder)))
             .filter(|(above, _)| above.identity == mark.identity);
-        // Something may have been written into the folder since the walk
-        // went through it, such as the copy itself: both are asked again.
+        // Something may have been written into the folder since it was asked
+        // about, such as the copy itself: both are asked again.
         same_number.any(|(above, folder)| {
             above.modified == mark.modified || {
                 let now = mark_of(folder.as_ref(), cancel);
@@ -92,6 +94,36 @@ impl FoldersAbove {
             }
         })
     }
+}
+
+/// The marks of an item and of the folders above it, as last asked for, by
+/// the item's address. An item is walked up to four times in one operation,
+/// and each question takes round trips to the server. An old answer does no
+/// harm: a folder is only taken for another when it is that one now.
+static LAST_ASKED: Mutex<Option<(String, Vec<Option<FolderMark>>)>> = Mutex::new(None);
+
+/// `item` and the folders above it on its share, with their marks. One that
+/// cannot be asked about has none.
+fn item_and_above(item: Box<dyn Node>, cancel: &Cancellation) -> Vec<(Option<FolderMark>, Box<dyn Node>)> {
+    let uri = item.uri();
+    let mut nodes = Vec::new();
+    let mut folder = Some(item);
+    while let Some(node) = folder.filter(|node| !is_smb_server(&node.uri())) {
+        folder = node.parent();
+        nodes.push(node);
+    }
+    // Never locked while a server is asked: another may be waited for.
+    let last = || LAST_ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = last().take_if(|(asked, marks)| *asked == uri && marks.len() == nodes.len());
+    let marks = known.map_or_else(
+        || nodes.iter().map(|node| mark_of(node.as_ref(), cancel)).collect(),
+        |(_, marks)| marks,
+    );
+    // A folder that could not be asked about is asked about again.
+    if marks.iter().all(Option::is_some) {
+        *last() = Some((uri, marks.clone()));
+    }
+    marks.into_iter().zip(nodes).collect()
 }
 
 /// The mark of the folder `node` now.

@@ -309,8 +309,9 @@ impl<'a> Copier<'a> {
         depth: usize,
     ) -> Result<(), TransferError> {
         let mark = info.folder_mark();
-        let leads_back = |above: &FoldersAbove| above.has(source, mark, self.cancel);
-        if self.above.as_ref().is_some_and(leads_back) {
+        let cancel = self.cancel;
+        let leads_back = |above: &mut FoldersAbove| above.has(source, mark, cancel);
+        if self.above.as_mut().is_some_and(leads_back) {
             return Err(TransferError::failed(crate::i18n::format_message(
                 "“{name}” is a link on the server that leads back to a folder it is in. Copying it would \
                  never end.",
@@ -366,7 +367,7 @@ impl<'a> Copier<'a> {
         depth: usize,
     ) -> Result<(), TransferError> {
         if self.above.is_none() {
-            self.above = Some(FoldersAbove::of(source, self.cancel));
+            self.above = Some(FoldersAbove::of(source));
         }
         // XFER-028: on a drive that renames names it cannot store, or
         // folds case, two entries can take one name; one at a time, the

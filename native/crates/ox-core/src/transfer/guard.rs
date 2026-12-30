@@ -177,7 +177,7 @@ impl WritePreflight<'_> {
             return Ok(());
         }
         if depth == 0 {
-            *above = FoldersAbove::of(source, self.cancel);
+            *above = FoldersAbove::of(source);
         } else {
             above.enter(source, mark);
         }

@@ -476,7 +476,7 @@ fn tree_size(
                 return Ok(TreeTotals::default());
             };
             if depth == 0 {
-                *above = FoldersAbove::of(node, cancel);
+                *above = FoldersAbove::of(node);
             } else {
                 above.enter(node, mark);
             }

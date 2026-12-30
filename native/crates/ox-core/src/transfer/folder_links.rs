@@ -67,7 +67,7 @@ pub(crate) fn refuse_linked_folders(
         links,
         blocked,
         cancel,
-        above: FoldersAbove::of(source, cancel),
+        above: FoldersAbove::of(source),
     };
     search.look_through(source, 0)
 }
