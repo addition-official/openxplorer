@@ -190,7 +190,8 @@ fn only_a_double_click_wholly_on_empty_space_goes_up() {
     let row = row.compute_bounds(&view).expect("the row is laid out");
     let x = f64::from(name.x()) + 30.0;
     let bottom = f64::from(row.y() + row.height());
-    let (on_item, below) = ((x, bottom - 2.0), (x, bottom + 2.0));
+    // The 2 clear pixels below the row's highlight are the row's too.
+    let (on_item, below) = ((x, bottom - 1.0), (x, bottom + 3.0));
     assert!(
         !test.window.is_blank_space(&view, on_item.0, on_item.1),
         "on the row"
