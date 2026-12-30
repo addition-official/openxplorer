@@ -1,15 +1,57 @@
-STATUS: IN WORK
-NOT OK to install so far: two ways to lose the only copy of a file with Undo inside an archive.
+STATUS: DONE
+OK to install: test-combined-80 (63c2047f) with the four heads below merged in. Deb 80 as it was built is NOT OK: Undo inside an archive could lose the only copy of a file in two ways.
+Merge as well: night80-two-apps-one-archive d0f1115a (finding 3). Very rare, so it does not hold the deb back.
 
-Attack on deb 80, above all Undo and Redo inside archives. test-combined-80 63c2047f, tried with the program out of the deb.
+THE MERGED STATE
+63c2047f + undo-inside-zip 2164473a + address-line-stuck 79777c86 + wheel-smooth-setting 5b1e0402 + columns-and-rename-box 4a314d0b. No conflict. It was only local (cd047dd3). night80-two-apps-one-archive merges on top without a conflict.
+Tried as a real program in a virtual display, as an ordinary user, with throwaway homes and made-up files. "Deb" below is the program out of deb 80, "merged" is a build of the merged state.
 
-1. LOSS. A link added to an archive is packed as the file it leads to, but Undo only checks that the link is still there.
-   Steps: paste ln.txt, a link to another folder's real.txt, into box.zip. Another program deletes or overwrites real.txt. Ctrl+Z.
-   What happened: the item leaves the ZIP without a question. That was the only copy left. The same with a folder that has such a link inside.
-   How often: 2 of 2 for each way.
-   Being fixed.
-2. LOSS. The question about one only copy also lets a second one go.
-   Steps: paste one.txt and two.txt into box.zip. Another program deletes one.txt. Ctrl+Z asks about one.txt. While the question is open, two.txt is deleted too. Yes.
-   What happened: both leave the ZIP. Nobody asked about two.txt, and it was the only copy.
-   How often: 2 of 2.
-   Being fixed.
+FINDINGS THAT LOSE DATA
+1. A link in an archive. An added link is packed as the file it leads to, but Undo only looked at the link. Add ln.txt to box.zip, delete or overwrite the file it leads to, Ctrl+Z: the only copy left the archive without a question. The same for a folder with such a link inside.
+   Deb: lost 2 of 2 each way. Merged: Undo asks, both ways.
+   Fixed by ac3ac533 on undo-inside-zip.
+2. A question about one file took two. Add one.txt and two.txt, delete the original of one.txt, Ctrl+Z asks about one.txt. The original of two.txt goes while the question is open. Yes took both.
+   Deb: lost 2 of 2. Merged: both stay in the archive.
+   Fixed by 1d256824 on undo-inside-zip.
+   My own fixes for 1 and 2 were pushed before the message came: night80-undo-link-only-copy fda95217 and night80-undo-asks-for-each acf51866. Compared line by line: they catch nothing the others miss. Do not merge them; they can be deleted.
+3. NEW, very rare. Two running copies of the app change the same archive in the same instant. Each puts back what the other had just put in place, one of them says "done", and its change is gone from the archive. Only a hidden .openxplorer-edit-....part file still has it. If that change was a move into the archive, the original is gone as well.
+   How often: only when programs did nothing else but change one ZIP for 40 seconds. Four at once: 11 changes lost out of 2,246 adds that were said to be done. Two at once: at most 1 of 2,037. Never seen by hand in the real app.
+   Cause: publish() in ox-core/src/archive/edit.rs exchanges two names, looks, and exchanges back, with nothing to keep a second copy of the app out. The code is older than deb 80.
+   Fix: branch night80-two-apps-one-archive d0f1115a, from 63c2047f. The copies take turns by a lock on the folder, for that moment only, and wait two seconds at most. With it: 0 lost out of 2,184 adds, and no hidden file left. One test, fails without the fix. No new text.
+   In plain words: "Two running copies of OpenXplorer can no longer undo each other's change to the same archive."
+
+WHAT WAS RUN
+- Random chains in the real app: 38 chains, about 760 steps, deb and merged, in one and two windows, partly with another program changing files in between. After each step the checksums of all files and all archive members were compared. Add, rename, new folder, cut out, move, delete, copies and moves outside, Undo and Redo, in ZIP, .tar, .tar.gz, .tar.bz2, .tar.xz and 7z. Nothing lost, no crash, every archive readable.
+- Random chains in the core, 40 steps each. Deb 80: 600 chains, 24,000 steps, nothing lost; these had no links in them. With links added the same test finds loss 1 in deb 80 within seconds. Merged, with links: 780 chains, 31,200 steps, nothing lost. In about half of them originals and archives were deleted, renamed, replaced, or edited with the same size and date.
+- Crash in the middle of an Undo, merged: killed 9 times while the new archive was being written (7z, .tar.gz, .tar.xz, ZIP; Undo of an add and of a cut). The archive was as before each time, nothing was lost, and the app started again normally.
+- Two running copies, merged: random work in both, one of them killed or restarted in between, 6 runs, 117 steps, nothing lost. One undoes while the other adds: one goes through, the other says "Another program changed the archive while OpenXplorer was updating it. Your change was not saved." A second copy started in the middle of an Undo, or started and closed while cut items wait to be pasted: no harm (the latter only on the deb).
+- Bad moments, deb: Cancel, full disk, read-only folder, archive renamed, replaced, deleted or touched during the Undo. The archive is always the old or the finished one, and the message is clear.
+- The only copy, deb: original deleted, edited with the same size and date, or moved; ZIP, .tar.gz, .tar.xz, also with Undo in a second window. Undo asks, No keeps it, Yes takes it. (7z and .tar were in the core chains.)
+- Archives by other tools, deb: 24 kinds, among them ZIP64, a comment of 60,000 characters, names that differ only in case, the same name twice, 200-character names, very deep folders, no date, a program stub in front, Deflate64, LZMA, PPMd, links. Contents the same after add, Undo, Redo, rename and cut. Smaller losses of detail are below.
+- Big ones, deb: ZIP of 4.7 GB (7 to 9 s for a step), .tar of 2.5 GB, .tar.gz of 2.2 GB, all right. 50,000 files into a ZIP: add 18 s, Undo 20 s, Redo 13 s, and the window answers meanwhile.
+- Shares, deb, with a Samba server on this machine slowed to 30 MB/s:
+  Disconnect from the menu while the same window copies: refused, the copy goes on. From a second window: it asks, then says the share is in use; the copy goes on, and the share is disconnected when it is done. With Continue the copy or move stops with a message, and the original is whole. Server gone in the middle of a move, both directions: the original is whole.
+  Files added to an archive from a share that then goes away: Undo asks before the only copy goes. If the server does not answer, Undo waits and says nothing, but the window can be used.
+- Clicks, right-clicks, drags and Delete during the smooth scroll, deb: about 290 tries in Details, List, Large and Extra large icons. Never the wrong file. Three or four clicks in icon views selected nothing (known, n80-8). A drop always went to the folder named at the pointer. The wheel does nothing during a drag here (X11).
+- Share Folder, deb: share, rename, taken name, forbidden characters, stop sharing. The files are never touched. One fault, see below.
+- Tests on the merged state with branch 3: core archive and journal tests pass; window tests for Undo in archives, the address bar, rename and drops on archives: 67 of 67. On branch 3: core tests 40 of 40, fmt, Clippy, parity and i18n clean.
+
+SMALLER THINGS, NOT FIXED, NO FILE IS LOST
+- Undo of a cut does not bring back the permissions: a private file (0600) comes back readable by everyone (0644), a script is no longer executable. The owner in a TAR and the dates of folders go too. Of the smaller things I would fix this one first.
+- Share Folder: changing only the case of a share's name (Work to work) ends the sharing without a word. Samba sees one name, and the app deletes the "old" one after making the new one. 1 of 1, and clear in the code. A comment that starts with "-" is refused by Samba's own command, with a page of its help as the answer (command tried, not the dialog).
+- After a crash the hidden .openxplorer-edit-....part file stays for good, as large as the archive.
+- After a move from one ZIP to another, and after Undo of a cut, older steps of that archive are refused with "was changed or moved in the meantime", though nobody else changed it. The refusal is safe, the reason is untrue.
+- Undo after cutting out with Replace takes two presses: the first puts the items back into the archive, the second brings the replaced files back.
+- Undo of thousands of separate files gets slow with the square of their number, as every file is compared with every other (plan_delete and check_held in edit.rs). Undo of 50,000 took 20 s.
+- Any change of an archive turns "\" in a ZIP name into "/", sets dates before 1970 in a TAR to 1970, and drops parts of a second in TAR dates.
+- A read-only folder is reported as "This archive is read-only".
+
+NOT TESTED
+- Wayland, KWin and GTK 4.22 (here X11 and GTK 4.14), so dragging and scrolling should be tried once on the real desktop.
+- A real power cut. Only kills of the app.
+- A 7z over 25 MB, and archives over 5 GB.
+- An archive that itself lies on a share: the app does not change those.
+- Real Windows shares or a NAS, and shares that need a password.
+- Bad moments, odd and big archives, shares and scrolling were tried on the deb and not again on the merged build, except where it says merged.
+
+SCREENSHOTS none. NEW TEXTS none.
