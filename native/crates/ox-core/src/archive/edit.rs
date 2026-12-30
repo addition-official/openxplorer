@@ -783,8 +783,8 @@ impl ArchiveEditor {
                     match self.recorded.0.get(&added.name) {
                         Some(recorded) => put_back(&mut sink, added, recorded, cancel, &mut report)?,
                         None => {
-                            let recorded = plan.recorded_elsewhere(added);
-                            add_external(&mut sink, (added, recorded), cancel, &mut report)?;
+                            let mode = plan.permissions(added, matches!(sink, Sink::Zip(_)));
+                            add_external(&mut sink, (added, mode), cancel, &mut report)?;
                         }
                     }
                 }
@@ -1028,22 +1028,34 @@ struct EditPlan {
 }
 
 impl EditPlan {
-    /// The permissions the archive `entry`, an added item, was taken out of
-    /// recorded for it: items moved or copied from one archive into another
-    /// keep them, though the copies in between have only some (ARC-018).
-    fn recorded_elsewhere(&self, entry: &PlannedEntry) -> Option<u32> {
+    /// The permissions to record for `entry`, an added item: its own, but
+    /// for one taken out of another archive those that archive recorded.
+    /// Items moved or copied from one archive into another keep them,
+    /// though the copies in between have only some (ARC-018). `None` for
+    /// those of a new item; a ZIP (`is_zip`) takes no made-up ones.
+    fn permissions(&self, entry: &PlannedEntry, is_zip: bool) -> Option<u32> {
+        match self.origin(entry) {
+            Origin::Recorded(Some(permissions)) => Some(permissions),
+            Origin::Recorded(None) if is_zip => None,
+            Origin::NoCopy if is_zip => entry.own_mode(),
+            Origin::Recorded(None) | Origin::NoCopy | Origin::Forgotten => entry.mode,
+        }
+    }
+
+    /// What is known of `entry`, an added item, in the archive it was taken
+    /// out of, if it was.
+    fn origin(&self, entry: &PlannedEntry) -> Origin {
         let name = entry.name.trim_end_matches('/');
         let ends = name.match_indices('/').map(|(slash, _)| slash);
-        let (end, from) = ends
+        let found = ends
             .chain([name.len()])
-            .find_map(|end| Some((end, self.added_from.get(&name[..end])?)))?;
+            .find_map(|end| Some((end, self.added_from.get(&name[..end])?)));
+        let Some((end, from)) = found else {
+            return Origin::NoCopy;
+        };
         let inside = name[end..].split('/').filter(|segment| !segment.is_empty());
         let path = inside.fold(from.clone(), |path, segment| path.join(segment));
-        match Origin::of(&path) {
-            Origin::NoCopy => None,
-            Origin::Recorded(permissions) => permissions,
-            Origin::Forgotten => entry.mode,
-        }
+        Origin::of(&path)
     }
 
     fn file_count(&self) -> u64 {
@@ -1424,7 +1436,7 @@ impl Sink {
     /// Adds the folder `name`.
     fn folder(&mut self, name: &str, modified: u64, mode: u32) -> Result<(), ArchiveError> {
         match self {
-            Self::Zip(writer) => writer.add_folder(name, DosTime::from_unix_seconds(Some(modified))),
+            Self::Zip(writer) => writer.add_folder(name, DosTime::from_unix_seconds(Some(modified)), mode),
             Self::Tar(writer) => writer.add_folder(name, modified, mode),
             Self::SevenZip(writer) => {
                 writer.add_folder(name, (modified, mode));
@@ -1445,7 +1457,8 @@ impl Sink {
         match self {
             Self::Zip(writer) => writer.add_file(
                 name,
-                (DosTime::from_unix_seconds(Some(modified)), size),
+                (DosTime::from_unix_seconds(Some(modified)), mode),
+                size,
                 content,
                 cancel,
                 progress,
@@ -1578,16 +1591,15 @@ fn old_encoded_name(member: &ZipMember, name: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// Adds an item from outside the archive, with the permissions the archive
-/// it was taken out of `recorded`, if it was.
+/// Adds an item from outside the archive with the permissions `mode`;
+/// those of a new item without any.
 fn add_external(
     sink: &mut Sink,
-    (entry, recorded): (&PlannedEntry, Option<u32>),
+    (entry, mode): (&PlannedEntry, Option<u32>),
     cancel: &Cancellation,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), ArchiveError> {
     let modified = entry.modified.unwrap_or(0);
-    let mode = recorded.or(entry.mode);
     match &entry.source {
         None => sink.folder(&entry.name, modified, mode.unwrap_or(FOLDER_MODE))?,
         Some(source) => {
@@ -1600,10 +1612,6 @@ fn add_external(
                 progress,
             )?;
         }
-    }
-    // A ZIP records the same permissions for every new item.
-    if let (Sink::Zip(writer), Some(recorded)) = (sink, recorded) {
-        writer.set_last_permissions(recorded);
     }
     Ok(())
 }
@@ -1629,9 +1637,9 @@ fn put_back(
             let date = recorded.dos_modified;
             match content {
                 Some(content) => {
-                    writer.add_file(&entry.name, (date, entry.size), content, cancel, progress)?;
+                    writer.add_file(&entry.name, (date, mode), entry.size, content, cancel, progress)?;
                 }
-                None => writer.add_folder(&entry.name, date)?,
+                None => writer.add_folder(&entry.name, date, mode)?,
             }
             writer.set_last_attributes(recorded.external_attributes, recorded.version_made_by);
             Ok(())

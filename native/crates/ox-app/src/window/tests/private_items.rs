@@ -26,7 +26,7 @@ fn record_as_private(path: &Path) {
         .filter(|&at| bytes[at..].starts_with(b"PK\x01\x02"))
         .collect();
     for at in headers {
-        let is_folder = bytes[at + 40..at + 42] == 0o040_755_u16.to_le_bytes();
+        let is_folder = bytes[at + 41] >> 4 == 0o04;
         let mode: u16 = if is_folder { 0o040_700 } else { 0o100_600 };
         bytes[at + 40..at + 42].copy_from_slice(&mode.to_le_bytes());
     }
@@ -171,8 +171,8 @@ fn items_cut_out_stay_private_and_undo_puts_their_record_back() {
     assert_eq!(records, [0o600, 0o600, 0o700]);
 }
 
-/// From one archive into another the record goes along, though a ZIP the
-/// app writes records 0644 for any other file.
+/// From one archive into another the record goes along, which the copies in
+/// between have only some of.
 ///
 /// parity: ARC-018, ARC-030
 #[gtk::test]
