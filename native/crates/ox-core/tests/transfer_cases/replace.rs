@@ -169,7 +169,10 @@ struct MountedTwice;
 impl Provider for MountedTwice {
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
         let mut info = node.local_info(cancel)?;
-        let path = node.local_path().to_string_lossy().replace("/destination", "/source");
+        let path = node
+            .local_path()
+            .to_string_lossy()
+            .replace("/destination", "/source");
         if let Ok(item) = fs::symlink_metadata(&path) {
             info.identity = Some(ItemIdentity {
                 device: item.dev(),
