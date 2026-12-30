@@ -302,12 +302,14 @@ impl BrowserWindow {
         actions.add_action(&close);
         window.insert_action_group("win", Some(&actions));
         window.add_controller(crate::modal::escape_closes());
+        window.add_controller(copy_keys());
         super::follow_text_size_keys(&window);
 
         let page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .css_classes(["help-page"])
             .build();
+        one_selection_at_a_time(&page);
         let page_scroller = gtk::ScrolledWindow::builder()
             .child(&page)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -509,6 +511,69 @@ fn come_to_the_front(help: &Rc<HelpWindow>) {
             help.focus_chooser();
         }
     });
+}
+
+/// The text selected in the Help window `window`: the selected part of
+/// each of its texts, in their order, one to a line.
+fn selected_text(window: &gtk::Window) -> Option<String> {
+    let selected: Vec<String> = super::widget_tree::descendants::<gtk::Label>(window)
+        .iter()
+        .filter_map(|label| {
+            let (start, end) = label.selection_bounds()?;
+            let text: String = label.text().chars().skip(usize::try_from(start).ok()?).collect();
+            let length = usize::try_from(end - start).ok()?;
+            Some(text.chars().take(length).collect())
+        })
+        .collect();
+    (!selected.is_empty()).then(|| selected.join("\n"))
+}
+
+/// Ctrl+C and Ctrl+Insert copy the text selected in the Help window. The
+/// texts are no stops for the keyboard, which stays on the list of topics
+/// or the page, so the keys would otherwise never reach the selection.
+fn copy_keys() -> gtk::ShortcutController {
+    let keys = gtk::ShortcutController::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    for key in ["<Control>c", "<Control>Insert"] {
+        let copy = gtk::CallbackAction::new(|window, _| {
+            let Some(window) = window.downcast_ref::<gtk::Window>() else {
+                return glib::Propagation::Proceed;
+            };
+            match selected_text(window) {
+                Some(text) => {
+                    window.clipboard().set_text(&text);
+                    glib::Propagation::Stop
+                }
+                None => glib::Propagation::Proceed,
+            }
+        });
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(key),
+            Some(copy),
+        ));
+    }
+    keys
+}
+
+/// Ends the selection in the texts of `page` when the pointer starts a
+/// new one, so only one text is selected at a time, as in a document.
+fn one_selection_at_a_time(page: &gtk::Box) {
+    let press = gtk::GestureClick::builder()
+        .button(gdk::BUTTON_PRIMARY)
+        .propagation_phase(gtk::PropagationPhase::Capture)
+        .build();
+    press.connect_pressed(glib::clone!(
+        #[weak]
+        page,
+        move |_, _, _, _| {
+            for label in super::widget_tree::descendants::<gtk::Label>(&page) {
+                if label.selection_bounds().is_some() {
+                    label.select_region(0, 0);
+                }
+            }
+        }
+    ));
+    page.add_controller(press);
 }
 
 /// A browsing window of the app, if one is open.
@@ -863,11 +928,43 @@ mod tests {
         window.set_default_size(NARROWEST_FOR_LIST - 80, 520);
         wait_until("the narrow Help window", || chooser.is_visible());
         assert!(!list.is_visible(), "narrow: the drop-down");
+        let (_, height, _, _) = help.0.drop_down.measure(gtk::Orientation::Vertical, -1);
+        assert!(
+            height >= 30,
+            "the drop-down has no room around its text: {height}"
+        );
         assert_eq!(shown_title(&help.0), "Search");
         help.0.drop_down.set_selected(0);
         assert_eq!(shown_title(&help.0), FIRST_TOPIC);
         assert_eq!(help.0.list.selected_row().map(|row| row.index()), Some(0));
         settle();
+    }
+
+    /// Ctrl+C copies the text selected in a topic, though the keyboard is
+    /// on the list of topics; without a selection the key is left alone.
+    ///
+    /// parity: CMD-033
+    #[gtk::test]
+    fn ctrl_c_copies_the_selected_text_of_a_topic() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let help = help_at(&test, "Turning on network discovery");
+        let window = &help.0.window;
+        assert_eq!(selected_text(window), None);
+        let command = descendants::<gtk::Label>(window)
+            .into_iter()
+            .find(|label| label.text().starts_with("Start Avahi with: "))
+            .expect("the command to start Avahi");
+        let start = i32::try_from("Start Avahi with: ".chars().count()).expect("a short text");
+        command.select_region(start, -1);
+        assert_eq!(
+            selected_text(window).as_deref(),
+            Some("sudo systemctl enable --now avahi-daemon")
+        );
+        assert!(
+            !command.is_focusable(),
+            "the keyboard stays on the list while a text is selected"
+        );
     }
 
     /// The Help window opens again at the size it was left at, closes
