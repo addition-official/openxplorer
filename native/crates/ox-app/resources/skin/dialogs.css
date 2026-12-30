@@ -288,9 +288,11 @@ popover.ox-menu .context-strip.at-bottom {
   margin-top: 2px;
 }
 
-/* A plain dialog's drop-down (Add action's Show for) as Windows' combo
-   box, as the Compress dialog draws its own. */
-.ox-dialog dropdown.dialog-choice > button {
+/* Every dialog's drop-down and the Help window's (Help's topics in a narrow window, Map network
+   drive's letters, Add action's Show for) as Windows' combo box. A dialog
+   that draws its own, as Compress does, says so with more classes. */
+.ox-dialog dropdown > button,
+.ox-help dropdown > button {
   min-height: 30px;
   padding: 0 8px 0 10px;
   border-radius: 4px;
@@ -300,10 +302,14 @@ popover.ox-menu .context-strip.at-bottom {
   color: @ox_text;
   box-shadow: none;
 }
-.ox-dialog dropdown.dialog-choice > button:hover { background-color: @ox_control_fill_hover; }
-.ox-dialog dropdown.dialog-choice > button:checked,
-.ox-dialog dropdown.dialog-choice > button:active { background-color: @ox_control_fill_pressed; }
-.ox-dialog dropdown.dialog-choice > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
+.ox-dialog dropdown > button:hover,
+.ox-help dropdown > button:hover { background-color: @ox_control_fill_hover; }
+.ox-dialog dropdown > button:checked,
+.ox-dialog dropdown > button:active,
+.ox-help dropdown > button:checked,
+.ox-help dropdown > button:active { background-color: @ox_control_fill_pressed; }
+.ox-dialog dropdown > button arrow,
+.ox-help dropdown > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
 
 /* The file organizer's dialog (src/window/organizer_dialog.rs): its two
    tabs as WinUI's pivot, the selected one underlined in the accent colour
@@ -330,36 +336,51 @@ window.ox ox-dialog-frame.message-box .delete-cross {
   border-radius: 9999px;
 }
 
-/* ---- Help (src/window/help.rs): the topics at the left, the topic chosen
-   beside them in the app's normal text. A topic is a title, then short
-   sections: a bold heading over text, bullets or numbered steps. ---- */
-window.ox.ox-dialog .help-layout { border-spacing: 16px; }
-/* 208 px at the normal text size, and wider with larger text. */
-window.ox.ox-dialog .help-topics-scroller { border-right: 1px solid @ox_border; min-width: 16em; }
-window.ox.ox-dialog list.help-topics { background: none; padding: 0 8px 0 0; }
-window.ox.ox-dialog list.help-topics > row {
+/* ---- Help (src/window/help.rs): a window of its own that can stay open.
+   The topics at the left, the topic chosen beside them in the app's
+   normal text. A topic is a title, then short sections: a bold heading
+   over text, bullets or numbered steps. Narrow, the list is a drop-down
+   above the topic. ---- */
+window.ox.ox-help { background-color: @ox_bg; color: @ox_text; }
+.help-titlebar { min-height: 36px; padding-left: 14px; }
+.help-titlebar button.caption { min-width: 46px; min-height: 36px; }
+.help-window-title { color: @ox_text; }
+window.ox.ox-help:backdrop .help-window-title { color: @ox_text_tertiary; }
+window.ox.ox-help .help-layout { border-spacing: 10px; padding: 16px 8px 0 16px; }
+window.ox.ox-help .help-chooser-row { border-spacing: 10px; padding: 14px 16px 0 16px; }
+/* 234 px at the normal text size, and wider with larger text: the longest
+   title fits on one line in the bold of the chosen topic. */
+window.ox.ox-help .help-topics-scroller { border-right: 1px solid @ox_border; min-width: 18em; }
+window.ox.ox-help list.help-topics { background: none; padding: 0 8px 0 0; }
+window.ox.ox-help list.help-topics > row {
   min-height: 24px;
   padding: 2px 10px;
   margin: 1px 0;
   border-radius: 4px;
   color: @ox_text;
 }
-window.ox.ox-dialog list.help-topics > row:hover { background-color: @ox_item_hover; }
-window.ox.ox-dialog list.help-topics > row:selected { background-color: @ox_item_selected; color: @ox_text; }
-window.ox.ox-dialog list.help-topics > row:selected label { font-weight: 600; }
-window.ox.ox-dialog list.help-topics > row:focus-visible {
+window.ox.ox-help list.help-topics > row:hover { background-color: @ox_item_hover; }
+window.ox.ox-help list.help-topics > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+window.ox.ox-help list.help-topics > row:selected label { font-weight: 600; }
+window.ox.ox-help list.help-topics > row:focus-visible {
   outline: 2px solid @ox_focus_outer;
   outline-offset: -2px;
 }
-window.ox.ox-dialog .help-page-scroller.below-chooser { margin-top: 14px; }
-window.ox.ox-dialog .help-page-scroller:focus:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
+window.ox.ox-help .help-page-scroller:focus:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* Room at the end for the scroll bar, so no text lies under it. */
-window.ox.ox-dialog .help-page { padding: 0 16px 8px 2px; }
+window.ox.ox-help .help-page { padding: 0 16px 16px 8px; }
 /* Relative to the text around it, so the title grows with the text size
    chosen in Settings (20 px at 100 %, as a dialog's title). */
-window.ox.ox-dialog .help-title { font-size: 1.5em; font-weight: 600; color: @ox_text; margin-bottom: 2px; }
-window.ox.ox-dialog .help-heading { font-weight: 600; color: @ox_text; margin-top: 18px; margin-bottom: 2px; }
-window.ox.ox-dialog .help-text { color: @ox_text; margin-top: 6px; }
-window.ox.ox-dialog .help-list { margin-top: 2px; }
-window.ox.ox-dialog .help-item { border-spacing: 8px; }
-window.ox.ox-dialog .help-mark { color: @ox_muted; min-width: 16px; margin-top: 6px; }
+window.ox.ox-help .help-title { font-size: 1.5em; font-weight: 600; color: @ox_text; margin-bottom: 2px; }
+window.ox.ox-help .help-heading { font-weight: 600; color: @ox_text; margin-top: 18px; margin-bottom: 2px; }
+window.ox.ox-help .help-text { color: @ox_text; margin-top: 6px; }
+window.ox.ox-help .help-list { margin-top: 2px; }
+window.ox.ox-help .help-item { border-spacing: 8px; }
+window.ox.ox-help .help-mark { color: @ox_muted; min-width: 16px; margin-top: 6px; }
+/* The footer, as a dialog's: a line above the button on the chrome fill. */
+window.ox.ox-help .help-footer {
+  border-top: 1px solid @ox_border;
+  background-color: @ox_chrome;
+  padding: 12px 16px;
+}
+window.ox.ox-help button.help-button { min-height: 30px; min-width: 90px; padding: 0 17px; }

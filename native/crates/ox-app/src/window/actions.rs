@@ -644,6 +644,9 @@ fn owner_of(window: &gtk::Window) -> Option<gtk::Window> {
             .downcast_ref::<crate::properties::PropertiesWindow>()
             .and_then(crate::properties::PropertiesWindow::opener)
             .map(Cast::upcast)
+            // The Help window is nobody's dialog: the browsing window it
+            // was last asked from takes its keys.
+            .or_else(|| super::help::opener_of(window))
     })
 }
 

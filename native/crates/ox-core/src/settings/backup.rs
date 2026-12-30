@@ -57,16 +57,17 @@ pub const SUGGESTED_FILE_NAME: &str = "OpenXplorer settings.json";
 pub const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// The preferences that stay on this computer, by their key in
-/// `settings.json`: the size windows and dialogs open at, the daily update
+/// `settings.json`: the size windows, dialogs and the Help window open at, the daily update
 /// check, which is an opt-in of each computer, with when it last ran and
 /// the release whose notice was dismissed, the GitHub star prompt's count,
 /// whether the hint that the settings search moved was seen,
 /// until when "Remind me later" holds off the prompt to make the app the
 /// default file explorer, and the installed service actions turned on, which are keyed by the
 /// files of this computer and stay opt-in on each one.
-pub const COMPUTER_PREFERENCES: [&str; 10] = [
+pub const COMPUTER_PREFERENCES: [&str; 11] = [
     "windowSize",
     "dialogSize",
+    "helpWindowSize",
     "updateChecks",
     "updateCheckedAt",
     "updateNoticeDismissed",
@@ -430,6 +431,7 @@ mod tests {
             "columnWidths": {"name": 320, "size": 90},
             "windowSize": {"width": 900, "height": 700, "maximized": true},
             "dialogSize": {"width": 800, "height": 600, "maximized": false},
+            "helpWindowSize": {"width": 900, "height": 640, "maximized": false},
             "showFullPath": true, "editableLocation": true, "externalFoldersInNewWindow": true,
             "browseArchives": false, "zipOpening": "window", "askArchivePassword": true,
             "compressToOpensDialog": true,
@@ -575,6 +577,7 @@ mod tests {
         let mut expected = before.preferences.clone();
         expected.window_size = changed.preferences.window_size;
         expected.dialog_size = changed.preferences.dialog_size;
+        expected.help_window_size = changed.preferences.help_window_size;
         expected.update_checks = changed.preferences.update_checks;
         expected.update_checked_at = changed.preferences.update_checked_at;
         expected.update_notice_dismissed = changed.preferences.update_notice_dismissed.clone();

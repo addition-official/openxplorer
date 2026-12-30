@@ -78,16 +78,21 @@ Ctrl+Shift+N also makes a new folder.
 ### Delete items
 
 - Press Delete to move the selected items to the Recycle Bin.
-- Press Shift+Delete to delete them for good. OpenXplorer asks first.
-- Where there is no Recycle Bin, as on many network shares, Delete also asks and then deletes for good.
+- Press Shift+Delete to delete them for good.
+- Where there is no Recycle Bin, as on many network shares, Delete deletes for good too.
+- On a USB stick or memory card, Delete deletes for good while Settings > Files & folders > Delete files on removable drives permanently (like Windows) is on.
+
+OpenXplorer asks before it deletes for good, unless you turned Deleting permanently off in Settings > Confirmations.
 
 ### When a name is already taken
 
-OpenXplorer asks before it replaces a file. Nothing is replaced without your answer.
+OpenXplorer asks what to do: Replace the file in the destination, Skip this file or Compare info for both files. Nothing is replaced without your answer.
 
 ### Undo a mistake
 
 Press Ctrl+Z to undo the last copy, move, rename, new item or delete to the Recycle Bin. Ctrl+Y does it again.
+
+Undo also takes back most changes inside a ZIP file.
 
 ### Pack or unpack a ZIP file
 
@@ -155,7 +160,7 @@ Click Close search in the command bar. The Back button left of the address bar r
 
 ### Make searches instant
 
-OpenXplorer can keep a list of the file names in folders you choose. It holds names and paths only, never what is in the files, and stays on this computer.
+OpenXplorer can keep a list of the file names in folders you choose. It holds the name, path, size, date and kind of each file, never what is in the files, and stays on this computer.
 
 To choose the folders, open Settings > Search and click Manage… beside Indexed folders.
 
@@ -184,7 +189,7 @@ The share then shows under This PC.
 
 ### Disconnect a share
 
-Right-click This PC in the navigation pane and choose Disconnect network drive.
+Right-click This PC in the navigation pane, choose Disconnect network drive and then the share. Or right-click the share itself and choose Disconnect. OpenXplorer asks first.
 
 ### A computer is missing from Network
 
@@ -196,9 +201,10 @@ OpenXplorer finds computers through the discovery services of your desktop. It n
 
 ### What must be installed and running
 
-- GVfs lists the network. Install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
-- Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon and start it with: sudo systemctl enable --now avahi-daemon
-- wsdd finds Windows PCs. Install the wsdd package.
+- GVfs lists the network. Install gvfs-backends on Ubuntu and Debian, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.
+- Avahi finds Linux computers, NAS devices and Macs. Install avahi-daemon on Ubuntu and Debian, or avahi on Fedora, Arch Linux and openSUSE.
+- Start Avahi with: sudo systemctl enable --now avahi-daemon
+- wsdd finds Windows PCs. Install wsdd on Ubuntu, Fedora, Arch Linux or openSUSE.
 
 ### Check the firewall
 
@@ -212,13 +218,15 @@ Open Network again, or press F5 there.
 
 ### Open a drive
 
-Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you connect. Double-click one to open it.
+Click This PC in the navigation pane. It lists your drives, and USB sticks and phones you connect. Double-click one to open it, also one that says Click to connect.
 
 ### Unplug a drive safely
 
 1. Right-click the drive.
-2. Choose Eject.
+2. Choose Eject, or Safely remove where the drive has it.
 3. Unplug it once it is gone from This PC.
+
+A drive or memory card with neither has Disconnect, which asks first. After that it can be taken out too.
 
 ## Recycle Bin
 
@@ -270,17 +278,19 @@ The folder then opens with administrator permissions. Changes there can affect e
 
 Open as administrator… is one of OpenXplorer's own commands. Turn on Settings > Menus & shortcuts > Show OpenXplorer's own commands in menus.
 
-## Service menus and scripts
+## Your own menu commands
 
 ### Add your own commands to the right-click menu
 
 1. Open Settings > Menus & shortcuts.
 2. Click Configure… beside Service actions.
-3. Tick the programs and scripts you trust.
+3. Tick the programs and scripts you trust and click Save.
+
+Then right-click a file or folder. The commands are under Service actions.
 
 ### Where the commands come from
 
-OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself.
+OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself. A file that other users can change is left out.
 
 ## Settings
 
@@ -296,9 +306,9 @@ With Settings open, type in the search box at the top right.
 
 Open Settings > Appearance and choose System, Light or Dark under Theme.
 
-### Change many settings at once
+### Work as Windows File Explorer does
 
-Settings > General > Pure Windows mode sets many settings together. Each of them can still be changed on its own.
+Turn on Settings > General > Pure Windows mode. It sets many settings at once. Each of them can still be changed on its own.
 
 ### Open Folder Options
 
@@ -324,7 +334,7 @@ Open Settings > About and turn off Check for updates automatically.
 
 ### Saved passwords
 
-A password for a share is kept only while Remember my credentials is ticked when you sign in. It is kept in the keyring of your desktop.
+With Remember my credentials ticked when you sign in to a share, the password is saved in the keyring of your desktop. Unticked, it is used until you log out and is not saved.
 
 ### Clear your history
 
@@ -342,3 +352,7 @@ Click Report an issue below. It opens the issue page of the project in your brow
 ### Find your version
 
 Open Settings > About. The version is at the top. About this build has more.
+
+### Keep Help beside your work
+
+This window can stay open while you follow its steps. Press F1 in a window of OpenXplorer to see the topic for what that window shows.
