@@ -1,0 +1,71 @@
+STATUS: BLOCKED
+
+The work is finished and tested, but the branch open-icon-folders is NOT pushed.
+Another session asked for it, and the owner's own permission names other
+branches. The owner has been asked. Once they agree it only needs a push.
+
+Branch open-icon-folders, from test-combined-81 6678b32e, two commits:
+  9fa2196d  the classic menus' text starts at the same x
+  9422158d  the colored folder on Open (head)
+
+1. OPEN IN THE TERMINAL PUSHED TO THE RIGHT (classic menus)
+Cause, measured on GTK 4.14: "Open in Terminal" was in the right place, 36 px in.
+Every row WITHOUT an icon started 10 px too far left, at 26. For an empty icon
+column GTK counts the 10 px margin into the column's 16 px width.
+It never held: the first version of this menu (b3dedc97b, 2026-11-25) already had
+it. The Windows 10 look and the title bar's window menu got a fix of their own
+later, the plain classic menu did not. The old test only compared rows without
+an icon with each other. It is not caused by the icon's size, nor by GTK 4.22.
+Fix: the column is 16 px wide on every row of every classic menu.
+Icon size: an application's icon is drawn at 16 by 16, 10 px in (11 in the
+Windows 10 look). Checked with a 48 px theme icon, a 256x128 and a 96x256 file. I
+could not reproduce a bigger icon. One that fills its whole square looks bigger
+than one with room around it, which may be what was seen; I have no GTK 4.22.
+Classic menus are 10 px wider now where their longest row has no icon.
+
+2. THE ICON BESIDE OPEN (Windows 11 style menu)
+Chosen: the app's own colored folder, 16 px. The app's launcher icon is the same
+drawing, so there was no difference to choose between.
+Changed: a folder in the file list; an archive that opens like a folder; a drive;
+a network location or share in the navigation pane; a share's card on This PC;
+a Quick access tile on Home; a pin.
+With an icons folder chosen in Settings, "windows.openfolder" is drawn instead.
+The navigation pane and place menus already asked for it and still do.
+The classic menu shows no icon on Open, as before.
+
+Left alone, as asked, no Windows capture seen:
+- Recycle Bin (bin), Recent files and Recent locations (clocks), saved searches
+  (magnifier).
+- A Favorites row on Home: its Open still shows a general glyph, although it
+  opens a file. The file list shows the program's icon there.
+- Items inside a ZIP: that menu is always the classic one, so Open has no icon.
+
+3. OPEN IN A PINNED FOLDER'S MENU (checked, not changed)
+Ours has none either. With the app's own commands and the extra navigation pane
+items off, as Pure Windows mode sets them, it shows: Copy | Open in new tab, Open
+in new window, Unpin from Quick access, Compress to..., Copy as path, New,
+Properties | Open in Terminal | Show more options. The code has no Open there in
+any mode. Two exceptions: "Show more options" of a pin does list Open, and a
+Quick access tile on Home has Open in both styles.
+
+NEW TEXTS: none.
+
+TESTS
+- New: window/tests/menu_icons.rs, three tests. The two about the text failed
+  before the fix (26 and 36). The one about the icon, and the extended
+  open_shows_the_icon_of_the_program_it_starts, fail with the icon change taken
+  out. All pass with it.
+- Covered: text x in the classic menus of a file, a folder, empty space, the
+  navigation pane's Local Disk, a drive, shares and a Quick access tile, in the
+  Windows 11 look and the Windows 10 look (Local Disk in the pane only in the
+  Windows 10 look); rows with an application's icon, Share, a check mark, a
+  submenu and none.
+- Touched parts: 468 passed, 0 failed; after the last edits 225 passed, 0 failed.
+- fmt, parity, i18n and sync-docs pass; clippy has no finding on changed lines.
+- Real app, before and after, light and dark at 1x, normal and Compact view: a
+  folder's menu, its classic menu, a share's menu; the empty space's classic menu
+  in normal view only. The pictures stay in the session.
+Not tested: GTK 4.22, a service menu's own icon (it uses the same drawing as an
+application's icon), a real network share, the full suite.
+
+ui-spec.md 4.9 describes both. features.toml CMD-010 names the new icon.
