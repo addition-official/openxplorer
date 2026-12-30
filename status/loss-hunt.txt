@@ -1,2 +1,11 @@
 STATUS: IN WORK
-Base test-combined-81 6678b32e. Started: reading the code for every place that removes, overwrites or moves a file.
+Base test-combined-81 6678b32e. Compared with upstream main f7225625.
+
+CONFIRMED SO FAR
+1. A file moved onto itself is deleted, and the app says it was moved. The file is seen under two paths: a folder mounted at a second place (bind mount), or a drive that ignores upper and lower case with the address typed in other letters. Needs "Replaced files" set to overwrite, which Pure Windows mode does. Moving a whole folder onto itself this way empties it.
+   3 of 3 ways lost. Being fixed.
+
+FINISHED PARTS (core driver, every name, content and date of the test area and the Recycle Bin compared after each run)
+- Copy and move of 30 odd items (links, link to a parent, broken link, hard links, names not in UTF-8, case and Unicode twins, 250-byte name, 40 folders deep, sparse file, pipe, socket, folder without permission) with Replace, Skip and keep both, with replaced files to the Recycle Bin and overwritten, with and without Undo: home to home, ext4, NTFS, exFAT, tmpfs, and ext4 to home. Nothing lost but by fault 1.
+- Delete and Recycle Bin of folders with another drive, a second mount or a mounted file inside, also Empty Recycle Bin: always refused, nothing lost.
+- Cancel at 378 random moments, kill -9 at 243, disk full 26: no file lost, no half file under its name.
