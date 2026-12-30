@@ -4,4 +4,6 @@ The owner's open pull requests and our build 80. Session 6 of the night review, 
 Read by git: 29 open ones of the owner, 705 to 733. (Also open, by other people and left out: 659 and 734.) Upstream main is still 627e2230, the base of build 80.
 
 test-owner-prs        627e2230 plus all 29: no conflict at all.
-test-owner-prs-ours   test-combined-80 63c2047f plus all 29: five of them conflict, all solved, everything compiles. Details follow.
+test-owner-prs-ours   test-combined-80 63c2047f plus all 29: five of them conflict (705, 708, 709, 712, 728), all solved, everything compiles, tests and clippy pass.
+
+So far no fault found in any of the 29. Searches, archives and Undo give the same answers as main, or better ones. The long run is going. Table, conflicts and details follow at the end.
