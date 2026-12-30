@@ -1,0 +1,2 @@
+STATUS: IN WORK
+Deb 80 on Ubuntu 26.04, GTK 4.22.4, KWin on Wayland, dark, Pure Windows mode, Compact view. Started 2026-12-30 04:20 UTC. Nothing found yet.
