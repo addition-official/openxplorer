@@ -1,0 +1,7 @@
+STATUS: IN WORK
+
+The owner's open pull requests and our build 80. Session 6 of the night review, 2026-12-30.
+Read by git: 29 open ones of the owner, 705 to 733. (Also open, by other people and left out: 659 and 734.) Upstream main is still 627e2230, the base of build 80.
+
+test-owner-prs        627e2230 plus all 29: no conflict at all.
+test-owner-prs-ours   test-combined-80 63c2047f plus all 29: five of them conflict, all solved, everything compiles. Details follow.
