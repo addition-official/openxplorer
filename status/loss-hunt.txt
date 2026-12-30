@@ -1,8 +1,8 @@
-STATUS: IN WORK
-Second round on loss-all-on-81 5d53581c: SMB in the real app, SMB as guest, two windows, FAT limits, faults 2 and 4 checked again. The rest below is finished.
+STATUS: DONE
 Base test-combined-81 6678b32e. Compared with upstream main f7225625.
-RESULT: four faults, all fixed. Merged: loss-all-on-81 5d53581c. No new texts.
-Several cells of the table are NOT TESTED or read only: see there.
+RESULT: five faults, all fixed. Merged: loss-all-on-81 a38aafe0. No new texts.
+Second round: SMB in the real app (saved password and guest), two windows, FAT, faults 2 and 4 checked again. It found fault 5.
+Some cells are still NOT TESTED or read only: a real FAT stick, a real phone, admin://, quotas.
 
 CONFIRMED FAULTS
 1. A file moved onto itself is deleted, and the app says it was moved. The file is seen under two paths: a folder mounted at a second place (bind mount), a drive mounted twice, or a drive that ignores upper and lower case with the address typed in other letters. Needs "Replaced files" set to overwrite, which Pure Windows mode does. Moving a folder onto itself this way empties it.
@@ -10,14 +10,20 @@ CONFIRMED FAULTS
    FIXED: loss-same-folder-two-paths 814d0558. A move onto itself now does nothing or is refused.
 2. FTP: a folder renamed to the name of another folder is moved inside that folder, and the app says it was renamed. Undo then renames the other folder. No file is lost, but the folder seems gone.
    Also in main. How likely: rare, FTP only.
+   Checked again on a real FTP server: without the fix the folder goes inside the other one, with it the rename is refused.
+   The unit test only proves which addresses are asked first; it cannot run a server, so it would not notice if the question itself were taken out. It needs the function the fix adds, so it cannot run without the fix.
    FIXED: loss-ftp-rename-onto-folder a110247d. The rename is refused.
 3. SMB and SFTP: the connection breaks while a file is being replaced. The old file is already deleted and the new one has not got its name, so neither is there. With a copy the new file still exists at the source; the old one is gone for good.
    Seen on SMB with test-combined-81 (3 times) and main (once), on SFTP once, with test-combined-81. SFTP was not seen on main. How likely: rare, but with ordinary steps: Replace on a share over a weak connection.
    FIXED: loss-replace-on-shares deb07249. The old file is renamed aside first and gets its name back when the connection breaks. If the server stays away longer than about 5 seconds, the old file stays there under the hidden name .winspace-replaced-(letters).backup, which the error message gives.
    After the fix: 390 runs with a broken connection, no file gone.
 4. Properties, Shortcut tab: a changed launcher (.desktop file) was rewritten in place. On a full disk it is cut short and its command is gone. Also: a changed link was put over whatever had its name by then, even a file.
-   Shown by the tests and by the same kind of write on a full test disk (2 of 2), not clicked through in the app. Main has the same code; not run there. How likely: very rare.
+   Clicked through in the real app on a full disk (longer comment, OK): test-combined-81 and main cut the launcher short, one run each; with the fix the old one stays whole, 2 of 2. All three say "No space left on device". How likely: very rare.
    FIXED: loss-shortcut-properties a6fb4f22. The new launcher takes the old one's place in one step. Side effect: a launcher in a folder you may not write to can no longer be changed.
+5. USB sticks: a file saved a moment ago and saved again while it is being moved away. FAT keeps times in steps of 2 seconds, so both versions can have the same date and size. The app does not see the change and deletes the original with the new work in it.
+   Lost 3 of 3 on the FAT look-alike with this round's base and test-combined-81, and once with main. How likely: very rare: same size, same 2 seconds.
+   FIXED: loss-fat-date-step a38aafe0. A file with such a date, less than 2 seconds old, is read only once those 2 seconds are over. The move then starts at most about 2 seconds later. 6 of 6 kept, 3 of them on the look-alike before the merge and 3 after; also 3 of 3 on the exFAT driver.
+   Left open: SFTP and FTP servers whose clock differs from this computer's by more than 2 seconds, or that give times in minutes only. Read only, not tested.
 
 THE CHECK IS PROVEN: it catches the link fault on main (3 of 3 runs lost files through links on SMB). test-combined-81 asks first and lost nothing (3 of 3).
 
@@ -39,13 +45,13 @@ ext4             fixed 1, core      fine core        fine core       fine core
 xfs              fixed 1, core      fine core        fine core       fine core
 NTFS             fixed 1, core      fine core        fine core       fine core
 exFAT            fixed 1, core      fine core        fine core       fine core
-FAT              NOT TESTED but one case: a file over 4 GB is refused, copy and move, source kept. The FAT driver here damages files by itself; the kernel has none.
+FAT32            fine core on a look-alike, fixed 5 (see FAT below)
 tmpfs            fine core          fine core        read only       fine core
-SMB signed in    fixed 3, core      fine core        fine core       fixed 3, core
+SMB signed in    fixed 3, core + app  fine core + app  fine core + app  fixed 3, core + app
 SFTP             fixed 3, core      fine core        fine core       fixed 3, core
 FTP              fine core          fine core        fixed 2, core   fine core
 WebDAV           fine core          open, see above  fine core       fine core
-SMB guest        NOT TESTED: the test server refused guests writing. Saved password in the app: NOT TESTED.
+SMB guest        fine core + app      fine core + app  fine core + app  fine core (66 runs)
 admin://         read only: needs a password window.
 MTP              only the project's simulated phone tests, all pass.
 second mount     fixed 1, core      refused, nothing lost (mounts inside the folder, also in Empty Recycle Bin)
@@ -59,8 +65,31 @@ Extract all      fine app: into a folder with the same names, Replace, Skip, Und
 Extract here     fine app, with Undo and Redo
 Compress         fine app: a taken name gives "one (2).zip"
 Archive add, delete, rename, cut out: tested in the earlier rounds (n80-1 and night-1 reports), not again
-Two copies of the app on the same files   fine: 679 runs core, 1 app. Two windows of one copy: NOT TESTED
+Two copies of the app on the same files   fine: 679 runs core, 1 app
+Two windows of one copy   fine app, see below
 Organizer, location of Documents and the like, earlier versions, rotate a picture, hidden list, tags: read only
+
+SMB IN THE REAL APP, password saved in the keyring (asked once, not again after a restart)
+- Delete, Shift+Delete: both ask first, as a share has no Recycle Bin. Rename, upper/lower case only, taken name, F2 on several, new folder, Undo, Redo.
+- Cut and copy with Replace, Skip and folder merge: into the share, out of it, inside it. Undo and Redo of each.
+- Cancel at "Move by copying?" after the old file already went to the Recycle Bin: it is put back.
+- Replaced files on a share are gone, and Undo says so before it does the rest.
+- Connection broken in the middle, 8 runs (at 6 to 332 MB, away 0 to 8 seconds; Skip, Try Again, Cancel): what had not arrived stayed at its place, no half file, no hidden file left.
+- As guest a shorter round: the same results. There the app also asks "Links to other folders?" for ordinary folders, because it cannot tell on that share.
+
+TWO WINDOWS OF ONE COPY (real app)
+- The same cut files pasted in both at once: moved once.
+- Files deleted, or the target folder renamed, in one window while the other moves them (paused in the middle): refused with "Wait for the operation using these files or folders to finish."
+- The same reached through a link: the files already moved stay moved, the others are in the Recycle Bin.
+- One archive: files added in one window while all is deleted in the other, cut out in both, archive deleted while files are added. Nothing lost but what "Yes" deleted.
+
+FAT
+The FAT driver here damages files by itself. So I wrote a look-alike that the app takes for FAT: ignores case, no links, no permissions, 2-second times, short names, forbidden characters, 4 GB limit. The app then uses its own FAT code.
+- Copy, move, Replace, Skip, keep both, Undo, from, to and on it; 54 single actions; Cancel 110, kill -9 84, two copies of the app 64 runs: fine, except the case-only names under "Decided".
+- 4 GB: refused before anything is moved. Times: a move is not wrongly refused because of the 2 seconds; wrongly accepted was fault 5.
+- "Same date and size" in the replace question: 2 seconds can make equal files look different, never the other way for older files. Read only.
+- FAT may give a file a new internal number. With a new number at every look, much harsher than a stick, the app gives up: nothing lost, but hidden .winspace-transfer folders stay and moves are refused.
+- NOT TESTED: a real FAT stick, one pulled out or full, a damaged one, names of more than 255 bytes (such as 200 letters with accents), a clash with another file's short name.
 
 Special items: links to files, folders, a parent, broken; hard links; names not in UTF-8; case and Unicode twins; 250-byte name (not 255); 40 folders deep; sparse file; pipe; socket; folder without permission: fine core on the local places but xfs and FAT; on the servers a smaller set of them.
 Interruptions (core): Cancel 662 runs, kill -9 389, disk full 38, files edited meanwhile 196, Pause in 489 of all these, drive pulled out 326 (ext4, xfs, NTFS), server gone about 1,060 with and without the fixes.
@@ -85,5 +114,5 @@ LIST FROM THE CODE: what removes or overwrites, what is checked before, what if 
 - Leftovers after a crash: listed at the next start, only empty hidden folders are removed.
 - Thumbnails, icons, previews, copies out of archives: only the app's own folders in the cache; copies go after a day, links are not followed.
 
-TESTS on loss-all-on-81: transfer 195 of 195; name conflicts 42 of 42; engine and file parts 123 of 123; formatting, clippy, parity and text check clean.
-Shortcut tab 10 of 10, on its own branch (same file). The tests of all four fixes were added with them; those of 1, 3 and 4 were run without the fix and fail. The test of 2 was not run without the fix; there the real FTP server showed the difference.
+TESTS on loss-all-on-81: transfer 196 of 196; name conflicts 42 of 42; engine and file parts 124 of 124; shortcut tab 10 of 10; formatting, clippy, parity and text check clean.
+The tests of all five fixes were added with them; those of 1, 3, 4 and 5 fail without the fix. For 2 see there.
