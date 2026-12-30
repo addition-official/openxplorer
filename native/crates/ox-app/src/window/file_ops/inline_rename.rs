@@ -32,6 +32,7 @@
 //! Windows' "Rename File" question, which offers the first free numbered
 //! name ([`super::rename_conflict`]).
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -117,23 +118,34 @@ fn is_select_all(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
 
 impl BrowserWindow {
     /// Scrolls List sideways until the item `editor` renames shows whole,
-    /// once its column is as wide as the field in it needs.
+    /// at the end of the frame that makes its column as wide as the field
+    /// in it needs.
     fn keep_field_in_view(&self, editor: &gtk::Entry) {
-        let window = self.downgrade();
-        let is_laid_out = std::cell::Cell::new(false);
-        editor.add_tick_callback(move |editor, _| {
-            // The first frame comes before the layout with the new width.
-            if !is_laid_out.replace(true) {
-                return glib::ControlFlow::Continue;
+        let (window, field) = (self.downgrade(), editor.downgrade());
+        let scroll = move || {
+            let (Some(window), Some(field)) = (window.upgrade(), field.upgrade()) else {
+                return;
+            };
+            let pane = window.folder_pane();
+            if let Some(position) = pane.owners().position_of(field.upcast_ref()) {
+                pane.scroll_into_view(position);
             }
-            if let Some(window) = window.upgrade() {
-                let pane = window.folder_pane();
-                if let Some(position) = pane.owners().position_of(editor.upcast_ref()) {
-                    pane.scroll_into_view(position);
-                }
+        };
+        let Some(clock) = self.frame_clock() else {
+            // Not shown yet: once the main loop is free.
+            glib::idle_add_local_once(scroll);
+            return;
+        };
+        let handler: Rc<Cell<Option<glib::SignalHandlerId>>> = Rc::default();
+        let once = Rc::clone(&handler);
+        let id = clock.connect_after_paint(move |clock| {
+            if let Some(id) = once.take() {
+                clock.disconnect(id);
+                scroll();
             }
-            glib::ControlFlow::Break
         });
+        handler.set(Some(id));
+        clock.request_phase(gdk::FrameClockPhase::AFTER_PAINT);
     }
 
     /// Starts editing `entry`'s name in `cell`; with `several`, the
