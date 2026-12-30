@@ -288,9 +288,11 @@ popover.ox-menu .context-strip.at-bottom {
   margin-top: 2px;
 }
 
-/* A plain dialog's drop-down (Add action's Show for) as Windows' combo
-   box, as the Compress dialog draws its own. */
-.ox-dialog dropdown.dialog-choice > button {
+/* Every dialog's drop-down and the Help window's (Help's topics in a narrow window, Map network
+   drive's letters, Add action's Show for) as Windows' combo box. A dialog
+   that draws its own, as Compress does, says so with more classes. */
+.ox-dialog dropdown > button,
+.ox-help dropdown > button {
   min-height: 30px;
   padding: 0 8px 0 10px;
   border-radius: 4px;
@@ -300,10 +302,14 @@ popover.ox-menu .context-strip.at-bottom {
   color: @ox_text;
   box-shadow: none;
 }
-.ox-dialog dropdown.dialog-choice > button:hover { background-color: @ox_control_fill_hover; }
-.ox-dialog dropdown.dialog-choice > button:checked,
-.ox-dialog dropdown.dialog-choice > button:active { background-color: @ox_control_fill_pressed; }
-.ox-dialog dropdown.dialog-choice > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
+.ox-dialog dropdown > button:hover,
+.ox-help dropdown > button:hover { background-color: @ox_control_fill_hover; }
+.ox-dialog dropdown > button:checked,
+.ox-dialog dropdown > button:active,
+.ox-help dropdown > button:checked,
+.ox-help dropdown > button:active { background-color: @ox_control_fill_pressed; }
+.ox-dialog dropdown > button arrow,
+.ox-help dropdown > button arrow { -gtk-icon-size: 12px; color: @ox_muted; }
 
 /* The file organizer's dialog (src/window/organizer_dialog.rs): its two
    tabs as WinUI's pivot, the selected one underlined in the accent colour
