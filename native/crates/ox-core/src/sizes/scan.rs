@@ -12,6 +12,7 @@ use std::fmt;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant, SystemTime};
 
+use super::entered::Entered;
 use super::{
     FileIdentity, FolderSize, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider,
 };
@@ -129,7 +130,7 @@ impl<'a> FolderSizeScan<'a> {
         if root.kind != SizeEntryKind::Folder {
             return Err(SizeError::NotAFolder);
         }
-        let mut walk = Walk::new(self, uri, root.filesystem, cancel, &mut progress);
+        let mut walk = Walk::new(self, uri, &root, cancel, &mut progress);
         walk.publish(Publish::Always);
         walk.measure_pending_folders()?;
         Ok(walk.finish())
@@ -166,6 +167,9 @@ struct Walk<'w> {
     /// The filesystem of the scanned folder; subfolders on another one are
     /// skipped.
     root_filesystem: Option<String>,
+    /// Keeps the scan from going round in circles through the links a
+    /// server follows.
+    entered: Entered,
     /// Folders still to measure, as a stack.
     pending: Vec<String>,
     /// Folders already measured.
@@ -180,11 +184,12 @@ impl<'w> Walk<'w> {
     fn new(
         scan: &FolderSizeScan<'w>,
         uri: String,
-        root_filesystem: Option<String>,
+        root: &SizeEntry,
         cancel: &'w Cancellation,
         progress: &'w mut dyn FnMut(&FolderSize),
     ) -> Self {
         let started = (scan.clock)();
+        let entered = Entered::from(scan.provider, root, &uri, cancel);
         Self {
             provider: scan.provider,
             limits: scan.limits,
@@ -193,7 +198,8 @@ impl<'w> Walk<'w> {
             progress,
             pending: vec![uri.clone()],
             size: FolderSize::new(uri),
-            root_filesystem,
+            root_filesystem: root.filesystem.clone(),
+            entered,
             visited: HashSet::new(),
             counted_files: HashSet::new(),
             started,
@@ -290,7 +296,9 @@ impl<'w> Walk<'w> {
     fn add(&mut self, entry: SizeEntry) {
         match entry.kind {
             SizeEntryKind::Unreadable => self.size.errors += 1,
-            SizeEntryKind::Folder if self.is_excluded_folder(&entry) => self.size.skipped += 1,
+            SizeEntryKind::Folder if self.is_excluded_folder(&entry) || !self.entered.enters(&entry) => {
+                self.size.skipped += 1;
+            }
             SizeEntryKind::Folder => {
                 self.size.folders += 1;
                 self.pending.push(entry.uri);
@@ -319,8 +327,9 @@ impl<'w> Walk<'w> {
 
     /// Adds a regular file to the totals.
     fn add_file(&mut self, entry: &SizeEntry) {
-        // Safety rule PROP-028: an unknown size is never counted as 0.
-        let Some(bytes) = entry.size else {
+        // Safety rule PROP-028: an unknown size is never counted as 0, and
+        // an impossible one not at all.
+        let Some(bytes) = entry.size.filter(|bytes| self.entered.can_hold(*bytes)) else {
             self.size.skipped += 1;
             return;
         };

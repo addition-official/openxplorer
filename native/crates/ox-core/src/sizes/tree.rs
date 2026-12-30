@@ -24,6 +24,7 @@ use std::collections::{BinaryHeap, HashSet};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
+use super::entered::Entered;
 use super::scan::SNAPSHOT_COLLECTION_NAMES;
 use super::{FileIdentity, PartialReason, ScanStatus, SizeEntry, SizeEntryKind, SizeError, SizeProvider};
 use super::{GioSizeProvider, LocalSizeProvider};
@@ -245,6 +246,7 @@ impl<'a> DiskUsageScan<'a> {
             cancel,
             progress: &mut progress,
             root_filesystem: root_entry.filesystem.clone(),
+            entered: Entered::from(self.provider, &root_entry, &uri, cancel),
             counted_files: HashSet::new(),
             status: ScanStatus::Scanning,
             entries: 0,
@@ -393,6 +395,9 @@ struct TreeWalk<'w> {
     cancel: &'w Cancellation,
     progress: &'w mut dyn FnMut(DiskUsageProgress),
     root_filesystem: Option<String>,
+    /// Keeps the scan from going round in circles through the links a
+    /// server follows.
+    entered: Entered,
     /// Files already counted, so a hard-linked file counts once.
     counted_files: HashSet<FileIdentity>,
     /// `Scanning` until a limit or Cancel stops the walk.
@@ -495,7 +500,7 @@ impl TreeWalk<'_> {
                 self.errors += 1;
                 listing.partial = true;
             }
-            SizeEntryKind::Folder if self.is_excluded_folder(entry) => {
+            SizeEntryKind::Folder if self.is_excluded_folder(entry) || !self.entered.enters(entry) => {
                 self.skipped += 1;
                 listing.partial = true;
             }
@@ -526,8 +531,9 @@ impl TreeWalk<'_> {
 
     /// How a regular file counts.
     fn file_node(&mut self, entry: &SizeEntry) -> FileCount {
-        // Safety rule PROP-028: an unknown size is never counted as 0.
-        let Some(bytes) = entry.size else {
+        // Safety rule PROP-028: an unknown size is never counted as 0, and
+        // an impossible one not at all.
+        let Some(bytes) = entry.size.filter(|bytes| self.entered.can_hold(*bytes)) else {
             self.skipped += 1;
             return FileCount::UnknownSize;
         };
