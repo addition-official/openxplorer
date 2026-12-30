@@ -1,11 +1,24 @@
 STATUS: IN WORK
 Base test-combined-81 6678b32e. Compared with upstream main f7225625.
 
-CONFIRMED SO FAR
-1. A file moved onto itself is deleted, and the app says it was moved. The file is seen under two paths: a folder mounted at a second place (bind mount), or a drive that ignores upper and lower case with the address typed in other letters. Needs "Replaced files" set to overwrite, which Pure Windows mode does. Moving a whole folder onto itself this way empties it.
-   3 of 3 ways lost. Being fixed.
+CONFIRMED FAULTS
+1. A file moved onto itself is deleted, and the app says it was moved. The file is seen under two paths: a folder mounted at a second place (bind mount), a drive mounted twice, or a drive that ignores upper and lower case with the address typed in other letters. Needs "Replaced files" set to overwrite, which Pure Windows mode does. Moving a folder onto itself this way empties it.
+   6 of 6 ways lost. Also in main. How likely: rare.
+   FIXED: loss-same-folder-two-paths ce0282a4. No new texts.
+2. FTP: a folder renamed to the name of another folder is moved inside that folder, and the app says it was renamed. Undo then renames the other folder. No file is lost, but the folder seems gone.
+   Also in main. How likely: rare, FTP only.
+   FIXED: loss-ftp-rename-onto-folder a110247d. No new texts.
+3. SMB and SFTP: the connection breaks while a file is being replaced. The old file is already deleted and the new one has not got its name, so neither is there. With a copy the new file still exists at the source; the old one is gone for good.
+   Seen on SMB with test-combined-81 (several times) and with main (once), on SFTP with test-combined-81 (once). The SFTP case was not seen on main. How likely: rare, but with ordinary steps: Replace on a share over a weak connection.
+   FIXED: loss-replace-on-shares deb07249. The old file is renamed aside first and gets its name back when the connection breaks. If the server stays away longer than about 5 seconds, the old file is still there under the hidden name .winspace-replaced-(letters).backup, which the error message gives. No new texts.
 
-FINISHED PARTS (core driver, every name, content and date of the test area and the Recycle Bin compared after each run)
-- Copy and move of 30 odd items (links, link to a parent, broken link, hard links, names not in UTF-8, case and Unicode twins, 250-byte name, 40 folders deep, sparse file, pipe, socket, folder without permission) with Replace, Skip and keep both, with replaced files to the Recycle Bin and overwritten, with and without Undo: home to home, ext4, NTFS, exFAT, tmpfs, and ext4 to home. Nothing lost but by fault 1.
+THE CHECK IS PROVEN: it catches the link fault on main (3 of 3 runs lost files through links on SMB). test-combined-81 asks first and lost nothing (3 of 3).
+
+FINISHED PARTS (core driver; every name, content and date of the test area and the Recycle Bin compared)
+- Copy and move of 30 odd items (links, link to a parent, broken link, hard links, names not in UTF-8, case and Unicode twins, 250-byte name, 40 folders deep, sparse file, pipe, socket, folder without permission) with Replace, Skip and keep both, with replaced files to the Recycle Bin and overwritten: home to home, ext4, NTFS, exFAT, tmpfs, ext4 to home. Also over SMB, SFTP, FTP and WebDAV.
 - Delete and Recycle Bin of folders with another drive, a second mount or a mounted file inside, also Empty Recycle Bin: always refused, nothing lost.
-- Cancel at 378 random moments, kill -9 at 243, disk full 26: no file lost, no half file under its name.
+- Cancel at 378 random moments, kill -9 at 243, disk full 26, files edited by another program meanwhile 149: no file lost, no half file under its name.
+- Server connection killed in the middle, about 280 runs in the first round: only fault 3.
+- Random chains of 6 to 16 steps through links and second mounts on ext4, xfs, NTFS and exFAT: about 2,000 runs with the fixes, nothing lost. In 3 runs an empty hidden folder stayed behind.
+
+NOT DONE YET: drive pulled out, files over 4 GB onto FAT, read-only places, two copies of the app, Pause, admin://, MTP, compress and extract, file picker, runs in the real app, the full table, the list from the code.
