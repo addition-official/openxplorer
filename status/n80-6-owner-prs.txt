@@ -1,9 +1,88 @@
 STATUS: IN WORK
 
-The owner's open pull requests and our build 80. Session 6 of the night review, 2026-12-30.
-Read by git: 29 open ones of the owner, 705 to 733. (Also open, by other people and left out: 659 and 734.) Upstream main is still 627e2230, the base of build 80.
+THE OWNER'S OPEN PULL REQUESTS AND OUR BUILD 80
+Session 6 of the night review, 2026-12-30
 
-test-owner-prs        627e2230 plus all 29: no conflict at all.
-test-owner-prs-ours   test-combined-80 63c2047f plus all 29: five of them conflict (705, 708, 709, 712, 728), all solved, everything compiles, tests and clippy pass.
+IN SHORT
+- Our work and the owner's 29 open pull requests (705 to 733) fit together. 24 go in without any conflict, 5 needed solving by hand.
+- I found no fault that one of the 29 brings in. Searches, archives and Undo give the same answers as main, or better ones. The speedups are real.
+- One old fault of main stays after his Undo change (712). It is described below. Our build does not have it.
+- Five small test repairs for our own branches came out of this. The app itself does not change with them.
 
-So far no fault found in any of the 29. Searches, archives and Undo give the same answers as main, or better ones. The long run is going. Table, conflicts and details follow at the end.
+BRANCHES (for testing only)
+test-owner-prs        main 627e2230 + the 29                      a2dece4d
+test-owner-prs-ours   test-combined-80 63c2047f + the 29 + the five repairs   e290d0c0
+Upstream main has not moved, it is still 627e2230. Two open pull requests of other people (659 and 734) are left out.
+
+EACH PULL REQUEST
+"Compared" means: the same random steps in main and in his version, and every answer compared.
+"Read" means: I read the change and found nothing wrong, but there is nothing to see in the app.
+
+705  recycle bin: put a replaced file back      fine     Tests pass. Replace and Undo tried in the app.
+706  navigation pane keeps its rows             fine     Compared in pictures. Better than main, see note 1.
+707  File Conflict window, rows on screen only  fine     300 files, 60 random clicks and keys: same pictures, same files, same Undo and Redo.
+708  many changes in a big ZIP at once          fine     Compared. Removing 6,000 of 20,000 files: 0.5 s before, 0.05 s now.
+709  next folder of an archive without rereading  fine   Compared, also with archives changed in between. tar.gz: about 50 ms before, 2 ms now.
+710  search inside archives stops when cancelled  read   Not tried in the app.
+711  test: wait for the recycle bin             fine     Tests pass.
+712  Undo finds the very file                   fine     Compared. Better than main, see note 2.
+713  names compared directly                    fine     Compared (search).
+714  search answers before new changes are read  fine    Compared. The slowest search during 2,000 changes: 8 to 12 ms before, 6 ms now.
+715  website: guide script only where needed    read     Not tried, the website was not built.
+716  search without a limit                     fine     Compared. 20,000 hits: about 105 ms before, 73 ms now.
+717  build translations faster                  fine     Same bytes. 6,000 texts: 0.21 s before, 0.005 s now.
+718  build machines install only Rust 1.95.0    read     Cannot be tried here.
+719  one lookup for a folder's index            fine     Compared (search).
+720  thousands of changed folders at once       fine     Compared. 2,000 new folders found after 1.1 s instead of 1.5 s.
+721  binary files recognized by their start     read     Not tried in the app.
+722  drawn icon check faster                    fine     52,720 lines, same result. 3.1 s before, 0.7 s now.
+723  no database lock when a setting is off     read     The search tests pass.
+724  speed measuring tool stops waiting         read     Not tried.
+725  Gallery counts watched folders             read     Tests pass. Gallery was opened in the long run.
+726  release leaves out the .scratch folder     read     Not tried.
+727  replacing: no needless look at the history  fine    Compared (Replace and Undo).
+728  replacing: messages already shown          fine     Tests pass.
+729  index wakes only for its own settings      read     The search tests pass.
+730  folders inside indexed folders             fine     Compared (search, half of the runs with nested folders).
+731  less read for changed folders              fine     Compared (search).
+732  Recent shows a file used a moment ago      fine     Tried with five files, right in both. Main's fault did not show in my tries.
+733  double checks removed from tests           read     Tests pass.
+
+Note 1 (706). Main loses its place in the navigation pane. Steps: open the drive, go down to a folder near the lower edge with the arrow keys, press Right. Main jumps to the top and the row with the keyboard is out of sight. With 706 the row stays in view.
+
+Note 2 (712). What main does and 712 cures: delete a file, make a new one with the same name, delete it too, and press Undo step by step. When several of these happen within one second, main brought back the wrong one 50 times in 182 Undos. With 712: never in 180.
+What stays, in main and with 712: Undo of a REPLACE. Steps: delete a file x.txt, make a new x.txt, and within the same second copy another x.txt over it and choose Replace. Press Undo. What happens: sometimes the older x.txt, deleted first, comes back, without a message (17 of 61 tries, main 12 of 60). What should happen: the replaced x.txt comes back. With more than a second between the steps it was always right (29 of 29). No file was lost, the right one is still in the Recycle Bin. Our build: 0 wrong of 61.
+
+HOW IT WAS COMPARED
+- Archives: 24 runs of 40 random steps each (ZIP, 7z, tar, tar.gz, tar.xz, odd names, links). Listed, changed, extracted, swapped for an older file with the same time. All the same as main.
+- Search: 10 runs of 14 rounds, 45 searches each, after up to 400 random changes. All the same as main and as a fresh index.
+- Undo: 12 runs of 70 steps, with another program using the Recycle Bin at the same time, plus 5 slow runs. No file was ever lost.
+- Our combined build gave the same search results too, and the same archives as build 80. It differs from main only where our own branches change something on purpose.
+
+THE FIVE CONFLICTS (in test-owner-prs-ours)
+705  resolved_transfer.rs: his way to put a replaced file back goes first, ours is used when his finds nothing.
+708  archive/edit.rs and its tests: his faster search is now inside our function that keeps emptied folders. It also serves our moving inside a ZIP.
+709  browse.rs, source.rs, drive.rs, kept_index.rs: his memory of an archive would have lost our exact times. It now keeps them as well. A function we both had written exists once.
+712  recycle_bin.rs, undo.rs, undo_apply.rs, engine.rs and four more: we both taught Undo to find the very file. Our record stays, his fast search uses it. One test was changed to match.
+728  tests/ops_partial_failures.rs: two import lists joined.
+If his pull requests go in first, five of ours will need the same work: 705, 709 and 712 are the ones to watch.
+
+FIXES IN OUR OWN BRANCHES
+Test build 80 failed seven window tests that main passes. In each case the app does what we want, and an old test still expected the old look. Each repair was checked on its branch and in the combined build.
+night80-size-heard              4f15c41d  for size-column-like-windows
+night80-tests-of-icon-spacing   af7e9e03  for icon-views-like-windows (three tests)
+night80-test-below-the-rows     e3ebece7  for row-height-28
+night80-test-picture-shape      09149bf8  for window-bars-like-windows
+night80-rename-box-guard        7c3341c7  for columns-and-rename-box
+
+TESTS
+Combined build: all tests of the core and of the window pass, except three that need programs missing on this machine (node, another Python version, a Python module). Clippy, format, parity and translations are clean.
+
+THE LONG RUN
+Running. So far one hour in each of six copies: no crash, no freeze, no lost file.
+
+SEEN IN MAIN TOO, NOT FROM THESE CHANGES
+A ZIP with a double slash in a path (made by odd programs) shows a folder without a name. Opening it shows the same folder again, without end. Nothing breaks.
+
+NOT TESTED
+Network shares and phones, the website, the release tools, real graphics cards (all in a virtual display).
