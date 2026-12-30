@@ -19,7 +19,9 @@ use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
 use super::error::TransferError;
-use super::folder_links::{refuse_linked_folders, Blocked, FolderLinks};
+use super::folder_links::{
+    refuse_linked_folders, Blocked, Emptied, FolderLinks, LinkConsent, UncertainLinks,
+};
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
 use super::held_staging::StagingNow;
@@ -92,6 +94,8 @@ pub struct TransferEngine {
     /// Tells links an SMB server follows from real folders, before one is
     /// emptied.
     folder_links: Option<Arc<dyn FolderLinks>>,
+    /// Whether to go on where nobody can tell them.
+    link_consent: LinkConsent,
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
@@ -260,6 +264,7 @@ impl TransferEngine {
             copying: Copying::default(),
             journal: None,
             folder_links: None,
+            link_consent: LinkConsent::default(),
             resume: None,
         }
     }
@@ -279,6 +284,18 @@ impl TransferEngine {
     #[must_use]
     pub fn with_folder_links(mut self, links: Option<Arc<dyn FolderLinks>>) -> Self {
         self.folder_links = links;
+        self
+    }
+
+    /// XFER-015: asks, the first time in this engine's operation, whether to
+    /// empty a folder on a share although nobody can tell whether it is or
+    /// holds a link to another one. Without it such a folder is left alone.
+    #[must_use]
+    pub fn with_link_question(
+        mut self,
+        question: impl FnMut(&UncertainLinks) -> bool + Send + 'static,
+    ) -> Self {
+        self.link_consent = LinkConsent::with_question(Box::new(question));
         self
     }
 
@@ -1287,6 +1304,16 @@ impl TransferEngine {
         let replaced;
         if placement.mode == TransferMode::Move {
             state.moved_from.remember(source);
+            // XFER-015: merged into a folder that is there, it is emptied
+            // file by file.
+            let is_merged = placement.policy == ConflictPolicy::Replace
+                && selected.kind == NodeKind::Directory
+                && destination
+                    .info(Some(batch.cancel))
+                    .is_ok_and(|info| info.kind == NodeKind::Directory);
+            if is_merged {
+                self.refuse_linked_folders(source, selected.kind, Blocked::Move, batch.cancel)?;
+            }
             let moved = self.move_item(
                 source,
                 destination,
@@ -1594,13 +1621,14 @@ impl TransferEngine {
     /// XFER-015: refuses an item on a share that is, or holds, a link the
     /// server follows ([`super::folder_links`]).
     fn refuse_linked_folders(
-        &self,
+        &mut self,
         source: &dyn Node,
         kind: NodeKind,
         blocked: Blocked,
         cancel: &Cancellation,
     ) -> Result<(), TransferError> {
-        refuse_linked_folders(self.folder_links.as_deref(), source, kind, blocked, cancel)
+        let (links, consent) = (self.folder_links.as_deref(), &mut self.link_consent);
+        refuse_linked_folders(links, consent, source, kind, (blocked, Emptied::Tree), cancel)
     }
 
     /// The write guard, when the app installed one.

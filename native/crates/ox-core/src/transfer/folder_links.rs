@@ -8,7 +8,8 @@
 //! its original is removed after a move by copying, every folder in it is
 //! asked about ([`FolderLinks`]), and one link keeps the whole item as it
 //! is: the server has no way to remove such a link while its folder holds
-//! anything.
+//! anything. Where nobody can tell, the user is asked before anything is
+//! touched ([`LinkConsent`]).
 
 use std::fmt;
 
@@ -40,10 +41,78 @@ pub(crate) enum Blocked {
     Move,
 }
 
+/// A folder the user wants deleted or moved that may be, or hold, a link,
+/// as the question shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncertainLinks {
+    /// The folder.
+    pub name: String,
+    /// It is moved, not deleted.
+    pub moves: bool,
+}
+
+/// Asks the user whether to go on although nobody can tell links from
+/// folders; runs on the engine's worker thread. `true` agrees for the rest
+/// of the operation.
+pub type UncertainLinksQuestion = dyn FnMut(&UncertainLinks) -> bool + Send;
+
+/// The question and the answer given in this operation.
+#[derive(Default)]
+pub(crate) struct LinkConsent {
+    question: Option<Box<UncertainLinksQuestion>>,
+    agreed: bool,
+}
+
+impl LinkConsent {
+    /// Asks `question` the first time nobody can tell.
+    pub(crate) fn with_question(question: Box<UncertainLinksQuestion>) -> Self {
+        Self {
+            question: Some(question),
+            agreed: false,
+        }
+    }
+
+    /// Goes on with the folder `name` only when the user agrees.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::Cancelled`] when they do not, and
+    /// [`TransferError::Failed`] when nobody can be asked.
+    fn ask(&mut self, name: &str, blocked: Blocked, cancel: &Cancellation) -> Result<(), TransferError> {
+        if self.agreed {
+            return Ok(());
+        }
+        let Some(question) = &mut self.question else {
+            return Err(uncertain(name));
+        };
+        self.agreed = question(&UncertainLinks {
+            name: name.to_owned(),
+            moves: blocked == Blocked::Move,
+        });
+        if self.agreed {
+            Ok(())
+        } else {
+            // The user's No ends the operation, as Cancel does.
+            cancel.cancel();
+            Err(TransferError::Cancelled)
+        }
+    }
+}
+
+/// How much of a folder is about to be emptied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Emptied {
+    /// The folder and every folder in it.
+    Tree,
+    /// The folder itself, as a merge into another empties it: what is in it
+    /// moves as it is, links as links.
+    TopFolder,
+}
+
 /// Refuses `source`, of `kind`, when it or a folder in it is a link on the
 /// server. Nothing below a link is looked at. Where the server does not say
-/// what a folder is, or there are no `links` to ask, only a link that leads
-/// back to a folder it is in is refused, as the listings show that one.
+/// what a folder is, `consent` is asked, unless the folder is empty: then
+/// nothing can be lost with it.
 ///
 /// # Errors
 ///
@@ -51,25 +120,38 @@ pub(crate) enum Blocked {
 /// listed, the nesting limit or [`TransferError::Cancelled`].
 pub(crate) fn refuse_linked_folders(
     links: Option<&dyn FolderLinks>,
+    consent: &mut LinkConsent,
     source: &dyn Node,
     kind: NodeKind,
-    blocked: Blocked,
+    (blocked, emptied): (Blocked, Emptied),
     cancel: &Cancellation,
 ) -> Result<(), TransferError> {
-    if kind != NodeKind::Directory || !source.is_on_share() {
+    if kind != NodeKind::Directory {
         return Ok(());
     }
+    let Some(address) = address_on_share(source) else {
+        return Ok(());
+    };
     // Inside the item both would go, so only the item itself matters.
-    if let Some(twin) = links.and_then(|links| links.twin(&source.uri(), cancel)) {
+    if let Some(twin) = links.and_then(|links| links.twin(&address, cancel)) {
         return Err(twin_refusal(&source.display_name(), &twin, blocked));
     }
     let mut search = LinkSearch {
         links,
         blocked,
+        emptied,
         cancel,
+        top: source.uri(),
+        address,
         above: FoldersAbove::of(source),
+        is_uncertain: false,
     };
-    search.look_through(source, 0)
+    search.look_through(source, 0)?;
+    if search.is_uncertain {
+        // Asked about once, for the whole item.
+        return consent.ask(&source.display_name(), blocked, cancel);
+    }
+    Ok(())
 }
 
 /// Looks for a link in the tree of one item.
@@ -77,8 +159,14 @@ struct LinkSearch<'a> {
     /// Whom to ask, until the server says nothing.
     links: Option<&'a dyn FolderLinks>,
     blocked: Blocked,
+    emptied: Emptied,
     cancel: &'a Cancellation,
+    /// The item, as its files are read, and its address on its share.
+    top: String,
+    address: String,
     above: FoldersAbove,
+    /// Nobody can tell of a folder that holds something.
+    is_uncertain: bool,
 }
 
 impl LinkSearch<'_> {
@@ -89,17 +177,24 @@ impl LinkSearch<'_> {
         if depth > MAX_DEPTH {
             return Err(nesting_error());
         }
-        if let Some(links) = self.links {
-            match links.leads_elsewhere(&folder.uri(), self.cancel) {
-                Some(true) => return Err(refusal(&folder.display_name(), self.blocked)),
-                Some(false) => {}
-                None => {
-                    self.cancel.check()?;
-                    self.links = None;
-                }
-            }
+        let uri = folder.uri();
+        let below = uri.strip_prefix(self.top.as_str());
+        let address = below.map(|below| format!("{}{below}", self.address));
+        let links = self.links.zip(address);
+        let leads_elsewhere = links.and_then(|(links, address)| links.leads_elsewhere(&address, self.cancel));
+        if leads_elsewhere == Some(true) {
+            return Err(refusal(&folder.display_name(), self.blocked));
         }
-        for child in folder.planning_children(self.cancel)? {
+        let children = folder.planning_children(self.cancel)?;
+        if leads_elsewhere.is_none() {
+            self.cancel.check()?;
+            self.links = None;
+            self.is_uncertain |= !children.is_empty();
+        }
+        if self.emptied == Emptied::TopFolder {
+            return Ok(());
+        }
+        for child in children {
             let (kind, mark) = if let Some((kind, _)) = child.facts {
                 (kind, child.mark)
             } else {
@@ -109,6 +204,7 @@ impl LinkSearch<'_> {
             if kind != NodeKind::Directory {
                 continue;
             }
+            // The listings alone show a link that leads back up.
             let child = child.node.as_ref();
             if self.above.has(child, mark, self.cancel) {
                 return Err(refusal(&child.display_name(), self.blocked));
@@ -119,6 +215,25 @@ impl LinkSearch<'_> {
         }
         Ok(())
     }
+}
+
+/// The `smb://` address of `source`, on a share: also of a folder on this
+/// computer that a share is mounted on, whose server follows its links all
+/// the same.
+fn address_on_share(source: &dyn Node) -> Option<String> {
+    if source.is_on_share() {
+        return Some(source.uri());
+    }
+    crate::network::mounted_share_address(&source.path()?)
+}
+
+/// Why nothing was done to the folder `name`, when the user cannot be asked.
+fn uncertain(name: &str) -> TransferError {
+    TransferError::failed(crate::i18n::format_message(
+        "“{name}” was left as it is: OpenXplorer can’t tell whether it, or a folder in it, is a link to \
+         another folder on the server.",
+        &[("name", name)],
+    ))
 }
 
 /// Why nothing was done to the folder `name`, which is the folder `other`
