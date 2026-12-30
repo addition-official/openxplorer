@@ -269,9 +269,9 @@ fn undo_leaves_a_zip_another_program_changed() {
 fn undo_blames_no_other_program_for_a_move_between_zips() {
     require_private_trash();
     let fixture = fixture_with_zip();
+    let test = beside_a_writable_zip(&fixture);
     let other = fixture.path("Other.zip");
     fs::copy(fixture.path("Bundle.zip"), &other).expect("another ZIP");
-    let test = beside_a_writable_zip(&fixture);
     drop_on_the_zip(&test, &fixture, &["Notes 2.txt"]);
     let folder = ArchiveLocation::root(&fixture.uri_of("Bundle.zip")).member("Docs/");
     let root = ArchiveLocation::root(&fixture.uri_of("Other.zip"));
@@ -288,11 +288,15 @@ fn undo_blames_no_other_program_for_a_move_between_zips() {
         "What you moved out of “Other.zip” is now only in its new place, so Undo leaves it there.",
         Some("Undo Copy"),
     );
-    undo_stops_and_says(
-        &test,
-        "You changed “Bundle.zip” again since then, so Undo left it as it is.",
-        Some("Undo Delete"),
+    test.activate("undo", None);
+    let said = open_dialog(&test);
+    assert_eq!(
+        said.message_text(),
+        "You changed “Bundle.zip” again since then, so Undo left it as it is. \
+         Use Undo again to go on with the step before that: “Undo Delete”."
     );
+    said.press("OK");
+    wait_for_no_dialog(&test);
     assert_eq!(members(&fixture), held);
 }
 
