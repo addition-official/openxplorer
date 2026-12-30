@@ -1,4 +1,43 @@
 STATUS: DONE
+CODEX, SECOND ROUND, on 745, 747 and 748. All four were real. All are fixed, one commit for each, pushed with ordinary pushes. Every new test was seen to fail without its fix. No comment was written on GitHub.
+
+NEW HEADS
+  745 pr-undo-right-step    c5ccb4fb  (was 88a54ec9)
+  747 pr-early-keys         dcae4e75  (was 4c70e354)
+  748 pr-damaged-archives   d55f6daf  (was 5bdc70a5)
+  Unchanged: 746 6038a3aa, 749 fa92fa2c, 750 9e49e567. None conflicts with another one or with main.
+
+1. 745, Redo lost though nothing was changed. REAL, in all four places that change permissions: the editor, Read-only on General, Read-only for several items, and Edit... and Advanced on Security. Commit c5ccb4fb.
+   The permission change itself says now whether it wrote anything, also when it stopped halfway. A change that finds everything as asked for is none either.
+   The other users of the stop (shortcut, color tags, rotated pictures, formatting, archives) were looked at; none takes a folder for proof.
+   Tests: only_what_was_written_counts_as_a_change, a_folders_read_only_that_writes_nothing_keeps_redo.
+2. 745, a whole big folder listed for a few copies. REAL. Commit 30101290.
+   It uses the same bounded listing as Delete now: at most 64 entries for each selected item, and it stops once all are found. The rest is asked about one by one.
+   Test: looking_up_a_few_items_never_reads_all_of_a_big_folder.
+3. 747, Enter and the input method. REAL. Commit dcae4e75.
+   THE WHOLE GUARD, key by key. It holds back arrows, Page Up and Down, Home, End, Enter (three kinds) and Space, also from the number pad.
+   - Every one of them is offered to the input method first now, also when no composition is shown, as some lists of candidates have none. Taken or not, the file list never sees it.
+   - Space in a typed prefix goes the usual way, as since the last round.
+   - Space with no prefix and no composition is not offered: it would come back as text and start a prefix. It is only let go.
+   - Keys with Alt or Super, letters, Backspace, Escape and Tab were never held back.
+   Outside the guard, so on main too and not changed: the list handles Escape and Space before the input method when no prefix is typed yet, so the first composition can't be ended with them there.
+   Test: a_space_in_a_typed_prefix_counts_before_the_folder_is_back, made longer: ten keys, with and without a composition. It checks that the key is offered. Not tried with a real input method such as IBus.
+4. 748, empty gzip members. REAL. Commit d55f6daf.
+   Cancel is looked for at every read of the archive's file, not only between gzip members. So bzip2, XZ and Zstandard, which could do the same on main, are covered too.
+   Test: cancel_ends_the_reading_of_empty_members (gzip and bzip2; nothing more is read after the Cancel).
+
+CHANGED NUMBERS FOR "VALIDATION"
+  745: unit tests of operations and transfers 262 (was 261); add: unit tests of permissions 18. Window 403 of 404 (was 402 of 403), the same known failure. Run again and as before: ops_undo 15, ops_undo_cancel 13, ops_name_conflicts 42. Not run again, as nothing they use changed: ops_restore_conflicts, ops_recycle_bin, transfer.
+  747: 460, as before.
+  748: archive unit tests 125 (was 124). All others run again, same numbers; window 71.
+  fmt, Clippy 1.95.0, parity, i18n: clean on all three.
+
+TEST DEB 82 (test-combined-82b): all four apply, read in its code, not tried. The one to notice is 1: a failed change of a folder's permissions empties Redo. By cherry-pick, 30101290 and d55f6daf go in cleanly; c5ccb4fb and dcae4e75 conflict only in a test file (dcae4e75 needs 4c70e354 first).
+
+====================================================================
+THE FIRST ROUND
+
+STATUS: DONE
 CODEX'S FINDINGS ON 745 TO 749, 2026-12-30. All seven were real. All are fixed and pushed with ordinary pushes, one commit for each finding. Every new test was seen to fail without its fix. No comment was written on GitHub. 750 has no finding and is unchanged (9e49e567). The first report on the group follows below.
 
 NEW HEADS
