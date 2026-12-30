@@ -962,3 +962,31 @@ fn the_address_has_its_line_only_while_it_is_typed_in() {
         assert_eq!(line(), plain, "{way}: no line under the crumbs");
     }
 }
+
+/// The crumbs are drawn again for the same location when a drive is plugged
+/// in or a share is mounted: the crumb or the chevron the keyboard is on
+/// keeps it.
+///
+/// parity: NAV-017
+#[gtk::test]
+fn a_plugged_in_drive_leaves_the_keyboard_on_its_crumb() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let bar = test.window.address_bar().clone();
+    let (chevron, _) = bar.strip_buttons();
+    assert!(chevron.grab_focus());
+    test.window.volumes_changed();
+    wait_for_frames(&test.window, 3);
+    assert!(chevron.has_focus(), "the chevron keeps the keyboard");
+
+    let parent = || {
+        let crumbs = bar.crumb_buttons();
+        crumbs[crumbs.len() - 2].clone()
+    };
+    let before = parent();
+    assert!(before.grab_focus());
+    test.window.volumes_changed();
+    wait_for_frames(&test.window, 3);
+    assert_ne!(parent(), before, "the crumbs are drawn again");
+    assert!(parent().has_focus(), "the same crumb has the keyboard");
+}

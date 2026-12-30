@@ -393,11 +393,15 @@ impl AddressBar {
         // A clicked crumb has the keyboard, and is destroyed here. GTK tells
         // the widgets around a destroyed one nothing, so the bar would stay
         // `:focus-within` with the keyboard elsewhere: the crumb gives the
-        // keyboard up first.
-        if let Some(root) = self.root() {
-            if root.focus().is_some_and(|focus| focus.is_ancestor(crumb_box)) {
-                root.set_focus(None::<&gtk::Widget>);
-            }
+        // keyboard up first. The chevron and the « stay and keep it.
+        let crumb_with_keyboard = self.crumb_buttons().iter().position(WidgetExt::has_focus);
+        let targets = || -> Vec<_> {
+            let buttons = self.crumb_buttons();
+            buttons.iter().map(gtk::Button::action_target_value).collect()
+        };
+        let old_targets = targets();
+        if let (Some(_), Some(root)) = (crumb_with_keyboard, self.root()) {
+            root.set_focus(None::<&gtk::Widget>);
         }
         crumb_box.clear();
         let last = crumbs.len().saturating_sub(1);
@@ -430,6 +434,11 @@ impl AddressBar {
             label.add_css_class(TRAILING_DIVIDER_CLASS);
             crumb_menus::open_subfolders_on_click(&label, &current.crumb.uri, "");
             crumb_box.append(&label);
+        }
+        // The same location drawn again, as when a drive is plugged in,
+        // leaves the keyboard where it was.
+        if let Some(index) = crumb_with_keyboard.filter(|_| targets() == old_targets) {
+            self.crumb_buttons()[index].grab_focus();
         }
     }
 
