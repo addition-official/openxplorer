@@ -1,14 +1,22 @@
 STATUS: DONE
 
-GROUP 2: eight branches, ready on my side. None of them is on the fork as a
-pr-* branch yet, and no pull request was opened.
-All eight together, with #759 and #760, are in my work branch
-claude/beautiful-turing-gem8pm 56460ab2 on main 4288ae46.
+ON THE FORK since 2026-12-31, with the user's OK, at the heads in the list
+below. All six apply cleanly to main 4288ae46, which has not moved. No pull
+request was opened.
+  pr-replace-on-servers   4101de93
+  pr-fat-dates            2298bfd5
+  pr-whole-launchers      8b9d9b35
+  pr-ftp-taken-name       0f9ca812
+  pr-endless-files        aadb77e5
+  pr-share-name-case      ed1e9922
 
-BRANCHES I NEED (please ask the user to allow them; I create none myself)
-  now:         pr-replace-on-servers, pr-fat-dates, pr-whole-launchers,
-               pr-ftp-taken-name, pr-endless-files, pr-share-name-case
-  after #759:  pr-links-back-up, pr-move-onto-itself
+NOT ON THE FORK, they wait until #759 is merged:
+  pr-links-back-up        2b193b2a
+  pr-move-onto-itself     1c7ec422
+After the merge they need a rebase onto main, so their heads will change.
+
+All eight together, with #759 and #760, are in my work branch
+claude/beautiful-turing-gem8pm 56460ab2.
 
 LIST, in the order for opening
 1. pr-replace-on-servers
