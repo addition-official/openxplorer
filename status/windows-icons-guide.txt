@@ -1,0 +1,176 @@
+QUESTION 6715cc2c
+
+The work is finished, but the branch windows-icons-guide is NOT pushed. Another
+session asked for it, and the owner has not yet approved this branch. The owner
+has been asked. Branch windows-icons-guide, from upstream main 09a229cf, one
+commit, 6715cc2c.
+
+WHAT THE USER NOTICES
+The guide and the Help window say which Windows files hold the icons, where they
+are and how to use them, step by step. Two rows in Settings have a button that
+opens that part of Help. Choosing a wrong file says where the right ones are.
+
+WHICH FILES THE APP READS (checked in the code)
+- imageres.dll.mun: most icons. shell32.dll.mun: Home, Gallery, Settings, two status bar
+  buttons and the delete question.
+- wpdshext.dll.mun: only phones and other portable devices; the guide says it can
+  be left out. The icon number the code uses there is marked "unverified".
+- Nine more names are recognized. DDORes.dll and five others are only a
+  replacement when the files above are missing, the other three give no icon at
+  all. The guide does not name them.
+- The folder to choose is Assets\images, the one that holds contrast-standard.
+  Choosing Assets above it works too.
+
+DIFFERENT ON MAIN FROM THE REQUEST
+- The group is called "Icons", not "File icons", and starts folded. The guide says
+  to click it.
+- There is a third row, "Windows symbol font". It was not in the request, so the
+  guide does not explain it and it has no button.
+- Icons chosen right on the Windows drive show only if the drive is connected when
+  OpenXplorer starts, because the files are read at the start and when the
+  settings change. So the guide recommends copying them and says why.
+
+3. FILE CHOOSER STARTING IN SystemResources: not done
+It is not a few lines. The app would have to look for Windows/SystemResources on
+every connected drive. That must happen in the background with a time limit, or
+a sleeping disk or a lost network drive would keep the chooser from opening. It
+also needs a rule for several Windows drives, and a test. About 40 lines plus
+the test. The guide's steps cover it for now.
+
+NEW APP TEXTS, WORD FOR WORD
+Button in the rows "Windows icon files" and "Windows Explorer icons folder":
+  "Where to find them"
+Help topic:
+  "Icons from Windows"
+Message when no chosen file has icons and one is a wrong file:
+  "The chosen files have none of these icons. The right files are in
+   Windows\SystemResources and end in .dll.mun, not those in System32"
+Message when a wrong file is chosen beside a right one:
+  "{found} of {total} icons come from the chosen files. A chosen file has none of
+   them: the right files are in Windows\SystemResources and end in .dll.mun, not
+   those in System32"
+Both show in the row "Icons from Windows icon files" while its switch is on; the
+files are not read before.
+Changed, in the info bubble of "Windows icon files", second sentence new:
+  "The .dll, .mun or .exe files the icons are read from. In Windows they are in
+   C:\Windows\SystemResources, with names that end in .dll.mun. Only where they
+   are is saved, never the icons. Choosing files again replaces the list."
+Changed, in the info bubble of "Windows Explorer icons folder":
+  "The folder of Windows 11 File Explorer's own command pictures. In Windows it is
+   the Assets\images folder inside
+   C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy; a copy of
+   it works too. Its pictures then draw the command bar, the View menu, menu rows,
+   pane buttons and the address bar, in their own colors, light, dark or high
+   contrast as the app is. Only where the folder is is saved; nothing is copied.
+   Commands it has no picture for keep their icon."
+(Each text is one line in the app.)
+The Help topic has the same words as the guide, with short lines such as "Windows
+is on this computer:" in place of the headings. Help no longer puts a hyphen where
+a long word breaks, because it looked like a part of the path.
+
+TESTS
+- ox-app 162 of 162 (Settings, Help, window actions, menus, icon files); ox-core
+  14 of 14 (icon files, texts).
+- New: a_file_windows_keeps_no_icons_in_is_a_wrong_one and
+  the_windows_icon_rows_say_where_the_right_files_are; the Help test also checks
+  the new topic. Only made-up icon files.
+- fmt and clippy with Rust 1.95.0 without findings on the whole workspace; parity,
+  i18n, sync-docs, tests/test_sync_docs.py and the public-data audit pass.
+- Real app: the "Windows icon files" row at 1200 and 700 px, and the Help topic.
+Not tested: real Windows files or a real Windows drive, BitLocker, Fast Startup,
+the steps on a Windows computer, the website itself (tests/test_website.py and
+test_mobile_review.py need Python's playwright, which is missing here).
+From general knowledge, not checked: that BitLocker drives ask for the recovery
+key, and that Restart ends Fast Startup.
+
+THE GUIDE, WORD FOR WORD (docs/interface.md, after "Make text easier to read")
+----------------------------------------------------------------------------
+## Use the icons of your own Windows
+
+OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only files from your own copy of Windows: they belong to Microsoft, and OpenXplorer includes none of them.
+
+These are the files you need, and where Windows keeps them:
+
+- C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
+- C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
+- C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. You need the whole folder. The right one has a folder named contrast-standard in it.
+
+> The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
+
+## Get the icons: Windows is on this computer
+
+1. In OpenXplorer, open This PC.
+
+2. Double-click the drive that Windows is on. This connects the drive. Your desktop may ask for your password.
+
+3. Open the folder Windows, then the folder SystemResources.
+
+4. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun. Press Ctrl+C.
+
+5. Make a new folder in your Documents, for example Windows icons. Open it and press Ctrl+V.
+
+6. Go back to the Windows drive. Open Windows, then SystemApps, then MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets.
+
+7. Click the folder images and press Ctrl+C. Open your new folder again and press Ctrl+V.
+
+You can also skip the copying and choose the files right on the Windows drive. Then the icons show only if that drive is connected when OpenXplorer starts.
+
+OpenXplorer only reads these files and changes nothing on the Windows drive. If the drive does not open, it may be locked by BitLocker: unlock it with its recovery key if you are asked for one. Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux. If neither helps, copy the files in Windows, as in the next section.
+
+## Get the icons: Windows is on another computer
+
+1. Plug a USB stick into the Windows computer.
+
+2. Open File Explorer there. Click the address bar, type C:\Windows\SystemResources and press Enter.
+
+3. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun. Press Ctrl+C.
+
+4. Open the USB stick and press Ctrl+V.
+
+5. Click the address bar again, type C:\Windows\SystemApps and press Enter. Open MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets.
+
+6. Click the folder images and press Ctrl+C. Open the USB stick and press Ctrl+V.
+
+7. Eject the USB stick and plug it into this computer.
+
+8. In OpenXplorer, make a new folder in your Documents, for example Windows icons. Copy the two files and the folder images from the USB stick into it.
+
+## Choose the icons in Settings, and go back
+
+1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it, so its rows show.
+
+2. In the row Windows icon files, click Choose files… and open your folder. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun, and confirm.
+
+3. In the row Windows Explorer icons folder, click Choose folder…, choose the folder images and confirm.
+
+4. Turn on Icons from Windows icon files. The row then says how many icons were found.
+
+Keep the files where they are: OpenXplorer remembers only the place. Choosing files again replaces the ones chosen before, so choose all of them together.
+
+To go back to OpenXplorer's own icons, turn off Icons from Windows icon files. To make OpenXplorer forget the files too, click Clear in each row. Your copies stay in your folder until you delete them.
+----------------------------------------------------------------------------
+
+DRAFT PULL REQUEST
+feat(settings): Say which Windows files hold the icons and where they are
+
+Model: <to be filled in by the submitter>
+CLA: I agree
+
+## Problem and resulting behavior
+Settings can draw icons from the user's own Windows files, but nothing said where
+Windows keeps them, and the files of the same name in System32 have almost no
+icons. The guide and the offline manual now list the files and the steps, both
+rows open that topic, and choosing a file without icons says where the right ones
+are.
+
+## Validation
+Isolated native tests of the touched parts (ox-app 162, ox-core 14, all passed),
+fmt and clippy with Rust 1.95.0, parity, i18n, sync-docs, test_sync_docs and the
+public-data audit, and the native app in a virtual display. Not run: the full
+suite, the website's browser tests, real Windows files or drives.
+
+## Compatibility and release impact
+No change to stored settings or dependencies. The guide, its Markdown copies and
+the manual changed together. No Microsoft files, icons or screenshots are included;
+tests use made-up icon files.
