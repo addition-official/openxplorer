@@ -1,0 +1,20 @@
+DONE (deb ready; tests and hand checks still running, this file is updated when they are through)
+STATUS: DONE (deb ready)
+HEAD: test-combined-87 3a77f8b418003d15098415147d93b3c16504dc23
+DEB: claude/test-combined-87-deb 9285c0330e1ad8efce9b4e6255d461dc175a26b4
+  openxplorer_2.1.11+test87_all.deb (io.winspace.Development)
+SHA256: 917a264fa55113b84660bb5c2096ed417a17513ed1f2f7810a6bfd751b2cff25 (checked here against the downloaded file)
+RUN: https://github.com/addition-official/openxplorer/actions/runs/53053297347
+This is the only deb 87: the first build (from c124a20f, before 7294072d) was replaced on the deb branch by this one, which holds 7294072d.
+
+BRANCH test-combined-87 (from test-combined-86 f3a382fa)
+  04dbf11f merge popups-like-windows a7e3d115 (holds zip-question-like-windows 58600df6), cleanly
+  7fbedb6a merge device-icons d0581750, cleanly
+  a04ba638 cherry-pick 8a612036 (pr-links-back-up), cleanly
+  11aad493 cherry-pick 1fe43faf (pr-private-archives), cleanly
+  c124a20f cherry-pick 755aa715 (pr-private-archives), cleanly
+  3a77f8b4 cherry-pick 7294072d (pr-private-archives, the 7z fix that came after; "Take no made-up permissions for recorded ones"). One conflict, in features.toml ARC-018: ours is the longer text from 86 (cut, Undo, access lists); taken with the pick's one change, "as a ZIP made on Windows" -> "as a ZIP, 7z or RAR made on Windows".
+  86 held the first versions of both pull requests (24b3b57d, c632e3ec); only the new commits were picked. Nothing else; upstream main 9ee27d9b unchanged.
+QUICK CHECKS on 3a77f8b4: fmt clean, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0 (the .pot needed no change), sync-docs current, features.toml parses. Every commit since 86 by addition-official, no trailers; no .po change; no Windows files.
+DEB: 716 files (86: 716), no .dll/.mun/.exe/.ico, the same email addresses as 86, preinst/postinst/postrm byte for byte as 86. Installed over 86 ("Unpacking openxplorer (2.1.11+test87) over (2.1.11+test86)"); password-free updates "off" before and after, no rule written.
+RAR: bsdtar 3.7.2 (libarchive-tools) and unar 1.10.1 are installed here now, for the RAR tests of 7294072d (results follow).
