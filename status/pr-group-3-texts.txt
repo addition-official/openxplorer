@@ -1,0 +1,100 @@
+STATUS: DONE
+Texts for the third group of pull requests, 2026-12-31, in the order for opening them. The first two stand on main 01a77648 and depend on nothing. The third stands on the second and must wait until it is merged.
+
+BEFORE YOU PASTE ONE
+- "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
+- "Real desktop session" is filled in from what the manager passed on. Please check it.
+- "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn.
+
+================================================================
+1. pr-open-icon-folders   (389efb88)
+================================================================
+Title: feat(menus): Show the app's colored folder on Open and line up the classic menus
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- **Open.** Windows 11 shows the icon of the program that opens the item. For a folder, a drive, a share, a Quick access tile and a pin that is the app itself, so Open shows the app's colored folder now instead of a gray outline. A chosen folder of Windows icon files does not change that, as Windows does not draw its open folder outline there. The classic menu's Open stays text alone. Open on a file is unchanged.
+- **Classic menus, sideways.** A row without an icon started 10 pixels left of one with an icon or a check mark. All texts start at the same place now.
+- **Classic menus, up and down.** The text was moved down by a fixed pixel, which left it 2 pixels below the icon in a font such as Segoe UI. It now moves by what its own font needs.
+
+An archive that opens like a folder still shows no colored folder on Open.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the menu, icon and navigation pane tests: 186 pass. Six are new. The test of the folder on Open and those of the sideways start fail without the change. The one of the height fails with the old fixed pixel; with no shift at all it passes with the fonts of the test machine.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Segoe UI itself.
+- Real desktop session: Ubuntu 26.04, KDE Plasma, Wayland, GTK 4.22.4, in a test build that holds this change together with others: the folder on Open and the classic menu's text were seen as described.
+
+## Compatibility and release impact
+
+No new text. ui-spec and features.toml are updated. The classic menus are 10 pixels wider where their longest row has no icon. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+2. pr-private-archives   (deb417e4)
+================================================================
+Title: feat(archives): Keep private files private in and out of archives
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A file that only its owner may read (0600) did not stay private when it went through an archive:
+
+- **Out.** Every extracted, copied or dragged out item got the mode of any new one, so others could read it. What the archive records now takes rights of group and others away. It never gives any: no executable bit, no owner, nothing a new item would not have. The user can always open, change and delete what was unpacked.
+- **In.** A ZIP the app wrote recorded 0644 for every file and 0755 for every folder. It records the real read, write and execute bits now, as its TAR and 7z archives do already.
+- **The archive itself.** A new archive, or one items are added to, loses the rights of group or others when they may not read something in it. It is private while it is written.
+
+An archive that records no Unix permissions, as a ZIP made on Windows, and drives without them (FAT, exFAT, NTFS, SMB) work as before.
+
+This changes rule ARC-018 on purpose, which said that archive permissions are never applied. There is no setting: a setting could only turn private files into open ones.
+
+Known limits: a ZIP the app made before still says 0644 for everything. ZIPs written by Python programs often record 0600 for ordinary files, and those come out as 0600 now, as with unzip.
+
+## Validation
+
+- `cargo test -p ox-core`: the unit tests of archives 142 and all archive integration tests 237, among them archive_private 9, archive_zip_modes 5 and archive_own_mode 4, which are new (ZIP, TAR and its compressions, 7z, RAR and ISO): pass.
+- `cargo test -p ox-app --lib`, the archive and ZIP folder tests: 91 pass, among them the new ones for Extract here, Extract all, copy, drag, Compress to and paste into a ZIP.
+- With the rule taken out 6 of the 9 tests of private items fail, and with the archive left open 2 of the 4 of its own mode.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, an archive from macOS or from Windows' own Explorer, SMB.
+- Real desktop session: not run.
+
+## Compatibility and release impact
+
+No new text. features.toml (ARC-018, ARC-023) is updated. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+3. pr-archive-access   (184e4b4a)   AFTER pr-private-archives
+================================================================
+Title: fix(archives): Keep the group and access list of a changed archive
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Adding, deleting or renaming items in an archive writes a new file in its place. That file got the old one's mode, but the user's main group or the folder's, and no access list (POSIX ACL), or one the folder gives new files. So people who could not read the archive could read or change it afterwards, and people it was shared with could not.
+
+- The archive stays with its group. The system allows that only to members of the group. Otherwise group and others each keep only the rights both had, so nobody gets more, and the change still works.
+- The access list stays the same and is set together with the mode, before the new file takes its place. If it cannot be read or set, or somebody changes it meanwhile, the change is refused and the archive stays as it was.
+- An archive without a list takes none from its folder.
+
+The owner is not changed.
+
+## Validation
+
+- `cargo test -p ox-core`: the unit tests of archives 148 and all archive integration tests 237: pass. Nine are new. One needs a user with a second group and ends early otherwise; it was run with one here. Without the change 6 of the 9 fail.
+- `cargo test -p ox-app --lib`, the archive and ZIP folder tests: 91 pass.
+- An earlier version of this change was tried with two real accounts, in 30 cases of group, folder and mode: nobody had more access after a change; without it somebody had in 16.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, NFS and SMB mounts.
+- Real desktop session: not run.
+
+## Compatibility and release impact
+
+No new text. features.toml (ARC-018) is updated. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.

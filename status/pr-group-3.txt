@@ -1,0 +1,66 @@
+STATUS: DONE
+
+GROUP 3: three branches, ready on my side. None is on the fork as a pr-*
+branch, and no pull request was opened. They are in my work branch
+claude/beautiful-turing-gem8pm c4c59c85, together with the eight of group 2,
+on main 01a77648.
+
+BRANCHES I NEED (please ask the user to allow them; I create none myself)
+  now:                             pr-open-icon-folders, pr-private-archives
+  after pr-private-archives:       pr-archive-access
+
+1. pr-open-icon-folders
+   Head: 389efb88b909f2e3d25b9e4e902912e2ebae3b0e
+   Base: 01a77648, 3 commits, 13 files, +479 -42
+   From: open-icon-folders 08571bcd
+   Tests: window 186, 6 new
+   Open points: Stands alone. Two things of other branches were left out.
+   From menu-details only the few lines that let a row show a file icon came
+   along; the program's icon on a file's Open is not here. An archive that
+   opens like a folder gets no colored folder, as main cannot tell such an
+   archive yet (zip-menu-tabs). With the text not shifted at all, the test of
+   the height passes with the fonts here; it fails with the old fixed pixel.
+
+2. pr-private-archives
+   Head: deb417e4aab948c5145075af3f3b18ce1967ad50
+   Base: 01a77648, 1 commit, 29 files, +2066 -120 (1,300 lines are tests)
+   From: private-stays-private 48d44bde
+   Tests: archives unit 142, all archive integration tests 237, window 91
+   Open points: Stands alone. Left out, as it needs undo-inside-zip: Undo that
+   gives an archive back the rights a private item took, and the record of
+   items cut out and put back. On main such changes have no Undo. Those parts
+   must go into undo-inside-zip when that is cut. Main writes a new local
+   archive under its final name at once, so here it is private there until it
+   is finished. The rule ARC-018 changes; the owner should agree to that.
+   New against 48d44bde: a folder that does not even let the owner read new
+   files (an odd default access list) no longer makes Compress fail.
+
+3. pr-archive-access
+   Head: 184e4b4a88159c9144316ef461a75343f1b97b72
+   Base: pr-private-archives, 1 commit, 5 files, +568 -14
+   From: archive-keeps-acl 7be1242f
+   Tests: archives unit 148, all archive integration tests 237, window 91
+   Open points: WAITS FOR pr-private-archives: both change the same few lines
+   that give the new file its mode. A pull request of its own, as 2 is long
+   enough. Its Undo parts were left out as in 2. The test of the group ends
+   early where the user has only one group, as it may on the project's
+   servers; it passed here with a second one.
+
+CHECKED FOR ALL
+- One author, addition-official, no trailers, no .po edits.
+- Clippy 1.95.0, fmt, i18n and parity are clean on each.
+- For each the change was taken out and its tests then failed, but for the
+  height in 1, see there.
+- No conflict with main, with each other, with #761 to #766 or with the two
+  branches of group 2 that wait.
+- All together: unit 640 (operations, transfers, gio_node, network, archives,
+  the new module), transfer 192, window 70 (a choice).
+
+GROUP 2: ONE NEW CONFLICT
+#762 and #765 both change the end of copy_small_file in transfer/parallel.rs
+since the fix in #762. Whichever is merged second needs a rebase. The last line
+must then be the one of #762, inside the change of #765:
+    copied.map(|()| Handled::Copied(before.unwrap_or(info)))
+With the other line the fault Codex found would be back, and the test
+a_change_after_the_wait_for_a_date_hides_no_other fails. My work branch has it
+solved. Tell me when one is merged, and I rebase the other.

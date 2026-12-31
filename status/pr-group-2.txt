@@ -31,7 +31,10 @@ copies attributes and passes over errors. Together with such a folder it would
 lose the tags without a word. To be fixed when it is cut.
 
 Tests again: window 167, new module 4. Clippy 1.95.0, fmt, i18n and parity are
-clean. It applies cleanly to main 09a229cf.
+clean. It applies cleanly to main 01a77648, as do the other five
+and the two that are not on the fork.
+NEW: #762 and #765 conflict with each other since the fix in #762. How to solve
+it is at the end of pr-group-3.txt.
 Text: number 3 in pr-group-2-texts.txt is corrected.
 
 ----------------------------------------------------------------------
