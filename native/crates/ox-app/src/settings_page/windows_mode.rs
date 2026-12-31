@@ -124,9 +124,13 @@ mod tests {
     /// alone, each with why. Any other title with the word "Windows", in
     /// any letter case, must have its line in [`WINDOWS_SETTINGS`].
     #[rustfmt::skip]
-    const NOT_SET_BY_THE_SWITCH: [(&str, &str); 8] = [
+    const NOT_SET_BY_THE_SWITCH: [(&str, &str); 9] = [
         ("Pure Windows mode", "the switch itself"),
         ("Show letters on mapped network folders", "deliberately not part of the switch"),
+        (
+            "Icons from your own Windows",
+            "gets the user's own Windows icons; names Windows as a place",
+        ),
         ("Icons from Windows icon files", "needs icon files the user supplies; names Windows as a place"),
         ("Windows icon files", "names Windows only as where the icon files come from"),
         ("Windows symbol font", "names Windows only as where the font comes from"),

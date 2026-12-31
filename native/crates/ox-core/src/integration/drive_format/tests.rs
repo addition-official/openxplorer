@@ -381,6 +381,7 @@ fn a_drive_is_read_unmounted_formatted_and_mounted_again() {
             size: 16_000_000_000,
             label: "OLD".to_owned(),
             file_system: Some(FileSystem::Fat32),
+            id_type: "vfat".to_owned(),
             read_only: false,
             has_file_system: true,
         }

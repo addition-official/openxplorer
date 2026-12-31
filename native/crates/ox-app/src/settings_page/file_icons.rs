@@ -173,6 +173,9 @@ const ENDINGS: RowText = RowText {
 /// The Icons group, folded away: what most people never change.
 pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Icons"));
+    // First, as it needs no knowledge of files; the rows at the end are for
+    // people who choose the files themselves.
+    group.add_row(&super::windows_icons::row(page));
     group.add_row(&page.switch_row(
         SYSTEM_ICONS,
         PreferenceBinding {

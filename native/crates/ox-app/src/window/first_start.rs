@@ -71,7 +71,7 @@ fn orientation_over(width: i32) -> gtk::Orientation {
 
 /// One of the two choices: a button with `name` in bold over
 /// `description`, both of which screen readers read.
-fn choice(name: &str, description: &str) -> gtk::Button {
+pub(crate) fn choice(name: &str, description: &str) -> gtk::Button {
     let title = gtk::Label::builder()
         .label(name)
         .xalign(0.0)

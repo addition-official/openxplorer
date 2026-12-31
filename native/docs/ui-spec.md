@@ -81,6 +81,11 @@ and does not "improve" them away.
      icons, and the project's own colour icons in their style for Desktop,
      Downloads, Music and Network, which Fluent has no colour design of,
      in place of Explorer's shell icons (issue #526).
+   - "Get icons from Windows…" (Settings › Appearance › Icons) has no
+     Windows counterpart and stays in Pure Windows mode as well, like the
+     rows that choose Windows icon files by hand: as no Explorer artwork
+     ships (rule 5), it is how the user gets Windows' own look from their
+     own copy of Windows. It changes nothing until it is clicked.
    - Windows' words are not used where they are untrue on Linux or give
      advice that cannot help there, in Pure Windows mode as well, as the app
      says what it does: "at logon" for a switch that acts when the app
