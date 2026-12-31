@@ -350,6 +350,7 @@ mod imp {
                     });
                 }
             });
+            super::super::menu_hover::count_while_open(&popover);
             popover.connect_closed(super::MenuPopover::forget_hover);
             popover.connect_closed(super::MenuPopover::clear_first_row_highlight);
             // Run last of the handlers above, once the menu has let go of

@@ -135,6 +135,13 @@ window.ox.compact-density .sidebar button.side-eject { min-height: 20px; }
 window.compact-density .folder-tree listview > row { min-height: 24px; }
 .folder-tree listview > row:hover { background-color: @ox_item_hover; }
 .folder-tree listview > row:selected { background-color: @ox_item_selected; color: @ox_text; }
+/* While a menu of the window is open nothing in the pane lights up under the
+   pointer, as in Windows, whose menus take the pointer until they close
+   (window/menu_hover.rs). Selected rows keep their look. */
+.sidebar.menu-open list.places > row:hover:not(:selected):not(:active):not(.current),
+.sidebar.menu-open .folder-tree listview > row:hover:not(:selected):not(:active) { background-color: transparent; }
+window.ox .sidebar.menu-open button.side-expander:hover { background-color: transparent; }
+window.ox .sidebar.menu-open button.side-eject:hover { background-color: transparent; color: @ox_muted; }
 /* No frame round the whole pane while a drag is over it (DND-011): GTK's
    theme draws a green line round a drop target's widget, and Windows
    outlines only the row a drop would go into. */

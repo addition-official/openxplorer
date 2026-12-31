@@ -6540,6 +6540,23 @@ bridge = []
 native = "done"
 native_note = "native/crates/ox-app/src/window/sidebar/network_tree.rs (network_lists_computers_and_this_pc_the_mapped_drives, an_expanded_computer_lists_its_shares); native/crates/ox-app/src/window/network_pane.rs; native/crates/ox-app/src/window/tests/network.rs (the_navigation_pane_expands_network_to_computers_and_shares). Review 5 U1."
 [[feature]]
+id = "SIDE-037"
+area = "SIDE"
+title = "No hover in the navigation pane while a menu is open"
+behaviour = "While a menu of the window or a submenu is open, no row of the navigation pane or the folder tree takes the hover highlight, wherever the pointer moves outside the menu, and neither do the buttons on them (the chevron, the eject button). The place shown keeps its look, and no tooltip shows (DND-027, VIEW-073). When the menu closes, after Escape or a press outside it too, the row under the pointer lights up at once, without a movement. A press outside the menu goes where it went before."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = [
+  "A picture of Windows 11 build 26200: right-click on Documents in the navigation pane, dark; with the menu open the row is the pane's own #191919, without a highlight",
+  "The user's report on GTK 4.22 and KWin (2026-12-31): the highlight came back while the pointer moved over the row beside the menu",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/window/menu_hover.rs counts the window's open menus and gives the navigation pane the class menu-open, under which resources/skin/sidebar.css draws hovered rows and buttons as plain ones. Tested with a real pointer in native/crates/ox-app/src/window/tests/menu_hover.rs."
+
+[[feature]]
 id = "CMD-001"
 area = "CMD"
 title = "Command bar buttons and tooltips"
