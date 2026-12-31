@@ -23,9 +23,9 @@ use std::sync::{Arc, Mutex};
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
 use ox_core::ops::{
-    changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, FailureAsker, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles,
-    Resolution, UndoRecord,
+    changed_copies, not_agreed, note_shown_items, reverse, run_answered_items, run_free_items,
+    run_resolved_transfer, scan_name_conflicts, ConflictScan, FailureAsker, OperationContext, OpsError,
+    PlannedKind, PreparedCopy, ReplacedFiles, Resolution, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, TransferMode, MAX_ITEMS};
 
@@ -1956,5 +1956,64 @@ fn an_undo_takes_an_edited_file_back_and_leaves_another_one_alone() {
             assert_eq!(fs::read(src.join("b/budget.txt")).unwrap(), b"from b, edited");
             assert!(contents(&dst).is_empty(), "{:?}", contents(&dst));
         }
+    }
+}
+
+/// A copy the user was shown and agreed to goes to the Recycle Bin, though a
+/// program saved it as another file and the copies met each other; changed
+/// again it stays, and one nobody was asked about always does.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn an_undo_takes_the_very_copy_the_user_agreed_to() {
+    require_private_trash();
+    for (is_agreed, changes_again) in [(false, false), (true, false), (true, true)] {
+        let case = format!("agreed {is_agreed}, changes again {changes_again}");
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        write(&src.join("a/budget.txt"), b"from a");
+        write(&src.join("b/budget.txt"), b"from b");
+        let names = ["a/budget.txt", "b/budget.txt"];
+        let context = OperationContext::default();
+        let outcome = transfer_answering(
+            TransferMode::Copy,
+            &folders,
+            &names,
+            Resolution::Replace,
+            &context,
+        );
+        let record = outcome.undo.expect("one step to undo");
+        let place = dst.join("budget.txt");
+        fs::write(dst.join("new"), b"saved since").unwrap();
+        fs::rename(dst.join("new"), &place).unwrap();
+
+        if is_agreed {
+            let uris = vec![file_uri(&place)];
+            assert_eq!(
+                block_on(not_agreed(&context.chosen, uris.clone())),
+                uris,
+                "{case}"
+            );
+            context.chosen.agree(block_on(note_shown_items(uris.clone())));
+            assert!(block_on(not_agreed(&context.chosen, uris)).is_empty(), "{case}");
+        }
+        if changes_again {
+            fs::write(&place, b"saved once more").unwrap();
+        }
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+
+        let goes = is_agreed && !changes_again;
+        assert_eq!(place.exists(), !goes, "{case}: {:?}", undone.result);
+        assert_eq!(
+            undone.result.errors.is_empty(),
+            goes,
+            "{case}: {:?}",
+            undone.result
+        );
+        assert_eq!(
+            context.chosen.take_outdated(&file_uri(&place)),
+            changes_again,
+            "{case}"
+        );
     }
 }

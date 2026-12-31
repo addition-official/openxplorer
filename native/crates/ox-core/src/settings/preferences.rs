@@ -507,6 +507,13 @@ pub struct Preferences {
     /// Ask before emptying the Recycle Bin.
     #[serde(skip_serializing_if = "is_true")]
     pub confirm_empty_trash: bool,
+    /// Ask before Undo moves a new or copied item that may have changed to
+    /// the Recycle Bin (OPS-030). Windows 11 did not ask about a new file
+    /// that was written in (build 26200). Where there is no Recycle Bin,
+    /// Undo asks whatever this says. On by default, stored as
+    /// `confirmUndoChanged` only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub confirm_undo_changed: bool,
     /// Delete on a removable drive (a USB stick, an SD card) deletes the
     /// items permanently, after Windows' "Are you sure you want to
     /// permanently delete this file?", as Windows 11 does, instead of
@@ -1267,6 +1274,7 @@ impl Default for Preferences {
             confirm_trash: false,
             confirm_delete: true,
             confirm_empty_trash: true,
+            confirm_undo_changed: true,
             delete_removable_permanently: false,
             confirm_close_tabs: false,
             ask_to_run_programs: false,
@@ -1475,6 +1483,7 @@ impl Preferences {
         replace_if_some(&mut self.confirm_trash, update.confirm_trash);
         replace_if_some(&mut self.confirm_delete, update.confirm_delete);
         replace_if_some(&mut self.confirm_empty_trash, update.confirm_empty_trash);
+        replace_if_some(&mut self.confirm_undo_changed, update.confirm_undo_changed);
         replace_if_some(
             &mut self.delete_removable_permanently,
             update.delete_removable_permanently,
@@ -2084,6 +2093,8 @@ pub struct PreferencesUpdate {
     pub confirm_delete: Option<bool>,
     /// Ask before emptying the Recycle Bin.
     pub confirm_empty_trash: Option<bool>,
+    /// See [`Preferences::confirm_undo_changed`].
+    pub confirm_undo_changed: Option<bool>,
     /// See [`Preferences::delete_removable_permanently`].
     pub delete_removable_permanently: Option<bool>,
     /// See [`Preferences::recycle_replaced_files`].
@@ -2436,6 +2447,7 @@ impl PreferencesUpdate {
             confirm_trash: flag("confirmTrash"),
             confirm_delete: flag("confirmDelete"),
             confirm_empty_trash: flag("confirmEmptyTrash"),
+            confirm_undo_changed: flag("confirmUndoChanged"),
             delete_removable_permanently: flag("deleteRemovablePermanently"),
             recycle_replaced_files: flag("recycleReplacedFiles"),
             copy_verify: text("copyVerify").and_then(CopyVerify::from_key),
@@ -3217,12 +3229,13 @@ mod tests {
         let mut preferences = Preferences::default();
         assert!(!preferences.confirm_trash, "Windows 11 recycles without asking");
         assert!(preferences.confirm_delete && preferences.confirm_empty_trash);
+        assert!(preferences.confirm_undo_changed);
         assert!(!preferences.confirm_close_tabs);
         assert!(serde_json::to_value(&preferences)
             .unwrap()
             .get("confirmTrash")
             .is_none());
-        let values = json!({"confirmTrash": true, "confirmCloseTabs": true, "confirmDelete": 0});
+        let values = json!({"confirmTrash": true, "confirmCloseTabs": true, "confirmDelete": 0, "confirmUndoChanged": false});
 
         preferences.apply(&PreferencesUpdate::from_json(&values).unwrap());
 
@@ -3231,6 +3244,8 @@ mod tests {
         let stored = serde_json::to_value(&preferences).unwrap();
         assert_eq!(stored["confirmTrash"], json!(true));
         assert_eq!(stored["confirmCloseTabs"], json!(true));
+        assert_eq!(stored["confirmUndoChanged"], json!(false));
+        assert!(!preferences.confirm_undo_changed);
         assert!(stored.get("confirmDelete").is_none() && stored.get("fullPathInTitle").is_none());
     }
 

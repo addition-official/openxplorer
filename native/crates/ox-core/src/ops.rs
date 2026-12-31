@@ -120,7 +120,7 @@ pub use bulk_rename::{
     folder_names, folder_of, rename_bulk, BulkConflict, BulkItem, BulkPreview, BulkPreviewRow, BulkRename,
     BulkRenamePlan, CaseChange, CompiledPlan, FolderNames, NamePart, DEFAULT_BULK_TEMPLATE,
 };
-pub use changed_copies::{changed_copies, changed_copies_except};
+pub use changed_copies::{changed_copies, changed_since_step, made_by_step};
 pub use conflicts::{
     scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind, PreparedCopy,
 };
@@ -133,8 +133,8 @@ pub use create::{
     CreatedFolderWithItems, CreatedItem,
 };
 pub use delete_plan::{
-    items_still_there, note_chosen_items, permanent_delete_confirmation, plan_delete, recycle_confirmation,
-    DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject,
+    items_still_there, not_agreed, note_chosen_items, note_shown_items, permanent_delete_confirmation,
+    plan_delete, recycle_confirmation, DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;

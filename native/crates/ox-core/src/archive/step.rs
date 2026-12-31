@@ -32,18 +32,16 @@
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
-use sha2::{Digest, Sha256};
 
 use super::edit::{
     archive_holds, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive, ModeChange, RecordedMembers,
 };
 use super::worker::on_worker;
 use super::ArchiveError;
+use crate::item_state::{state_of, Reading};
 use crate::location::ArchiveLocation;
 use crate::transfer::{Cancellation, Node};
 
-/// The deepest folder looked into for an item's state.
-const MAX_DEPTH: usize = 128;
 /// The most items looked at for an item's state, as links can lead to the
 /// same folder again and again; no more go into an archive at once.
 const MAX_ITEMS: usize = 1_000_000;
@@ -70,7 +68,7 @@ impl OutsideItem {
         let is_temporary = file.path().is_some_and(|path| is_temporary_copy(&path));
         Self {
             uri: uri.to_owned(),
-            state: (!is_temporary).then(|| state_of(&file)).flatten(),
+            state: (!is_temporary).then(|| state_of(&file, &ORIGINAL)).flatten(),
         }
     }
 
@@ -98,105 +96,13 @@ fn is_temporary_copy(path: &Path) -> bool {
     path.starts_with(&root) || path.canonicalize().is_ok_and(is_there)
 }
 
-/// The digest of `file` and everything inside it. What a link leads to counts
-/// as well: the archive holds that, not the link.
-fn state_of(file: &gio::File) -> Option<[u8; 32]> {
-    let mut state = State::default();
-    // The folder that holds the item counts as walked, as when it is added.
-    let folder = file.parent().and_then(|folder| folder.path());
-    state
-        .walked
-        .extend(folder.and_then(|folder| folder.canonicalize().ok()));
-    state.add_item(file, 0)?;
-    Some(state.digest.finalize().into())
-}
-
-/// The digest of an item while it is walked, in the way it is added to an
-/// archive (`create::plan`).
-#[derive(Default)]
-struct State {
-    digest: Sha256,
-    items: usize,
-    /// The real paths of the folders being walked, so a link back up is not
-    /// followed.
-    walked: Vec<PathBuf>,
-}
-
-impl State {
-    /// Adds what `file` is, then what it leads to or holds.
-    fn add_item(&mut self, file: &gio::File, depth: usize) -> Option<()> {
-        let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
-        let info = file
-            .query_info(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
-            .ok()?;
-        self.add(file, &info, depth)
-    }
-
-    /// Adds what `info` says of `file`, then what it leads to, or each item
-    /// inside it by name.
-    fn add(&mut self, file: &gio::File, info: &gio::FileInfo, depth: usize) -> Option<()> {
-        use std::os::unix::ffi::OsStrExt;
-
-        self.items += 1;
-        if depth > MAX_DEPTH || self.items > MAX_ITEMS {
-            return None;
-        }
-        let name = info.name();
-        let name = name.as_os_str().as_bytes();
-        self.digest.update((name.len() as u64).to_le_bytes());
-        self.digest.update(name);
-        for attribute in STATE_ATTRIBUTES.split(',').skip(1) {
-            let value = info.attribute_as_string(attribute.trim());
-            self.digest.update(value.as_deref().unwrap_or("-").as_bytes());
-            self.digest.update([0]);
-        }
-        match info.file_type() {
-            gio::FileType::Directory => self.add_children(file, depth),
-            gio::FileType::SymbolicLink => self.add_target(file, depth),
-            _ => Some(()),
-        }
-    }
-
-    /// Adds what the link `link` leads to. One that leads nowhere or back up,
-    /// or is on a share, is never in the archive.
-    fn add_target(&mut self, link: &gio::File, depth: usize) -> Option<()> {
-        let path = link.path().filter(|_| link.has_uri_scheme("file"));
-        let Some(target) = path.and_then(|path| path.canonicalize().ok()) else {
-            self.digest.update(b"nowhere");
-            return Some(());
-        };
-        if self.walked.iter().any(|walked| walked.starts_with(&target)) {
-            self.digest.update(b"loop");
-            return Some(());
-        }
-        if is_temporary_copy(&target) {
-            return None;
-        }
-        self.add_item(&gio::File::for_path(target), depth + 1)
-    }
-
-    /// Adds each item inside `folder`.
-    fn add_children(&mut self, folder: &gio::File, depth: usize) -> Option<()> {
-        let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
-        let listing = folder
-            .enumerate_children(STATE_ATTRIBUTES, flags, gio::Cancellable::NONE)
-            .ok()?;
-        let mut children = Vec::new();
-        while let Some(child) = listing.next_file(gio::Cancellable::NONE).ok()? {
-            children.push(child);
-        }
-        children.sort_by_key(gio::FileInfo::name);
-        self.digest.update((children.len() as u64).to_le_bytes());
-        let depth_walked = self.walked.len();
-        let real = folder.path().and_then(|path| path.canonicalize().ok());
-        self.walked.extend(real);
-        for child in children {
-            self.add(&folder.child(child.name()), &child, depth + 1)?;
-        }
-        self.walked.truncate(depth_walked);
-        Some(())
-    }
-}
+/// How an item is read that goes into an archive: what a link leads to counts
+/// as well, as the archive holds that, not the link.
+const ORIGINAL: Reading = Reading {
+    attributes: STATE_ATTRIBUTES,
+    refused_targets: Some(is_temporary_copy),
+    max_items: MAX_ITEMS,
+};
 
 /// What taking a step does.
 #[derive(Debug, Clone, PartialEq, Eq)]

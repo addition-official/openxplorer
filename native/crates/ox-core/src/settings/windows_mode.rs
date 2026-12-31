@@ -194,6 +194,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("confirmTrash", confirm_trash, false, "Moving items to the Recycle Bin"),
     like_windows!("confirmDelete", confirm_delete, true, "Deleting permanently"),
     like_windows!("confirmEmptyTrash", confirm_empty_trash, true, "Emptying the Recycle Bin"),
+    like_windows!("confirmUndoChanged", confirm_undo_changed, false, "Undoing a new or copied item that has changed"),
     like_windows!("confirmCloseTabs", confirm_close_tabs, false, "Closing a window with several tabs"),
     like_windows!("runInstalledLaunchers", run_installed_launchers, true, "Run installed apps' launchers on double-click"),
     like_windows!("searchOptionsInBox", search_options_in_box, true, "Search options write into the search box"),
