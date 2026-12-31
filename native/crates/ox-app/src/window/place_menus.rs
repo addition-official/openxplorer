@@ -214,7 +214,7 @@ const DRIVE_NOT_RENAMED: &str = crate::i18n::message_id("Only a removable drive 
 /// ([`super::drive_shortcuts`]). A phone's or a camera's Copy is greyed
 /// out, saying why: its root has no path a shortcut could point to.
 /// Rename changes a removable drive's volume label ([`rename_drive_item`]).
-fn drive_strip(uri: &str, controls: MountControls) -> Vec<MenuItem> {
+pub(super) fn drive_strip(uri: &str, controls: MountControls) -> Vec<MenuItem> {
     vec![
         MenuItem::with_text_target(
             &ox_core::i18n::gettext("Copy"),
@@ -261,6 +261,28 @@ fn drive_pin_item(uri: &str, pinned: bool) -> MenuEntry {
         ("Pin to Quick access", WindowAction::PinLocation)
     };
     MenuItem::with_text_target(&ox_core::i18n::gettext(label), Icon::Pin, action, uri).into()
+}
+
+/// A drive's Properties, with its key.
+fn drive_properties(uri: &str) -> MenuEntry {
+    MenuItem::with_text_target(
+        &ox_core::i18n::gettext("Properties"),
+        Icon::Wrench,
+        WindowAction::PropertiesOf,
+        uri,
+    )
+    .with_shortcut("Alt+Enter")
+    .into()
+}
+
+/// Analyze disk usage…, the app's own, which Windows 11 does not have.
+fn analyze_item(uri: &str) -> MenuEntry {
+    item(
+        ox_core::i18n::gettext_static("Analyze disk usage…"),
+        Icon::HardDrive,
+        WindowAction::AnalyzeDiskUsageOf,
+        uri,
+    )
 }
 
 /// A drive's menu in `style`, in Windows 11's order (checked on Windows 11
@@ -314,23 +336,8 @@ fn drive_menu(
         )
     });
     let removals = removal_items(uri, kind, controls, facts.own_commands);
-    let properties: MenuEntry = MenuItem::with_text_target(
-        &ox_core::i18n::gettext("Properties"),
-        Icon::Wrench,
-        WindowAction::PropertiesOf,
-        uri,
-    )
-    .with_shortcut("Alt+Enter")
-    .into();
-    // The app's own, which Windows 11 does not have.
-    let analyze = facts.disk_usage.then(|| {
-        item(
-            ox_core::i18n::gettext_static("Analyze disk usage…"),
-            Icon::HardDrive,
-            WindowAction::AnalyzeDiskUsageOf,
-            uri,
-        )
-    });
+    let properties = drive_properties(uri);
+    let analyze = facts.disk_usage.then(|| analyze_item(uri));
     match style {
         MenuStyle::Compact => {
             entries.extend(format);
@@ -461,19 +468,43 @@ fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEnt
     if facts.own_commands {
         entries.extend(cache_entries(uri, facts.caching));
     }
-    let is_smb = is_smb_location(uri);
-    let is_remote = is_remote_location(uri);
-    let is_share = (is_smb || is_remote) && !is_smb_server(uri) && location.kind != NetworkKind::Server;
-    if is_share && location.is_saved {
-        entries.push(item(
+    entries.extend(remove_saved_item(location));
+    entries.extend(own_network_items(location, facts));
+    entries.extend(disconnect_item(location, facts));
+    entries.extend(network_properties(location));
+    entries
+}
+
+/// Whether `location` is a share or a folder on a server, not a computer.
+fn is_network_share(location: &NetworkLocation) -> bool {
+    let uri = location.uri.as_str();
+    (is_smb_location(uri) || is_remote_location(uri))
+        && !is_smb_server(uri)
+        && location.kind != NetworkKind::Server
+}
+
+/// Remove saved location, for a share the user keeps.
+fn remove_saved_item(location: &NetworkLocation) -> Option<MenuEntry> {
+    (is_network_share(location) && location.is_saved).then(|| {
+        item(
             ox_core::i18n::gettext_static("Remove saved location"),
             Icon::Pin,
             WindowAction::RemoveSavedLocation,
-            uri,
-        ));
-    } else if is_share && facts.own_commands {
-        // Keeping a browsed share is the app's own (CMD-041): Windows keeps
-        // a share with Map network drive.
+            &location.uri,
+        )
+    })
+}
+
+/// The app's own commands on a network location (CMD-041): Keep in Network
+/// for a browsed share, which Windows keeps with Map network drive, and Sign
+/// out of server…; none while the menus list Windows' commands only.
+fn own_network_items(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEntry> {
+    let uri = location.uri.as_str();
+    let mut entries = Vec::new();
+    if !facts.own_commands {
+        return entries;
+    }
+    if is_network_share(location) && !location.is_saved {
         entries.push(item(
             ox_core::i18n::gettext_static("Keep in Network"),
             Icon::Pin,
@@ -481,7 +512,7 @@ fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEnt
             uri,
         ));
     }
-    if is_smb && facts.own_commands {
+    if is_smb_location(uri) {
         entries.push(item(
             ox_core::i18n::gettext_static("Sign out of server…"),
             Icon::ArrowEject,
@@ -489,28 +520,198 @@ fn network_entries(location: &NetworkLocation, facts: PlaceFacts) -> Vec<MenuEnt
             uri,
         ));
     }
+    entries
+}
+
+/// Disconnect, or Eject where that is how the connection ends.
+fn disconnect_item(location: &NetworkLocation, facts: PlaceFacts) -> Option<MenuEntry> {
+    let uri = location.uri.as_str();
     // SFTP, FTP, WebDAV and NFS keep no OpenXplorer credentials to forget:
     // their connection is ended as a mount, as Dolphin and Files do.
     // 内核挂载的 fstab 网络共享同样由会话卸载，仅在卷监视器允许卸载时提供断开。
     // Any other mount, an SMB share too, ends as the button of its row in
     // the navigation pane ends it, which the pane may leave out (SIDE-034).
-    let without_controls = (is_remote && location.is_connected).then_some(Removal::Disconnect);
-    if let Some(removal) = facts.removal.or(without_controls) {
-        entries.push(item(
-            removal.label(VolumeKind::Drive),
-            Icon::ArrowEject,
-            removal_action(removal),
-            uri,
-        ));
-    }
-    let is_readable = location.kind == NetworkKind::Mount || (is_share && location.is_connected);
-    if is_readable {
-        entries.push(item(
+    let without_controls = (is_remote_location(uri) && location.is_connected).then_some(Removal::Disconnect);
+    let removal = facts.removal.or(without_controls)?;
+    Some(item(
+        removal.label(VolumeKind::Drive),
+        Icon::ArrowEject,
+        removal_action(removal),
+        uri,
+    ))
+}
+
+/// Whether the place itself can be read now: a mount, or a connected share.
+fn is_connected_share(location: &NetworkLocation) -> bool {
+    location.kind == NetworkKind::Mount || (is_network_share(location) && location.is_connected)
+}
+
+/// Properties, for a place that can be read now.
+fn network_properties(location: &NetworkLocation) -> Option<MenuEntry> {
+    is_connected_share(location).then(|| {
+        item(
             ox_core::i18n::gettext_static("Properties"),
             Icon::Wrench,
             WindowAction::PropertiesOf,
+            &location.uri,
+        )
+    })
+}
+
+/// What a drive's or a network drive's row in the navigation pane adds to
+/// its menu, as the pane knows it.
+pub(super) struct TreeRow {
+    /// Expand or Collapse; without one the row has Open.
+    pub expander: Option<MenuItem>,
+    /// Copy, Paste and Rename, those the place allows.
+    pub strip: Vec<MenuItem>,
+    /// New, where the place takes new items.
+    pub new: Option<MenuItem>,
+}
+
+/// The menu of the row `row` of the drive or network drive `place` in the
+/// navigation pane, in `style`, in Windows 11's order (measured on build
+/// 26200.9974, 2026-12-31), which is one for both but for the lines of the
+/// classic menu:
+///
+/// - compact: Copy, Paste and Rename in the strip; Expand; a line; Open in
+///   new tab and window, Format… or Disconnect, Pin to Quick access, New and
+///   Properties;
+/// - classic: Expand in bold; Pin to Quick access; Open in new tab and
+///   window, Restore previous versions, Format… or Disconnect; Open in
+///   Terminal; Copy and Paste; Rename; New; Properties, with a network
+///   drive's pin and Restore previous versions first in the group of the
+///   Open commands.
+///
+/// The app's own commands (CMD-041) have a group of their own after Open in
+/// Terminal; Analyze disk usage… is in the compact menu too. `None` for a
+/// place that is neither, such as a computer.
+pub(super) fn tree_row_menu(
+    place: &PlaceMenu,
+    row: TreeRow,
+    facts: PlaceFacts,
+    style: MenuStyle,
+) -> Option<(Vec<MenuEntry>, Vec<MenuItem>)> {
+    let (uri, changes, own, analyze, properties, is_network) = match place {
+        PlaceMenu::Drive { uri, kind, controls } => {
+            let (disks, format): (Vec<_>, Vec<_>) = disks_items(uri, *controls).into_iter().partition(
+                |entry| matches!(entry, MenuEntry::Item(item) if item.action == WindowAction::OpenInDisks.into()),
+            );
+            let mut changes = format;
+            changes.extend(removal_items(uri, *kind, *controls, facts.own_commands));
+            let mut own = Vec::new();
+            if facts.own_commands {
+                if !is_device_location(uri) {
+                    own.extend(cache_entries(uri, facts.caching));
+                }
+                own.extend(disks);
+            }
+            let analyze = facts.disk_usage.then(|| analyze_item(uri));
+            (
+                uri.as_str(),
+                changes,
+                own,
+                analyze,
+                Some(drive_properties(uri)),
+                false,
+            )
+        }
+        PlaceMenu::Network(location) if location.kind != NetworkKind::Server => {
+            let uri = location.uri.as_str();
+            let changes = disconnect_item(location, facts)
+                .into_iter()
+                .chain(remove_saved_item(location))
+                .collect();
+            let mut own = Vec::new();
+            if facts.own_commands {
+                own.extend(cache_entries(uri, facts.caching));
+            }
+            own.extend(own_network_items(location, facts));
+            let properties = is_connected_share(location).then(|| drive_properties(uri));
+            (uri, changes, own, None, properties, true)
+        }
+        _ => return None,
+    };
+    let first: MenuEntry = match row.expander {
+        Some(expander) if style == MenuStyle::Classic => expander.emphasised().into(),
+        Some(expander) => expander.into(),
+        None => open_place_item(uri),
+    };
+    let elsewhere = open_elsewhere(uri);
+    let pin = drive_pin_item(uri, facts.pinned);
+    let new = row.new.map(MenuEntry::from);
+    if style == MenuStyle::Compact {
+        let mut opens = Vec::from(elsewhere);
+        opens.extend(changes);
+        opens.push(pin);
+        opens.extend(analyze);
+        opens.extend(new);
+        opens.extend(properties);
+        return Some((in_groups(vec![vec![first], opens]), row.strip));
+    }
+    let versions = properties.is_some().then(|| {
+        item(
+            ox_core::i18n::gettext_static("Restore previous versions"),
+            Icon::History,
+            WindowAction::PreviousVersionsOf,
             uri,
-        ));
+        )
+    });
+    let mut groups = vec![vec![first]];
+    if is_network {
+        let mut opens = vec![pin];
+        opens.extend(versions);
+        opens.extend(elsewhere);
+        opens.extend(changes);
+        groups.push(opens);
+    } else {
+        groups.push(vec![pin]);
+        let mut opens = Vec::from(elsewhere);
+        opens.extend(versions);
+        opens.extend(changes);
+        groups.push(opens);
+    }
+    groups.push(vec![terminal_item(uri)]);
+    groups.push(own.into_iter().chain(analyze).collect());
+    let (rename, copies): (Vec<_>, Vec<_>) = row.strip.into_iter().partition(|item| {
+        [WindowAction::RenameFolder, WindowAction::RenameDrive]
+            .into_iter()
+            .any(|action| item.action == action.into())
+    });
+    groups.push(copies.into_iter().map(MenuEntry::from).collect());
+    groups.push(rename.into_iter().map(MenuEntry::from).collect());
+    groups.push(new.into_iter().collect());
+    groups.push(properties.into_iter().collect());
+    Some((in_groups(groups), Vec::new()))
+}
+
+/// Open in new tab and Open in new window for the place at `uri`.
+fn open_elsewhere(uri: &str) -> [MenuEntry; 2] {
+    [
+        item(
+            ox_core::i18n::gettext_static("Open in new tab"),
+            Icon::OpenInNewTab,
+            WindowAction::OpenTab,
+            uri,
+        ),
+        item(
+            ox_core::i18n::gettext_static("Open in new window"),
+            Icon::OpenInNewWindow,
+            WindowAction::OpenWindow,
+            uri,
+        ),
+    ]
+}
+
+/// `groups` one after the other with a line between each two that have
+/// something.
+fn in_groups(groups: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {
+    let mut entries = Vec::new();
+    for group in groups.into_iter().filter(|group| !group.is_empty()) {
+        if !entries.is_empty() {
+            entries.push(MenuEntry::Divider);
+        }
+        entries.extend(group);
     }
     entries
 }

@@ -385,7 +385,9 @@ Get icons from Windows… does all this for you. To choose the files yourself, t
 - C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
 - C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
 - C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
-- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it.
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus.
+
+The right images folder has a folder named contrast-standard in it.
 
 The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
 

@@ -30,7 +30,9 @@ use crate::locations::Page;
 use crate::window::cache_folder::cache_item;
 use crate::window::command_bar::{disconnect_network_drive, NetworkDrive};
 use crate::window::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuStyle};
-use crate::window::place_menus::{facts_in, finish_menu, open_place_item, PlaceFacts, PlaceMenu};
+use crate::window::place_menus::{
+    drive_strip, facts_in, finish_menu, open_place_item, tree_row_menu, PlaceFacts, PlaceMenu, TreeRow,
+};
 use crate::window::saved_search::saved_search_menu;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
@@ -314,18 +316,17 @@ impl Sidebar {
             HiddenRow::Section => (Vec::new(), Vec::new()),
             HiddenRow::Shown => {
                 let pinned = self.pinned_drive(entry);
-                match entry.menu.as_ref().or(pinned.as_ref()) {
-                    // A drive's menu is the same wherever it opens (This
-                    // PC's tiles and its Quick access pin too), in Windows
+                let place = entry.menu.as_ref().or(pinned.as_ref());
+                let as_drive = place
+                    .filter(|_| !entry.pinned)
+                    .and_then(|place| self.drive_row_menu(place, entry, style));
+                match place {
+                    // A drive's and a network drive's own row, in Windows
                     // 11's order.
-                    Some(place @ PlaceMenu::Drive { uri, .. }) => {
-                        let (menu, strip) = place.styled(facts_in(place, self), style);
-                        if style == MenuStyle::Compact && !entry.pinned {
-                            (self.as_a_tree_row(menu, entry, uri), strip)
-                        } else {
-                            (menu, strip)
-                        }
-                    }
+                    _ if as_drive.is_some() => as_drive.unwrap_or_default(),
+                    // A Quick access pin of a drive has the menu of This PC's
+                    // tile.
+                    Some(place @ PlaceMenu::Drive { .. }) => place.styled(facts_in(place, self), style),
                     // A pinned folder's compact menu is Windows 11's own.
                     _ if entry.pinned && style == MenuStyle::Compact => match &entry.target {
                         RowTarget::Location(uri) => (self.compact_pin_menu(uri), self.edit_strip(entry)),
@@ -469,14 +470,20 @@ impl Sidebar {
         ]
     }
 
-    /// `menu`, a drive's as This PC lists it, as Windows 11's navigation
-    /// pane lists it for the drive's row at `uri`: Expand or Collapse in
-    /// place of Open, which a click on the row does, and New before
-    /// Properties, for a drive this user can add items to.
-    fn as_a_tree_row(&self, mut menu: Vec<MenuEntry>, entry: &SidebarEntry, uri: &str) -> Vec<MenuEntry> {
-        let runs = |entry: &MenuEntry, action: WindowAction| matches!(entry, MenuEntry::Item(item) if item.action == action.into());
-        menu.retain(|entry| !runs(entry, WindowAction::GoTo));
-        if let Some(expander) = &entry.expander {
+    /// The menu of the row `entry` of the drive or network drive `place`, in
+    /// Windows 11's order ([`tree_row_menu`]): it expands or collapses the
+    /// row in place of Open and has Paste and New where the place takes
+    /// items. `None` for another place.
+    fn drive_row_menu(
+        &self,
+        place: &PlaceMenu,
+        entry: &SidebarEntry,
+        style: MenuStyle,
+    ) -> Option<(Vec<MenuEntry>, Vec<MenuItem>)> {
+        let RowTarget::Location(uri) = &entry.target else {
+            return None;
+        };
+        let expander = entry.expander.as_ref().map(|expander| {
             let (label, glyph) = if expander.expanded {
                 (ox_core::i18n::gettext("Collapse"), Icon::ChevronDown16)
             } else {
@@ -486,21 +493,44 @@ impl Sidebar {
                 ExpanderKind::Computer => WindowAction::ToggleComputer,
                 ExpanderKind::Folder => WindowAction::ToggleFolder,
             };
-            menu.insert(
-                0,
-                MenuItem::with_text_target(&label, glyph, action, &expander.uri).into(),
+            MenuItem::with_text_target(&label, glyph, action, &expander.uri)
+        });
+        let window = self.root().and_downcast::<BrowserWindow>();
+        let mut strip = match place {
+            PlaceMenu::Drive { controls, .. } => drive_strip(uri, *controls),
+            _ => self.edit_strip(entry),
+        };
+        // The system's own drive takes new items from its administrator
+        // only, and a share only while it is connected.
+        let takes_items = match place {
+            PlaceMenu::Network(location) => {
+                location.is_connected || location.kind == ox_core::places::NetworkKind::Mount
+            }
+            _ => uri.starts_with("file:") && !same_location(uri, "file:///"),
+        };
+        if !takes_items {
+            strip.retain(|item| item.action != WindowAction::PasteIntoFolder.into());
+        }
+        // A drive's Paste between its Copy and Rename, only while there is
+        // something to paste, as on a folder.
+        let is_drive = matches!(place, PlaceMenu::Drive { .. });
+        if is_drive && takes_items && window.as_ref().is_some_and(|window| window.can_paste_into(uri)) {
+            strip.insert(
+                1,
+                MenuItem::with_text_target(
+                    &ox_core::i18n::gettext("Paste"),
+                    Icon::ClipboardPaste,
+                    WindowAction::PasteIntoFolder,
+                    uri,
+                ),
             );
         }
-        // The system's own drive takes new items from its administrator
-        // only.
-        let takes_items = uri.starts_with("file:") && !same_location(uri, "file:///");
-        let properties = menu
-            .iter()
-            .position(|entry| runs(entry, WindowAction::PropertiesOf));
-        if let Some(at) = properties.filter(|_| takes_items) {
-            menu.insert(at, self.new_submenu(uri).into());
-        }
-        menu
+        let row = TreeRow {
+            expander,
+            strip,
+            new: takes_items.then(|| self.new_submenu(uri)),
+        };
+        tree_row_menu(place, row, facts_in(place, self), style)
     }
 
     /// New, the command bar's New menu run in the folder at `uri`.

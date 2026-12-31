@@ -7,6 +7,7 @@
 //! | Change | Taken back by |
 //! |---|---|
 //! | Items added | Removing exactly those; the archive's mode is as before |
+//! | Items added in place of others | Removing exactly those and putting the others back as they were |
 //! | New folder | Removing it, while it holds nothing |
 //! | Rename, move inside the archive | The rename or move back |
 //! | Items cut out into a folder | Adding them again, reading them back, then moving the copies to the Recycle Bin |
@@ -26,8 +27,9 @@
 //! - Adding again (Redo) needs the originals as they were.
 //! - Items cut out leave their folder only once the archive, read back from
 //!   the disk, holds the same bytes, and they go to the Recycle Bin.
-//! - Nothing is kept for a step but names and dates: neither data nor a
-//!   password. An encrypted archive is never changed.
+//! - Nothing is kept for a step but names and dates, and the items an added
+//!   one replaced, in the user's private cache for as long as the step
+//!   lasts: no password. An encrypted archive is never changed.
 
 use std::path::{Path, PathBuf};
 
@@ -35,7 +37,9 @@ use gio::prelude::*;
 
 use super::edit::{
     archive_holds, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive, ModeChange, RecordedMembers,
+    Replacement,
 };
+use super::taken_names::NameAnswers;
 use super::worker::on_worker;
 use super::ArchiveError;
 use crate::item_state::{state_of, Reading};
@@ -115,9 +119,16 @@ enum Change {
         held: [u8; 32],
         /// What was put in, to do so again.
         again: Box<Change>,
+        /// What it replaced, or the folders it went into, which stay.
+        replacement: Option<Replacement>,
     },
     /// Adds `items` to `folder`.
-    Add { items: Vec<OutsideItem>, folder: String },
+    Add {
+        items: Vec<OutsideItem>,
+        folder: String,
+        /// What the user decided about the names that were taken.
+        answers: Option<NameAnswers>,
+    },
     /// Creates the empty folder `name` in `folder`.
     CreateFolder { folder: String, name: String },
     /// Renames `member`.
@@ -172,9 +183,9 @@ impl From<ArchiveError> for StepError {
     fn from(error: ArchiveError) -> Self {
         match error {
             ArchiveError::ArchiveChangedSince => Self::Refused(StepRefusal::ArchiveChanged),
-            ArchiveError::MemberMissing | ArchiveError::MemberExists { .. } => {
-                Self::Refused(StepRefusal::ContentsChanged)
-            }
+            ArchiveError::MemberMissing
+            | ArchiveError::MemberExists { .. }
+            | ArchiveError::NamesTaken { .. } => Self::Refused(StepRefusal::ContentsChanged),
             error => Self::Failed(error),
         }
     }
@@ -210,15 +221,24 @@ impl ArchiveStep {
         if !edited.is_changed {
             return None;
         }
+        let replacement = edited.replacement.clone();
+        let members = replacement
+            .as_ref()
+            .map_or_else(|| edited.changed.clone(), |replacement| replacement.added.clone());
+        let answers = replacement
+            .as_ref()
+            .map(|replacement| replacement.answers.clone());
         let removing = |again: Change| Change::Remove {
-            members: edited.changed.clone(),
+            members,
             held: edited.held,
             again: Box::new(again),
+            replacement,
         };
         let change = match edit {
             ArchiveEdit::AddItems { folder, .. } => removing(Change::Add {
                 items: edited.sources.clone(),
                 folder: folder.clone(),
+                answers,
             }),
             ArchiveEdit::CreateFolder { folder, name } => removing(Change::CreateFolder {
                 folder: folder.clone(),
@@ -343,7 +363,7 @@ impl ArchiveStep {
         let Change::Remove { again, .. } = &self.change else {
             return Vec::new();
         };
-        let Change::Add { items, folder } = &**again else {
+        let Change::Add { items, folder, .. } = &**again else {
             return Vec::new();
         };
         items
@@ -379,9 +399,17 @@ impl ArchiveStep {
         };
         let mut editor = editor.expecting(self.now);
         let edit = match &self.change {
-            Change::Remove { members, held, again } => {
+            Change::Remove {
+                members,
+                held,
+                again,
+                replacement,
+            } => {
                 editor = editor.expecting_held(members.clone(), *held);
-                if let Change::Add { items, folder } = &**again {
+                if let Some(replacement) = replacement {
+                    editor = editor.taking_out_exactly(replacement.kept.clone());
+                }
+                if let Change::Add { items, folder, .. } = &**again {
                     // A private item may have taken rights from it.
                     editor = editor.taking_back_mode(self.mode_change);
                     let is_agreed = |item: &&OutsideItem| agreed.contains(&self.place_of(item, folder));
@@ -393,7 +421,7 @@ impl ArchiveStep {
                     members: members.clone(),
                 }
             }
-            Change::Add { items, folder }
+            Change::Add { items, folder, .. }
             | Change::PutBack {
                 copies: items,
                 folder,
@@ -402,8 +430,13 @@ impl ArchiveStep {
                 if let Some(refusal) = changed(items) {
                     return Err(refusal);
                 }
-                if let Change::PutBack { recorded, .. } = &self.change {
-                    editor = editor.with_recorded(recorded.clone());
+                match &self.change {
+                    Change::PutBack { recorded, .. } => editor = editor.with_recorded(recorded.clone()),
+                    Change::Add {
+                        answers: Some(answers),
+                        ..
+                    } => editor = editor.answering(answers.clone()),
+                    _ => {}
                 }
                 ArchiveEdit::AddItems {
                     uris: items.iter().map(|item| item.uri.clone()).collect(),

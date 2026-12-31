@@ -13,7 +13,9 @@ use ox_core::settings::{Column, PreferencesUpdate};
 
 use super::archives::fixture_with_zip;
 use super::context_menus::position_of;
-use super::file_ops_support::{is_enabled, require_private_trash, select_names};
+use super::file_ops_support::{
+    dialog_over, is_enabled, open_dialog, require_private_trash, select_names, wait_for_no_dialog,
+};
 use super::undo_cancelled::undo_stops_and_says;
 use crate::folder_view::column_widths;
 use crate::folder_view::details::DetailsListing;
@@ -409,7 +411,8 @@ fn cut_items_move_to_another_folder_of_the_same_zip() {
 }
 
 /// Cut in one ZIP and Paste into another moves the item once the other
-/// holds it. A name taken there refuses it, and both stay as they are; an
+/// holds it. A name taken there is asked about first, and both stay as they
+/// are unless it is replaced; an
 /// archive changed since the cut keeps its item, and a note says so.
 ///
 /// parity: ARC-030
@@ -431,18 +434,24 @@ fn cut_items_move_into_another_zip_only_when_it_is_safe() {
     );
     cut_and_go_to(&test, "readme.txt", &other_root);
     test.activate("paste", None);
-    let layer = test.window.dialog_layer();
-    wait_until("the refusal", || layer.shown().is_some());
-    let dialog = layer.shown().expect("the refusal");
-    let texts = crate::test_support::harness::shown_texts(&dialog);
-    assert!(
-        texts
-            .iter()
-            .any(|(_, text)| text == "The archive was not changed"),
-        "{texts:?}"
-    );
-    dialog.close();
-    wait_until("the refusal to close", || layer.shown().is_none());
+    // Asked about, neither Cancel nor Don't copy changes anything.
+    for answer in ["Cancel", "Don't copy"] {
+        wait_until("the question", || dialog_over(&test).is_some());
+        let dialog = open_dialog(&test);
+        descendants::<gtk::Button>(&dialog)
+            .into_iter()
+            .find(|button| {
+                let first = descendants::<gtk::Label>(button).into_iter().next();
+                first.is_some_and(|label| label.text() == answer)
+            })
+            .expect(answer)
+            .emit_clicked();
+        wait_for_no_dialog(&test);
+        wait_until("the paste to end", || is_enabled(&test, "paste"));
+        if answer == "Cancel" {
+            test.activate("paste", None);
+        }
+    }
     let after = (
         fs::read(&zip).expect("the ZIP"),
         fs::read(&other).expect("the other"),

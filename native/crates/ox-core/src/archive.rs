@@ -82,6 +82,7 @@ mod rar;
 mod seven_zip;
 mod source;
 mod step;
+mod taken_names;
 mod tar;
 mod worker;
 mod zip;
@@ -116,6 +117,7 @@ pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW
 pub(crate) use source::available_memory;
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
 pub use step::{ArchiveStep, OutsideItem, StepError, StepRefusal, StepTaken};
+pub use taken_names::{NameAnswers, NamedItem, TakenName};
 pub use zip::{Zip64Field, ZipFormatError};
 
 /// True for the random digits of a staging name.
