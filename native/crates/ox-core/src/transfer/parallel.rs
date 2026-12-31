@@ -579,11 +579,6 @@ fn copy_small_file(
     let copied = super::endless::unless_endless(job.source.as_ref(), info.size, cancel, |own, count| {
         let mut report = |step: FileStep| {
             cancel.wait_while_paused();
-<<<<<<< HEAD
-        })
-    };
-    copied.map(|()| Handled::Copied(before.unwrap_or(info)))
-=======
             if let FileStep::Writing { written, .. } = step {
                 count(written);
             }
@@ -597,8 +592,7 @@ fn copy_small_file(
             })
         }
     });
-    copied.map(|()| Handled::Copied(info))
->>>>>>> aadb77e5b7e29db3417eb09d1ce1c620134639ff
+    copied.map(|()| Handled::Copied(before.unwrap_or(info)))
 }
 
 /// The error of a copy whose worker stopped unexpectedly (a panic).
