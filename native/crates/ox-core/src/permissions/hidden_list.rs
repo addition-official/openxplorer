@@ -109,6 +109,15 @@ pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<boo
         check_listable(name)?;
     }
     let _change = ListChange::begin(list);
+    // A list that is a link, as a dotfile manager makes it, stays one: what
+    // it leads to is changed.
+    let is_link = fs::symlink_metadata(list).is_ok_and(|item| item.is_symlink());
+    let target = if is_link {
+        fs::canonicalize(list)?
+    } else {
+        list.to_owned()
+    };
+    let list = target.as_path();
     let text = match fs::read_to_string(list) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
@@ -130,7 +139,7 @@ pub fn set_all_listed(list: &Path, names: &[&str], hide: bool) -> io::Result<boo
         }
         kept
     };
-    if kept.iter().all(|line| line.trim().is_empty()) {
+    if !is_link && kept.iter().all(|line| line.trim().is_empty()) {
         return match fs::remove_file(list) {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -196,6 +205,10 @@ fn write_replacing(list: &Path, text: &str) -> io::Result<()> {
             .create_new(true)
             .open(&staging)?;
         file.write_all(text.as_bytes())?;
+        // Who may read the list stays as it was.
+        if let Ok(old) = fs::metadata(list) {
+            file.set_permissions(old.permissions())?;
+        }
         file.sync_all()?;
         fs::rename(&staging, list)
     })();
@@ -360,5 +373,32 @@ mod tests {
             assert_eq!(written, is_written, "{names:?}, {hide}");
         }
         assert!(!list.exists());
+    }
+
+    /// A list that is a link stays one, with its target's mode; only the
+    /// target's names change.
+    #[test]
+    fn a_list_that_is_a_link_stays_one() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("a folder");
+        let dotfiles = temp.path().join("dotfiles");
+        let folder = temp.path().join("folder");
+        fs::create_dir(&dotfiles).expect("a folder");
+        fs::create_dir(&folder).expect("a folder");
+        let target = dotfiles.join("hidden");
+        fs::write(&target, "old\n").expect("the list");
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).expect("its mode");
+        let list = folder.join(".hidden");
+        std::os::unix::fs::symlink("../dotfiles/hidden", &list).expect("the link");
+
+        set_listed(&list, "new", true).expect("hidden");
+        assert_eq!(fs::read_to_string(&target).expect("the list"), "old\nnew\n");
+        set_all_listed(&list, &["old", "new"], false).expect("shown");
+
+        assert!(fs::symlink_metadata(&list).expect("the link").is_symlink());
+        assert_eq!(fs::read_to_string(&target).expect("the list").trim(), "");
+        let mode = fs::metadata(&target).expect("the list").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 }
