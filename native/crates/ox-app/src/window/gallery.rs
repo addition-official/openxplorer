@@ -221,7 +221,7 @@ impl BrowserWindow {
                         &[("count", &ox_core::format::group_digits(more as u64))],
                     ));
                 }
-                self.show_result_dialog(
+                self.show_failure(
                     &ox_core::i18n::gettext("These pictures could not be rotated"),
                     &lines.join("\n"),
                 );

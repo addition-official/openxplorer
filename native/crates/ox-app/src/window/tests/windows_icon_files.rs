@@ -181,7 +181,7 @@ fn every_place_of_a_window_takes_the_files_pictures() {
     }
     // The delete confirmation's message box: shell32's page with a red
     // cross in place of the warning.
-    let confirmation = crate::dialog::Dialog::message_box_showing(
+    let confirmation = crate::dialog::Dialog::delete_question(
         &test.window,
         "Delete File",
         "Are you sure you want to permanently delete this file?",

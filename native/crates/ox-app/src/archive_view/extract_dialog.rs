@@ -392,8 +392,8 @@ impl ExtractForm {
 /// Cancel and Extract; Enter in the folder field extracts too, as in
 /// Explorer.
 fn add_buttons(frame: &DialogFrame, form: ExtractForm, extract: impl Fn(ExtractionChoice) + 'static) {
-    frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
     let confirm = frame.add_button(&ox_core::i18n::gettext("Extract"), ButtonStyle::Accent);
+    frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
     form.target.connect_activate(glib::clone!(
         #[weak]
         confirm,

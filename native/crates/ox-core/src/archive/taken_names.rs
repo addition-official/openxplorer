@@ -23,20 +23,45 @@ use std::time::Duration;
 
 use super::copies::{copy_folder_name, prepare_copies_root, remove_old_folders};
 use super::create::CompressionPlan;
-use super::zip::ZipMember;
+use super::zip::{DosDateTime, ZipMember};
 
 /// What the user decided about the names an archive holds already, by the
 /// path each added item would have in it ([`TakenName::path`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NameAnswers {
-    replaced: HashSet<String>,
+    /// Each with the size and the date the added file had when the user
+    /// chose it, where they matter ([`Self::replace_with`]).
+    replaced: HashMap<String, Option<(u64, Option<u64>)>>,
     left_out: HashSet<String>,
 }
 
 impl NameAnswers {
     /// The added file `path` takes the place of the one in the archive.
     pub fn replace(&mut self, path: &str) {
-        self.replaced.insert(path.to_owned());
+        self.replaced.insert(path.to_owned(), None);
+    }
+
+    /// [`Self::replace`] with the file `taken` was asked about: one of
+    /// another size or date by the time it is added is a question again.
+    pub fn replace_with(&mut self, taken: &TakenName) {
+        let seen = (taken.added.size, taken.added.modified);
+        self.replaced.insert(taken.path.clone(), Some(seen));
+    }
+
+    /// Whether `entry`, which would be `path`, replaces what is there.
+    fn replaces(&self, path: &str, entry: &super::create::PlannedEntry) -> bool {
+        self.replaced
+            .get(path)
+            .is_some_and(|seen| seen.is_none_or(|seen| seen == (entry.size, entry.modified)))
+    }
+
+    /// The answers once they were carried out, for Redo, which looks at the
+    /// added items in its own way.
+    pub(super) fn carried_out(&self) -> Self {
+        Self {
+            replaced: self.replaced.keys().map(|path| (path.clone(), None)).collect(),
+            left_out: self.left_out.clone(),
+        }
     }
 
     /// The added item `path` is not added.
@@ -61,6 +86,9 @@ pub struct NamedItem {
     pub size: u64,
     /// When it was last changed, in seconds since the Unix epoch.
     pub modified: Option<u64>,
+    /// Whether it was changed after the other one, by more than what the
+    /// archive drops from a date it keeps ([`MemberDates`]).
+    pub is_newer: bool,
 }
 
 /// An added item whose name an item of the archive has.
@@ -83,6 +111,38 @@ impl TakenName {
         !self.added.is_folder && !self.present.is_folder
     }
 }
+
+/// The dates of an archive's members, as closely as its kind keeps them.
+pub(super) struct MemberDates<'a> {
+    /// When a member was last changed, in seconds since the Unix epoch.
+    pub(super) modified: &'a dyn Fn(usize) -> Option<u64>,
+    /// Whether they are a ZIP's: local times in steps of two seconds, from
+    /// 1980 on. The other kinds keep whole seconds, as an added item's date
+    /// is read.
+    pub(super) are_dos_times: bool,
+}
+
+impl MemberDates<'_> {
+    /// Whether an item changed at `added` is newer than a member that says
+    /// `present`, and whether the member is the newer one: neither where the
+    /// member may be a copy of that very item.
+    fn newer(&self, added: Option<u64>, present: Option<u64>) -> (bool, bool) {
+        let (Some(added), Some(present)) = (added, present) else {
+            return (false, false);
+        };
+        if !self.are_dos_times {
+            return (added > present, present > added);
+        }
+        // This app drops the odd second, other programs, Windows among
+        // them, go up to the next step.
+        let kept = DosDateTime::from_unix_seconds(added).to_unix_seconds();
+        let kept = kept.unwrap_or(added);
+        (kept > present, present > kept.saturating_add(DOS_TIME_STEP))
+    }
+}
+
+/// The seconds between two times a ZIP can keep.
+const DOS_TIME_STEP: u64 = 2;
 
 /// How added items go in beside what is there.
 #[derive(Debug, Default)]
@@ -113,14 +173,13 @@ struct Present<'a> {
 ///
 /// # Errors
 ///
-/// The names nothing was decided about; `modified` says when a member was
-/// last changed.
+/// The names nothing was decided about, with the `dates` of the members.
 pub(super) fn place(
     members: &[ZipMember],
     added: &mut CompressionPlan,
     folder: &str,
     answers: &NameAnswers,
-    modified: &dyn Fn(usize) -> Option<u64>,
+    dates: &MemberDates<'_>,
 ) -> Result<Placement, Vec<TakenName>> {
     let present = PresentItems::of(members);
     let mut placement = Placement::default();
@@ -170,7 +229,7 @@ pub(super) fn place(
                 }
                 continue;
             }
-            Some(there) if !there.is_folder && !is_folder && answers.replaced.contains(&decided) => {
+            Some(there) if !there.is_folder && !is_folder && answers.replaces(&decided, &entry) => {
                 // A ZIP may hold one name twice.
                 let same = members.iter().enumerate();
                 let same = same.filter(|(_, member)| member.name == there.path);
@@ -181,7 +240,7 @@ pub(super) fn place(
                 if is_folder {
                     folders.insert(name.clone(), None);
                 }
-                undecided.push(taken(&entry, decided, there, members, modified));
+                undecided.push(taken(&entry, decided, there, members, dates));
                 continue;
             }
         }
@@ -212,7 +271,7 @@ fn taken(
     path: String,
     there: &Present<'_>,
     members: &[ZipMember],
-    modified: &dyn Fn(usize) -> Option<u64>,
+    dates: &MemberDates<'_>,
 ) -> TakenName {
     let last = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
     let source_uri = entry
@@ -220,18 +279,22 @@ fn taken(
         .as_ref()
         .map(|source| gio::prelude::FileExt::uri(source).to_string())
         .unwrap_or_default();
+    let modified = there.member.and_then(dates.modified);
+    let (is_added_newer, is_present_newer) = dates.newer(entry.modified, modified);
     TakenName {
         added: NamedItem {
             name: last(&path),
             is_folder: entry.source.is_none(),
             size: entry.size,
             modified: entry.modified,
+            is_newer: is_added_newer,
         },
         present: NamedItem {
             name: last(there.path),
             is_folder: there.is_folder,
             size: there.member.map_or(0, |index| members[index].size),
-            modified: there.member.and_then(modified),
+            modified,
+            is_newer: is_present_newer,
         },
         path,
         source_uri,

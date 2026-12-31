@@ -21,8 +21,7 @@ use ox_core::update::{Activity, ReleaseVersion};
 use super::actions::{plain_action, text_action};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
-use super::ButtonStyle;
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 use crate::integration::{self, OpenWithDialog, OpenWithSubject, Tool};
 use crate::locations::Page;
 use crate::update::{UpdateDialog, UpdateState, Updates};
@@ -363,13 +362,9 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let dialog = Dialog::new(&window, &ox_core::i18n::gettext("Open Terminal Here"), &question);
-                dialog.add_cancel_button();
-                let open = dialog.add_button(&ox_core::i18n::gettext("Open terminals"), ButtonStyle::Accent);
-                dialog.open();
-                let answer = dialog.next_response().await;
-                dialog.finish();
-                if answer == Some(open) {
+                let title = ox_core::i18n::gettext("Open Terminal Here");
+                let dialog = Dialog::message_box(&window, &title, &question);
+                if dialog.asks_yes_or_no(DefaultAnswer::No).await {
                     for folder in folders {
                         window.open_terminal_at(folder);
                     }

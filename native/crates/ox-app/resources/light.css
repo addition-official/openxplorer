@@ -38,6 +38,11 @@
    blue parts of the custom icons: Windows' accent blue, as they are drawn;
    the dark theme has the lighter one (CMD-007). */
 @define-color ox_command_blue #0078d4;
+/* The heading and the links of "Copy File" (ARC-032), as Windows draws
+   them. */
+@define-color ox_instruction #003399;
+/* Such a link under the pointer. */
+@define-color ox_instruction_hover #e5f3ff;
 /* The accent part of the command glyphs drawn from the symbol font. */
 @define-color ox_glyph_accent #0078d4;
 @define-color ox_text_selection_bg #0078d4;        /* C31 */
@@ -99,6 +104,15 @@
 @define-color ox_control_stroke_bottom alpha(black, .16);  /* edge is at the bottom */
 @define-color ox_field_bottom #c9c9c9;             /* C27 */
 @define-color ox_input_bottom #8d8d8d;             /* C28 */
+@define-color ox_popup_bg #ffffff;
+@define-color ox_popup_bar #f3f3f3;
+@define-color ox_popup_footer #f0f0f0;
+@define-color ox_popup_edge #d0d0d0;
+@define-color ox_popup_text @ox_text;
+@define-color ox_push_fill #fdfdfd;
+@define-color ox_push_stroke #acacac;
+@define-color ox_check_stroke #626262;             /* check boxes and choices of popups */
+@define-color ox_check_fill #f3f3f3;
 @define-color ox_flyout_stroke alpha(black, .06);  /* C42 */
 @define-color ox_compact_menu_stroke alpha(black, .06);  /* CMD-008: as ox_flyout_stroke */
 @define-color ox_home_tile_hover @ox_item_hover;
@@ -182,7 +196,6 @@
 
 /* Dialogs, the snapshot banner and tab marker (skin/in-window-dialogs.css) */
 @define-color ox_smoke alpha(black, .3);           /* C36 modal scrim */
-@define-color ox_dialog_stroke alpha(#757575, .4); /* C43 */
 @define-color ox_error #b32323;                    /* --error: dialog errors */
 @define-color ox_caution_bg #fff7e8;               /* C35 snapshot banner */
 @define-color ox_caution_text #775314;

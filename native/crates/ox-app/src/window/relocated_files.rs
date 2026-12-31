@@ -24,8 +24,7 @@ use ox_core::transfer::TransferMode;
 
 use super::file_ops::IncomingItems;
 use super::BrowserWindow;
-use super::ButtonStyle;
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 
 /// The question's title.
 const TITLE: &str = crate::i18n::message_id("Move files");
@@ -71,28 +70,27 @@ impl BrowserWindow {
         self.transfer_with_conflicts(incoming).await
     }
 
-    /// Whether the user chose Move files; "Don't move", Escape and closing
-    /// keep the files where they are.
+    /// Whether the user answered Yes; No, which has the keyboard, Escape and
+    /// closing keep the files where they are.
     async fn asks_to_move(&self, previous: &Path, destination: &Path) -> bool {
-        let dialog = Dialog::new(
-            self,
-            ox_core::i18n::gettext_static(TITLE),
-            ox_core::i18n::gettext_static(QUESTION),
-        );
-        dialog.add_hint(&ox_core::i18n::format_message(
-            "Old location: {display}",
-            &[("display", &previous.display().to_string())],
-        ));
-        dialog.add_hint(&ox_core::i18n::format_message(
-            "New location: {display}",
-            &[("display", &destination.display().to_string())],
-        ));
-        dialog.add_note(ox_core::i18n::gettext_static(CONFLICTS));
-        dialog.add_button(&ox_core::i18n::gettext("Don't move"), ButtonStyle::Bordered);
-        let move_files = dialog.add_button(&ox_core::i18n::gettext("Move files"), ButtonStyle::Accent);
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
-        answer == Some(move_files)
+        let places = [
+            ox_core::i18n::format_message(
+                "Old location: {display}",
+                &[("display", &previous.display().to_string())],
+            ),
+            ox_core::i18n::format_message(
+                "New location: {display}",
+                &[("display", &destination.display().to_string())],
+            ),
+        ];
+        let text = [
+            ox_core::i18n::gettext(QUESTION),
+            places.join("\n"),
+            ox_core::i18n::gettext(CONFLICTS),
+        ]
+        .join("\n\n");
+        Dialog::message_box(self, ox_core::i18n::gettext_static(TITLE), &text)
+            .asks_yes_or_no(DefaultAnswer::No)
+            .await
     }
 }

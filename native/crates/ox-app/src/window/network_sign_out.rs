@@ -186,20 +186,6 @@ impl BrowserWindow {
     fn mark_host_stale(&self, host: &str) {
         self.mark_tabs_stale(|uri| smb_host_of(uri).as_deref() == Some(host));
     }
-
-    /// Shows a message box headed `title` saying `detail`, with OK
-    /// (`showMessage` in app.js).
-    pub(super) fn show_failure(&self, title: &str, detail: &str) {
-        let dialog = gtk::AlertDialog::builder()
-            .message(title)
-            .detail(detail)
-            .buttons(["OK"])
-            .default_button(0)
-            .cancel_button(0)
-            .modal(true)
-            .build();
-        dialog.show(Some(self));
-    }
 }
 
 #[cfg(test)]

@@ -12,8 +12,7 @@ use ox_core::location::ArchiveLocation;
 use super::activation::{activation_for, desktop_link, Activation};
 use super::session::TabPlacement;
 use super::BrowserWindow;
-use super::ButtonStyle;
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 
 /// More items than this at once are asked about first (Windows
 /// Explorer's `MultipleInvokePromptMinimum`: "more than 15").
@@ -56,13 +55,8 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let dialog = Dialog::new(&window, &ox_core::i18n::gettext("Open"), &question);
-                dialog.add_cancel_button();
-                let open = dialog.add_button(&ox_core::i18n::gettext("Open all"), ButtonStyle::Accent);
-                dialog.open();
-                let answer = dialog.next_response().await;
-                dialog.finish();
-                if answer == Some(open) {
+                let dialog = Dialog::message_box(&window, &ox_core::i18n::gettext("Open"), &question);
+                if dialog.asks_yes_or_no(DefaultAnswer::No).await {
                     window.open_each(&entries);
                 }
             }

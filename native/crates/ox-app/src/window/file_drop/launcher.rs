@@ -14,7 +14,7 @@
 //! The application starts through `GLib`'s own `gio launch`, which reads the
 //! entry's command, field codes and terminal flag exactly as the desktop
 //! does; the dropped items are its file arguments, never a command line.
-//! Launchers get the same "Run this program?" question as programs on a
+//! Launchers get the same "Do you want to run this file?" question as programs on a
 //! network share, a removable drive or a drive without Unix permissions,
 //! and a launcher that is neither installed nor marked trusted
 //! (`metadata::trusted`, which GNOME's "Allow Launching" and "Trust and

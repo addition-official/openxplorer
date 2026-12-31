@@ -272,7 +272,7 @@ fn extract_all_unpacks_into_a_new_folder_and_shows_it() {
         .any(|text| text == "2 files · 1 folder · 12 bytes unpacked"));
     assert_eq!(
         frame.button_labels(),
-        ["Cancel", "Extract"],
+        ["Extract", "Cancel"],
         "as short as Explorer's; the rest waits behind the (i) button"
     );
     let info = descendants::<gtk::MenuButton>(&frame)
@@ -726,7 +726,7 @@ fn extract_all_never_takes_the_panel_from_an_operation_started_meanwhile() {
     let refusal = test.wait_for_dialog("why the extraction stopped");
     assert!(texts(&refusal)
         .iter()
-        .any(|text| text == "Finish the current file operation before extracting."));
+        .any(|text| text.ends_with("Finish the current file operation before extracting.")));
     assert!(
         test.window.transfer_panel().is_busy(),
         "the panel stays the operation's"
@@ -1170,46 +1170,24 @@ fn a_new_archive_is_renamed_in_place_and_undo_takes_it_away() {
     assert_eq!(fs::read(fixture.path("Notes 2.tar")).expect("kept"), b"taken");
 }
 
-/// The color, font (size and weight) and line height GTK draws
-/// `frame`'s heading with.
-fn heading_look(frame: &crate::dialog::DialogFrame) -> (String, String, i32) {
-    let title = frame.title_label();
-    let (_, height, _, _) = title.measure(gtk::Orientation::Vertical, -1);
-    let font = title
-        .pango_context()
-        .font_description()
-        .map(|font| font.to_str().to_string())
-        .unwrap_or_default();
-    (title.color().to_str().to_string(), font, height)
-}
-
-/// The Create archive window's heading looks like the app's other
-/// dialog headings, such as the Extract dialog's, in both themes: the
-/// same color, size and weight, with its own text.
+/// The Create archive window is titled "Create archive"; Windows' words
+/// show over its fields as a main instruction, blue at 16 pixels, never as
+/// a large heading.
 ///
 /// parity: ARC-023
 #[gtk::test]
-fn the_create_archive_heading_looks_like_other_dialog_headings() {
-    let _theme = ThemeGuard::keep();
+fn the_create_archive_heading_is_a_main_instruction() {
     let fixture = fixture_with_zip();
     let test = TestWindow::open(&fixture.uri());
-    for theme in ["light", "dark"] {
-        test.activate("theme", Some(theme));
-        test.wait_for_listing("the folder");
-        test.select_named("Bundle.zip");
-        test.activate("extract-all", None);
-        let extract = test.wait_for_dialog("the Extract dialog");
-        crate::test_support::harness::wait_for_frames(&extract, 2);
-        let expected = heading_look(&extract);
-        extract.close();
-        wait_until("the Extract dialog to close", || test.shown_dialog().is_none());
-
-        let (frame, _field, _format, _method) = create_archive_dialog(&test, "Notes 2.txt");
-        crate::test_support::harness::wait_for_frames(&frame, 2);
-
-        assert_eq!(heading_look(&frame), expected, "{theme}");
-        assert_eq!(frame.title(), "Select a destination and create archive");
-        frame.close();
-        wait_until("the dialog to close", || test.shown_dialog().is_none());
-    }
+    test.wait_for_listing("the folder");
+    let (frame, _field, _format, _method) = create_archive_dialog(&test, "Notes 2.txt");
+    crate::test_support::harness::wait_for_frames(&frame, 2);
+    assert_eq!(frame.caption(), "Create archive");
+    let heading = frame.title_label();
+    assert!(heading.is_mapped());
+    assert_eq!(heading.text(), "Select a destination and create archive");
+    let font = heading.pango_context().font_description().expect("a font");
+    assert_eq!(font.size() / gtk::pango::SCALE, 16);
+    frame.close();
+    wait_until("the dialog to close", || test.shown_dialog().is_none());
 }

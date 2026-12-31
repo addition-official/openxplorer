@@ -10,7 +10,7 @@ use gtk::{gio, glib};
 
 use super::BrowserWindow;
 use super::ButtonStyle;
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 use crate::integration::{change_type, other_applications, type_applications, TypeApplication, TypeChange};
 
 /// Why Remove did nothing.
@@ -37,14 +37,10 @@ fn chosen(dropdown: &gtk::DropDown) -> Option<usize> {
 /// Asks over `parent` before the applications of a type described as
 /// `description` go back to the system's; true when the user agreed.
 async fn confirm_reset(parent: &Dialog, description: &str) -> bool {
-    let message = ox_core::i18n::format_message("Reset the apps for {description} files to the system defaults? Your default app and the apps you added are forgotten.", &[("description", description)]);
-    let question = Dialog::new(parent, &ox_core::i18n::gettext("Reset apps"), &message);
-    question.add_cancel_button();
-    let reset = question.add_button(&ox_core::i18n::gettext("Reset"), ButtonStyle::Accent);
-    question.open();
-    let answer = question.next_response().await;
-    question.finish();
-    answer == Some(reset)
+    let message = ox_core::i18n::format_message("Are you sure you want to reset the apps for {description} files to the system defaults? Your default app and the apps you added are removed from the list.", &[("description", description)]);
+    Dialog::message_box(parent, &ox_core::i18n::gettext("Reset apps"), &message)
+        .asks_yes_or_no(DefaultAnswer::No)
+        .await
 }
 
 impl BrowserWindow {

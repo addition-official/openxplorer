@@ -17,7 +17,7 @@ use super::parts;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::SettingsPage;
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 use crate::window::ButtonStyle;
 
 const EXPORT: RowText = RowText {
@@ -167,7 +167,7 @@ fn choose_import_file(page: &SettingsPage) {
 }
 
 /// Reads `file`, asks whether to replace the settings with the ones in
-/// it, and on Replace replaces them. A file too large, unreadable or not
+/// it, and on Yes replaces them. A file too large, unreadable or not
 /// a settings file is reported without asking, and nothing changes.
 pub(super) fn import_from(page: &SettingsPage, file: gio::File) {
     let page = page.downgrade();
@@ -224,19 +224,14 @@ fn ask_to_replace(page: &SettingsPage, name: &str, text: String) {
         return;
     };
     let question = ox_core::i18n::format_message(
-        "Replace your OpenXplorer settings with the ones in {name}?",
+        "Do you want to replace your OpenXplorer settings with the ones in {name}?",
         &[("name", name)],
     );
-    let dialog = Dialog::new(&window, &ox_core::i18n::gettext("Import settings"), &question);
-    let replace = dialog.add_button(&ox_core::i18n::gettext("Replace"), ButtonStyle::Accent);
-    dialog.add_cancel_button();
-    dialog.open();
+    let dialog = Dialog::message_box(&window, &ox_core::i18n::gettext("Import settings"), &question);
     let page = page.downgrade();
     let name = name.to_owned();
     glib::spawn_future_local(async move {
-        let answer = dialog.next_response().await;
-        dialog.finish();
-        if answer != Some(replace) {
+        if !dialog.asks_yes_or_no(DefaultAnswer::Yes).await {
             return;
         }
         if let Some(page) = page.upgrade() {

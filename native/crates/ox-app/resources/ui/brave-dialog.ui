@@ -5,8 +5,8 @@
   in the app's modal dialog frame (native/docs/ui-spec.md §4.11): the
   folder, a status line, one check box per native Brave profile, Recheck
   profiles, the option to ask where to save each download (INT-034) and
-  its note, the consent check box and the privacy note, then Cancel,
-  Restore previous and Apply to Brave. src/integration/brave_dialog.rs
+  its note, the consent check box and the privacy note, then Apply
+  to Brave, Restore previous and Cancel. src/integration/brave_dialog.rs
   lists the profiles.
 -->
 <interface>
@@ -26,11 +26,12 @@
     <style>
       <class name="ox"/>
       <class name="ox-dialog"/>
+      <class name="ox-popup"/>
     </style>
     <property name="child">
       <object class="GtkWindowHandle">
         <property name="child">
-          <object class="GtkBox">
+          <object class="GtkBox" id="column">
             <property name="orientation">vertical</property>
             <child>
               <!-- The body scrolls when the dialog would be taller than its
@@ -46,16 +47,6 @@
                     <style>
                       <class name="dialog-content"/>
                     </style>
-                    <child>
-                      <object class="GtkLabel" id="i18n_1">
-                        <property name="label" translatable="yes">Use this Downloads folder in Brave</property>
-                        <property name="xalign">0</property>
-                        <property name="wrap">true</property>
-                        <style>
-                          <class name="dialog-title"/>
-                        </style>
-                      </object>
-                    </child>
                     <child>
                       <object class="GtkLabel" id="i18n_2">
                         <property name="label" translatable="yes">One-time sync. Quit Brave before applying. Your browser’s other settings are left alone.</property>
@@ -167,10 +158,10 @@
                     <property name="halign">end</property>
                     <property name="spacing">8</property>
                     <child>
-                      <object class="GtkButton" id="cancel_button">
-                        <property name="label" translatable="yes">Cancel</property>
+                      <object class="GtkButton" id="apply_button">
+                        <property name="label" translatable="yes">Apply to Brave</property>
                         <style>
-                          <class name="bordered"/>
+                          <class name="accent"/>
                           <class name="dialog-button"/>
                         </style>
                       </object>
@@ -185,10 +176,10 @@
                       </object>
                     </child>
                     <child>
-                      <object class="GtkButton" id="apply_button">
-                        <property name="label" translatable="yes">Apply to Brave</property>
+                      <object class="GtkButton" id="cancel_button">
+                        <property name="label" translatable="yes">Cancel</property>
                         <style>
-                          <class name="accent"/>
+                          <class name="bordered"/>
                           <class name="dialog-button"/>
                         </style>
                       </object>

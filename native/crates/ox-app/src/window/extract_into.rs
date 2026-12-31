@@ -145,7 +145,7 @@ impl BrowserWindow {
                     // Windows Explorer says nothing after Cancel.
                     Ok(None) => {}
                     Err(text) => {
-                        window.show_result_dialog(ox_core::i18n::gettext_static(EXTRACTION_STOPPED), &text);
+                        window.show_failure(ox_core::i18n::gettext_static(EXTRACTION_STOPPED), &text);
                     }
                 }
             }

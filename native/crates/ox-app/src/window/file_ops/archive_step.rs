@@ -121,7 +121,7 @@ impl BrowserWindow {
                 self.context().put_back_journal_step(direction, entry);
                 self.reload_archive_everywhere(step.archive_uri(), Vec::new(), &start);
                 if !error.is_cancelled() {
-                    self.show_result_dialog(
+                    self.show_failure(
                         ox_core::i18n::gettext_static(crate::window::archive_edit::NOT_CHANGED),
                         &error.to_string(),
                     );

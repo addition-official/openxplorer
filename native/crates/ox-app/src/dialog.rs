@@ -3,20 +3,20 @@
 //! and buttons, built from the same fields), shown in one of two hosts.
 //!
 //! Ports `showModal`, `closeModal`, `showMessage` and `textField` of
-//! `v2.0.0:desktop/ui/app.js`, refined to the `ContentDialog` of `WinUI`
-//! (`native/docs/ui-spec.md` §4.11).
+//! `v2.0.0:desktop/ui/app.js`, drawn as Windows draws a dialog
+//! (`native/docs/ui-spec.md` §4.11): a title bar with a small title and a
+//! close button, plain text, and the buttons on a footer strip.
 //!
-//! - [`Dialog`] puts the frame in a modal window of its own over the
-//!   browser window, for every question and form: the desktop dims and
-//!   attaches it, and nothing behind it takes input until it is answered.
-//!   [`Dialog::with_title_bar`] gives it a title bar with a close button,
-//!   as Windows draws Format and Map network drive: a
-//!   window that can be moved anywhere and is modal to its window alone.
-//! - [`DialogLayer`] shows the frame on a dimmed layer inside the browser
-//!   window, under its title bar, for a dialog that leaves the tab strip
-//!   usable and stays in front across tab switches: Restore a copy, the
-//!   archive dialogs and result messages. Properties is a window of its
-//!   own ([`crate::properties::PropertiesWindow`]).
+//! - [`Dialog`] puts the frame in a window of its own over the browser
+//!   window, for every question and form: it can be moved anywhere and
+//!   blocks its window alone. [`Dialog::new`] is a form;
+//!   [`Dialog::message_box`] and [`Dialog::error_box`] put an icon beside
+//!   the words, for a question or a message.
+//! - [`DialogLayer`] shows a frame that a caller fills by itself, in the
+//!   same kind of window: Restore a copy, the archive dialogs and result
+//!   messages; an Open or Save dialog's own question stays inside that
+//!   dialog. Properties is a window of its own
+//!   ([`crate::properties::PropertiesWindow`]).
 //!
 //! Both hosts follow the same rules: Escape dismisses the dialog, the
 //! content behind it takes no focus or clicks, the dialog is never taller
@@ -28,7 +28,7 @@
 //! | `frame` | [`DialogFrame`]: one dialog's title, body, error and buttons |
 //! | `fields` | The fields, notes and rows dialog bodies are built from |
 //! | `window` | [`Dialog`]: the frame in a modal window, and its answers |
-//! | `layer` | [`DialogLayer`]: the frame on a layer inside the window |
+//! | `layer` | [`DialogLayer`]: a frame by itself, in a window or inside one |
 
 mod fields;
 mod frame;
@@ -38,6 +38,6 @@ mod window;
 pub(crate) use fields::{check_row, labelled_entry, note, quiet_text, PropertyGrid};
 #[cfg(test)]
 pub(crate) use frame::alt_key;
-pub(crate) use frame::{DialogFrame, DialogWidth};
+pub(crate) use frame::{add_title_bar_to, DialogFrame, DialogWidth};
 pub(crate) use layer::DialogLayer;
-pub(crate) use window::{show_message, Dialog, DialogButton};
+pub(crate) use window::{show_error, show_failure, show_message, DefaultAnswer, Dialog, DialogButton};

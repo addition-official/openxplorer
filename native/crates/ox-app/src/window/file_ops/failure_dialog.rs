@@ -640,12 +640,13 @@ impl BrowserWindow {
             }
             return RenameAnswer::NotAsked;
         };
-        let text = [said.heading.as_str(), name, said.message.as_str()]
-            .into_iter()
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let dialog = Dialog::new(self, &said.caption, &text);
+        let entry = read_entry(uri).await;
+        let lines = entry
+            .as_ref()
+            .map(|entry| facts_lines_of(entry, None))
+            .unwrap_or_default();
+        let dialog = Dialog::new(self, &said.caption, &question_text(&said));
+        dialog.add_field(&item_card(name, icon_of(entry.as_ref(), name), &lines));
         let again = dialog.add_button(&gettext("Try Again"), ButtonStyle::Accent);
         dialog.add_button(&gettext("Cancel"), ButtonStyle::Bordered);
         dialog.open();

@@ -143,7 +143,7 @@ impl BrowserWindow {
             }
             Answer::Discard => {
                 if let Err(error) = discard_unfinished(transfer).await {
-                    dialog::show_message(
+                    dialog::show_error(
                         self,
                         ox_core::i18n::gettext_static(UNFINISHED_TRANSFER_TITLE),
                         &error.to_string(),
@@ -172,7 +172,7 @@ impl BrowserWindow {
     async fn ask_about_unfinished(&self, transfer: &UnfinishedTransfer) -> Answer {
         let folder = location_name(transfer.destination());
         let message = unfinished_transfer_message(transfer, &folder);
-        let dialog = Dialog::new(
+        let dialog = Dialog::message_box(
             self,
             ox_core::i18n::gettext_static(UNFINISHED_TRANSFER_TITLE),
             &message,

@@ -11,8 +11,8 @@ use crate::window::{ButtonStyle, Dialog};
 
 /// What the dialog says under its heading.
 const MESSAGE: &str = crate::i18n::message_id(
-    "This disconnects all SMB mounts for this server in your desktop session, including other \
-applications. Close files on this server first.",
+    "All network folders of this server are disconnected, for other apps too. Close any open files there \
+first.",
 );
 
 /// The note under the check boxes.
@@ -48,8 +48,10 @@ pub(crate) fn sign_out_dialog(
     host: &str,
     on_sign_out: impl Fn(&Dialog, SignOutChoice) + 'static,
 ) -> Dialog {
-    let title = ox_core::i18n::format_message("Sign out of {host}?", &[("host", host)]);
-    let dialog = Dialog::new(parent, &title, ox_core::i18n::gettext_static(MESSAGE));
+    let question =
+        ox_core::i18n::format_message("Are you sure you want to sign out of {host}?", &[("host", host)]);
+    let text = format!("{question}\n\n{}", ox_core::i18n::gettext_static(MESSAGE));
+    let dialog = Dialog::message_box(parent, &ox_core::i18n::gettext("Sign out"), &text);
     let forget = dialog.add_check_button(
         &ox_core::i18n::gettext("Forget saved credentials for this server"),
         true,
@@ -95,8 +97,7 @@ mod tests {
 
         let texts = dialog.texts();
         for expected in [
-            "Sign out of nas?",
-            MESSAGE,
+            &format!("Are you sure you want to sign out of nas?\n\n{MESSAGE}"),
             "Forget saved credentials for this server",
             "Also clear cached filenames for this server",
             NOTE,

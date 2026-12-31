@@ -111,7 +111,7 @@ fn drop_on(test: &TestWindow, fixture: &Fixture, names: &[&str], archive: &str, 
 fn refusal_shown(test: &TestWindow) -> String {
     wait_until("the refusal", || test.window.dialog_layer().shown().is_some());
     let dialog = test.window.dialog_layer().shown().expect("shown");
-    let texts = crate::test_support::harness::shown_texts(&test.window);
+    let texts = crate::test_support::harness::shown_texts(&dialog);
     dialog.close();
     let texts: Vec<String> = texts.into_iter().map(|(_, text)| text).collect();
     texts.join("\n")

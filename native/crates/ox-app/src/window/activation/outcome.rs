@@ -11,12 +11,11 @@ use ox_core::entry::Entry;
 use ox_core::location::parent_location;
 
 use super::Resolved;
-use crate::dialog::Dialog;
 use crate::window::session::TabId;
 use ox_core::integration::OpenError;
 
 use crate::integration::OpenWithSubject;
-use crate::window::{BrowserWindow, ButtonStyle};
+use crate::window::BrowserWindow;
 
 /// The title of the dialog that says why an item did not open.
 const OPEN_FAILED: &str = crate::i18n::message_id("Could not open the item");
@@ -153,11 +152,7 @@ impl BrowserWindow {
             self,
             async move {
                 let title = ox_core::i18n::gettext_static(ITEM_NOT_FOUND);
-                let dialog = Dialog::new(&window, title, &message);
-                dialog.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent);
-                dialog.open();
-                dialog.next_response().await;
-                dialog.finish();
+                crate::dialog::show_error(&window, title, &message).await;
                 // Home's Recent no longer lists it (HOME-036).
                 window.drop_recent_row(&gone);
             }
@@ -182,11 +177,8 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             async move {
-                let dialog = Dialog::new(&window, ox_core::i18n::gettext_static(OPEN_FAILED), &reason);
-                dialog.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent);
-                dialog.open();
-                dialog.next_response().await;
-                dialog.finish();
+                crate::dialog::show_failure(&window, ox_core::i18n::gettext_static(OPEN_FAILED), &reason)
+                    .await;
             }
         ));
     }

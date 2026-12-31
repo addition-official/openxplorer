@@ -215,7 +215,7 @@ fn yes_is_only_for_the_items_the_question_was_about() {
     let message = layer.shown().expect("the message");
     let texts = crate::test_support::harness::shown_texts(&message);
     let said = "The original files changed meanwhile. Nothing was done. Try again.";
-    assert!(texts.iter().any(|(_, text)| text == said), "{texts:?}");
+    assert!(texts.iter().any(|(_, text)| text.ends_with(said)), "{texts:?}");
     message.close();
     wait_until("the message to close", || layer.shown().is_none());
     assert_eq!(members(&fixture), with, "both stay");

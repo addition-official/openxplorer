@@ -132,6 +132,8 @@ impl BrowserWindow {
             .hexpand(true)
             .build();
         let browse = gtk::Button::with_label(&ox_core::i18n::gettext("Browse…"));
+        browse.add_css_class(ButtonStyle::Bordered.css_class());
+        browse.add_css_class("dialog-button");
         browse.connect_clicked(glib::clone!(
             #[weak(rename_to = window)]
             self,

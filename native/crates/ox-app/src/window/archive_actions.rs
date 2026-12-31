@@ -524,7 +524,7 @@ impl BrowserWindow {
             self.reload_tabs_showing(folder);
         }
         if let Some(text) = left_out {
-            self.show_result_dialog(
+            self.show_failure(
                 &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
                 &text,
             );
@@ -564,8 +564,8 @@ impl BrowserWindow {
         Err(ArchiveError::ArchiveExists)
     }
 
-    /// Lists `folder` again, then shows a failed operation's message in the
-    /// dialog titled `stopped_title`; success is not mentioned, as in
+    /// Lists `folder` again, then says that `stopped_title` and a failed
+    /// operation's reason in an error box; success is not mentioned, as in
     /// Windows Explorer.
     pub(super) fn report_in_folder(
         &self,
@@ -575,7 +575,7 @@ impl BrowserWindow {
     ) {
         self.reload_tabs_showing(folder);
         if let Err(failure) = outcome {
-            self.show_result_dialog(stopped_title, &failure);
+            self.show_failure(stopped_title, &failure);
         }
     }
 

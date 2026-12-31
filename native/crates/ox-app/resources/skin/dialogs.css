@@ -6,9 +6,9 @@
 /* ---- Dialogs (§4.11, E02; src/dialog/window.rs, src/update/dialog.rs
    and the dialogs of src/integration/) ---- */
 window.ox.ox-dialog {
-  background-color: @ox_bg;
-  color: @ox_text;
-  border: 1px solid @ox_flyout_stroke;
+  background-color: @ox_popup_bg;
+  color: @ox_popup_text;
+  border: 1px solid @ox_popup_edge;
   border-radius: 8px;
   box-shadow: 0 0 8px @ox_shadow_ambient, 0 32px 64px @ox_shadow_key;
 }
@@ -18,34 +18,35 @@ window.ox.ox-dialog.solid-csd {
   border-radius: 0;
   box-shadow: inset 0 0 0 3px @ox_border;
 }
-window.ox.ox-dialog .dialog-content { padding: 24px 24px 18px 24px; }
-/* A dialog window with a title bar of its own (Dialog::with_title_bar):
-   Format and Map network drive, as Windows draws them,
-   with the title and a full-height close button on the dialog's colour,
-   like the Properties window's. Its content starts under the bar. */
-window.ox.ox-dialog.titled .dialog-titlebar {
-  min-height: 32px;
-  padding-left: 12px;
-  background-color: @ox_bg;
-  border-radius: 8px 8px 0 0;
+/* Every dialog's title bar (src/dialog/frame.rs), as Windows draws one:
+   30 px high with the small title 10 px from the edge and a thin 10 px
+   cross 11 px from the other (measured on "Delete File", build 26200, with
+   the 1 px edge counted). The content starts under it. */
+window.ox .dialog-titlebar {
+  padding-left: 8px;
+  background-color: @ox_popup_bar;
+  color: @ox_popup_text;
+  border-radius: 7px 7px 0 0;
 }
-window.ox.ox-dialog.titled.solid-csd .dialog-titlebar { border-radius: 0; }
-window.ox.ox-dialog.titled:backdrop .dialog-titlebar { background-color: @ox_bg; color: @ox_text_tertiary; }
-window.ox.ox-dialog.titled .dialog-titlebar button.caption {
-  min-width: 46px;
-  min-height: 32px;
-  border-radius: 0 8px 0 0;
+window.ox:backdrop .dialog-titlebar { background-color: @ox_popup_bar; color: @ox_text_tertiary; }
+window.ox .dialog-titlebar .dialog-window-title { font-size: 12px; }
+window.ox .dialog-titlebar button.caption {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 0 7px 0 0;
 }
-window.ox.ox-dialog.titled .dialog-content { padding-top: 12px; }
-window.ox.ox-dialog .dialog-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-window.ox.ox-dialog .dialog-message { color: @ox_muted; margin-bottom: 12px; }
-/* A heading under a title bar of its own, as Windows' "Network Error"
-   draws its main instruction, is blue. */
-window.ox.ox-dialog.main-instruction .dialog-title { color: @ox_command_blue; font-weight: 400; }
+window.ox.solid-csd .dialog-titlebar,
+window.ox.solid-csd .dialog-titlebar button.caption { border-radius: 0; }
+window.ox.ox-dialog .dialog-content { padding: 12px 24px 18px 24px; }
+window.ox.ox-dialog .dialog-message { color: @ox_popup_text; margin-bottom: 12px; }
+/* A heading under a title bar that says something else is Windows' main
+   instruction: blue and regular, 16 px at 100 % (12 point). */
+window.ox.ox-dialog .dialog-title { margin-bottom: 12px; }
+window.ox ox-dialog-frame.main-instruction .dialog-title { color: @ox_command_blue; font-weight: 400; }
+/* The app chooser has no title bar and a large heading, as Windows 11's
+   (src/integration/open_with_dialog.rs). */
+window.ox.ox-dialog.app-chooser .dialog-content { padding-top: 24px; }
+window.ox.ox-dialog.app-chooser .dialog-title { font-weight: 600; }
 window.ox.ox-dialog .field-label { color: @ox_text; margin: 8px 0 4px 0; }
 
 /* A text input: 35 high, 4px corners, the chrome fill and the stronger
@@ -76,13 +77,12 @@ window.ox.ox-dialog .dialog-hint { color: @ox_muted; margin-top: 12px; }
 window.ox.ox-dialog .scrolled-text { font-family: monospace; font-size: 12px; }
 window.ox.ox-dialog .dialog-check { margin-top: 12px; }
 window.ox.ox-dialog .dialog-error { color: @ox_critical_fill; margin-top: 12px; }
-/* The footer of every dialog: a 1px line above the buttons on the chrome
-   fill (P3). */
+/* The footer of every dialog: a strip without a line, as Windows'
+   message box has it. */
 window.ox.ox-dialog .dialog-actions {
-  border-top: 1px solid @ox_border;
-  background-color: @ox_chrome;
-  border-radius: 0 0 8px 8px;
-  padding: 18px 24px;
+  background-color: @ox_popup_footer;
+  border-radius: 0 0 7px 7px;
+  padding: 8px;
 }
 /* The dialog frame in a window (src/dialog/window.rs): the body a little
    under the message, and the buttons 8 apart. */
@@ -99,59 +99,134 @@ window.ox.ox-dialog button.dialog-button {
   min-width: 90px;
   padding: 0 17px;
 }
+/* The buttons of every popup, as Windows' push buttons ("Delete File",
+   build 26200, dark): flat, one fill for all, a 1 px border and corners of
+   about 3 px. The default button is not filled with a colour; its border
+   shows it. The app chooser and the sign-in dialog, which Windows draws
+   in its newer style, keep the accent button. */
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.bordered,
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.accent,
+window.ox ox-dialog-frame button.footer-button.bordered,
+window.ox ox-dialog-frame button.footer-button.accent {
+  border: 1px solid @ox_push_stroke;
+  border-radius: 3px;
+  background-color: @ox_push_fill;
+  background-image: none;
+  box-shadow: none;
+  color: @ox_popup_text;
+}
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.accent,
+window.ox ox-dialog-frame button.footer-button.accent { border-color: @ox_accent; }
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.bordered:hover,
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.accent:hover,
+window.ox ox-dialog-frame button.footer-button:hover { background-color: mix(@ox_push_fill, @ox_accent, .15); }
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.bordered:active,
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.accent:active,
+window.ox ox-dialog-frame button.footer-button:active { background-color: mix(@ox_push_fill, @ox_accent, .3); }
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.bordered:disabled,
+window.ox.ox-popup:not(.app-chooser):not(.sign-in-dialog) button.accent:disabled,
+window.ox ox-dialog-frame button.footer-button:disabled {
+  border-color: alpha(@ox_push_stroke, .5);
+  color: @ox_text_disabled;
+}
+/* The keyboard's button: a dotted line inside its border. */
+window.ox ox-dialog-frame button.footer-button:focus-visible {
+  outline: 1px dotted @ox_popup_text;
+  outline-offset: -4px;
+  box-shadow: none;
+}
+/* 87 by 24 at 100 %; the height follows the text size (theme/fonts.rs). */
+window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button {
+  min-width: 71px;
+  padding: 0 7px;
+}
+/* The dialogs with a template of their own keep their buttons in a box. */
+window.ox.ox-dialog:not(.app-chooser):not(.sign-in-dialog) .dialog-actions > box > button.dialog-button {
+  min-width: 63px;
+  padding: 1px 11px;
+}
 /* A Windows message box (DialogFrame::make_message_box), in a window of
-   its own (the Rename question about an extension) or on a dialog layer
-   (Confirm Save As): a caption with the title and a close button, the
-   warning icon beside the words in the text colour, and a footer sized to
-   its buttons. The box is as large as its content: no heading, no body
-   and no empty room. One style for both hosts, so these rules start at
-   the frame. */
-window.ox ox-dialog-frame.message-box .message-box-caption {
-  padding-left: 12px;
-  background-color: @ox_bg;
-  border-radius: 8px 8px 0 0;
-}
-window.ox ox-dialog-frame.message-box .message-box-caption .dialog-window-title { font-size: 12px; }
-window.ox ox-dialog-frame.message-box .message-box-caption button.caption {
-  min-width: 46px;
-  min-height: 32px;
-  border-radius: 0 8px 0 0;
-}
-window.ox.solid-csd ox-dialog-frame.message-box .message-box-caption,
-window.ox.solid-csd ox-dialog-frame.message-box .message-box-caption button.caption { border-radius: 0; }
-window.ox ox-dialog-frame.message-box .dialog-content { padding: 8px 24px 20px 16px; }
-/* The words start right of the 32-pixel icon, 12 pixels from it, and are
-   never shorter than it. */
+   its own (the Rename question about an extension) or inside an Open or
+   Save dialog (Confirm Save As), after Windows' "Rename" (build 26200,
+   within 2 px, 1 px less here for the window's edge): the picture's ink
+   at 12, 42, the words at 52, 50 in lines 15 apart, a 38 px footer and
+   buttons 66 by 22. The box is as large as its content. One style for
+   both hosts, so these rules start at the frame. */
+window.ox ox-dialog-frame.message-box .dialog-content { padding: 9px 24px 12px 9px; }
 window.ox ox-dialog-frame.message-box .dialog-message {
-  color: @ox_text;
-  margin: 0 0 0 44px;
-  min-height: 32px;
+  color: @ox_popup_text;
+  line-height: 1.25em;
+  margin: 7px 0 0 42px;
+  min-height: 25px;
 }
 /* Right to left, the icon sits at the start, on the right (its overlay's
    halign is start), so the room for it and the paddings mirror too. */
-window.ox ox-dialog-frame.message-box .dialog-content:dir(rtl) { padding: 8px 16px 20px 24px; }
-window.ox ox-dialog-frame.message-box .dialog-message:dir(rtl) { margin: 0 44px 0 0; }
-window.ox ox-dialog-frame.message-box .dialog-actions {
-  padding: 12px 12px;
-  border-spacing: 8px;
+window.ox ox-dialog-frame.message-box .dialog-content:dir(rtl) { padding: 9px 9px 12px 24px; }
+window.ox ox-dialog-frame.message-box .dialog-message:dir(rtl) { margin: 7px 42px 0 0; }
+window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.footer-button { min-width: 50px; }
+/* "Delete File" and its kind (DialogFrame::make_delete_question), after
+   Windows' own (build 26200, dark, 100 %, exact): 482 by 182 with the 1 px
+   edge; one colour under the title bar, no footer strip; the question at
+   61, 45, the item's picture at 71, 71 and its lines at 132, 15 apart;
+   buttons 87 by 24, 14 apart, 17 from the right and 14 from the bottom. */
+window.ox ox-dialog-frame.delete-question { min-width: 480px; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-content { padding: 11px 24px 0 13px; min-height: 86px; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-content:dir(rtl) { padding: 11px 13px 0 24px; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-message { margin: 0 0 0 47px; min-height: 15px; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-message:dir(rtl) { margin: 0 47px 0 0; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-body { margin: 11px 0 0 48px; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-body:dir(rtl) { margin: 11px 48px 0 0; }
+.delete-item { border-spacing: 10px; }
+.delete-item label { line-height: 1.25em; }
+window.ox ox-dialog-frame.ox-dialog.delete-question .dialog-actions {
+  background-color: transparent;
+  border-spacing: 14px;
+  padding: 16px 16px 13px 16px;
 }
-/* Buttons 88 wide with their padding and border, in a window and on a
-   layer alike: the class outranks the window's (network-dialogs.css) and
-   the layer's (in-window-dialogs.css) footer button rules. Their height,
-   32 at 100% with the border, follows the text size (theme/fonts.rs),
-   as the caption's does. */
-window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.message-box-button {
-  min-width: 64px;
+window.ox ox-dialog-frame.message-box.delete-question.ox-dialog .dialog-actions > button.footer-button { min-width: 71px; }
+window.ox.ox-popup.ox-dialog ox-dialog-frame.delete-question .dialog-actions button.footer-button.accent { border-color: @ox_popup_text; }
+/* "Copy File", the question about a name an archive holds already
+   (src/window/archive_question.rs), at the places measured in Windows 11
+   (ui-spec.md §4.11): 450 wide with its border, two links without boxes,
+   a flat footer. Its font sizes, line heights and button follow the text
+   size (theme/fonts.rs). */
+window.ox.ox-dialog.archive-question ox-dialog-frame { min-width: 448px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 17px 15px 24px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title {
+  color: @ox_instruction;
+  font-weight: 400;
+  margin: 0;
+}
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-height: 0; margin: 2px 0 0 0; line-height: 1.5em; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-body { margin: 0; }
+window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 8px; margin-top: 4px; }
+window.ox.ox-dialog.archive-question button.archive-question-choice {
+  padding: 9px 4px 12px 2px;
+  border: none;
+  border-radius: 2px;
+  background: none;
+  color: @ox_text;
+  box-shadow: none;
+}
+/* The second one is lit a pixel further up, as in Windows. */
+window.ox.ox-dialog.archive-question button.archive-question-choice:last-child { padding-top: 10px; padding-bottom: 11px; }
+window.ox.ox-dialog.archive-question button.archive-question-choice:hover { background-color: @ox_instruction_hover; }
+window.ox.ox-dialog.archive-question button.archive-question-choice:active { background-color: @ox_instruction_hover; color: @ox_text; }
+.archive-question-choice .archive-question-arrow { color: @ox_command_blue; margin-right: -2px; }
+.archive-question-choice .archive-question-name,
+.archive-question-choice .archive-question-about,
+.archive-question-choice .archive-question-place { color: @ox_instruction; }
+.archive-question-choice .archive-question-name { font-weight: 400; }
+.archive-question-choice .archive-question-item { border-spacing: 10px; margin: 3px 9px 0 9px; }
+.archive-question-choice .archive-question-item.with-picture { border-spacing: 14px; margin: 3px 4px 0 2px; }
+.archive-question-choice .archive-question-file { font-weight: 700; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-actions { padding: 8px 17px 8px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.footer-button {
+  min-width: 66px;
   padding: 0 11px;
+  /* Windows' default button there. */
+  border-color: @ox_accent;
 }
-/* The red button of a destructive question. */
-window.ox button.danger {
-  background-color: @ox_critical_fill;
-  border: 1px solid @ox_critical_fill;
-  color: @ox_on_critical;
-}
-window.ox button.danger:hover { background-color: alpha(@ox_critical_fill, .9); }
-window.ox button.danger:active { background-color: alpha(@ox_critical_fill, .8); color: @ox_on_critical; }
 
 /* ---- Progress window: every running write of the application, each an
    action with Pause and Cancel, as Windows Explorer shows them

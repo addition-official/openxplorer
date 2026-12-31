@@ -43,6 +43,11 @@
    blue parts of the custom icons. In the dark theme Windows
    draws them in its lighter accent fill, #60cdff (CMD-007). */
 @define-color ox_command_blue #60cdff;
+/* The heading and the links of "Copy File" (ARC-032): Windows' dark blue
+   for them cannot be read on a dark window. */
+@define-color ox_instruction #60cdff;
+/* Such a link under the pointer: a quiet blue-gray. */
+@define-color ox_instruction_hover #26333f;
 /* The accent part of the command glyphs: Windows 11
    File Explorer's #4cc2ff in the dark theme, measured on its command bar. */
 @define-color ox_glyph_accent #4cc2ff;
@@ -111,6 +116,15 @@
 @define-color ox_control_stroke_bottom @ox_control_stroke; /* edge is at the top */
 @define-color ox_field_bottom #5a5a5a;             /* C27 */
 @define-color ox_input_bottom #9a9a9a;             /* C28 */
+@define-color ox_popup_bg #2c2c2c;
+@define-color ox_popup_bar #202020;
+@define-color ox_popup_footer #202020;
+@define-color ox_popup_edge #3c3c3c;
+@define-color ox_popup_text #ffffff;
+@define-color ox_push_fill #333333;
+@define-color ox_push_stroke #9b9b9b;
+@define-color ox_check_stroke #9a9a9a;             /* check boxes and choices of popups */
+@define-color ox_check_fill @ox_push_fill;
 @define-color ox_flyout_stroke alpha(black, .2);   /* C42 */
 @define-color ox_compact_menu_stroke #3b3b3b;                    /* CMD-008: the compact menu's light edge, measured on Windows 11 (ref-04, ref-06) */
 @define-color ox_home_tile_hover #272727;                      /* HOME-013: ref-39 and ref-40 */
@@ -194,7 +208,6 @@
 
 /* Dialogs, the snapshot banner and tab marker (skin/in-window-dialogs.css) */
 @define-color ox_smoke alpha(black, .3);           /* C36 modal scrim */
-@define-color ox_dialog_stroke alpha(#757575, .4); /* C43 */
 @define-color ox_error #ff9b96;                    /* --error: dialog errors */
 @define-color ox_caution_bg #302a20;               /* C35 snapshot banner */
 @define-color ox_caution_text #ecc993;

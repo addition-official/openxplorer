@@ -34,6 +34,7 @@ pub(crate) fn css_for_text_size_with_spacing(text_size: TextSize, icon_spacing: 
     rules.push(solid_frame_rule(scale));
     rules.push(details_row_rule(metrics.detail_row, scale));
     rules.push(menu_rules(scale));
+    rules.push(archive_question_lines(scale));
     rules.extend(IconSize::levels().map(|icon_size| tile_rule(icon_size, text_size, icon_spacing)));
     rules.extend(IconSize::levels().filter_map(|icon_size| tile_check_rule(icon_size, icon_spacing)));
     rules.push(compact_rule(text_size));
@@ -109,6 +110,8 @@ const FONT_SIZES: &[FontSize] = &[
     // The network dialogs (`.modal` and `.auth-*` in style.css; the title
     // at the dialog title's size of ui-spec.md T10).
     font(".ox-dialog .dialog-title", 20.0),
+    // Windows' main instruction, 12 point.
+    font(".ox-dialog.main-instruction .dialog-title", 16.0),
     font(".ox-dialog .dialog-message", 12.0),
     font(".ox-dialog .field-label", 12.0),
     font(".ox-dialog entry", 13.0),
@@ -161,6 +164,10 @@ const FONT_SIZES: &[FontSize] = &[
     // Dialogs, the snapshot banner and the size-scan bar
     // (in-window-dialogs.css), at ui-spec.md's 12 px minimum (T04, T10).
     font(".ox-dialog", 12.0),
+    // The dialogs with a template of their own, whose window's 13 pixels
+    // (`window.ox`) outrank the line above; the app chooser's list and the
+    // sign-in dialog keep theirs.
+    font("window.ox.ox-dialog:not(.app-chooser):not(.sign-in-dialog)", 12.0),
     // Properties windows (properties.css): Windows' 9-point dialog text.
     font(".ox-properties", 12.0),
     // Folder Options (properties.css) at Windows' 380 pixels: a pixel
@@ -178,6 +185,16 @@ const FONT_SIZES: &[FontSize] = &[
     font("window.ox button.conflict-command label", 15.0),
     font(".file-conflicts-heading", 16.0),
     font(".file-conflict-name", 12.0),
+    // "Copy File" (dialogs.css), as measured in Windows 11.
+    font("window.ox.ox-dialog.archive-question .dialog-title", 16.0),
+    font(
+        "window.ox.ox-dialog.archive-question .archive-question-name",
+        16.0,
+    ),
+    font(
+        "window.ox.ox-dialog.archive-question .archive-question-choice",
+        12.0,
+    ),
     font(".snapshot-banner", 12.0),
     font(".snapshot-tab-badge", 12.0),
     font(".size-scan", 12.0),
@@ -311,29 +328,23 @@ const SCALED_HEIGHTS: &[ScaledHeight] = &[
         24.0,
         -4.0,
     ),
-    grows("ox-dialog-layer .ox-dialog entry", 33, 24.0, 8.0),
+    // Every dialog's footer buttons and title bar, in a window of its own
+    // and inside an Open or Save dialog alike: a 24-pixel button (22 and
+    // its border) and a 30-pixel title bar at 100%, as Windows' "Delete
+    // File"; a plain message box's buttons are 22 high.
     grows(
-        "window.ox ox-dialog-layer .ox-dialog .dialog-actions button",
-        30,
-        24.0,
-        6.0,
-    ),
-    // A message box (DialogFrame::make_message_box) draws its buttons and
-    // caption alike in a window of its own and on a dialog layer, whose
-    // own rules above differ: a 32-pixel button (30 and its border) and
-    // a 32-pixel caption at 100%, as Windows' message box title bar.
-    grows(
-        "window.ox ox-dialog-frame.message-box .dialog-actions > button.message-box-button",
-        30,
-        24.0,
-        6.0,
-    ),
-    grows(
-        "window.ox ox-dialog-frame.message-box .message-box-caption",
-        32,
-        25.0,
+        "window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button",
+        22,
+        20.0,
         2.0,
     ),
+    grows(
+        "window.ox ox-dialog-frame.message-box.ox-dialog:not(.delete-question):not(.main-instruction) .dialog-actions > button.footer-button",
+        20,
+        20.0,
+        0.0,
+    ),
+    grows("window.ox .dialog-titlebar", 30, 25.0, 0.0),
 ];
 
 /// The padding of the solid window frame GTK draws without a compositor
@@ -350,6 +361,28 @@ fn solid_frame_rule(scale: f64) -> String {
         "window.ox.solid-csd:not(.ox-dialog) {{ box-shadow: inset 0 {band}px @ox_title, inset 0 0 0 3px \
          @ox_border; }}"
     )
+}
+
+/// The lines of "Copy File", the question about a name an archive holds, as
+/// far apart as in Windows whatever the font's own line height: a choice's
+/// name 20 pixels, its sentence 16 and each line about a file 15 at 100%.
+fn archive_question_lines(scale: f64) -> String {
+    let line = |class: &str, height: f64| {
+        let height = text_size::ceil_pixels(height * scale);
+        format!(".archive-question-choice .{class} {{ line-height: {height}px; }}")
+    };
+    // The middle of the arrow, 24 pixels high, is 4 pixels under that of the
+    // name's line, as in Windows.
+    let arrow = (text_size::ceil_pixels(20.0 * scale) - 24) / 2 + text_size::ceil_pixels(4.0 * scale);
+    [
+        format!(".archive-question-choice .archive-question-arrow {{ margin-top: {arrow}px; }}"),
+        line("archive-question-name", 20.0),
+        line("archive-question-about", 16.0),
+        line("archive-question-file", 15.0),
+        line("archive-question-place", 15.0),
+        line("archive-question-fact", 15.0),
+    ]
+    .join("\n")
 }
 
 /// The details view's rows: `detail_row` pixels apart, less the clear 2
@@ -878,22 +911,12 @@ mod tests {
                 20,
                 44,
             ),
-            ("ox-dialog-layer .ox-dialog entry", 33, 56),
             (
-                "window.ox ox-dialog-layer .ox-dialog .dialog-actions button",
-                30,
-                54,
+                "window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button",
+                22,
+                42,
             ),
-            (
-                "window.ox ox-dialog-frame.message-box .dialog-actions > button.message-box-button",
-                30,
-                54,
-            ),
-            (
-                "window.ox ox-dialog-frame.message-box .message-box-caption",
-                32,
-                52,
-            ),
+            ("window.ox .dialog-titlebar", 30, 50),
         ] {
             assert!(
                 normal.contains(&format!("{selector} {{ min-height: {at_100}px; }}")),

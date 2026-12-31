@@ -160,7 +160,7 @@ impl BrowserWindow {
                 left_out: edited.left_out.clone(),
             };
             if let Some(text) = crate::archive_view::left_out_text(&created) {
-                self.show_result_dialog(
+                self.show_failure(
                     &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
                     &text,
                 );
@@ -172,7 +172,15 @@ impl BrowserWindow {
     /// Adds the items of `edit`, asking about each name the archive holds
     /// already, as Windows does ([`super::archive_question`]). Every question
     /// comes before anything is written, so its Cancel leaves the archive as
-    /// it was; the answers are for the archive they were given about.
+    /// it was.
+    ///
+    /// The folder window stays usable meanwhile, so the answers hold only for
+    /// what was asked about, wherever the window is by then: `inside` and
+    /// `edit` were settled when the items were dropped, the archive counts as
+    /// in use, which refuses any other operation of the app that would
+    /// change, move or delete it, and one that another program changed or
+    /// moved is left alone with a message. An added file that changed is
+    /// asked about again.
     async fn add_asking_about_names(
         &self,
         inside: &ArchiveLocation,
@@ -188,7 +196,16 @@ impl BrowserWindow {
             let Err(ArchiveError::NamesTaken { taken, state }) = result else {
                 return self.told_of(inside, result);
             };
-            if !self.ask_about_taken_names(&taken, &mut answers).await {
+            let archive = Uses::items(std::slice::from_ref(&inside.archive_uri));
+            let Some(asked_about) = self.context().use_places(&archive) else {
+                self.show_message(ox_core::i18n::gettext_static(super::file_ops::IN_USE));
+                return None;
+            };
+            let is_answered = self.ask_about_taken_names(&taken, &mut answers).await;
+            // The edit takes the archive over at once, before anything else
+            // can.
+            drop(asked_about);
+            if !is_answered {
                 return None;
             }
             expected = Some(state);
@@ -283,7 +300,7 @@ impl BrowserWindow {
     /// Escape keep the items.
     async fn confirms_archive_delete(&self, subject: DeleteSubject) -> bool {
         let confirmation = permanent_delete_confirmation(subject);
-        let dialog = Dialog::message_box_showing(
+        let dialog = Dialog::delete_question(
             self,
             confirmation.title,
             &confirmation.body,
@@ -355,7 +372,7 @@ impl BrowserWindow {
             }
             Err(error) => {
                 self.reload_tabs_showing_archive(&inside.archive_uri);
-                self.show_result_dialog(ox_core::i18n::gettext_static(NOT_CHANGED), &error.to_string());
+                self.show_failure(ox_core::i18n::gettext_static(NOT_CHANGED), &error.to_string());
                 None
             }
         }

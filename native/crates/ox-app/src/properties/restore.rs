@@ -77,7 +77,6 @@ impl RestoreRequest {
         body.append(&note(ox_core::i18n::gettext_static(RESTORE_NOTE)));
         let shown_home = field_text(home);
         let destination = labelled_entry(&body, &ox_core::i18n::gettext("Destination folder"), &shown_home);
-        frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
         // Copy version and Enter in the field both confirm.
         let confirm = Rc::new(glib::clone!(
             #[weak]
@@ -93,6 +92,7 @@ impl RestoreRequest {
             }
         ));
         let copy = frame.add_button(&ox_core::i18n::gettext("Copy version"), ButtonStyle::Accent);
+        frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
         copy.connect_clicked(glib::clone!(
             #[strong]
             confirm,

@@ -471,6 +471,11 @@ impl BrowserWindow {
         })
         .await
         .unwrap_or_default();
+        if cut_from_archive(files.token()).is_none() {
+            // Something else was cut while the paste asked or ran.
+            self.show_message(&ox_core::i18n::gettext(ITEMS_STAY));
+            return;
+        }
         let whole = uris.iter().filter(|_| is_whole).cloned();
         let whole = whole.map(|copy| (copy, folder.to_owned())).collect();
         self.remove_cut_members(

@@ -314,7 +314,7 @@ impl BrowserWindow {
         }
         .await;
         if let Err(error) = result {
-            dialog::show_message(
+            dialog::show_failure(
                 self,
                 ox_core::i18n::gettext_static("Service action failed"),
                 &error,
