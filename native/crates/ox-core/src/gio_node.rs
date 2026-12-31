@@ -497,6 +497,12 @@ impl Node for GioNode {
         self.is_mtp()
     }
 
+    fn may_hide_links(&self) -> bool {
+        ["ftp", "ftps", "ftpis", "dav", "davs"]
+            .iter()
+            .any(|scheme| self.file.has_uri_scheme(scheme))
+    }
+
     fn is_on_share(&self) -> bool {
         self.file.has_uri_scheme("smb")
     }

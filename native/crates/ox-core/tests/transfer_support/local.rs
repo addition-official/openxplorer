@@ -333,6 +333,10 @@ impl Node for LocalNode {
         self.provider.has_sibling_staging()
     }
 
+    fn may_hide_links(&self) -> bool {
+        self.provider.may_hide_links()
+    }
+
     fn is_on_share(&self) -> bool {
         self.provider.is_on_share()
     }
