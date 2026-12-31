@@ -26,7 +26,7 @@ const MAX_CHECKED: usize = 20_000;
 /// What is read of each item.
 const ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,time::modified";
 
-/// The names of the copies `record` would move to the Trash that, or
+/// The URIs of the copies `record` would move to the Trash that, or
 /// anything inside which, were modified after `since` (seconds since the
 /// Unix epoch), or could not be checked completely, but not one that is gone.
 /// Empty for every other step.
@@ -79,25 +79,21 @@ fn without(copies: Vec<String>, skip: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The names of `copies` that, or anything inside which, changed after
+/// Those of `copies` that, or anything inside which, changed after
 /// `since`, or could not be checked completely.
 async fn changed_among(copies: Vec<String>, since: u64) -> Vec<String> {
     let pending = copies.clone();
     on_worker(move || Ok(changed_copies_blocking(&pending, since, MAX_CHECKED)))
         .await
-        .unwrap_or_else(|_| {
-            copies
-                .iter()
-                .map(|uri| copy_name(&gio::File::for_uri(uri)))
-                .collect()
-        })
+        // Unasked, any may have changed.
+        .unwrap_or(copies)
 }
 
 /// [`changed_copies`] of `copies` on the calling thread.
 fn changed_copies_blocking(copies: &[String], since: u64, mut budget: usize) -> Vec<String> {
     copies
         .iter()
-        .filter_map(|uri| {
+        .filter(|uri| {
             let copy = gio::File::for_uri(uri);
             let info = match copy.query_info(
                 ATTRIBUTES,
@@ -106,23 +102,15 @@ fn changed_copies_blocking(copies: &[String], since: u64, mut budget: usize) -> 
             ) {
                 Ok(info) => info,
                 // Nothing there to lose: Undo says that it is gone.
-                Err(error) if error.matches(gio::IOErrorEnum::NotFound) => return None,
-                Err(_) => return Some(copy_name(&copy)),
+                Err(error) if error.matches(gio::IOErrorEnum::NotFound) => return false,
+                Err(_) => return true,
             };
-            let changed = is_newer(&info, since)
+            is_newer(&info, since)
                 || (info.file_type() == gio::FileType::Directory
-                    && tree_changed(&copy, since, 1, &mut budget));
-            changed.then(|| info.display_name().to_string())
+                    && tree_changed(&copy, since, 1, &mut budget))
         })
+        .cloned()
         .collect()
-}
-
-/// A displayable fallback when metadata could not be read.
-fn copy_name(copy: &gio::File) -> String {
-    copy.basename().map_or_else(
-        || copy.uri().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// True when anything inside `folder`, `depth` levels below a copy, was
@@ -198,8 +186,8 @@ mod tests {
             .uri()
             .to_string();
         assert!(changed_copies_blocking(&[gone], since, 1).is_empty());
-        assert_eq!(changed_copies_blocking(&uris[1..], since, 1), ["second-copy"]);
-        assert_eq!(changed_copies_blocking(&uris, since, 1), ["second-copy"]);
+        assert_eq!(changed_copies_blocking(&uris[1..], since, 1), uris[1..]);
+        assert_eq!(changed_copies_blocking(&uris, since, 1), uris[1..]);
     }
 
     #[test]
@@ -212,7 +200,8 @@ mod tests {
         // A share that is not connected says nothing of the copy; one that is
         // gone for certain has nothing to lose, and Undo says it is gone.
         let unasked = String::from("smb://studio-nas/Shared/unavailable");
-        assert_eq!(changed_copies_blocking(&[unasked], u64::MAX, 10), ["unavailable"]);
+        let unasked = [unasked];
+        assert_eq!(changed_copies_blocking(&unasked, u64::MAX, 10), unasked);
         assert!(changed_copies_blocking(&[missing.uri().to_string()], u64::MAX, 10).is_empty());
     }
 }

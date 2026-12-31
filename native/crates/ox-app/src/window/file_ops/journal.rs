@@ -16,7 +16,7 @@
 //! the safety rules of the operation that reverses it (see
 //! [`ox_core::ops::undo`]). The commands are labelled with the operation
 //! they reverse ("Undo Rename"). Before Undo moves copies to the Trash
-//! that were changed after the copy, it asks, as Dolphin does (OPS-030).
+//! that may have changed after the copy, it asks in Delete's dialog (OPS-030).
 //! A Replace that overwrote files, as Windows 11 does and as Replace does
 //! here with "When replacing a file, move the old one to the Recycle Bin"
 //! off, can't bring them back: Undo says so plainly first (OPS-028).
@@ -29,23 +29,19 @@ use std::collections::HashSet;
 
 use gtk::subclass::prelude::ObjectSubclassIsExt as _;
 use ox_core::ops::{
-    changed_copies_except, items_still_there, merge_results, note_chosen_items, plan_delete, removed_by_undo,
-    reverse_deleting, trashed_items_for_taken_names, FinalChange, JournalDirection, JournalEntry,
-    OperationContext, OpsError, Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
+    changed_copies_except, items_still_there, merge_results, note_chosen_items,
+    permanent_delete_confirmation, plan_delete, recycle_confirmation, removed_by_undo, reverse_deleting,
+    trashed_items_for_taken_names, DeleteItem, FinalChange, JournalDirection, JournalEntry, OperationContext,
+    OpsError, Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
 };
 use ox_core::transfer::{Cancellation, ChosenItems, TransferResult};
 
+use super::delete::named_items;
 use super::unfinished::mark_folders_of;
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
-
-/// The title of the question before Undo moves changed copies to the
-/// Trash (Dolphin's "Undo File Copy Confirmation").
-const UNDO_COPY_TITLE: &str = crate::i18n::message_id("Undo copy?");
-/// The title of the question before Undo takes a changed new item away.
-const UNDO_NEW_ITEM_TITLE: &str = crate::i18n::message_id("Undo new item?");
 
 /// What the user said when Undo named the files a Replace overwrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +60,25 @@ enum OverwrittenAnswer {
 struct Reversed {
     reversal: Reversal,
     select: Vec<String>,
+}
+
+/// Says that `changed`, which Undo of `record` permanently deletes, may
+/// have changed since it was made or copied.
+fn changed_since_text(changed: &[DeleteItem], record: &UndoRecord) -> String {
+    let first = changed.first().map_or("", |item| item.name.as_str());
+    if matches!(record, UndoRecord::Create { .. }) {
+        return ox_core::i18n::format_message(
+            "“{first}” may have changed after it was made. Undo permanently deletes it anyway?",
+            &[("first", first)],
+        );
+    }
+    if changed.len() == 1 {
+        return ox_core::i18n::format_message(
+            "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?",
+            &[("first", first)],
+        );
+    }
+    ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
 }
 
 /// One step for what a cancelled Undo of a delete left in both of its
@@ -458,7 +473,7 @@ impl BrowserWindow {
             return Some(Vec::new());
         }
         // Only a cancellation fails the plan, and nothing cancels it here.
-        let plan = plan_delete(&super::delete::named_items(removed), &Cancellation::new())
+        let plan = plan_delete(&named_items(removed), &Cancellation::new())
             .await
             .ok()?;
         // One that is gone counts as one without a Recycle Bin, but there is
@@ -467,79 +482,37 @@ impl BrowserWindow {
         if to_delete.is_empty() {
             return Some(Vec::new());
         }
-        let items = super::delete::named_items(to_delete.clone());
+        let items = named_items(to_delete.clone());
         self.confirms_permanent_delete(&items).await.then_some(to_delete)
     }
 
     /// True when Undo may move the copies of `step` to the Trash, and
     /// permanently delete those in `deleted`: none was modified after the
-    /// copy, or the user confirmed (OPS-030).
+    /// copy, or the user confirmed in Delete's dialog, which shows what is
+    /// there now (OPS-030).
     async fn confirm_undoing_changed_copies(&self, step: &JournalEntry, deleted: &[String]) -> bool {
-        let is_new_item = matches!(step.record, UndoRecord::Create { .. });
+        let record = &step.record;
         if !deleted.is_empty() {
-            let mut kept = removed_by_undo(&step.record);
+            let mut kept = removed_by_undo(record);
             kept.retain(|uri| !deleted.contains(uri));
-            let changed = changed_copies_except(&step.record, step.recorded_at, &kept).await;
-            if !self.confirm_losing_changes(&changed, true, is_new_item).await {
+            let changed = named_items(changed_copies_except(record, step.recorded_at, &kept).await);
+            // Delete's own question was just answered for these, unless the
+            // settings turn it off. In the same words again it would look
+            // like that one, so it says what is new: they may have changed.
+            let was_asked = self.context().settings_data().preferences.confirm_delete;
+            let confirmation = |subject| {
+                let mut confirmation = permanent_delete_confirmation(subject);
+                if was_asked {
+                    confirmation.body = changed_since_text(&changed, record);
+                }
+                confirmation
+            };
+            if !changed.is_empty() && !self.confirm_deletion(&changed, confirmation).await {
                 return false;
             }
         }
-        let changed = changed_copies_except(&step.record, step.recorded_at, deleted).await;
-        self.confirm_losing_changes(&changed, false, is_new_item).await
-    }
-
-    /// Asks whether Undo may take the copies called `changed`, which may
-    /// have changed since, away: for good when `is_permanent`, else to the
-    /// Recycle Bin; `is_new_item` when it is an item made new, not a copy.
-    /// True without a question when there are none.
-    async fn confirm_losing_changes(
-        &self,
-        changed: &[String],
-        is_permanent: bool,
-        is_new_item: bool,
-    ) -> bool {
-        let Some(first) = changed.first() else {
-            return true;
-        };
-        let message = if is_new_item && is_permanent {
-            ox_core::i18n::format_message(
-                "“{first}” may have changed after it was made. Undo permanently deletes it anyway?",
-                &[("first", first)],
-            )
-        } else if is_permanent && changed.len() == 1 {
-            ox_core::i18n::format_message(
-                "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?",
-                &[("first", first)],
-            )
-        } else if is_permanent {
-            ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
-        } else if is_new_item {
-            ox_core::i18n::format_message(
-                "“{first}” may have changed after it was made. Undo moves it to the Recycle Bin anyway?",
-                &[("first", first)],
-            )
-        } else if changed.len() == 1 {
-            ox_core::i18n::format_message(
-                "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?",
-                &[("first", first)],
-            )
-        } else {
-            ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo moves them to the Recycle Bin anyway?", &[("len", &changed.len().to_string()), ("first", first)])
-        };
-        let (title, undo) = if is_new_item {
-            (UNDO_NEW_ITEM_TITLE, crate::i18n::message_id("Undo"))
-        } else {
-            (UNDO_COPY_TITLE, crate::i18n::message_id("Undo copy"))
-        };
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(title), &message);
-        dialog.add_cancel_button();
-        dialog.add_button(ox_core::i18n::gettext_static(undo), ButtonStyle::Accent);
-        dialog.open();
-        let confirmed = dialog.next_response().await.is_some();
-        if confirmed {
-            dialog.finish();
-        }
-        confirmed
+        let changed = named_items(changed_copies_except(record, step.recorded_at, deleted).await);
+        changed.is_empty() || self.confirm_deletion(&changed, recycle_confirmation).await
     }
 
     /// The label of the Undo or Redo command now, such as "Undo Rename",

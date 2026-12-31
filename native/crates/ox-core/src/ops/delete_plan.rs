@@ -424,10 +424,10 @@ pub fn permanent_delete_confirmation(subject: DeleteSubject) -> DeleteConfirmati
     }
 }
 
-/// The confirmation of a move to the Recycle Bin, asked only when the
-/// settings say so: Windows Explorer's "Are you sure you want to move this
+/// The confirmation of a move to the Recycle Bin, asked when the settings
+/// say so and before Undo moves items there that may have changed: Windows Explorer's "Are you sure you want to move this
 /// file to the Recycle Bin?", "...this folder..." or "...these N items...".
-fn recycle_confirmation(subject: DeleteSubject) -> DeleteConfirmation {
+pub fn recycle_confirmation(subject: DeleteSubject) -> DeleteConfirmation {
     let body = match subject {
         DeleteSubject::File => {
             crate::i18n::gettext("Are you sure you want to move this file to the Recycle Bin?")

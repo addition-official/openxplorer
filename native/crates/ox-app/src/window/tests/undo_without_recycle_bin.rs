@@ -47,7 +47,7 @@ fn undoing_a_copy_without_a_recycle_bin_asks_to_delete_it_permanently() {
 
 /// Undo says so when a copy it permanently deletes, on a share say, may
 /// hold somebody's later work: "permanently delete this file?" alone does
-/// not tell. Cancel keeps the copy and the Undo step.
+/// not tell. No keeps the copy and the Undo step.
 ///
 /// parity: OPS-030, OPS-016
 #[gtk::test]
@@ -77,17 +77,37 @@ fn undoing_a_changed_copy_without_a_recycle_bin_says_that_it_changed() {
     assert_eq!(question.title_text(), "Delete File");
     question.press("Yes");
     wait_until("the next question", || {
-        open_dialog(&test).title_text() == "Undo copy?"
+        open_dialog(&test).message_text().contains("may have changed")
     });
     let question = open_dialog(&test);
-    let message = question.message_text();
-    question.press("Cancel");
+    let (title, message) = (question.title_text(), question.message_text());
+    question.press("No");
+    wait_for_no_dialog(&test);
+    // Without Delete's own question, the one of Undo is the only one.
+    let no_question = ox_core::settings::PreferencesUpdate {
+        confirm_delete: Some(false),
+        ..Default::default()
+    };
+    test.context
+        .update_preferences(no_question, |result| result.expect("saved"));
+    wait_until("the preference", || {
+        !test.context.settings_data().preferences.confirm_delete
+    });
+    test.activate("undo", None);
+    let only = open_dialog(&test);
+    let only_message = only.message_text();
+    only.press("No");
     wait_for_no_dialog(&test);
 
+    assert_eq!(
+        only_message,
+        "Are you sure you want to permanently delete this file?"
+    );
+    assert_eq!(title, "Delete File");
     assert_eq!(
         message,
         "“Notes 2.txt” may have changed after it was copied. Undo permanently deletes it anyway?"
     );
-    assert!(copy.is_file(), "Cancel keeps the copy");
+    assert!(copy.is_file(), "No keeps the copy");
     assert_eq!(test.window.journal_label(JournalDirection::Undo), "Undo Copy");
 }
