@@ -38,6 +38,11 @@
    blue parts of the custom icons: Windows' accent blue, as they are drawn;
    the dark theme has the lighter one (CMD-007). */
 @define-color ox_command_blue #0078d4;
+/* The heading and the links of "Copy File" (ARC-032), as Windows draws
+   them. */
+@define-color ox_instruction #003399;
+/* Such a link under the pointer. */
+@define-color ox_instruction_hover #e5f3ff;
 /* The accent part of the command glyphs drawn from the symbol font. */
 @define-color ox_glyph_accent #0078d4;
 @define-color ox_text_selection_bg #0078d4;        /* C31 */

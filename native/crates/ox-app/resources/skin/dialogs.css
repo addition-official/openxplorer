@@ -144,6 +144,44 @@ window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.message
   min-width: 64px;
   padding: 0 11px;
 }
+/* "Copy File", the question about a name an archive holds already
+   (src/window/archive_question.rs), at the places measured in Windows 11
+   (ui-spec.md §4.11): 450 wide with its border, two links without boxes,
+   a flat footer. Its font sizes, line heights and button follow the text
+   size (theme/fonts.rs). */
+window.ox.ox-dialog.archive-question ox-dialog-frame { min-width: 448px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 15px 15px 19px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title {
+  color: @ox_instruction;
+  font-weight: 400;
+  margin: 0;
+}
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-height: 0; margin: 2px 0 0 0; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-body { margin: 0; }
+window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 10px; margin-top: 8px; }
+window.ox.ox-dialog.archive-question button.archive-question-choice {
+  padding: 4px 4px 16px 3px;
+  border: none;
+  border-radius: 2px;
+  background: none;
+  color: @ox_text;
+  box-shadow: none;
+}
+window.ox.ox-dialog.archive-question button.archive-question-choice:hover { background-color: @ox_instruction_hover; }
+window.ox.ox-dialog.archive-question button.archive-question-choice:active { background-color: @ox_instruction_hover; color: @ox_text; }
+.archive-question-choice .archive-question-arrow { margin: 2px 5px 0 0; }
+.archive-question-choice .archive-question-arrow,
+.archive-question-choice .archive-question-name,
+.archive-question-choice .archive-question-about { color: @ox_instruction; }
+.archive-question-choice .archive-question-name { font-weight: 400; }
+.archive-question-choice .archive-question-item { border-spacing: 10px; margin: 3px 9px 0 9px; }
+.archive-question-choice .archive-question-item.with-picture { border-spacing: 14px; margin: 3px 4px 0 2px; }
+.archive-question-choice .archive-question-file { font-weight: 700; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-actions { padding: 8px 17px 8px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame.message-box .dialog-actions > button.message-box-button {
+  min-width: 66px;
+}
+
 /* The red button of a destructive question. */
 window.ox button.danger {
   background-color: @ox_critical_fill;

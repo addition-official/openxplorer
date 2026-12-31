@@ -295,6 +295,30 @@ impl Dialog {
         dialog
     }
 
+    /// A dialog over `parent` with a message box's title bar, which says
+    /// `caption`, over `heading`, `message` and the fields added next
+    /// ([`DialogFrame::add_caption`]); as large as its content needs.
+    pub(crate) fn captioned(
+        parent: &impl IsA<gtk::Window>,
+        caption: &str,
+        heading: &str,
+        message: &str,
+    ) -> Self {
+        let dialog = Self::new(parent, heading, message);
+        dialog.set_title(Some(caption));
+        dialog.set_default_size(-1, -1);
+        dialog.imp().frame.add_caption(caption);
+        dialog
+    }
+
+    /// Lets the heading and the message be `characters` wide before they
+    /// wrap.
+    pub(crate) fn wrap_heading_at(&self, characters: i32) {
+        let frame = &self.imp().frame;
+        frame.title_label().set_max_width_chars(characters);
+        frame.message_label().set_max_width_chars(characters);
+    }
+
     /// The title and the close button, as a handle the window is dragged
     /// by, as the Properties window's title bar is.
     fn title_bar(&self, title: &str) -> gtk::WindowHandle {

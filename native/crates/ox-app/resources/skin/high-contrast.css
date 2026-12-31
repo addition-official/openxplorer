@@ -107,3 +107,13 @@ window.ox .settings switch { border-color: @ox_text; }
 window.ox.ox-dialog button.first-start-choice { border-color: @ox_text_tertiary; }
 window.ox.ox-dialog .first-start-description,
 window.ox.ox-dialog .first-start-later { color: @ox_text; }
+/* The links of "Copy File" (src/window/archive_question.rs) and its heading
+   are in the text colour, and the one under the pointer is outlined. */
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title,
+.archive-question-choice .archive-question-arrow,
+.archive-question-choice .archive-question-name,
+.archive-question-choice .archive-question-about { color: @ox_text; }
+window.ox.ox-dialog.archive-question button.archive-question-choice:hover {
+  outline: 1px solid @ox_text;
+  outline-offset: -1px;
+}

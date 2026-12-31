@@ -260,30 +260,38 @@ impl DialogFrame {
         if imp.caption.borrow().is_some() {
             return;
         }
-        self.add_css_class("message-box");
-        self.set_width(DialogWidth::MessageBox);
+        self.add_caption(&imp.title_label.text());
         imp.title_label.set_visible(false);
         imp.scroller.set_visible(false);
         crate::icons::set_icon(&imp.message_icon, icon, MESSAGE_ICON);
         imp.message_icon.set_visible(true);
         imp.message_label.set_max_width_chars(MESSAGE_BOX_LINE);
-        let (caption, label) = self.message_box_caption();
-        imp.column.prepend(&caption);
-        imp.caption.replace(Some(label));
         let mnemonics = gtk::ShortcutController::new();
         self.add_controller(mnemonics.clone());
         imp.mnemonics.replace(Some(mnemonics));
     }
 
-    /// A message box's caption: the title, small, and a close button the
+    /// Gives the dialog a message box's caption, saying `title`, its footer
+    /// and its width, while it keeps its heading and its body: Windows' larger
+    /// questions, such as the one about a name an archive holds already
+    /// (ARC-032). Call it before adding the buttons.
+    pub(crate) fn add_caption(&self, title: &str) {
+        self.add_css_class("message-box");
+        self.set_width(DialogWidth::MessageBox);
+        let (caption, label) = self.message_box_caption(title);
+        self.imp().column.prepend(&caption);
+        self.imp().caption.replace(Some(label));
+    }
+
+    /// A message box's caption: `title`, small, and a close button the
     /// height of the caption, as a Windows message box's title bar. The
     /// close button is not a keyboard stop, as in Windows.
-    fn message_box_caption(&self) -> (gtk::Box, gtk::Label) {
+    fn message_box_caption(&self, title: &str) -> (gtk::Box, gtk::Label) {
         let caption = gtk::Box::builder()
             .css_classes(["ox-titlebar", "dialog-titlebar", "message-box-caption"])
             .build();
         let label = gtk::Label::builder()
-            .label(self.imp().title_label.text())
+            .label(title)
             .xalign(0.0)
             .hexpand(true)
             .ellipsize(gtk::pango::EllipsizeMode::End)

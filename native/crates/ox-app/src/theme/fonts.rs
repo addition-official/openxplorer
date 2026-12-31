@@ -34,6 +34,7 @@ pub(crate) fn css_for_text_size_with_spacing(text_size: TextSize, icon_spacing: 
     rules.push(solid_frame_rule(scale));
     rules.push(details_row_rule(metrics.detail_row, scale));
     rules.push(menu_rules(scale));
+    rules.push(archive_question_lines(scale));
     rules.extend(IconSize::levels().map(|icon_size| tile_rule(icon_size, text_size, icon_spacing)));
     rules.extend(IconSize::levels().filter_map(|icon_size| tile_check_rule(icon_size, icon_spacing)));
     rules.push(compact_rule(text_size));
@@ -178,6 +179,16 @@ const FONT_SIZES: &[FontSize] = &[
     font("window.ox button.conflict-command label", 15.0),
     font(".file-conflicts-heading", 16.0),
     font(".file-conflict-name", 12.0),
+    // "Copy File" (dialogs.css), as measured in Windows 11.
+    font("window.ox.ox-dialog.archive-question .dialog-title", 16.0),
+    font(
+        "window.ox.ox-dialog.archive-question .archive-question-name",
+        16.0,
+    ),
+    font(
+        "window.ox.ox-dialog.archive-question .archive-question-choice",
+        12.0,
+    ),
     font(".snapshot-banner", 12.0),
     font(".snapshot-tab-badge", 12.0),
     font(".size-scan", 12.0),
@@ -328,6 +339,13 @@ const SCALED_HEIGHTS: &[ScaledHeight] = &[
         24.0,
         6.0,
     ),
+    // Cancel of "Copy File", 24 pixels with its border, as in Windows.
+    grows(
+        "window.ox.archive-question ox-dialog-frame.message-box .dialog-actions > button.message-box-button",
+        22,
+        16.0,
+        6.0,
+    ),
     grows(
         "window.ox ox-dialog-frame.message-box .message-box-caption",
         32,
@@ -350,6 +368,23 @@ fn solid_frame_rule(scale: f64) -> String {
         "window.ox.solid-csd:not(.ox-dialog) {{ box-shadow: inset 0 {band}px @ox_title, inset 0 0 0 3px \
          @ox_border; }}"
     )
+}
+
+/// The lines of "Copy File", the question about a name an archive holds, as
+/// far apart as in Windows whatever the font's own line height: a choice's
+/// name 20 pixels, its sentence 16 and each line about a file 15 at 100%.
+fn archive_question_lines(scale: f64) -> String {
+    let line = |class: &str, height: f64| {
+        let height = text_size::ceil_pixels(height * scale);
+        format!(".archive-question-choice .{class} {{ line-height: {height}px; }}")
+    };
+    [
+        line("archive-question-name", 20.0),
+        line("archive-question-about", 16.0),
+        line("archive-question-file", 15.0),
+        line("archive-question-fact", 15.0),
+    ]
+    .join("\n")
 }
 
 /// The details view's rows: `detail_row` pixels apart, less the clear 2

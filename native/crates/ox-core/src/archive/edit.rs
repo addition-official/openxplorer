@@ -68,7 +68,7 @@ use super::source::{
     MemberData, OpenedArchive,
 };
 use super::step::OutsideItem;
-use super::taken_names::{self, KeptMembers, NameAnswers};
+use super::taken_names::{self, KeptMembers, MemberDates, NameAnswers};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{
@@ -1484,9 +1484,12 @@ fn plan_decided(
     let members = archive.members();
     match (edit, decided.answers) {
         (ArchiveEdit::AddItems { uris, folder }, Some(answers)) => {
-            let modified = |index| archive.modified_seconds(index);
+            let dates = MemberDates {
+                modified: &|index| archive.modified_seconds(index),
+                are_dos_times: matches!(archive, OpenedArchive::Zip(_)),
+            };
             let added = added.unwrap_or_default();
-            plan_adding(members, uris, folder, added, answers, &modified).map_err(|stop| match stop {
+            plan_adding(members, uris, folder, added, answers, &dates).map_err(|stop| match stop {
                 Stop::Asks(taken) => ArchiveError::NamesTaken {
                     taken,
                     state: decided.state,
@@ -1520,11 +1523,10 @@ fn plan_adding(
     folder: &str,
     mut added: CompressionPlan,
     answers: &NameAnswers,
-    modified: &dyn Fn(usize) -> Option<u64>,
+    dates: &MemberDates<'_>,
 ) -> Result<EditPlan, Stop> {
     let folder = folder_path(folder).map_err(Stop::Refused)?;
-    let placement =
-        taken_names::place(members, &mut added, &folder, answers, modified).map_err(Stop::Asks)?;
+    let placement = taken_names::place(members, &mut added, &folder, answers, dates).map_err(Stop::Asks)?;
     if added.entries.is_empty() {
         return Ok(EditPlan {
             is_unchanged: true,
