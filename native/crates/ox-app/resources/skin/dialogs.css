@@ -160,7 +160,7 @@ window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-heigh
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-body { margin: 0; }
 window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 10px; margin-top: 8px; }
 window.ox.ox-dialog.archive-question button.archive-question-choice {
-  padding: 4px 4px 16px 3px;
+  padding: 4px 4px 16px 2px;
   border: none;
   border-radius: 2px;
   background: none;
@@ -169,10 +169,10 @@ window.ox.ox-dialog.archive-question button.archive-question-choice {
 }
 window.ox.ox-dialog.archive-question button.archive-question-choice:hover { background-color: @ox_instruction_hover; }
 window.ox.ox-dialog.archive-question button.archive-question-choice:active { background-color: @ox_instruction_hover; color: @ox_text; }
-.archive-question-choice .archive-question-arrow { margin: 2px 5px 0 0; }
-.archive-question-choice .archive-question-arrow,
+.archive-question-choice .archive-question-arrow { color: @ox_command_blue; margin-right: -2px; }
 .archive-question-choice .archive-question-name,
-.archive-question-choice .archive-question-about { color: @ox_instruction; }
+.archive-question-choice .archive-question-about,
+.archive-question-choice .archive-question-place { color: @ox_instruction; }
 .archive-question-choice .archive-question-name { font-weight: 400; }
 .archive-question-choice .archive-question-item { border-spacing: 10px; margin: 3px 9px 0 9px; }
 .archive-question-choice .archive-question-item.with-picture { border-spacing: 14px; margin: 3px 4px 0 2px; }

@@ -50,8 +50,9 @@ const ANOTHER_RUNS: &str =
 /// The edge of the picture beside a file's facts: a file's page is then as
 /// large as in Windows, 42 by 54.
 const PICTURE: i32 = 54;
-/// The edge of the arrow before a choice's name.
-const ARROW: i32 = 16;
+/// The edge of the picture of the arrow before a choice's name: the arrow
+/// in it is then 18 wide with a line of 2, as in Windows.
+const ARROW: i32 = 24;
 /// The characters a sentence holds before it wraps. Windows' stand on one
 /// line each; the window grows to that.
 const LINE: i32 = 90;
@@ -162,7 +163,7 @@ impl Choice<'_> {
         let lines = gtk::Box::new(gtk::Orientation::Vertical, 0);
         lines.append(&cut_line(&self.item.name, "archive-question-file"));
         if let Some(place) = &self.place {
-            lines.append(&cut_line(&named_place(place), "archive-question-fact"));
+            lines.append(&cut_line(&named_place(place), "archive-question-place"));
         }
         for fact in &self.facts {
             lines.append(&sentence(fact, "archive-question-fact"));
@@ -182,7 +183,7 @@ impl Choice<'_> {
         words.append(&sentence(self.name, "archive-question-name"));
         words.append(&sentence(self.about, "archive-question-about"));
         words.append(&shown);
-        let arrow = crate::icons::image(Icon::ArrowRight, ARROW);
+        let arrow = crate::icons::image(Icon::ArrowRightFilled, ARROW);
         arrow.set_valign(gtk::Align::Start);
         arrow.add_css_class("archive-question-arrow");
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
