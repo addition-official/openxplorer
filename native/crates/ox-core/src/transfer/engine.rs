@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
-use super::commit::commit_replace;
+use super::commit::{commit_replace, AskedAbout};
 use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
@@ -96,6 +96,8 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// The file the user agreed to replace, for a run of that one item.
+    asked: AskedAbout,
     /// The files this run moved to the Trash.
     trashed: TrashedFiles,
     /// Whether a permanent delete of this run that did not finish removed
@@ -264,6 +266,7 @@ impl TransferEngine {
             folder_links: None,
             link_consent: LinkConsent::default(),
             resume: None,
+            asked: AskedAbout::default(),
             trashed: TrashedFiles::default(),
             removed_inside: false,
         }
@@ -285,6 +288,11 @@ impl TransferEngine {
     pub fn with_folder_links(mut self, links: Option<Arc<dyn FolderLinks>>) -> Self {
         self.folder_links = links;
         self
+    }
+
+    /// Replaces only the file `asked` about from now on, until told otherwise.
+    pub(crate) fn replace_only(&mut self, asked: AskedAbout) {
+        self.asked = asked;
     }
 
     /// XFER-015: asks, the first time in this engine's operation, whether to
@@ -1335,7 +1343,15 @@ impl TransferEngine {
         merge_check: Option<&WriteGuard>,
     ) -> Result<bool, TransferError> {
         if policy == ConflictPolicy::Replace {
-            commit_replace(source, destination, cancel, self.guard(), None, merge_check)
+            commit_replace(
+                source,
+                destination,
+                cancel,
+                self.guard(),
+                None,
+                merge_check,
+                &self.asked,
+            )
         } else {
             source.move_native(destination, Some(cancel)).map(|()| false)
         }
@@ -1423,6 +1439,7 @@ impl TransferEngine {
             cancel,
             guard: self.write_guard.as_deref(),
             merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
+            asked: &self.asked,
             unstorable: &mut self.unstorable,
             failures: &mut self.failures,
             emit: &mut *self.emit,

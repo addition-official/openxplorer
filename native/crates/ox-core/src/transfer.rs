@@ -109,6 +109,7 @@ pub(crate) use cancellation::check_cancelled;
 pub use cancellation::Cancellation;
 pub(crate) use commit::is_same_file;
 pub(crate) use commit::verify_installation;
+pub(crate) use commit::{changed_since_asked, AskedAbout};
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
 pub(crate) use folder_links::{refuse_linked_folders, Blocked, Emptied, LinkConsent};
