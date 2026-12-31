@@ -1,0 +1,37 @@
+DONE
+
+pr-private-archives, pull request 773
+New head: 755aa71533907c1dfd45311a471b8b28d1b679c7   (was e8a25c71), two new commits
+
+1. PURE WINDOWS MODE: RIGHT. Commit 1fe43faf
+ui-spec 1.2, rule 2, now lists it as an exception for safety, without a
+setting, with the user's decision of 2026-12-30. It names both sides: what
+comes out of an archive, and the archive itself.
+
+2. THE MODE OF A NEW ARCHIVE: RIGHT. Commit 755aa715
+The app asks the system with a file that never has a name. Where that failed it
+guessed from the umask, which knows nothing of a folder with rules of its own.
+In Codex's example the archive became 0644 where a new file there gets 0660.
+Now it asks with a hidden file, made like any new file and removed at once. So
+the answer is the real one, also on drives without files that have no name. If
+that fails too, the archive stays readable for the user alone (0600). Nothing
+is guessed any more.
+Test: a_folder_that_cannot_be_asked_quietly_is_asked_with_a_named_file, in a
+plain folder, in one with rules of its own and where nothing can be made. With
+the old guess it fails: 0644 instead of 0660.
+
+pr-archive-access does not touch this place: it is about archives that are
+changed, not new ones. It was put on top of the new head without a conflict
+(24b37767, only on my side): archives unit 149, Clippy and the other checks
+clean.
+
+TESTS
+Archives unit 143, archive integration 237, window 91. Clippy 1.95.0, fmt, i18n
+and parity clean. It applies cleanly to main 9ee27d9b.
+
+TEST BUILD
+test-combined-86 has the same code and the same fault. The commit is 755aa715;
+it was not tried on that branch.
+
+FOR THE PULL REQUEST
+Both are right. The exception to Pure Windows mode is now recorded in ui-spec 1.2, rule 2, as a decision for safety. The mode of a new archive is no longer guessed from the umask: the app asks with a real file in that folder, and keeps the archive private if even that fails. A new test covers a folder with a default ACL.

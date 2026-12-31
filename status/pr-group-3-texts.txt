@@ -34,7 +34,7 @@ An archive that opens like a folder still shows no colored folder on Open.
 No new text. ui-spec and features.toml are updated. The classic menus are 10 pixels wider where their longest row has no icon. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-2. pr-private-archives   (e8a25c71)
+2. pr-private-archives   (755aa715)
 ================================================================
 Title: feat(archives): Keep private files private in and out of archives
 
@@ -57,7 +57,7 @@ Known limits: a ZIP the app made before still says 0644 for everything. ZIPs wri
 
 ## Validation
 
-- `cargo test -p ox-core`: the unit tests of archives 142 and all archive integration tests 237, among them archive_private 9, archive_zip_modes 5 and archive_own_mode 4, which are new (ZIP, TAR and its compressions, 7z, RAR and ISO): pass.
+- `cargo test -p ox-core`: the unit tests of archives 143 and all archive integration tests 237, among them archive_private 9, archive_zip_modes 5 and archive_own_mode 4, which are new (ZIP, TAR and its compressions, 7z, RAR and ISO): pass.
 - `cargo test -p ox-app --lib`, the archive and ZIP folder tests: 91 pass, among them the new ones for Extract here, Extract all, copy, drag, Compress to and paste into a ZIP.
 - With the rule taken out 6 of the 9 tests of private items fail, and with the archive left open 2 of the 4 of its own mode.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
@@ -66,7 +66,7 @@ Known limits: a ZIP the app made before still says 0644 for everything. ZIPs wri
 
 ## Compatibility and release impact
 
-No new text. features.toml (ARC-018, ARC-023) is updated. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+No new text. features.toml (ARC-018, ARC-023) and ui-spec 1.2, rule 2, are updated. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
 3. pr-archive-access   (184e4b4a)   AFTER pr-private-archives

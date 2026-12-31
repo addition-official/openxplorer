@@ -1,0 +1,49 @@
+DONE
+
+pr-links-back-up, pull request 770
+New head: 8a612036f9af4f810d054f9d72aa83dd932e25d5   (was cea284f7), one new commit
+
+CODEX IS RIGHT.
+The numbers and dates of the folders above an item were remembered beyond the
+operation. When number and date matched, the app did not ask again. A folder
+keeps both when it is moved, so one that another program moved into a new
+folder of its old name was taken for a link. It was left out of a copy, and
+what is in it was not checked before a rename.
+
+THE FIX
+- What is remembered now ends with the operation.
+- Two folders count as one only after the server was asked about both again.
+  That was the real fault, and it covers a folder that is moved in the middle
+  of an operation too.
+
+DOES IT MAKE SLOW SHARES SLOWER?
+Measured with the app's own engine and a local Samba, copying a folder with
+three subfolders, four levels down in the share:
+                        remembered        never remembered
+  no delay              0.08 s            0.10 s
+  20 ms delay           2.8 s             3.8 s
+  100 ms delay          13.2 s            17.8 s
+So forgetting everything at once would cost about a third for such a small
+folder. That is why the answers are kept for one operation. Copies, moves and
+deletes should stay about as fast as before; this final version was not timed.
+A check that runs outside a copy, move or delete, such as the one before a
+rename, asks about the folders above each time.
+
+THE SAME ELSEWHERE IN THIS CHANGE
+There is no other memory that outlives an operation. The folders entered during
+a walk were believed in the same way; the same line fixes them.
+
+TESTS
+New: a_folder_moved_into_a_new_one_of_its_name_is_no_link, moved between two
+operations and in the middle of one. Both fail on the old code. With only the
+memory shortened the second still fails.
+transfer 191, unit 487, ops_transfer 14, ops_tab_transfer 19,
+ops_name_conflicts 42, ops_undo 15, gio_node 27. Clippy 1.95.0, fmt, i18n and
+parity clean.
+
+TEST BUILD
+test-combined-86 has the same code and the same fault. The new commit is
+8a612036; it was not tried on that branch.
+
+FOR THE PULL REQUEST
+Confirmed and fixed: what the app remembers about the folders above an item now ends with the operation, and two folders are only taken for the same one after the server was asked about both again. A new test moves a folder into a new one of its old name, both between two operations and during one, and fails without the change.

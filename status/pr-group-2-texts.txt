@@ -165,7 +165,7 @@ CLA: I agree
 No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-7. pr-links-back-up   (cea284f7)
+7. pr-links-back-up   (8a612036)
 ================================================================
 Title: fix(transfer): Rename and copy a folder on a share that has a link leading back up
 
@@ -186,7 +186,7 @@ Known limit: a folder with a link to another folder that one may not read still 
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 190, unit tests of operations, transfers, gio_node and network 487, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27: pass. The new tests of copying and deleting fail without the change.
+- `cargo test -p ox-core`: transfer 191, unit tests of operations, transfers, gio_node and network 487, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27: pass. The new tests of copying and deleting fail without the change, and so does the one of a folder that was moved into a new one of its old name.
 - The app's own engine against a local Samba 4.19 server, before the rebase onto #757 to #760: copy, delete and rename of such a folder, as described.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a server on Windows.
