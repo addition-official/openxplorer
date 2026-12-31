@@ -7799,6 +7799,10 @@ msgid "A folder cannot take the place of a file, so {name} cannot be copied here
 msgstr ""
 
 #: crates/ox-app/src/window/archive_question.rs
+msgid "Another file operation is running. Choose again when it has finished."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
 msgid "Click the file you want to keep"
 msgstr ""
 

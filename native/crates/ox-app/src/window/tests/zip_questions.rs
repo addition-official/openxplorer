@@ -6,6 +6,7 @@ use std::fs;
 
 use gtk::glib;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 use ox_core::archive::{CompressionRequest, ZipCompressor};
 use ox_core::location::{file_uri, ArchiveLocation};
 use ox_core::transfer::Cancellation;
@@ -260,7 +261,7 @@ fn the_question_is_laid_out_as_windows_window() {
         wait_for_frames(&dialog, 2);
         let caption: gtk::Label = with_class(&dialog, "dialog-window-title").remove(0);
         assert_eq!(caption.text(), "Copy File");
-        assert!(dialog.is_modal(), "the folder window waits for the answer");
+        assert!(!dialog.is_modal(), "the folder window stays usable");
 
         let choices: Vec<gtk::Button> = with_class(&dialog, "archive-question-choice");
         let [replace, leave] = choices.as_slice() else {
@@ -335,4 +336,214 @@ fn a_long_name_does_not_widen_the_question() {
         wait_for_the_end(&test);
     }
     assert_eq!(widths[0], widths[1]);
+}
+
+/// Waits until `text` shows in any window.
+fn wait_for_text(text: &str) {
+    wait_until(text, || {
+        gtk::Window::list_toplevels().iter().any(|window| {
+            let labels = descendants::<gtk::Label>(window);
+            labels
+                .iter()
+                .any(|label| label.is_mapped() && label.text().contains(text))
+        })
+    });
+}
+
+/// The bytes of `Bundle.zip`.
+fn bundle(fixture: &Fixture) -> Vec<u8> {
+    fs::read(fixture.path("Bundle.zip")).expect("the archive")
+}
+
+/// As in Windows, the folder window can go elsewhere while the question is
+/// open, and its tab can be closed: the answer is for the archive it was
+/// asked about.
+///
+/// parity: ARC-032
+#[gtk::test]
+fn the_answer_is_for_the_archive_asked_about_wherever_the_window_is() {
+    for closes_tab in [false, true] {
+        let fixture = fixture_with_taken("Bundle.zip", &["report.txt"]);
+        let elsewhere = fixture_with_taken("Bundle.zip", &["report.txt"]);
+        let test = TestWindow::open(&fixture.uri());
+        drop_on(&test, &fixture, &["report.txt"], "Bundle.zip");
+        let dialog = question(&test);
+        assert!(!dialog.is_modal());
+        let (before, other) = (bundle(&fixture), bundle(&elsewhere));
+        if closes_tab {
+            let asked_in = test.window.imp().session.borrow().active_id().expect("a tab");
+            test.activate("new-tab", None);
+            test.show(&elsewhere.uri());
+            test.window.close_tab(asked_in);
+        } else {
+            test.window.navigate(&elsewhere.uri()).expect("an address");
+            test.wait_for_listing("the other folder");
+        }
+        assert!(dialog.is_visible(), "the question stays");
+        assert_eq!(bundle(&fixture), before);
+
+        press(&dialog, "Copy and Replace");
+        wait_until("the archive to change", || bundle(&fixture) != before);
+        wait_for_the_end(&test);
+        assert_eq!(
+            text_in(&fixture, "Bundle.zip", "report.txt"),
+            "new text of report.txt"
+        );
+        assert_eq!(bundle(&elsewhere), other, "the ZIP shown now is left alone");
+        assert_eq!(test.window.current_uri(), Some(elsewhere.uri()));
+    }
+}
+
+/// While the question is open the app changes the archive in no other way:
+/// another drop on it, also in a second window, and its new name are
+/// refused, and the question stays as it was. Other files can be copied.
+///
+/// parity: ARC-032, OPS-025
+#[gtk::test]
+fn the_archive_asked_about_is_in_use() {
+    let fixture = fixture_with_taken("Bundle.zip", &["report.txt"]);
+    fs::copy(fixture.path("Bundle.zip"), fixture.path("Other.zip")).expect("copied");
+    let test = TestWindow::open(&fixture.uri());
+    let beside = test.open_beside(&fixture.uri());
+    drop_on(&test, &fixture, &["report.txt"], "Bundle.zip");
+    let dialog = question(&test);
+    let before = bundle(&fixture);
+    // The window works as usual with everything else.
+    let other = fs::read(fixture.path("Other.zip")).expect("the archive");
+    drop_on(&test, &fixture, &["Notes 2.txt"], "Other.zip");
+    wait_until("the other archive to change", || {
+        fs::read(fixture.path("Other.zip")).is_ok_and(|now| now != other)
+    });
+    wait_until("the operation to end", || is_enabled(&test, "new-folder"));
+    for window in [&test, &beside] {
+        drop_on(window, &fixture, &["Notes 2.txt"], "Bundle.zip");
+        wait_for_text(crate::window::file_ops::IN_USE);
+    }
+    assert!(dialog_over(&beside).is_none(), "no second question");
+    let renamed = glib::MainContext::default().block_on(test.window.rename_item_at(
+        test.window.upcast_ref(),
+        &fixture.uri_of("Bundle.zip"),
+        "Bundle.zip",
+        "Renamed.zip",
+        false,
+    ));
+    assert_eq!(renamed, Err(crate::window::file_ops::IN_USE.to_owned()));
+    assert_eq!(bundle(&fixture), before);
+
+    assert!(dialog.is_visible());
+    press(&dialog, "Copy and Replace");
+    wait_until("the archive to change", || bundle(&fixture) != before);
+    wait_for_the_end(&test);
+    // It is free again.
+    let before = bundle(&fixture);
+    drop_on(&beside, &fixture, &["Notes 2.txt"], "Bundle.zip");
+    wait_until("the archive to change", || bundle(&fixture) != before);
+    wait_for_the_end(&beside);
+}
+
+/// An archive that another program renamed, deleted or changed while the
+/// question was open is left alone, and the app says so.
+///
+/// parity: ARC-032
+#[gtk::test]
+fn an_archive_another_program_changed_is_left_alone() {
+    for change in ["renamed", "deleted", "changed"] {
+        let fixture = fixture_with_taken("Bundle.zip", &["report.txt"]);
+        let test = TestWindow::open(&fixture.uri());
+        drop_on(&test, &fixture, &["report.txt"], "Bundle.zip");
+        let dialog = question(&test);
+        let (zip, moved) = (fixture.path("Bundle.zip"), fixture.path("Moved.zip"));
+        let before = bundle(&fixture);
+        match change {
+            "renamed" => fs::rename(&zip, &moved).expect("renamed"),
+            "deleted" => fs::remove_file(&zip).expect("deleted"),
+            _ => fs::write(&zip, [&before[..], b"more"].concat()).expect("changed"),
+        }
+        press(&dialog, "Copy and Replace");
+        wait_for_text(crate::window::archive_edit::NOT_CHANGED);
+        match change {
+            "renamed" => assert_eq!(fs::read(&moved).expect("the archive"), before),
+            "deleted" => assert!(!zip.exists()),
+            _ => assert_eq!(bundle(&fixture), [&before[..], b"more"].concat()),
+        }
+    }
+}
+
+/// A file that changed while the question was open is asked about again, as
+/// it is now; one that is gone changes nothing.
+///
+/// parity: ARC-032
+#[gtk::test]
+fn a_file_that_changed_meanwhile_is_asked_about_again() {
+    let fixture = fixture_with_taken("Bundle.zip", &["report.txt"]);
+    let test = TestWindow::open(&fixture.uri());
+    let before = bundle(&fixture);
+    drop_on(&test, &fixture, &["report.txt"], "Bundle.zip");
+    let first = question(&test);
+    fs::write(fixture.path("report.txt"), "another text, and longer").expect("written");
+    press(&first, "Copy and Replace");
+    wait_until("the second question", || {
+        dialog_over(&test).is_some_and(|dialog| dialog != first)
+    });
+    let second = question(&test);
+    assert!(texts(&second).contains(&"Size: 24\u{a0}bytes (larger)".to_owned()));
+    assert_eq!(bundle(&fixture), before);
+
+    fs::remove_file(fixture.path("report.txt")).expect("removed");
+    press(&second, "Copy and Replace");
+    wait_for_text(crate::window::archive_edit::NOT_CHANGED);
+    assert_eq!(bundle(&fixture), before);
+}
+
+/// Closing the folder window cancels the question over it: it is gone, and
+/// the archive is as it was and free for other windows.
+///
+/// parity: ARC-032
+#[gtk::test]
+fn closing_the_window_cancels_its_question() {
+    let fixture = fixture_with_taken("Bundle.zip", &["a.txt", "b.txt"]);
+    let test = TestWindow::open(&fixture.uri());
+    let beside = test.open_beside(&fixture.uri());
+    let before = bundle(&fixture);
+    drop_on(&test, &fixture, &["a.txt", "b.txt"], "Bundle.zip");
+    let first = question(&test);
+    press(&first, "Copy and Replace");
+    wait_until("the second question", || {
+        dialog_over(&test).is_some_and(|dialog| dialog != first)
+    });
+    let second = question(&test);
+    test.window.close();
+    wait_until("the question to go", || !second.is_visible());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+    assert_eq!(bundle(&fixture), before);
+    drop_on(&beside, &fixture, &["Notes 2.txt"], "Bundle.zip");
+    wait_until("the archive to change", || bundle(&fixture) != before);
+    wait_for_the_end(&beside);
+}
+
+/// An answer given while the window writes other files is not lost: the
+/// question says so and takes the choice again afterwards.
+///
+/// parity: ARC-032
+#[gtk::test]
+fn an_answer_waits_for_another_operation() {
+    let fixture = fixture_with_taken("Bundle.zip", &["report.txt"]);
+    let test = TestWindow::open(&fixture.uri());
+    let before = bundle(&fixture);
+    drop_on(&test, &fixture, &["report.txt"], "Bundle.zip");
+    let dialog = question(&test);
+    let operation = test.window.begin_operation("Preparing copy…");
+    assert!(operation.is_some());
+    press(&dialog, "Copy and Replace");
+    wait_until("the question to say so", || {
+        dialog
+            .error_text()
+            .is_some_and(|text| text.starts_with("Another file operation is running."))
+    });
+    assert!(dialog.is_visible());
+    assert_eq!(bundle(&fixture), before);
+    test.window.end_operation();
+    press(&dialog, "Copy and Replace");
+    wait_until("the archive to change", || bundle(&fixture) != before);
+    wait_for_the_end(&test);
 }

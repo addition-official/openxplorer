@@ -1544,7 +1544,7 @@ fn plan_adding(
     let is_beside = placement.replaced.is_empty() && !placement.is_merged;
     let replacement = (!is_beside).then(|| Replacement {
         added: added.entries.iter().map(|entry| entry.name.clone()).collect(),
-        answers: answers.clone(),
+        answers: answers.carried_out(),
         kept: None,
     });
     let kept = EditPlan::keeping_all(members).into_iter();

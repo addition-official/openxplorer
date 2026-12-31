@@ -43,6 +43,9 @@ const LEAVE: &str = message_id("Don't copy");
 const LEAVE_ABOUT: &str = message_id("No files will be changed. Leave this file in the destination folder:");
 const LEAVE_FOLDER_ABOUT: &str =
     message_id("No files will be changed. Leave this folder in the destination folder:");
+/// Said in the question when it is answered while the window writes files.
+const ANOTHER_RUNS: &str =
+    message_id("Another file operation is running. Choose again when it has finished.");
 
 /// The edge of the picture beside a file's facts: a file's page is then as
 /// large as in Windows, 42 by 54.
@@ -52,10 +55,12 @@ const ARROW: i32 = 16;
 /// The characters a sentence holds before it wraps. Windows' stand on one
 /// line each; the window grows to that.
 const LINE: i32 = 90;
-/// Whether the folder window waits for the answer, as it does for every
-/// question of the app. What `false` needs first to be safe: a second change
-/// of the same archive must not start while this one is asked about.
-const BLOCKS_THE_FOLDER_WINDOW: bool = true;
+/// Whether the folder window waits for the answer. In Windows it does not:
+/// it can be used, and go elsewhere, while the question is open beside it.
+/// What keeps that safe is in `BrowserWindow::add_asking_about_names`. As the
+/// window's child the question stays in front of it, and closing the window
+/// cancels it (`BrowserWindow::cancel_open_questions`).
+const BLOCKS_THE_FOLDER_WINDOW: bool = false;
 
 /// The open question about one item.
 struct Question {
@@ -294,6 +299,24 @@ impl BrowserWindow {
         }
     }
 
+    /// The choice made in `question`; `None` for Cancel. While another
+    /// operation the user started meanwhile writes, the question says so and
+    /// stays open, so that no answer is lost.
+    async fn taken_name_answer(&self, question: &Question) -> Option<DialogButton> {
+        loop {
+            let answer = question.dialog.next_response().await?;
+            let refusal = if self.is_writing_files() {
+                Some(gettext(ANOTHER_RUNS))
+            } else {
+                self.write_refusal()
+            };
+            match refusal {
+                Some(refusal) => question.dialog.show_error(&refusal),
+                None => return Some(answer),
+            }
+        }
+    }
+
     /// Asks about each of `taken` and adds what the user decides to
     /// `answers`; false when they cancelled.
     pub(super) async fn ask_about_taken_names(&self, taken: &[TakenName], answers: &mut NameAnswers) -> bool {
@@ -306,15 +329,15 @@ impl BrowserWindow {
                 continue;
             }
             if replaces_rest && name.is_replaceable() {
-                answers.replace(&name.path);
+                answers.replace_with(name);
                 continue;
             }
             let question = self.taken_name_question(name, taken.len() - index - 1);
-            let answer = question.dialog.next_response().await;
+            let answer = self.taken_name_answer(&question).await;
             question.dialog.finish();
             let for_the_rest = question.for_the_rest.is_some_and(|check| check.is_active());
             if answer.is_some() && answer == question.replace {
-                answers.replace(&name.path);
+                answers.replace_with(name);
                 replaces_rest = for_the_rest;
             } else if answer == Some(question.leave) {
                 answers.leave_out(&name.path);
