@@ -17,6 +17,7 @@
 //! Comment, icon or shortcut key, so a link shows Target alone.
 
 use std::cell::RefCell;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -29,7 +30,7 @@ use super::window::{
     Rows,
 };
 use crate::icons::{Art, ArtImage};
-use ox_core::pictures::{read_picture, replace_picture};
+use ox_core::whole_file::WholeFile;
 
 /// The group of a launcher's keys.
 const DESKTOP_ENTRY: &str = "Desktop Entry";
@@ -465,8 +466,8 @@ impl ShortcutEdits {
         // Kept until the write ends, also when the window closes or the wait
         // for it is given up: Undo stops at a change that lands late, too.
         let window = self.window.upgrade();
-        let note = move |(has_written, _): &(bool, Result<(), String>)| {
-            if let Some(window) = window.filter(|_| *has_written) {
+        let note = move |saved: &Result<bool, String>| {
+            if let Some(window) = window.filter(|_| *saved == Ok(true)) {
                 window.note_properties_changed();
             }
         };
@@ -475,10 +476,7 @@ impl ShortcutEdits {
                 return Err(ox_core::i18n::gettext("Type the target the shortcut opens."));
             }
             let save = move || match kind {
-                ShortcutKind::Link => match repoint_link(&path, &target) {
-                    Ok(has_written) => (has_written, Ok(())),
-                    Err(error) => (false, Err(error)),
-                },
+                ShortcutKind::Link => repoint_link(&path, &target),
                 ShortcutKind::Application | ShortcutKind::Address => {
                     let change = LauncherChange {
                         target: (target != facts.target.trim()).then_some(target),
@@ -488,8 +486,7 @@ impl ShortcutEdits {
                     write_launcher(&path, &kind, &change)
                 }
             };
-            let (_, saved) = saved_within(SAVE_WAIT, save, note).await?;
-            saved
+            saved_within(SAVE_WAIT, save, note).await?.map(drop)
         })
     }
 }
@@ -577,18 +574,14 @@ struct LauncherChange {
 /// written beside the old one and takes its place in one step, with its
 /// permissions, owner and attributes, so a full disk or a crash leaves the
 /// old one whole. Returns whether it was changed.
-fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> (bool, Result<(), String>) {
-    // Checked first: a pipe that took the name would be waited on below.
-    if read_launcher(path).is_none() {
-        return (false, Err(failure(path)));
-    }
-    let mut file = match read_picture(path) {
-        Ok(file) => file,
-        Err(error) => return (false, Err(error.to_string())),
-    };
-    let Some(keys) = launcher_from(std::mem::take(&mut file.bytes)) else {
-        return (false, Err(failure(path)));
-    };
+fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> Result<bool, String> {
+    // Bounded by itself: what has the name now may be another file than the
+    // tab was filled from.
+    let mut file = WholeFile::read(path, LAUNCHER_SIZE_LIMIT).map_err(|error| match error.kind() {
+        ErrorKind::InvalidInput | ErrorKind::FileTooLarge => failure(path),
+        _ => error.to_string(),
+    })?;
+    let keys = launcher_from(std::mem::take(&mut file.bytes)).ok_or_else(|| failure(path))?;
     let before = keys.to_data();
     let set = |key: &str, value: &str| {
         if value.is_empty() {
@@ -608,13 +601,11 @@ fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> 
     }
     let after = keys.to_data();
     if after == before {
-        return (false, Ok(()));
+        return Ok(false);
     }
-    // Put in the old one's place in one step, or not at all.
-    match replace_picture(&file, after.as_bytes()) {
-        Ok(()) => (true, Ok(())),
-        Err(error) => (false, Err(error.to_string())),
-    }
+    file.replace(after.as_bytes())
+        .map_err(|error| error.to_string())?;
+    Ok(true)
 }
 
 /// The message for a shortcut that could not be read.
@@ -731,9 +722,9 @@ mod tests {
         };
 
         let written = write_launcher(&path, &ShortcutKind::Application, &change);
-        assert_eq!(written, (true, Ok(())));
+        assert_eq!(written, Ok(true));
         let again = write_launcher(&path, &ShortcutKind::Application, &change);
-        assert_eq!(again, (false, Ok(())), "it says so already");
+        assert_eq!(again, Ok(false), "it says so already");
 
         let written = std::fs::read_to_string(&path).expect("the launcher");
         assert!(written.contains("Exec=true --new\n"), "{written}");
@@ -764,9 +755,7 @@ mod tests {
             ..LauncherChange::default()
         };
 
-        write_launcher(&link, &ShortcutKind::Application, &change)
-            .1
-            .expect("written");
+        write_launcher(&link, &ShortcutKind::Application, &change).expect("written");
 
         let mut kept = String::new();
         open.read_to_string(&mut kept).expect("read");
@@ -778,6 +767,31 @@ mod tests {
         let mode = std::fs::metadata(&path).expect("there").permissions().mode();
         assert_eq!(mode & 0o777, 0o750);
         assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 2);
+    }
+
+    /// A launcher that grew beyond the limit, or gave way to a pipe, while
+    /// Properties was open is not read, and stays.
+    #[test]
+    fn a_huge_file_or_a_pipe_in_the_place_of_a_launcher_is_refused() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("Example.desktop");
+        let mut text = String::from("[Desktop Entry]\nType=Application\nExec=true\n");
+        let size = usize::try_from(LAUNCHER_SIZE_LIMIT).expect("a size");
+        text.extend(std::iter::repeat_n('#', size));
+        std::fs::write(&path, &text).expect("a launcher");
+        let change = LauncherChange {
+            comment: Some("New".into()),
+            ..LauncherChange::default()
+        };
+        let write = || write_launcher(&path, &ShortcutKind::Application, &change);
+
+        assert_eq!(write(), Err(failure(&path)));
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), text);
+
+        std::fs::remove_file(&path).expect("removed");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("mkfifo runs").success());
+        assert_eq!(write(), Err(failure(&path)));
     }
 
     /// A file that took the link's name while Properties was open stays.
