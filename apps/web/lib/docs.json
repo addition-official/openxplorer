@@ -577,6 +577,62 @@
         ]
       },
       {
+        "id": "windows-icons",
+        "title": "Use the icons of your own Windows",
+        "paragraphs": [
+          "OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only files from your own copy of Windows: they belong to Microsoft, and OpenXplorer includes none of them.",
+          "These are the files you need, and where Windows keeps them:"
+        ],
+        "items": [
+          "C:\\Windows\\SystemResources\\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.",
+          "C:\\Windows\\SystemResources\\shell32.dll.mun has the icons of Home and Gallery and a few others.",
+          "C:\\Windows\\SystemResources\\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.",
+          "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus. You need the whole folder. The right one has a folder named contrast-standard in it."
+        ],
+        "callout": "The files imageres.dll and shell32.dll in C:\\Windows\\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun."
+      },
+      {
+        "id": "windows-icons-this-computer",
+        "title": "Get the icons: Windows is on this computer",
+        "paragraphs": [
+          "1. In OpenXplorer, open This PC.",
+          "2. Double-click the drive that Windows is on. This connects the drive. Your desktop may ask for your password.",
+          "3. Open the folder Windows, then the folder SystemResources.",
+          "4. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun. Press Ctrl+C.",
+          "5. Make a new folder in your Documents, for example Windows icons. Open it and press Ctrl+V.",
+          "6. Go back to the Windows drive. Open Windows, then SystemApps, then MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets.",
+          "7. Click the folder images and press Ctrl+C. Open your new folder again and press Ctrl+V.",
+          "You can also skip the copying and choose the files right on the Windows drive. Then the icons show only if that drive is connected when OpenXplorer starts.",
+          "OpenXplorer only reads these files and changes nothing on the Windows drive. If the drive does not open, it may be locked by BitLocker: unlock it with its recovery key if you are asked for one. Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux. If neither helps, copy the files in Windows, as in the next section."
+        ]
+      },
+      {
+        "id": "windows-icons-other-computer",
+        "title": "Get the icons: Windows is on another computer",
+        "paragraphs": [
+          "1. Plug a USB stick into the Windows computer.",
+          "2. Open File Explorer there. Click the address bar, type C:\\Windows\\SystemResources and press Enter.",
+          "3. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun. Press Ctrl+C.",
+          "4. Open the USB stick and press Ctrl+V.",
+          "5. Click the address bar again, type C:\\Windows\\SystemApps and press Enter. Open MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets.",
+          "6. Click the folder images and press Ctrl+C. Open the USB stick and press Ctrl+V.",
+          "7. Eject the USB stick and plug it into this computer.",
+          "8. In OpenXplorer, make a new folder in your Documents, for example Windows icons. Copy the two files and the folder images from the USB stick into it."
+        ]
+      },
+      {
+        "id": "windows-icons-settings",
+        "title": "Choose the icons in Settings, and go back",
+        "paragraphs": [
+          "1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it, so its rows show.",
+          "2. In the row Windows icon files, click Choose files… and open your folder. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun, and confirm.",
+          "3. In the row Windows Explorer icons folder, click Choose folder…, choose the folder images and confirm.",
+          "4. Turn on Icons from Windows icon files. The row then says how many icons were found.",
+          "Keep the files where they are: OpenXplorer remembers only the place. Choosing files again replaces the ones chosen before, so choose all of them together.",
+          "To go back to OpenXplorer's own icons, turn off Icons from Windows icon files. To make OpenXplorer forget the files too, click Clear in each row. Your copies stay in your folder until you delete them."
+        ]
+      },
+      {
         "id": "window-decorations",
         "title": "Use your desktop's window frame",
         "paragraphs": [

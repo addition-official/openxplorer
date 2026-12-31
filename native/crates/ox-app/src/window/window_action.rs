@@ -168,6 +168,8 @@ pub(crate) enum WindowAction {
     /// Opens the manual at "Turning on network discovery", from Network's
     /// info bar.
     NetworkDiscoveryHelp,
+    /// Open the manual at where Windows keeps its icons (LOOK-030).
+    WindowsIconsHelp,
     /// Hides Network's info bar until discovery runs again.
     DismissNetworkInfoBar,
     /// Opens the keyboard shortcuts window (Ctrl+?, CMD-032).
@@ -716,6 +718,7 @@ impl WindowAction {
             WindowAction::About => "about",
             WindowAction::Help => "help",
             WindowAction::NetworkDiscoveryHelp => "network-discovery-help",
+            WindowAction::WindowsIconsHelp => "windows-icons-help",
             WindowAction::DismissNetworkInfoBar => "dismiss-network-info-bar",
             WindowAction::KeyboardShortcuts => "keyboard-shortcuts",
             WindowAction::CommandPalette => "command-palette",

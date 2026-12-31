@@ -28,6 +28,9 @@ pub(super) const REPORT_ISSUE: &str = crate::i18n::message_id("Report an issue")
 /// The topic that says how to turn network discovery on.
 const DISCOVERY_TOPIC: &str = crate::i18n::message_id("Turning on network discovery");
 
+/// The topic that says which Windows files hold the icons.
+const WINDOWS_ICONS_TOPIC: &str = crate::i18n::message_id("Icons from Windows");
+
 /// The topic the manual opens at when nothing more specific applies.
 const FIRST_TOPIC: &str = crate::i18n::message_id("Getting started");
 
@@ -95,6 +98,12 @@ impl BrowserWindow {
         self.show_help_at(DISCOVERY_TOPIC);
     }
 
+    /// Opens the manual at which Windows files hold the icons and where,
+    /// from Settings.
+    pub(super) fn show_windows_icons_help(&self) {
+        self.show_help_at(WINDOWS_ICONS_TOPIC);
+    }
+
     /// The Help dialog, showing `topic`, and its "Report an issue"
     /// button.
     pub(super) fn help_dialog(&self, topic: &str) -> (Dialog, DialogButton) {
@@ -112,6 +121,11 @@ impl BrowserWindow {
         let chooser = gtk::DropDown::from_strings(&heading_refs);
         dialog.add_labelled(ox_core::i18n::gettext_static("Topic"), &chooser);
         let text = dialog.add_hint("");
+        // A long Windows path breaks without a hyphen, which would read as
+        // part of it.
+        let no_hyphens = gtk::pango::AttrList::new();
+        no_hyphens.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+        text.set_attributes(Some(&no_hyphens));
         let show = move |chooser: &gtk::DropDown| {
             let index = usize::try_from(chooser.selected()).unwrap_or_default();
             if let Some((_, body)) = topics.get(index) {
@@ -167,6 +181,15 @@ mod tests {
         assert!(
             test.context.recorded_launches().is_empty(),
             "nothing opens by itself"
+        );
+        dialog.finish();
+        let (dialog, _) = test.window.help_dialog(WINDOWS_ICONS_TOPIC);
+        assert!(
+            dialog
+                .texts()
+                .iter()
+                .any(|text| text.contains("SystemResources\\imageres.dll.mun")),
+            "Settings' Where to find them"
         );
         dialog.finish();
         test.window.open_issue_tracker();
