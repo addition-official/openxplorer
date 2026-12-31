@@ -1,5 +1,5 @@
-DONE (deb ready; hand checks and the tests still running, this file is updated when they are through)
-STATUS: DONE (deb ready)
+DONE (deb ready, tests and hand checks through)
+STATUS: DONE
 HEAD: test-combined-86 f3a382fa7844dae7174cbdd179319ce4d30bd2ab
 DEB: claude/test-combined-86-deb 0a7b1c9471d79be7125f9231e95e04426356e84c
   openxplorer_2.1.11+test86_all.deb (io.winspace.Development)
@@ -24,3 +24,63 @@ MAIN 9ee27d9bc997
 
 QUICK CHECKS on f3a382fa: fmt clean, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0, sync-docs current, features.toml parses. Commits on top of main: 27 AKolenda (inside earlier main merges), the rest addition-official; no trailers; no Windows files.
 DEB: 716 files (85: 716), no .dll/.mun/.exe/.ico, the same email addresses as 85, preinst/postinst/postrm byte for byte as 85. Installed over 85 ("Unpacking openxplorer (2.1.11+test86) over (2.1.11+test85)"); password-free updates "off" before and after, no rule written.
+
+TESTS (worktree at f3a382fa, GTK 4.14.5 under Xvfb, throwaway homes, without root's rights; no full suite)
+- The new tests of the four branches (33, found in each branch's diff): all 33 pass on the joined code.
+- Transfer and move tests because of the conflicts: ox-core lib and every transfer, ops_* and archive_* test file (tests/transfer.rs with transfer_cases including cross_moves, ops_transfer, ops_tab_transfer, ops_undo, ops_undo_cancel, ops_name_conflicts, ops_restore_conflicts and the rest).
+- Places two branches touch: Undo (also in archives), zip questions, zip menus, drop on ZIP, zip copies, archive, place menus, sidebar, folder tree, menu hover, menu popover, wheel, settings_page, first start, app_context, manual, Help, new text document, Recycle Bin, icons, theme, file_ops, selection after jobs, name conflicts, file operations, network.
+- 3,315 run, 3,314 passed, 1 failed: admin_delete (as in 81 to 85: it needs another account's files, not possible without root's rights here).
+- The two failures of 85 pass now: the_navigation_pane_glides (sidebar-hover-and-pins changed the wheel test and the folder tree) and the manual test (network-menu-and-zip-question split the long piece).
+
+BY HAND (installed deb 86, ordinary user, Xvfb, throwaway home, made-up names)
+- A settings file written by deb 85's own program on a new profile, with "Pure Windows" chosen at its first start, then 86 started on it:
+  - no first-start question, and no icons step;
+  - Settings > General: Pure Windows mode is on with its usual line ("Uses Windows 11 File Explorer's behavior wherever OpenXplorer offers a choice."), not Custom;
+  - Settings > Confirmations > "Undoing a new or copied item that has changed" is off without a click. The file says confirmUndoChanged false, and true under behaveLikeWindows, the value kept for turning the mode off, as for every other setting.
+- Setting off: New > Text Document, then saved as an editor does (a new file renamed over it), Ctrl+Z: gone without a question, in the Recycle Bin with its text ("saved by the editor"). Ctrl+Y: back in the folder with its text, Recycle Bin empty.
+- Setting on: the same steps, Ctrl+Z: "Delete File" with "Are you sure you want to move this file to the Recycle Bin?"; Yes: in the Recycle Bin with its text.
+- A text file Inside.txt dropped on Box.zip, which holds an Inside.txt: the question "There is already a file with the same name in this location." (title "Copy File") with "Copy and Replace" (size and date, "(larger)", "(newer)"), "Don't copy" and Cancel.
+  - Cancel: the ZIP unchanged.
+  - Don't copy: the ZIP unchanged.
+  - Copy and Replace: Inside.txt in the ZIP is the new one, the other two as they were.
+  - Ctrl+Z: the old Inside.txt is back. Ctrl+Y: the new one again. Ctrl+Z: the old one.
+  - After each step the ZIP opens in the window and passes a full check (all members read, CRC right); the file beside it stays.
+- Right-click on a row of the navigation pane, pointer moved over Home, Gallery, Desktop, Downloads and others while the menu is open: no row lights up. After Escape, the row under the pointer lights up again. The menu of Local Disk now starts with Copy, Rename, Expand.
+- First start of a new profile: "How should OpenXplorer look and work?", Pure Windows, then "Do you want the icons of your Windows too?" with "Get icons from Windows…" and "Not now". Not now: the dialog closes, mode on. Started twice more: no question either time.
+
+NOT TESTED: a real Windows drive or USB stick, Wayland, GTK 4.22, SMB in these steps, the full suite.
+
+EVERY VISIBLE CHANGE SINCE 85, ONE SENTENCE EACH
+- Upstream #769: the download page leads with one button and shows each package's size.
+- undo-question-setting: Settings > Confirmations has "Undoing a new or copied item that has changed" (off in Pure Windows mode), and when it is off Undo moves such an item to the Recycle Bin without a question; Redo brings it back.
+- undo-yes-counts (in it): Yes in that question takes exactly the items it counted.
+- first-start-icons: after choosing Pure Windows at the first start, the app offers to get the icons of the user's own Windows, or Not now.
+- sidebar-hover-and-pins: the navigation pane's hover, expand arrows and pin pictures look as in Windows, and an open menu lights no row.
+- network-menu-and-zip-question: a file dropped into a ZIP that has its name gets Windows' "Copy File" question (Copy and Replace, Don't copy, Cancel), and drives' rows in the navigation pane get Windows' menu order.
+
+NEW TEXT SINCE 85, WORD FOR WORD
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus.
+- The right images folder has a folder named contrast-standard in it.
+- Off: Undo moves it to the Recycle Bin at once; Redo brings it back. Where there is no Recycle Bin, Undo always asks.
+- Undoing a new or copied item that has changed
+- ask before undo removes a new or copied item file folder that changed confirm confirmation undo ctrl z recycle bin question warning
+- A file cannot take the place of a folder, so {name} cannot be copied here.
+- A folder cannot take the place of a file, so {name} cannot be copied here.
+- Click the file you want to keep
+- Copy File
+- Copy and Replace
+- Date modified: {date} (newer)
+- Do this for the next {count} item too
+- Don't copy
+- No files will be changed. Leave this file in the destination folder:
+- No files will be changed. Leave this folder in the destination folder:
+- Replace the file in the destination folder with the file you are copying:
+- Size: {size} (larger)
+- There is already a file with the same name in this location.
+- There is already a folder with the same name in this location.
+- Do you want the icons of your Windows too?
+- The icons of your own Windows 11 make the look complete. OpenXplorer can find and copy them for you.
+- You can also do this at any time in Settings → Appearance → Icons.
+
+TEXT REMOVED SINCE 85, WORD FOR WORD
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it.
