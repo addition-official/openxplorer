@@ -15053,6 +15053,11 @@ msgstr ""
 msgid "“{name}” and the file it would replace are the same file, so nothing was moved."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/commit.rs
+msgid "“{name}” was not replaced, because it has changed since you were asked. Look at it, then try again."
+msgstr ""
+
 #: crates/ox-core/src/transfer/conflicts.rs
 msgid "The new name is taken too. Choose another name."
 msgstr ""
