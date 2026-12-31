@@ -1,0 +1,47 @@
+QUESTION commit 176d3da7cdc2ee94ea841be0441e07d10306a758
+May I push the new branch sidebar-hover-and-pins to the fork? The work is finished; creating a new branch there needs the user's own yes. Until then it is committed on this machine only.
+Branch: sidebar-hover-and-pins, one commit on test-combined-85 (7e7b8c17). Author and committer addition-official, no trailers.
+
+1. HOVER WHILE A MENU IS OPEN
+Only the row whose menu a right-click opened stays dark, with the buttons on it, until the pointer has left it once or the menu closes. Every other row, the arrows, the command bar and the file list light up as usual. The folder tree does the same. The code that turned off the whole pane is gone; ui-spec, features.toml SIDE-037, comments and tests are corrected.
+Measured in the real app (KWin 6.6.4 on Wayland, GTK 4.22.2, dark, Compact view, debug build):
+                                              85         now
+  right-click on Documents, menu open         #191919    #191919
+  onto the menu's corner, back left, same row #191919    #191919
+  pointer on Network                          #191919    #4d4d4d
+  Documents meanwhile                         #191919    #191919
+  back on Documents                           #191919    #4d4d4d
+  Escape, pointer not moved                   #4d4d4d    #4d4d4d
+My choice, please look at it: "left the row" means the pointer is outside the row's area. The menu opens with its corner at the pointer, so a tiny movement onto that corner, still over the row, does not count as leaving. Moving further down into the menu does.
+Submenus and menus opened from the keyboard were not measured and nothing is claimed: a keyboard menu darkens no row.
+
+2. ARROWS
+No box under the pointer any more: the row lights up as usual and the arrow goes from @ox_text to @ox_item_muted (dark #dedede, light #616161). How much grayer Windows draws it was not given, so that step is my choice. Clicking and keyboard focus are unchanged; while the button is held down the box of every pressed button still shows. The folder tree's arrows never had a box and are gray already; unchanged. The eject button keeps its own highlight.
+
+3. PINS
+11 x 11 px, filled, #95a0a6 in dark, read from the real app at 1x. Before: plain gray #969696, and its solid part was smaller. An own shape (native/icon-sources/pin-filled.svg), nothing from Windows; listed in SOURCES.md, waiting for the owner's acceptance as the other own icons are.
+Light was not measured: #848e94, the same blue-gray tone, about as strong as the gray before.
+On a hovered or selected row the pin keeps the lighter gray it had there (#c2c2c2 in dark); Windows was not measured there.
+The pins on Home's tiles are unchanged.
+
+4. GLIDE
+Fixed in the glide: GTK keeps its lists at whole pixels and drops the fraction after each jump; now the glide's goal does the same after each notch. The folder tree and the drop-down list end at the same place as the jump (tested with 20 and 40 quick notches).
+The test itself had a second weakness: the tree also lists folders beside the test's own, which other test runs create and remove, so its end could move. It now stays away from the end.
+
+CAPTURES (1x, dark, enlarged 3 times, left 85, right now): status/sidebar-hover-and-pins-1x-dark-*.png: pins, arrow, menu open with the pointer on its own row, and on another row.
+
+TESTS
+- 330 tests of the touched parts (navigation pane, folder tree, arrows, menus, tooltips, Home, icons, theme, wheel), all pass in the end. Two failed in the big run and pass alone: a_folder_without_write_permission... fails as root and passes as an ordinary user; the_compact_menu... fails only right after it.
+- The menu-hover, navigation pane glide and drop-down tests also passed in three rounds run at the same time.
+- fmt, Clippy 1.95.0, parity, i18n, public-data audit: pass.
+NOT TESTED: the light theme by eye, 125 % and more, a full Plasma session, the folder tree in the real app (only in the tests).
+TEXTS: none changed in the app; .pot and .po untouched.
+
+DRAFT PULL REQUEST
+Title: fix(navigation-pane): Match Windows' hover, arrows and pins
+## Problem and resulting behavior
+While a menu was open nothing in the navigation pane lit up, but Windows 11 keeps only the right-clicked row dark, until the pointer has left it once. Now only that row stays dark. An arrow under the pointer drew a darker box; now the row lights up and the arrow turns a little grayer, as in Windows. The pins of Quick access are now 11 x 11 px in Windows' blue-gray, with the app's own shape. With smooth wheel scrolling on, many quick notches over the folder tree or a drop-down list ended some pixels past the jump; now both end at the same place.
+## Validation
+Tests with a real pointer and wheel; 330 tests of the touched parts, fmt, Clippy, parity and i18n pass. Checked in the running app on KWin 6.6.4 with GTK 4.22.2, dark, Compact view. Not checked: SMB, a full Plasma session, the full suite.
+## Compatibility and release impact
+No change to stored data, settings, texts or dependencies. One new original icon under the project's license.
