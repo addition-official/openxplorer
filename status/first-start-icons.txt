@@ -1,8 +1,7 @@
-QUESTION 973166f2
+DONE 973166f2
 
-The work is finished, but the branch first-start-icons is NOT pushed: the owner
-has not yet approved this new branch and has been asked. One commit, 973166f2, on
-test-combined-85 (7e7b8c17).
+Branch first-start-icons, one commit, 973166f2, on test-combined-85 (7e7b8c17),
+pushed.
 
 WHAT THE USER NOTICES
 After choosing "Pure Windows" at the first start, one more step offers the icons
