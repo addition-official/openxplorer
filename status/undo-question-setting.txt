@@ -1,0 +1,65 @@
+DONE 9c0048f080c1e815d1b11df6682d5e2442284f1b
+
+Undo's question about a changed item is a setting now, 2026-12-31.
+Branch: undo-question-setting, one commit on undo-yes-counts (ca5336b1). Pushed to the fork, no pull request.
+
+THE SETTING
+Settings > Confirmations > Ask before..., after "Emptying the Recycle Bin". On by default (confirmUndoChanged, stored only
+when off). Pure Windows mode turns it off through the list in windows_mode.rs; it can be turned on there by hand.
+
+NEW TEXTS, word for word
+- Title: Undoing a new or copied item that has changed
+- Description: Off: Undo moves it to the Recycle Bin at once; Redo brings it back. Where there is no Recycle Bin, Undo always asks.
+- Search words (not shown): ask before undo removes a new or copied item file folder that changed confirm confirmation undo ctrl z recycle bin question warning
+- User guide, Pure Windows mode, one list extended: ... but not before moving to the Recycle Bin, undoing a new or copied item that has changed or closing several tabs ...
+- User guide, after "Undo (Ctrl+Z) takes back a drop ...": Before Undo takes away a new or copied item that has changed since, it asks; with Settings → Confirmations → Undoing a new or copied item that has changed turned off, as Pure Windows mode sets it, the item goes to the Recycle Bin at once and Redo brings it back. Where there is no Recycle Bin, Undo always asks.
+No text was removed. No .po file touched.
+
+WHAT IT DOES
+- On: as in undo-yes-counts.
+- Off: a changed new file, new folder or copy goes to the Recycle Bin at once, whichever way it was saved. Redo brings it
+  back with the text.
+- Off, and something else is in the place: only an item of the same kind (file, folder or link) in the same folder goes.
+  A folder in the place of a file, a link, or a file in another folder that a link now leads to stays, and Undo says so
+  as before ("Interrupted Action").
+- No Recycle Bin: Undo asks about a changed item whatever this setting says.
+- Undo after a Redo is the first Undo again: it asks, or not, as the setting says. "Changed" is counted from when the item
+  was made, not from the Redo, so work written before the Redo is still asked about. An unchanged item is not asked
+  about.
+- Rename, bulk rename and Move, whatever the setting says: Undo and Redo take the file that has the name now, never over
+  another item. This was simple enough to do. Limits: only files, not another folder of the name, and only in the same
+  folder.
+
+STILL REFUSES AFTER A SAVE BY RENAME ("Interrupted Action")
+- Undo of a restore from the Recycle Bin, and Redo of a delete.
+- Undo of a created shortcut that something else replaced.
+- Undo of a move in which moved items replaced each other. There a mistake could put one file in the place of another.
+- With the setting on: an item replaced by an older one, or by one saved in the same second as the step. The question
+  goes by the date and does not name it. With the setting off it goes to the Recycle Bin.
+
+ALSO CHANGED
+native/docs/ui-spec.md had the paragraph "Undo stops at a change nothing can take back" twice, run together by a merge. The
+older copy is gone, and a paragraph about this setting stands there. It says that a copy changed afterwards was not
+tried in Windows.
+
+CHECKS, on the final code
+- 276 window tests of undo, Recycle Bin, new items, clipboard, delete, file operations, renaming, name conflicts and
+  selection: passed. 4 of them are new.
+- Core: ops_undo 21 (2 new, 1 changed), ops_undo_cancel 13, ops_name_conflicts 44, ops_transfer 15, unit tests of the
+  touched parts and the settings 243: passed.
+- Settings page and first start: 158 of 162 passed. The other 4 could not run: they need the old Python app from tag
+  v2.0.0, which the fork does not have. Please run them where the tag is there:
+    a_theme_card_applies_the_theme_and_saves_it_for_both_apps
+    the_menu_watch_and_interval_rows_save_the_python_keys
+    the_rows_show_what_the_python_app_saved
+    the_text_size_row_draws_and_saves_the_chosen_size
+- fmt, clippy with the project's flags, parity check, i18n check, sync-docs --check: clean. No full suite.
+- The changed test: undo_never_touches_an_item_the_step_did_not_make expected Undo of a move to leave a file that had
+  replaced the moved one. It now expects that file to go back, as asked; the other folder and the copy still stay.
+- Real app, real input, throwaway home, made-up names, once with the setting on and once off (set in the settings file, not
+  by clicking the switch): new text file saved by rename, Undo, Redo, written into, Undo again; three copies saved both
+  ways, Undo, Redo; a file renamed, saved by rename, Undo. On asked each time a file or copy had changed, off never. All
+  texts came back whole. Move, the folder in the place of a file and the missing Recycle Bin are covered by tests only.
+- Not tried on a real network share.
+
+QUESTIONS: none.
