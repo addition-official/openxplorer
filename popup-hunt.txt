@@ -1,6 +1,99 @@
-WORKING
-HEAD: none yet (branch popups-like-windows, cut from f3a382fa)
-PART 1, THE LIST, is below. The code is not changed yet.
+DONE
+HEAD: popups-like-windows a7e3d115 (cut from f3a382fa, zip-question-like-windows 58600df6 merged). Pushed. No pull request.
+
+IN SHORT
+- No popup has the large heading or the dimmed layer any more. Each is a window of its own with a title bar, can be dragged anywhere, and blocks only its own Explorer window.
+- It is built into the shared code: a new question gets the title bar by itself, there is no plain look left to pick.
+- Delete File, Rename and Copy File follow the numbers measured in Windows (table below). Every other popup takes its title bar, colors, buttons and text rows from them.
+- Buttons are flat with a border, never filled; the default one shows by its border. Cancel is always the last. Letters that work with Alt are underlined (not on OK and Cancel; that Windows leaves those plain is from memory).
+- Nothing of group C was removed. The user decides (list at the end).
+
+NOT DONE, OR DIFFERENT FROM WHAT WAS ASKED
+ 1 Delete File still blocks its Explorer window; Windows' does not. The question already keeps to the items it named (they are noted before it opens and checked before anything is deleted). Missing for a free one: it must live on when its window closes, a second Delete or another file job must not start under it, and Undo and the selection afterwards need a rule. A job of its own.
+ 2 Confirm Save As stays inside the Save dialog (no longer dimmed, cannot be dragged). As a separate window it once opened behind the dialog and locked it.
+ 3 "Restart OpenXplorer to finish updating" (No. 56) and the password prompts of a drive (No. 73) are still drawn by GTK. The first comes before the app has loaded its look; loading it there would make the app misread the desktop's light or dark setting. The second is GTK's own.
+ 4 Select an app (No. 44) and the sign-in window (No. 40) keep their large heading and filled button: the documents describe Windows' own that way. Only colors, check box and button order changed.
+ 5 The file's picture: it did ask for the 48 px image. A 48 px image cannot give 40 x 54 of ink, so Windows must draw it larger there; ours now draws 60 px. Please check it once with the user's own icon files.
+ 6 The Recycle Bin picture (shell32 142, else the app's own bin) is in for every question about moving to the bin, and is NOT YET SEEN in Windows. A mix with permanent deletes keeps the warning.
+
+MEASURED WITH A SCRIPT, 1x, x y width height from the window's top left, its 1 px edge counted
+(Test font here is not the user's, so widths of text differ.)
+Delete File, dark        Windows              ours before (deb 85)   ours now
+  window                 482 x 182            394 x 223              482 x 182
+  title                  10, 11               -                      10, 11
+  close cross            461, 10 x 10         -                      461, 11, 10 x 10
+  warning picture        17, 44, 32 x 36      about 28 x 30          16, 44, 34 x 32 (our own art; another shape)
+  question               61, 45               -                      61, 45
+  file picture           71, 71, 40 x 54      about 34 x 43          72, 73, 40 x 49 (our own art)
+  file lines             132; 71 86 101 116   76; 18 apart           132-133; 71 86 101 116
+  Yes                    277, 144, 87 x 24    88 x 32, filled blue   277, 144, 87 x 24, white border
+  No                     378, 144, 87 x 24    88 x 32                378, 144, 87 x 24, #9B9B9B
+  body, bar, button      2C2C2C 202020 333333 -                      the same
+  footer strip           none                 yes, with a line       none
+Delete File in light: same places, colors not measured.
+Rename (extension), light  Windows, +-2      ours now
+  window                 432 x 142            448 x 143 (width follows the font)
+  title bar, footer      30, 38               30, 38
+  triangle               12, 42, 28 x 28      12, 42, 28 x 26
+  text                   52, 50; next 30 on   52, 50; 80
+  buttons                66 x 22              66 x 22, default #0067C0 border
+  close button           none                 none
+Copy File, light           Windows            ours now
+  window                 450 x 390            450 x 389
+  title, close cross     9 to 10; 10 x 10     9, 11; 10 x 10
+  heading, line, links   51, 73, 104, 233     51, 73, 104, 233
+  Cancel                 90 x 24, blue edge   342, 356, 90 x 24, #0067C0
+The others, dark, ours now (Windows not measured, see the look list)
+  Open many              298 x 123  icon 12,42  text 52,55  buttons 149 and 223,92, 66 x 22
+  Item Not Found         467 x 158  icon 12,42  text 52,50  button 392,127, 66 x 22
+  Extraction stopped     369 x 143  icon 12,42  text 53,50  button 294,112, 66 x 22
+  Move files             508 x 218  icon 12,42  text 53,50  buttons 359 and 433,187, 66 x 22
+  Run a program          487 x 123  icon 12,42  text 52,55  buttons 264, 338, 412,92, 66 x 22
+  Close tabs             249 x 123  icon 12,42  text 53,55  buttons 100 and 174,92, 66 x 22
+  Extract                504 x 195  buttons 313 and 408, 87 x 24
+  Create archive         504 x 463  buttons 313 and 408,430, 87 x 24
+  Password needed        504 x 197  buttons 313 and 408,164, 87 x 24
+  Rename failed          504 x 198  buttons 313 and 408,165, 87 x 24
+All have the title at 9 to 10, 11 and the cross 10 x 10, 11 from the right edge.
+
+CHECK BOXES AND OTHER CONTROLS (popups only)
+- Check boxes 13 x 13, 2 px corners, 1 px #626262, fill #F3F3F3 in light as measured. Dark, hover, pressed, disabled, focus, high contrast and the round choices: same shape, NOT measured.
+- Also flat now: number fields, sliders, drop-down lists, expanders, progress bars. NOT measured.
+- Still not Windows' size: text fields are 33 px high (Windows' are lower, not measured), with a faint edge and an accent line below.
+
+WORDS CHANGED (old / new / where the new words are from)
+- Do this for all such items / Do this for all current items / Windows 11, already used in the app's documents
+- Title "Open", Open all, Cancel / Yes, No / Windows' way for a question; not measured
+- Run this program? / Title "Open File - Security Warning", "Do you want to run this file?" / Windows, from memory
+- Run it, or open it in its application? / Do you want to run it or open it in its app? / our own
+- Close all tabs? This window has 2 tabs open. Close them all? / Do you want to close all 2 tabs? Yes, No / in the manner of Windows' apps, from memory
+- Quit OpenXplorer? This window has N tabs open. Close them all and quit? / Do you want to close all N tabs and quit OpenXplorer? Yes, No / our own
+- A file operation is running. Cancel it and close this window once it has stopped? Keep open, Cancel and close / A file operation is still running. Do you want to cancel it and close this window? Items already finished stay where they are. Yes, No / our own
+- Rename and hide? Adding a dot to the beginning of this file's name will hide it from view. / Rename. If you add a dot to the start of a name, the item is hidden. Are you sure you want to change it? Yes, No / modeled on Windows' extension question
+- Disconnect this mount? Close files using this mount first. ... / Are you sure you want to disconnect <place>? Close any open files there first. It is disconnected for other apps too. Yes, No / our own
+- Sign out of <server>? This disconnects all SMB mounts ... / Are you sure you want to sign out of <server>? All network folders of this server are disconnected, for other apps too. Close any open files there first. / our own
+- Replace your OpenXplorer settings ...? / Do you want to replace your OpenXplorer settings ...? Yes, No / our own
+- Reset the apps for ... files ...? / Are you sure you want to reset the apps for ... files ...? Yes, No / our own
+- Format this drive? (heading) / Title "Format <drive>", the WARNING text as before / Windows' text, already in the documents
+- Don't move, Move files / Yes, No / Windows 11's question, already in the documents
+- Move by copying? / Move. Links to other folders? / Links to other folders. Open as administrator? / Open as administrator, button Continue / titles name the action
+- Failures (extraction, compression, copy, mounting ...): the old heading is now the first line, the title is "OpenXplorer"
+Kept, because I am not sure of Windows' words: Password needed, Could not open the item, the app's own first-start and default-app questions. Translations of the changed sentences show English until they are translated; no .po was edited, the .pot is new.
+
+WHICH BUTTON ENTER PRESSES
+Changed to the safe side: "Reset apps" opens on No and, as before, so do Open many, Terminals, Close tabs, Quit, a running operation, Move files and hiding a name (then: Cancel). These take Y and N only with Alt. Yes stays the default where it was: Import settings, Folder Views, Disconnect, Delete, Rename.
+
+TESTS
+- As tester under Xvfb in throwaway homes, touched parts only, never the full suite: about 1,900 tests in 13 groups, among them the 11 of Copy File and 5 new ones that open the common popups and check title bar, dragging, blocking and close button.
+- Failing, all for reasons outside this branch: 5 Settings tests need the old Python app's files, whose tag is not on the fork; restore_conflicts::replace_restores_no_other_item... fails the same on the untouched f3a382fa in the same group and passes alone.
+- fmt, parity, i18n and the drawn-icon guard pass. clippy: no errors; its warnings are lints of the newer Rust here, in lines this branch did not add.
+- NOT tested: KDE Plasma on Wayland, GTK 4.22.4, dragging by hand (the test checks only that the title bar is a drag handle), the user's own Windows icon files, a real screen reader. This machine has GTK 4.14.5 under X11, where a window has a 3 px gray frame instead of Windows' 1 px edge; that frame is in the pictures.
+
+FOR THE USER TO DECIDE: GROUP C, NOTHING REMOVED
+Off in Pure Windows mode already: 12 Bulk rename, 20 Protect with a password, 21 default-app question, 34 close tabs, 65 tab sessions, 66 organizer, update notice and star card.
+Still coming in Pure Windows mode, and Windows shows nothing there: 11 Rename items (form), 32 hiding a name, 57 Move by copying, 62 many terminals; 63, 64 and 67 only when asked for; 54 only with "Open archives as folders" off.
+
+PICTURES in this folder, 1x: popup-hunt-before-1x-dark-* and popup-hunt-after-1x-dark-* (ten), two of each in light, and after-pictures of Delete File, Delete Folder, the Recycle Bin question and Rename.
 
 PLEASE LOOK AT THESE IN WINDOWS (most useful first)
 For each: title, words, icon or none, buttons left to right, which one Enter presses, close button or not, does it block Explorer.
@@ -20,9 +113,17 @@ For each: title, words, icon or none, buttons left to right, which one Enter pre
 L10 A disconnected network drive: This PC, right-click a mapped drive with a file open from it, Disconnect. (No. 37)
 L11 Moving a known folder: Properties of Documents > Location > another empty folder > OK, then CANCEL. (No. 52)
 L12 A broken .zip: rename a .txt to .zip and choose Extract All. (No. 18)
+Then, not measured either, each with the same questions:
+L13 Map network drive: This PC > "..." > Map network drive. Field and drop-down heights, order of Finish and Cancel. (No. 39)
+L14 Create Shortcut: right-click the desktop > New > Shortcut. (No. 28)
+L15 Choose Details: right-click a column title > More. Check boxes in dark, if it follows dark mode. (No. 45)
+L16 Properties of a folder > tick Read-only > Apply: "Confirm Attribute Changes", the round choices. (No. 48)
+L17 Any of the above in dark and one Delete File in light: colors of button, border and body.
+
 
 HOW TO READ IT
-Look today:
+THE LIST AS FOUND, before the change.
+Look then:
   BOX     = like Windows' message box: title bar, icon beside 12 px text, footer. Already right.
   TITLED  = a form with a title bar, but a larger footer and gray text.
   PLAIN   = OpenXplorer's own look: large heading, no title bar.
@@ -46,7 +147,7 @@ Files are under native/crates/ox-app/src/. Sorted by how often an ordinary user 
  9 Undo ...: a replaced file cannot come back; a step that cannot be undone. window/file_ops/journal.rs. BOX. B.
 10 Undo of a new or copied item that has changed since. window/file_ops/journal.rs. BOX. B (off in Pure Windows mode).
 11 Rename items: one name and a first number for several items. window/file_ops/batch_rename.rs. PLAIN. C: Windows types the name in the list and numbers the rest "(1)". Without it: the same names, but no choice of the first number.
-12 Bulk rename: pattern, preview. window/file_ops/bulk_rename.rs. LAYER. B, an extra. Hidden with the app's own commands in Pure Windows mode.
+12 Bulk rename: pattern, preview. window/file_ops/bulk_rename.rs. LAYER. C, an extra; not offered in Pure Windows mode.
 13 Item Not Found: "This is no longer located in ...". window/activation/outcome.rs. A Recent file that is gone. PLAIN. A, words in the documents, look with OK alone from memory.
 14 Could not open the item: <reason>. window/activation/outcome.rs. PLAIN. A (a box named after the item), memory.
 15 "Location is not available": a folder one may not read. window/loading/denied_folder.rs. BOX. A, documents.
@@ -117,4 +218,3 @@ NOT POPUPS, FOR THE RECORD
 - The short message line at the bottom (toast) carries many refusals for which Windows shows a box. A question of taste, not touched.
 - Two cards at the top right, the update notice and "Star on GitHub" (window/update_notice.rs, star_prompt.rs): not modal, both off in Pure Windows mode. C. Without them: updates are found only in Settings; nobody is asked for a star.
 - Choosing a file or folder (Browse...) opens the desktop's own file dialog.
-
