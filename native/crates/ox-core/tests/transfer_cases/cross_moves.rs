@@ -503,3 +503,31 @@ fn a_file_saved_during_a_move_off_ftp_stays() {
         assert!(result.errors[0].contains("changed during the move"), "{result:?}");
     }
 }
+
+/// What the destination holds is asked of an FTP server again before a taken
+/// name is decided about: the old listing would tell the size and date of a
+/// version that somebody else has long saved over.
+///
+/// parity: OPS-028
+#[test]
+fn a_taken_name_on_ftp_is_looked_at_again() {
+    let fixture = Fixture::new();
+    let source = fixture.source_folder.join("plan.txt");
+    let there = fixture.destination_folder.join("plan.txt");
+    write(&source, "mine");
+    write(&there, "old");
+    let provider = Arc::new(Remembering::default());
+    let known_size = || {
+        let nodes = LocalNode::factory(Arc::clone(&provider) as Arc<dyn Provider>);
+        nodes(&file_uri(&there)).unwrap().info(None).unwrap().size
+    };
+    assert_eq!(known_size(), 3);
+    write(&there, "a newer and longer version");
+    assert_eq!(known_size(), 3, "the listing is remembered");
+    let mut engine = fixture.engine(Arc::clone(&provider) as Arc<dyn Provider>);
+
+    let result = fixture.run(&mut engine, &[&source], Request::Copy(ConflictPolicy::Skip));
+
+    assert_eq!(result.skipped.len(), 1, "{result:?}");
+    assert_eq!(known_size(), 26, "{result:?}");
+}
