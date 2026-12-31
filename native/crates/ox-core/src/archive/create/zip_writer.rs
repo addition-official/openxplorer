@@ -1054,7 +1054,8 @@ mod tests {
             writer
                 .add_file(
                     &format!("{index}.txt"),
-                    (DosTime::EARLIEST, data.len() as u64),
+                    (DosTime::EARLIEST, 0o644),
+                    data.len() as u64,
                     &mut data.as_bytes(),
                     &cancel,
                     &mut |_| {},
