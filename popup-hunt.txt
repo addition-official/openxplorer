@@ -84,7 +84,7 @@ WHICH BUTTON ENTER PRESSES
 Changed to the safe side: "Reset apps" opens on No and, as before, so do Open many, Terminals, Close tabs, Quit, a running operation, Move files and hiding a name (then: Cancel). These take Y and N only with Alt. Yes stays the default where it was: Import settings, Folder Views, Disconnect, Delete, Rename.
 
 TESTS
-- As tester under Xvfb in throwaway homes, touched parts only, never the full suite: about 1,900 tests in 13 groups, among them the 11 of Copy File and 5 new ones that open the common popups and check title bar, dragging, blocking and close button.
+- As tester under Xvfb in throwaway homes, touched parts only, never the full suite: about 1,800 tests in 13 groups, among them the 11 of Copy File and 5 new ones that open the common popups and check title bar, dragging, blocking and close button.
 - Failing, all for reasons outside this branch: 5 Settings tests need the old Python app's files, whose tag is not on the fork; restore_conflicts::replace_restores_no_other_item... fails the same on the untouched f3a382fa in the same group and passes alone.
 - fmt, parity, i18n and the drawn-icon guard pass. clippy: no errors; its warnings are lints of the newer Rust here, in lines this branch did not add.
 - NOT tested: KDE Plasma on Wayland, GTK 4.22.4, dragging by hand (the test checks only that the title bar is a drag handle), the user's own Windows icon files, a real screen reader. This machine has GTK 4.14.5 under X11, where a window has a 3 px gray frame instead of Windows' 1 px edge; that frame is in the pictures.
