@@ -394,6 +394,9 @@ impl ArchiveEditor {
                         cancel,
                         &mut report,
                     )?;
+                    if let (OpenedArchive::SevenZip(from), Sink::SevenZip(writer)) = (&*archive, &mut sink) {
+                        writer.set_last_details(from.details(*index));
+                    }
                 }
                 Output::Folder { name, modified } => sink.folder(name, *modified, FOLDER_MODE)?,
                 Output::Added(index) => {
@@ -532,6 +535,9 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
         if tar.has_sparse_members() || has_long_owner {
             return Err(ArchiveError::EditWouldLoseItems);
         }
+    }
+    if matches!(archive, OpenedArchive::SevenZip(archive) if archive.has_anti_items()) {
+        return Err(ArchiveError::EditWouldLoseItems);
     }
     let link_targets = archive.link_targets();
     for (index, member) in archive.members().iter().enumerate() {

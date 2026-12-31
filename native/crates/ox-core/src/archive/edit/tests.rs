@@ -772,3 +772,78 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(!has_staging(), "the new archive is gone");
 }
+
+/// A changed 7z keeps the dates of its members to the last digit, the
+/// created and accessed ones too, and their attributes, such as Windows'
+/// Hidden; and what it does not record stays unrecorded.
+///
+/// parity: ARC-030
+#[test]
+fn a_changed_7z_keeps_the_dates_and_attributes_of_a_7z_from_windows() {
+    const TIME: u64 = 133_000_000_000_000_007;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("box.7z");
+    let mut writer = sevenz_rust2::ArchiveWriter::create(&path).unwrap();
+    let items = [
+        ("Docs", true, 0x10),
+        ("Docs/a.txt", false, 0x23),
+        ("empty.txt", false, 0x20),
+        ("plain.txt", false, 0),
+    ];
+    for (name, is_folder, attributes) in items {
+        let mut entry = sevenz_rust2::ArchiveEntry::new();
+        name.clone_into(&mut entry.name);
+        entry.is_directory = is_folder;
+        entry.has_stream = name.ends_with("a.txt") || name == "plain.txt";
+        if attributes != 0 {
+            entry.has_windows_attributes = true;
+            entry.windows_attributes = attributes;
+            entry.has_last_modified_date = true;
+            entry.last_modified_date = sevenz_rust2::NtTime::from(TIME);
+            entry.has_creation_date = true;
+            entry.creation_date = sevenz_rust2::NtTime::from(TIME + 1);
+            entry.has_access_date = name != "empty.txt";
+            entry.access_date = sevenz_rust2::NtTime::from(TIME + 2);
+        }
+        let data = entry.has_stream.then_some(&b"text"[..]);
+        writer.push_archive_entry(entry, data).unwrap();
+    }
+    writer.finish().unwrap();
+    let recorded = || {
+        let mut file = fs::File::open(&path).unwrap();
+        let archive = sevenz_rust2::Archive::read(&mut file, &sevenz_rust2::Password::empty()).unwrap();
+        let entries = archive.files.into_iter().map(|entry| {
+            let times = [
+                entry.has_last_modified_date.then_some(entry.last_modified_date),
+                entry.has_creation_date.then_some(entry.creation_date),
+                entry.has_access_date.then_some(entry.access_date),
+            ];
+            let attributes = entry.has_windows_attributes.then_some(entry.windows_attributes);
+            (
+                entry.name,
+                times.map(|time| time.map(u64::from)),
+                attributes,
+                entry.size,
+            )
+        });
+        entries.collect::<Vec<_>>()
+    };
+    let before = recorded();
+    assert_eq!(before.len(), 4);
+
+    ArchiveEditor::new()
+        .edit(
+            &file_uri(&path),
+            &ArchiveEdit::CreateFolder {
+                folder: String::new(),
+                name: "New folder".to_owned(),
+            },
+            &Cancellation::new(),
+        )
+        .unwrap();
+
+    let after = recorded();
+    assert_eq!(after[..4], before[..]);
+    assert_eq!(after[4].0, "New folder");
+    assert!(after[4].1[0].is_some() && after[4].2.is_some());
+}

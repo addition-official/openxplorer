@@ -73,6 +73,16 @@ pub(super) struct Parsed {
     checked_header: Arc<[u8]>,
 }
 
+/// What a 7z records of a member beside its name and data, as it is there:
+/// its dates in hundreds of nanoseconds since 1601, and its attributes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SevenZipDetails {
+    pub(crate) created: Option<u64>,
+    pub(crate) accessed: Option<u64>,
+    pub(crate) modified: Option<u64>,
+    pub(crate) attributes: Option<u32>,
+}
+
 /// An open 7z archive.
 pub(crate) struct SevenZipArchive {
     parsed: Arc<Parsed>,
@@ -187,6 +197,24 @@ impl SevenZipArchive {
             stream,
             beside,
         })
+    }
+
+    /// What the archive records of the member at `index`, for a copy of it in
+    /// another archive.
+    pub(crate) fn details(&self, index: usize) -> SevenZipDetails {
+        let file = &self.parsed.headers.files[self.member_files[index]];
+        SevenZipDetails {
+            created: file.created,
+            accessed: file.accessed,
+            modified: file.modified,
+            attributes: file.attributes,
+        }
+    }
+
+    /// Whether the archive holds anti-items, which tell a program to remove
+    /// a file and are no members.
+    pub(crate) fn has_anti_items(&self) -> bool {
+        self.parsed.headers.files.iter().any(|file| file.is_anti)
     }
 
     /// Every file and folder, in archive order.
