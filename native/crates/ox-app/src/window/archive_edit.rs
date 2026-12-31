@@ -19,7 +19,8 @@
 use gtk::subclass::prelude::*;
 
 use ox_core::archive::{
-    can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, ArchiveStep, EditedArchive, OutsideItem,
+    can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, ArchiveState, ArchiveStep, EditedArchive,
+    OutsideItem,
 };
 use ox_core::entry::EntryKind;
 use ox_core::location::{parent_location, ArchiveLocation};
@@ -103,7 +104,7 @@ impl BrowserWindow {
             folder: inside.listing_prefix(),
             name,
         };
-        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step).await {
+        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step, None).await {
             if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
                 tab.renames_selection = true;
             }
@@ -143,7 +144,7 @@ impl BrowserWindow {
             folder: inside.listing_prefix(),
         };
         let edited = self
-            .run_archive_edit(&inside, edit.clone(), Remember::Step)
+            .run_archive_edit(&inside, edit.clone(), Remember::Step, None)
             .await?;
         self.show_archive_changes(&inside, &edited);
         if !edited.left_out.is_empty() {
@@ -164,13 +165,22 @@ impl BrowserWindow {
     }
 
     /// Moves `members` of the archive that `folder` is in into `folder`, by
-    /// writing the archive once; whether they are there now.
-    pub(super) async fn move_cut_members(&self, folder: &ArchiveLocation, members: Vec<String>) -> bool {
+    /// writing the archive once; whether they are there now. Nothing is
+    /// moved unless the archive's file is still `state`, that of the cut.
+    pub(super) async fn move_cut_members(
+        &self,
+        folder: &ArchiveLocation,
+        members: Vec<String>,
+        state: ArchiveState,
+    ) -> bool {
         let edit = ArchiveEdit::MoveMembers {
             members,
             folder: folder.listing_prefix(),
         };
-        let Some(edited) = self.run_archive_edit(folder, edit, Remember::Step).await else {
+        let Some(edited) = self
+            .run_archive_edit(folder, edit, Remember::Step, Some(state))
+            .await
+        else {
             return false;
         };
         let is_changed = !edited.changed.is_empty();
@@ -204,7 +214,7 @@ impl BrowserWindow {
         }
         let members = selected.into_iter().map(|(member, _)| member).collect();
         let edit = ArchiveEdit::DeleteMembers { members };
-        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step).await {
+        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step, None).await {
             self.show_archive_changes(&inside, &edited);
         }
     }
@@ -216,13 +226,14 @@ impl BrowserWindow {
         archive_uri: &str,
         members: Vec<String>,
         remember: Remember,
+        state: ArchiveState,
     ) -> bool {
         let shown = self.current_uri().as_deref().and_then(ArchiveLocation::from_uri);
         let inside = shown
             .filter(|shown| shown.archive_uri == archive_uri)
             .unwrap_or_else(|| ArchiveLocation::root(archive_uri));
         let edit = ArchiveEdit::DeleteMembers { members };
-        match self.run_archive_edit(&inside, edit, remember).await {
+        match self.run_archive_edit(&inside, edit, remember, Some(state)).await {
             Some(edited) => {
                 self.show_archive_changes(&inside, &edited);
                 true
@@ -265,7 +276,10 @@ impl BrowserWindow {
             member: item.member.clone(),
             new_name: name.to_owned(),
         };
-        match self.archive_edit_result(&inside, edit, Remember::Step).await {
+        match self
+            .archive_edit_result(&inside, edit, Remember::Step, None)
+            .await
+        {
             Some(Ok(edited)) => {
                 let renamed = edited.changed.first().cloned().unwrap_or(item.member);
                 self.reload_tabs_showing_archive(&inside.archive_uri);
@@ -284,8 +298,9 @@ impl BrowserWindow {
         inside: &ArchiveLocation,
         edit: ArchiveEdit,
         remember: Remember,
+        expected: Option<ArchiveState>,
     ) -> Option<EditedArchive> {
-        match self.archive_edit_result(inside, edit, remember).await? {
+        match self.archive_edit_result(inside, edit, remember, expected).await? {
             Ok(edited) => Some(edited),
             // Windows Explorer says nothing after Cancel.
             Err(ArchiveError::Cancelled) => {
@@ -302,11 +317,13 @@ impl BrowserWindow {
 
     /// Runs `edit` in the background, or `None` when another operation
     /// runs or writes are refused, which the user is told.
+    /// Refused unless the archive's file is still `expected`, when given.
     async fn archive_edit_result(
         &self,
         inside: &ArchiveLocation,
         edit: ArchiveEdit,
         remember: Remember,
+        expected: Option<ArchiveState>,
     ) -> Option<Result<EditedArchive, ArchiveError>> {
         if !self.may_start_archive_operation() {
             return None;
@@ -321,9 +338,12 @@ impl BrowserWindow {
             return None;
         }
         self.update_archive_actions();
-        let editor = ArchiveEditor::new()
+        let mut editor = ArchiveEditor::new()
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&cancel));
+        if let Some(state) = expected {
+            editor = editor.expecting(state);
+        }
         let folder = parent_location(&inside.archive_uri);
         let mark = mark_unfinished(folder.as_deref());
         let result = editor
