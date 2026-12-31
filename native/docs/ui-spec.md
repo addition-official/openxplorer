@@ -133,6 +133,9 @@ and does not "improve" them away.
    - Undo stops at a change nothing can take back (a permanent delete, also
      inside an archive, formatting, properties, rotated pictures)
      and says so, in Pure Windows mode as well: going on to the step before
+     it would change files the user did not mean. The next Undo goes on.   - Undo stops at a change nothing can take back (a permanent delete, a
+     change inside an archive, formatting, properties, rotated pictures)
+     and says so, in Pure Windows mode as well: going on to the step before
      it would change files the user did not mean. The next Undo goes on.
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows

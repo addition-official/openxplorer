@@ -97,9 +97,8 @@ pub enum UndoRecord {
     },
     /// Move to Trash, undone by restoring the items from the Recycle Bin.
     Trash {
-        /// The items, each to be told apart from others deleted from its
-        /// place before or after it.
-        items: Vec<DeletedItem>,
+        /// The local paths the items had.
+        original_paths: Vec<PathBuf>,
         /// When the operation started, in seconds since the Unix epoch.
         /// Only Recycle Bin items deleted since then are restored, so an
         /// older item with the same original path stays where it is.
@@ -174,8 +173,11 @@ pub enum UndoRecord {
         operation: Operation,
         /// What undoes the rest of the operation.
         steps: Vec<UndoRecord>,
-        /// The replaced files.
-        replaced: Vec<DeletedItem>,
+        /// The local paths the replaced files had.
+        replaced: Vec<PathBuf>,
+        /// Which file each of them is, where that is certain: only that file
+        /// is restored then, never another one deleted from its place.
+        replaced_files: TrashedFiles,
         /// When they went to the Recycle Bin, at the earliest, in seconds
         /// since the Unix epoch.
         replaced_since: u64,
@@ -208,57 +210,6 @@ pub enum FinalChange {
     Properties,
     /// Pictures were rotated, which rewrites them.
     Rotated,
-}
-
-/// An item an operation moved to the Recycle Bin.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeletedItem {
-    /// The local path it had.
-    pub original_path: PathBuf,
-    /// What it was right before it went: the file itself, by its number and
-    /// when that was made, where the drive keeps them. It keeps both in the
-    /// Recycle Bin, so Undo finds this very item there, not the newest one
-    /// from its place. `None` when that could not be read: then it is found
-    /// only while nothing else from its place is there.
-    pub mark: Option<ItemMark>,
-}
-
-impl DeletedItem {
-    /// The items of `result` that went to the Recycle Bin and are done, in
-    /// order.
-    pub(super) fn all_of(result: &TransferResult) -> Vec<Self> {
-        let marks: HashMap<&str, &Option<ItemMark>> = result
-            .trashed
-            .iter()
-            .map(|item| (item.uri.as_str(), &item.mark))
-            .collect();
-        let item = |uri: &String| {
-            Some(Self {
-                original_path: gio::prelude::FileExt::path(&gio::File::for_uri(uri))?,
-                mark: marks.get(uri.as_str()).and_then(|mark| (*mark).clone()),
-            })
-        };
-        result.done.iter().filter_map(item).collect()
-    }
-}
-
-impl DeletedItem {
-    /// Those of `items` the restore with `result` did not bring back;
-    /// `None` when it brought back all.
-    pub(super) fn left(items: &[Self], result: &TransferResult) -> Option<Vec<Self>> {
-        let mut done = Finished::of(&result.done);
-        left(items, |item| done.takes(&uri_of(&item.original_path)))
-    }
-}
-
-impl From<PathBuf> for DeletedItem {
-    /// An item of which only its path is known.
-    fn from(original_path: PathBuf) -> Self {
-        Self {
-            original_path,
-            mark: None,
-        }
-    }
 }
 
 /// An item an operation put somewhere, as it was then.
@@ -387,6 +338,7 @@ impl UndoRecord {
             UndoRecord::Replace {
                 steps,
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
                 ..
@@ -394,6 +346,7 @@ impl UndoRecord {
                 operation: Operation::Rename,
                 steps: std::iter::once(emptied).chain(steps).collect(),
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
             },
@@ -401,6 +354,7 @@ impl UndoRecord {
                 operation: Operation::Rename,
                 steps: vec![emptied, other],
                 replaced: Vec::new(),
+                replaced_files: TrashedFiles::default(),
                 replaced_since: 0,
                 overwritten: Vec::new(),
             },
@@ -494,9 +448,9 @@ impl UndoRecord {
                 .iter()
                 .map(|item| crate::location::file_uri(&item.original_path))
                 .collect(),
-            UndoRecord::Trash { items, .. } => items
+            UndoRecord::Trash { original_paths, .. } => original_paths
                 .iter()
-                .map(|item| crate::location::file_uri(&item.original_path))
+                .map(|path| crate::location::file_uri(path))
                 .collect(),
             UndoRecord::Replace {
                 steps,
@@ -506,11 +460,7 @@ impl UndoRecord {
             } => steps
                 .iter()
                 .flat_map(UndoRecord::locations)
-                .chain(
-                    replaced
-                        .iter()
-                        .map(|item| crate::location::file_uri(&item.original_path)),
-                )
+                .chain(replaced.iter().map(|path| crate::location::file_uri(path)))
                 .chain(overwritten.iter().cloned())
                 .collect(),
         }
@@ -556,6 +506,7 @@ impl UndoRecord {
             UndoRecord::Replace {
                 steps,
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
                 ..
@@ -572,6 +523,7 @@ impl UndoRecord {
                     operation: Operation::Copy,
                     steps,
                     replaced,
+                    replaced_files,
                     replaced_since,
                     overwritten,
                 })
@@ -580,54 +532,6 @@ impl UndoRecord {
             UndoRecord::EmptiedFolders { .. }
             | UndoRecord::RemadeFolders { .. }
             | UndoRecord::Expects { .. } => None,
-            other => Some(other),
-        }
-    }
-
-    /// This copy's record without what it put at `places` or inside them,
-    /// which stays there whatever Undo does, as the only copy of what was
-    /// cut from an archive: neither the copies nor a file they replaced,
-    /// whose place stays taken. `None` when nothing is left to undo;
-    /// any other operation's record stays as it is.
-    #[must_use]
-    pub(super) fn without_copies_at(self, places: &crate::network::Places) -> Option<Self> {
-        let stays = |uri: &str| places.hold(uri);
-        match self {
-            UndoRecord::Copy { mut copies } => {
-                copies.retain(|copy| !stays(copy));
-                (!copies.is_empty()).then_some(UndoRecord::Copy { copies })
-            }
-            UndoRecord::Replace {
-                operation: Operation::Copy,
-                steps,
-                mut replaced,
-                replaced_since,
-                mut overwritten,
-            } => {
-                let steps: Vec<_> = steps
-                    .into_iter()
-                    .filter_map(|step| step.without_copies_at(places))
-                    .collect();
-                replaced.retain(|item| !stays(&crate::location::file_uri(&item.original_path)));
-                overwritten.retain(|uri| !stays(uri));
-                let is_left = steps
-                    .iter()
-                    .any(|step| !matches!(step, UndoRecord::Expects { .. }))
-                    || !replaced.is_empty()
-                    || !overwritten.is_empty();
-                is_left.then_some(UndoRecord::Replace {
-                    operation: Operation::Copy,
-                    steps,
-                    replaced,
-                    replaced_since,
-                    overwritten,
-                })
-            }
-            // Items the same copy replaced come back where another landed.
-            UndoRecord::Recycled { mut items } => {
-                items.retain(|item| !stays(&crate::location::file_uri(&item.original_path)));
-                (!items.is_empty()).then_some(UndoRecord::Recycled { items })
-            }
             other => Some(other),
         }
     }
@@ -700,6 +604,56 @@ impl UndoRecord {
         Some(inverse)
     }
 
+    /// This copy's record without what it put at `places` or inside them,
+    /// which stays there whatever Undo does, as the only copy of what was
+    /// cut from an archive: neither the copies nor a file they replaced,
+    /// whose place stays taken. `None` when nothing is left to undo;
+    /// any other operation's record stays as it is.
+    #[must_use]
+    pub(super) fn without_copies_at(self, places: &crate::network::Places) -> Option<Self> {
+        let stays = |uri: &str| places.hold(uri);
+        match self {
+            UndoRecord::Copy { mut copies } => {
+                copies.retain(|copy| !stays(copy));
+                (!copies.is_empty()).then_some(UndoRecord::Copy { copies })
+            }
+            UndoRecord::Replace {
+                operation: Operation::Copy,
+                steps,
+                mut replaced,
+                replaced_files,
+                replaced_since,
+                mut overwritten,
+            } => {
+                let steps: Vec<_> = steps
+                    .into_iter()
+                    .filter_map(|step| step.without_copies_at(places))
+                    .collect();
+                replaced.retain(|path| !stays(&crate::location::file_uri(path)));
+                overwritten.retain(|uri| !stays(uri));
+                let is_left = steps
+                    .iter()
+                    .any(|step| !matches!(step, UndoRecord::Expects { .. }))
+                    || !replaced.is_empty()
+                    || !overwritten.is_empty();
+                is_left.then_some(UndoRecord::Replace {
+                    operation: Operation::Copy,
+                    steps,
+                    replaced,
+                    replaced_files,
+                    replaced_since,
+                    overwritten,
+                })
+            }
+            // Items the same copy replaced come back where another landed.
+            UndoRecord::Recycled { mut items } => {
+                items.retain(|item| !stays(&crate::location::file_uri(&item.original_path)));
+                (!items.is_empty()).then_some(UndoRecord::Recycled { items })
+            }
+            other => Some(other),
+        }
+    }
+
     /// The part of this record a reversal the user cancelled left, given
     /// the `result` of reversing it: the counterpart of
     /// [`UndoRecord::inverse`], which describes the part it did. It stays
@@ -733,11 +687,11 @@ impl UndoRecord {
                 items: left(items, |item| done.takes(&item.moved_uri))?,
             },
             UndoRecord::Trash {
-                items,
+                original_paths,
                 trashed_since,
                 files,
             } => UndoRecord::Trash {
-                items: DeletedItem::left(items, result)?,
+                original_paths: not_restored(original_paths, result)?,
                 trashed_since: *trashed_since,
                 files: files.clone(),
             },
@@ -792,9 +746,17 @@ impl UndoRecord {
             });
         }
         let mut replaced = Vec::new();
+        let mut replaced_files = TrashedFiles::default();
         for (step, result) in steps.iter().rev() {
             match step.inverse(result, reversed_since) {
-                Some(UndoRecord::Trash { items, .. }) => replaced.extend(items),
+                Some(UndoRecord::Trash {
+                    original_paths,
+                    files,
+                    ..
+                }) => {
+                    replaced.extend(original_paths);
+                    replaced_files.extend(files);
+                }
                 Some(other) => inverse_steps.push(other),
                 None => {}
             }
@@ -807,6 +769,7 @@ impl UndoRecord {
             operation,
             steps: inverse_steps,
             replaced,
+            replaced_files,
             replaced_since: reversed_since,
             overwritten: Vec::new(),
         })
@@ -850,14 +813,29 @@ fn left<T: Clone>(items: &[T], mut finished: impl FnMut(&T) -> bool) -> Option<V
     (!left.is_empty()).then_some(left)
 }
 
-/// The record that restores the items a reversal with `result` moved to the
-/// Trash since `since` from the Recycle Bin.
+/// Those of `paths` the restore with `result` did not bring back; `None`
+/// when it brought back all.
+pub(super) fn not_restored(paths: &[PathBuf], result: &TransferResult) -> Option<Vec<PathBuf>> {
+    let mut done = Finished::of(&result.done);
+    left(paths, |path| done.takes(&uri_of(path)))
+}
+
+/// The record that restores what the reversal that ended with `result` moved
+/// to the Trash since `since` from the Recycle Bin, by their local paths, which
+/// the Recycle Bin records as their original locations.
 fn trashed_again(result: &TransferResult, since: u64) -> Option<UndoRecord> {
-    let items = DeletedItem::all_of(result);
-    (!items.is_empty()).then_some(UndoRecord::Trash {
-        items,
+    let original_paths: Vec<PathBuf> = result
+        .done
+        .iter()
+        .filter_map(|uri| gio::prelude::FileExt::path(&gio::File::for_uri(uri)))
+        .collect();
+    if original_paths.is_empty() {
+        return None;
+    }
+    Some(UndoRecord::Trash {
+        original_paths,
         trashed_since: since,
-        files: result.trashed_files.clone(),
+        files: result.trashed.clone(),
     })
 }
 
@@ -917,6 +895,7 @@ mod tests {
             operation: Operation::Move,
             steps: vec![moved, rename],
             replaced: Vec::new(),
+            replaced_files: TrashedFiles::default(),
             replaced_since: 0,
             overwritten: Vec::new(),
         };
@@ -942,7 +921,8 @@ mod tests {
                     folders: vec!["file:///work/Old".to_owned()],
                 },
             ],
-            replaced: vec![PathBuf::from("/work/Done/Song.ogg").into()],
+            replaced: vec![PathBuf::from("/work/Done/Song.ogg")],
+            replaced_files: TrashedFiles::default(),
             replaced_since: 0,
             overwritten: vec!["file:///work/Done/Tone.mp3".to_owned()],
         };
@@ -962,7 +942,7 @@ mod tests {
             "a rename back may land on its old name"
         );
         let trashed = UndoRecord::Trash {
-            items: vec![PathBuf::from("/work/Clip.ogv").into()],
+            original_paths: vec![PathBuf::from("/work/Clip.ogv")],
             trashed_since: 0,
             files: TrashedFiles::default(),
         };
@@ -1013,7 +993,7 @@ mod tests {
             },
             LabelCase {
                 record: UndoRecord::Trash {
-                    items: Vec::new(),
+                    original_paths: Vec::new(),
                     trashed_since: 0,
                     files: TrashedFiles::default(),
                 },
@@ -1056,7 +1036,8 @@ mod tests {
                     items: vec![moved(&format!("{private}/b.pdf"), "file:///tmp/Work/b.pdf")],
                 },
             ],
-            replaced: vec![PathBuf::from("/tmp/Work/b.pdf").into()],
+            replaced: vec![PathBuf::from("/tmp/Work/b.pdf")],
+            replaced_files: TrashedFiles::default(),
             replaced_since: 3,
             overwritten: Vec::new(),
         };
@@ -1069,7 +1050,8 @@ mod tests {
                 steps: vec![UndoRecord::Copy {
                     copies: vec!["file:///tmp/Work/b.pdf".into()]
                 }],
-                replaced: vec![PathBuf::from("/tmp/Work/b.pdf").into()],
+                replaced: vec![PathBuf::from("/tmp/Work/b.pdf")],
+                replaced_files: TrashedFiles::default(),
                 replaced_since: 3,
                 overwritten: Vec::new(),
             }
@@ -1088,6 +1070,7 @@ mod tests {
                 ],
             }],
             replaced: Vec::new(),
+            replaced_files: TrashedFiles::default(),
             replaced_since: 3,
             overwritten: vec!["file:///tmp/Work/c.txt".into()],
         };
@@ -1099,6 +1082,7 @@ mod tests {
                     copies: vec!["file:///tmp/Work/d.txt".into()]
                 }],
                 replaced: Vec::new(),
+                replaced_files: TrashedFiles::default(),
                 replaced_since: 3,
                 overwritten: vec!["file:///tmp/Work/c.txt".into()],
             })
@@ -1147,7 +1131,7 @@ mod tests {
                 },
                 reversal: finished(&["file:///tmp/b"]),
                 inverse: Some(UndoRecord::Trash {
-                    items: vec![PathBuf::from("/tmp/b").into()],
+                    original_paths: vec![PathBuf::from("/tmp/b")],
                     trashed_since: 7,
                     files: TrashedFiles::default(),
                 }),
@@ -1184,7 +1168,7 @@ mod tests {
             },
             InverseCase {
                 record: UndoRecord::Trash {
-                    items: vec![PathBuf::from("/tmp/a").into()],
+                    original_paths: vec![PathBuf::from("/tmp/a")],
                     trashed_since: 1,
                     files: TrashedFiles::default(),
                 },
@@ -1239,7 +1223,8 @@ mod merged_rename_tests {
         let replaced = UndoRecord::Replace {
             operation: Operation::Move,
             steps: vec![movement.clone()],
-            replaced: vec![PathBuf::from("/srv/example/Beta/b.txt").into()],
+            replaced: vec![PathBuf::from("/srv/example/Beta/b.txt")],
+            replaced_files: TrashedFiles::default(),
             replaced_since: 42,
             overwritten: vec!["file:///srv/example/Beta/c.txt".to_owned()],
         }
@@ -1254,6 +1239,7 @@ mod merged_rename_tests {
                 operation: Operation::Rename,
                 steps: vec![emptied.clone(), movement.clone()],
                 replaced: Vec::new(),
+                replaced_files: TrashedFiles::default(),
                 replaced_since: 0,
                 overwritten: Vec::new(),
             }
@@ -1264,7 +1250,8 @@ mod merged_rename_tests {
             UndoRecord::Replace {
                 operation: Operation::Rename,
                 steps: vec![emptied, movement],
-                replaced: vec![PathBuf::from("/srv/example/Beta/b.txt").into()],
+                replaced: vec![PathBuf::from("/srv/example/Beta/b.txt")],
+                replaced_files: TrashedFiles::default(),
                 replaced_since: 42,
                 overwritten: vec!["file:///srv/example/Beta/c.txt".to_owned()],
             }

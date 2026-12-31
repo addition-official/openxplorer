@@ -64,13 +64,13 @@ use super::run_transfer::{
     gio_transfer_engine, gio_transfer_engine_reporting_all, run_named_on_engine, run_on_engine,
     unix_seconds_now, TransferOutcome, TransferRequest,
 };
-use super::undo::{DeletedItem, ExpectedItem, MovedItem, UndoRecord};
+use super::undo::{ExpectedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed, Node,
-    NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals,
-    MAX_ITEMS,
+    NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TrashedFiles,
+    TreeTotals, MAX_ITEMS,
 };
 use crate::transfer::{Blocked, Emptied, FileNumber, ListedFiles, SourceChange, Unreadable};
 
@@ -787,9 +787,9 @@ impl<'a> Run<'a> {
             (Replaced::ByIncoming(_) | Replaced::ByNone, Some(own)) => {
                 self.keep_replaced(&own, path, there.as_ref());
             }
-            (Replaced::ByIncoming(mark), None) => self.kept.push(Kept {
+            (Replaced::ByIncoming(file), None) => self.kept.push(Kept {
                 path,
-                mark,
+                file,
                 trashed: None,
                 landed_before: self.landed.len(),
             }),
@@ -966,7 +966,7 @@ impl<'a> Run<'a> {
         }
         self.kept.push(Kept {
             path,
-            mark: None,
+            file: TrashedFiles::default(),
             trashed,
             landed_before: self.landed.len(),
         });
@@ -1205,15 +1205,16 @@ impl<'a> Run<'a> {
             .filter(|uri| self.overwritten.contains(uri))
             .chain(self.lost.iter().cloned())
             .collect();
-        let replaced: Vec<DeletedItem> = self
+        let replaced: Vec<PathBuf> = self
             .kept
             .iter()
             .filter(|kept| kept.trashed.is_none())
-            .map(|kept| DeletedItem {
-                original_path: kept.path.clone(),
-                mark: kept.mark.clone(),
-            })
+            .map(|kept| kept.path.clone())
             .collect();
+        let mut replaced_files = TrashedFiles::default();
+        for kept in self.kept.iter().filter(|kept| kept.trashed.is_none()) {
+            replaced_files.extend(kept.file.clone());
+        }
         if replaced.is_empty() && remade.is_none() && overwritten.is_empty() && steps.len() < 2 {
             return steps.into_iter().next();
         }
@@ -1226,6 +1227,7 @@ impl<'a> Run<'a> {
             },
             steps,
             replaced,
+            replaced_files,
             replaced_since: self.started,
             overwritten,
         })
@@ -1236,8 +1238,8 @@ impl<'a> Run<'a> {
 struct Kept {
     /// Where it was.
     path: PathBuf,
-    /// What it was, to be told apart from another one from there.
-    mark: Option<ItemMark>,
+    /// Which file it is, where that is certain.
+    file: TrashedFiles,
     /// Its address in the Recycle Bin, known when another item went there
     /// from the same place, or an item of this transfer was there.
     trashed: Option<TrashedItem>,
@@ -1596,25 +1598,11 @@ pub(super) enum Replaced {
     /// It is in its place, as before.
     Not,
     /// It is in the Recycle Bin and the incoming item in its place. With
-    /// what it was, to be told apart there.
-    ByIncoming(Option<ItemMark>),
+    /// which file it is there, where that is certain.
+    ByIncoming(TrashedFiles),
     /// It is in the Recycle Bin, but the incoming item did not arrive, and
     /// something kept the item from coming back.
     ByNone,
-}
-
-impl Replaced {
-    /// The item replaced at `path`, when it is in the Recycle Bin and the
-    /// incoming one in its place, as Undo finds it there.
-    pub(super) fn item(self, path: PathBuf) -> Option<DeletedItem> {
-        match self {
-            Replaced::ByIncoming(mark) => Some(DeletedItem {
-                original_path: path,
-                mark,
-            }),
-            Replaced::Not | Replaced::ByNone => None,
-        }
-    }
 }
 
 /// Replace as the name-conflict answers do it where the desktop's Trash
@@ -1660,10 +1648,9 @@ pub(super) fn replace_through_recycle_bin(
         };
         return Ok((outcome, Replaced::Not));
     }
-    let mark = trashed.trashed.into_iter().next().and_then(|item| item.mark);
     let placed = place();
     if placed.as_ref().is_ok_and(arrived) {
-        return placed.map(|part| (part, Replaced::ByIncoming(mark)));
+        return placed.map(|part| (part, Replaced::ByIncoming(trashed.trashed)));
     }
     // The incoming item did not take the name: the replaced item comes
     // back from the Recycle Bin, also when the user cancelled the copy,
@@ -1674,15 +1661,10 @@ pub(super) fn replace_through_recycle_bin(
     let rollback = OperationContext::new(context.protection.clone());
     let paths = std::slice::from_ref(&path);
     let found = || {
-        let restored = if let Some((there, started)) = there {
-            just_trashed_from(&path, started, there)
-                .map(|item| restore_found(paths, &[Some(item)], &rollback))
-        } else {
-            let item = DeletedItem {
-                original_path: path.clone(),
-                mark,
-            };
-            restore_trashed_since(&[item], since, &trashed.trashed_files, &rollback).ok()
+        let restored = match there {
+            Some((there, started)) => just_trashed_from(&path, started, there)
+                .map(|item| restore_found(paths, &[Some(item)], &rollback)),
+            None => restore_trashed_since(paths, since, &trashed.trashed, &rollback).ok(),
         };
         restored.is_some_and(|result| result.errors.is_empty())
     };
@@ -2245,7 +2227,7 @@ mod tests {
             engine
                 .run(Operation::Trash, &uris, &context.cancel)
                 .unwrap()
-                .trashed_files
+                .trashed
         };
         if trash("older") == crate::transfer::TrashedFiles::default() {
             return; // An overlay, as in a container, does not tell files apart.

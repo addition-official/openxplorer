@@ -208,8 +208,8 @@ impl BrowserWindow {
         field.is_some_and(|field| field.has_css_class(NAME_EDITOR_CLASS))
     }
 
-    /// Enter and leaving the field commit, but leaving it with a name that
-    /// was just refused ends the rename; Escape cancels.
+    /// Enter and leaving the field commit; Escape cancels.
+    /// Leaving it with a name that was just refused ends the rename.
     fn connect_name_editor(&self, cell: &FileCell, editor: &gtk::Entry, target: &RenameTarget) {
         editor.connect_activate(glib::clone!(
             #[weak(rename_to = window)]
@@ -355,9 +355,7 @@ impl BrowserWindow {
         let was_refused = target.refused.borrow().as_deref() == Some(editor.text().as_str());
         if was_refused && editor.is_sensitive() && editor.parent().is_some() {
             // The keyboard stays where the user took it.
-            if cell.hide_name_editor() {
-                self.list_active_folder_again();
-            }
+            cell.hide_name_editor();
         } else {
             self.commit_name(cell, editor, target);
         }
@@ -512,11 +510,6 @@ impl BrowserWindow {
         // A refused rename asks to try again, as Windows does; Try Again
         // renames to the same name once more.
         while let Err(error) = &renamed {
-            if error.is_cancelled() {
-                self.take_rename_next();
-                self.keep_editing(editor, target);
-                return;
-            }
             match self
                 .ask_to_rename_again(&target.uri, &target.name, target.is_folder, error)
                 .await
@@ -666,9 +659,7 @@ impl BrowserWindow {
     /// leaves the field before it goes, so GTK tells the field.
     fn close_name_editor(&self, cell: &FileCell) {
         self.folder_pane().focus_view();
-        if cell.hide_name_editor() {
-            self.list_active_folder_again();
-        }
+        cell.hide_name_editor();
     }
 }
 

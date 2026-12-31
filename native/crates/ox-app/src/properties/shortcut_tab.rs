@@ -462,14 +462,23 @@ impl ShortcutEdits {
         let path = self.path.clone();
         let kind = self.kind.clone();
         let facts = self.facts.clone();
-        // Kept until the change is made, also when the window closes.
+        // Kept until the write ends, also when the window closes or the wait
+        // for it is given up: Undo stops at a change that lands late, too.
         let window = self.window.upgrade();
+        let note = move |(has_written, _): &(bool, Result<(), String>)| {
+            if let Some(window) = window.filter(|_| *has_written) {
+                window.note_properties_changed();
+            }
+        };
         Box::pin(async move {
             if target.is_empty() {
                 return Err(ox_core::i18n::gettext("Type the target the shortcut opens."));
             }
-            let saved = saved_within(SAVE_WAIT, move || match kind {
-                ShortcutKind::Link => repoint_link(&path, &target),
+            let save = move || match kind {
+                ShortcutKind::Link => match repoint_link(&path, &target) {
+                    Ok(has_written) => (has_written, Ok(())),
+                    Err(error) => (false, Err(error)),
+                },
                 ShortcutKind::Application | ShortcutKind::Address => {
                     let change = LauncherChange {
                         target: (target != facts.target.trim()).then_some(target),
@@ -478,11 +487,8 @@ impl ShortcutEdits {
                     };
                     write_launcher(&path, &kind, &change)
                 }
-            })
-            .await;
-            if let Some(window) = window.filter(|_| saved.is_ok()) {
-                window.note_properties_changed();
-            }
+            };
+            let (_, saved) = saved_within(SAVE_WAIT, save, note).await?;
             saved
         })
     }
@@ -490,15 +496,24 @@ impl ShortcutEdits {
 
 /// Runs `save` on a worker thread, so the window never waits on it, and
 /// gives up on it after `wait`, with a message: a share that stopped
-/// answering. (A write still blocked then may land once the share answers
-/// again.)
-async fn saved_within(
+/// answering. A write still blocked then may land once the share answers
+/// again, so `ended` is told what `save` returned whenever it ends, on this
+/// thread and before the wait is over.
+async fn saved_within<T: Send + 'static>(
     wait: std::time::Duration,
-    save: impl FnOnce() -> Result<(), String> + Send + 'static,
-) -> Result<(), String> {
-    match glib::future_with_timeout(wait, gio::spawn_blocking(save)).await {
-        Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err(ox_core::i18n::gettext("The shortcut could not be changed.")),
+    save: impl FnOnce() -> T + Send + 'static,
+    ended: impl FnOnce(&T) + 'static,
+) -> Result<T, String> {
+    let saving = glib::spawn_future_local(async move {
+        let saved = gio::spawn_blocking(save).await;
+        if let Ok(saved) = &saved {
+            ended(saved);
+        }
+        saved.map_err(drop)
+    });
+    match glib::future_with_timeout(wait, async { saving.await.unwrap_or(Err(())) }).await {
+        Ok(Ok(saved)) => Ok(saved),
+        Ok(Err(())) => Err(ox_core::i18n::gettext("The shortcut could not be changed.")),
         Err(_) => Err(ox_core::i18n::gettext(
             "The shortcut could not be saved because its location isn't responding.",
         )),
@@ -524,8 +539,12 @@ impl Pending for ShownEdits {
 
 /// Points the link at `path` to `target`: a new link beside it, renamed
 /// over it, so the link is never missing. Another item that took the
-/// link's name since is left as it is.
-fn repoint_link(path: &Path, target: &str) -> Result<(), String> {
+/// link's name since is left as it is. Returns whether it did: another
+/// program may have pointed it there already.
+fn repoint_link(path: &Path, target: &str) -> Result<bool, String> {
+    if std::fs::read_link(path).is_ok_and(|now| now == Path::new(target)) {
+        return Ok(false);
+    }
     let folder = path.parent().ok_or_else(|| failure(path))?;
     let name = path.file_name().ok_or_else(|| failure(path))?;
     let mut temporary_name = std::ffi::OsString::from(".");
@@ -541,7 +560,8 @@ fn repoint_link(path: &Path, target: &str) -> Result<(), String> {
     std::fs::rename(&temporary, path).map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
         error.to_string()
-    })
+    })?;
+    Ok(true)
 }
 
 /// The keys of a launcher to change; `None` keeps a key as it is.
@@ -556,12 +576,20 @@ struct LauncherChange {
 /// keys another program changed meanwhile are kept. The changed launcher is
 /// written beside the old one and takes its place in one step, with its
 /// permissions, owner and attributes, so a full disk or a crash leaves the
-/// old one whole.
-fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> Result<(), String> {
+/// old one whole. Returns whether it was changed.
+fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> (bool, Result<(), String>) {
     // Checked first: a pipe that took the name would be waited on below.
-    read_launcher(path).ok_or_else(|| failure(path))?;
-    let mut file = read_picture(path).map_err(|error| error.to_string())?;
-    let keys = launcher_from(std::mem::take(&mut file.bytes)).ok_or_else(|| failure(path))?;
+    if read_launcher(path).is_none() {
+        return (false, Err(failure(path)));
+    }
+    let mut file = match read_picture(path) {
+        Ok(file) => file,
+        Err(error) => return (false, Err(error.to_string())),
+    };
+    let Some(keys) = launcher_from(std::mem::take(&mut file.bytes)) else {
+        return (false, Err(failure(path)));
+    };
+    let before = keys.to_data();
     let set = |key: &str, value: &str| {
         if value.is_empty() {
             let _ = keys.remove_key(DESKTOP_ENTRY, key);
@@ -578,7 +606,15 @@ fn write_launcher(path: &Path, kind: &ShortcutKind, change: &LauncherChange) -> 
     if let Some(comment) = &change.comment {
         set("Comment", comment);
     }
-    replace_picture(&file, keys.to_data().as_bytes()).map_err(|error| error.to_string())
+    let after = keys.to_data();
+    if after == before {
+        return (false, Ok(()));
+    }
+    // Put in the old one's place in one step, or not at all.
+    match replace_picture(&file, after.as_bytes()) {
+        Ok(()) => (true, Ok(())),
+        Err(error) => (false, Err(error.to_string())),
+    }
 }
 
 /// The message for a shortcut that could not be read.
@@ -599,26 +635,45 @@ mod tests {
     use super::*;
 
     /// A save that a stalled share holds is given up on, with a message,
-    /// and one that works or fails says so.
+    /// and one that works says so. What a save returned is told once, also
+    /// when it ends after the wait for it: then Undo learns of it.
+    ///
+    /// parity: OPS-029
     #[test]
     fn a_save_a_stalled_share_holds_is_given_up_with_a_message() {
         let context = glib::MainContext::new();
         let wait = std::time::Duration::from_millis(300);
-        let started = std::time::Instant::now();
-        let stalled = context.block_on(saved_within(wait, || {
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            Ok(())
-        }));
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let tell = || {
+            let told = Rc::clone(&told);
+            move |saved: &&'static str| told.borrow_mut().push(*saved)
+        };
+        let (answer, share) = std::sync::mpsc::channel::<()>();
+        let stalled = context.block_on(saved_within(
+            wait,
+            move || {
+                let _ = share.recv_timeout(std::time::Duration::from_secs(5));
+                "late"
+            },
+            tell(),
+        ));
         assert_eq!(
             stalled,
             Err("The shortcut could not be saved because its location isn't responding.".to_owned())
         );
-        assert_eq!(context.block_on(saved_within(wait, || Ok(()))), Ok(()));
-        assert_eq!(
-            context.block_on(saved_within(wait, || Err("Access is denied.".to_owned()))),
-            Err("Access is denied.".to_owned())
-        );
+        assert!(told.borrow().is_empty(), "it has not ended");
+
+        answer.send(()).expect("the save still waits");
+        let started = std::time::Instant::now();
+        while told.borrow().is_empty() && started.elapsed() < std::time::Duration::from_secs(4) {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*told.borrow(), ["late"]);
+
+        let saved = context.block_on(saved_within(wait, || "saved", tell()));
+        assert_eq!(saved, Ok("saved"));
+        assert_eq!(*told.borrow(), ["late", "saved"]);
     }
 
     /// A pipe, a huge file or garbage named `.desktop` has no Shortcut
@@ -675,7 +730,10 @@ mod tests {
             comment: None,
         };
 
-        write_launcher(&path, &ShortcutKind::Application, &change).expect("written");
+        let written = write_launcher(&path, &ShortcutKind::Application, &change);
+        assert_eq!(written, (true, Ok(())));
+        let again = write_launcher(&path, &ShortcutKind::Application, &change);
+        assert_eq!(again, (false, Ok(())), "it says so already");
 
         let written = std::fs::read_to_string(&path).expect("the launcher");
         assert!(written.contains("Exec=true --new\n"), "{written}");
@@ -706,7 +764,9 @@ mod tests {
             ..LauncherChange::default()
         };
 
-        write_launcher(&link, &ShortcutKind::Application, &change).expect("written");
+        write_launcher(&link, &ShortcutKind::Application, &change)
+            .1
+            .expect("written");
 
         let mut kept = String::new();
         open.read_to_string(&mut kept).expect("read");
@@ -741,7 +801,8 @@ mod tests {
         let link = folder.path().join("link");
         std::os::unix::fs::symlink("first", &link).expect("a link");
 
-        repoint_link(&link, "second").expect("pointed elsewhere");
+        assert_eq!(repoint_link(&link, "second"), Ok(true));
+        assert_eq!(repoint_link(&link, "second"), Ok(false), "it leads there already");
 
         assert_eq!(std::fs::read_link(&link).expect("a link"), Path::new("second"));
         assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 1);

@@ -34,12 +34,12 @@ use super::context::{on_worker, MoveByCopyingAsker, OperationContext, WriteProte
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
-use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since};
+use super::recycle_bin::{find_trashed_since, restore_found, restore_trashed_since, TrashedItem};
 use super::rename::{rename_back, ListedNames};
 use super::resolved_transfer::canonical_item;
 use super::results::{merge_results, AskedItem, ItemQuestions};
 use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now};
-use super::undo::{DeletedItem, ExpectedItem, MovedItem, RenamedPair, UndoRecord};
+use super::undo::{not_restored, ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
     ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine, TransferError,
@@ -245,7 +245,6 @@ fn remove_deleting(
             .cloned()
             .collect(),
         trashed: result.trashed.clone(),
-        trashed_files: result.trashed_files.clone(),
         ..TransferResult::default()
     };
     (result, in_recycle_bin)
@@ -276,6 +275,7 @@ fn undo_replace(
     let UndoRecord::Replace {
         steps,
         replaced,
+        replaced_files,
         replaced_since,
         ..
     } = record
@@ -287,12 +287,7 @@ fn undo_replace(
     let found = if replaced.is_empty() {
         Vec::new()
     } else {
-        find_trashed_since(
-            replaced,
-            *replaced_since,
-            &TrashedFiles::default(),
-            &context.cancel,
-        )?
+        find_trashed_since(replaced, *replaced_since, replaced_files, &context.cancel)?
     };
     let progress = Arc::new(Mutex::new(progress));
     let mut done = Vec::new();
@@ -335,7 +330,7 @@ fn undo_replace(
             let remaining = if is_untouched {
                 Some(record.clone())
             } else {
-                rest_of_replace(record, left, replaced.clone())
+                rest_of_replace(record, left, replaced.iter().zip(&found))
             };
             return Ok(ReplaceUndone {
                 steps: done,
@@ -347,12 +342,15 @@ fn undo_replace(
     let restored = if replaced.is_empty() {
         TransferResult::default()
     } else {
-        let paths: Vec<PathBuf> = replaced.iter().map(|item| item.original_path.clone()).collect();
-        restore_found(&paths, &found, context)
+        restore_found(replaced, &found, context)
     };
     let remaining = if was_cancelled(&restored, context) {
-        let waiting = DeletedItem::left(replaced, &restored).unwrap_or_default();
-        rest_of_replace(record, left, waiting)
+        let waiting: HashSet<PathBuf> = not_restored(replaced, &restored)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let is_waiting = |(path, _): &(&PathBuf, _)| waiting.contains(*path);
+        rest_of_replace(record, left, replaced.iter().zip(&found).filter(is_waiting))
     } else {
         None
     };
@@ -364,24 +362,34 @@ fn undo_replace(
 }
 
 /// The rest of the Replace `record` after a Cancel: the steps `left`, then
-/// the replaced files `waiting` in the Recycle Bin. `None` when nothing is
-/// left to do.
-fn rest_of_replace(
+/// the replaced files `waiting`, each as it was found in the Recycle Bin.
+/// They come back by what was found: a copy that replaced one has gone there
+/// from the same place by now, and where the drive does not tell its files
+/// apart another look would find that. `None` when nothing is left to do.
+fn rest_of_replace<'a>(
     record: &UndoRecord,
     mut left: Vec<UndoRecord>,
-    waiting: Vec<DeletedItem>,
+    waiting: impl Iterator<Item = (&'a PathBuf, &'a Option<TrashedItem>)>,
 ) -> Option<UndoRecord> {
     let UndoRecord::Replace {
         operation,
         steps,
-        replaced_since,
         overwritten,
         ..
     } = record
     else {
         return None;
     };
-    if left.is_empty() && waiting.is_empty() {
+    let (found, gone): (Vec<_>, Vec<_>) = waiting.partition(|(_, item)| item.is_some());
+    let items: Vec<TrashedItem> = found
+        .into_iter()
+        .filter_map(|(_, item)| item.clone())
+        .map(|item| item.clone().kept().unwrap_or(item))
+        .collect();
+    if !items.is_empty() {
+        left.push(UndoRecord::Recycled { items });
+    }
+    if left.is_empty() && gone.is_empty() {
         return None;
     }
     // What the steps expect at their places holds for the rest of them.
@@ -395,8 +403,11 @@ fn rest_of_replace(
     Some(UndoRecord::Replace {
         operation: *operation,
         steps: left,
-        replaced: waiting,
-        replaced_since: *replaced_since,
+        // Those not found are said to be gone again: nothing in the Recycle
+        // Bin is taken for one.
+        replaced: gone.into_iter().map(|(path, _)| path.clone()).collect(),
+        replaced_files: TrashedFiles::default(),
+        replaced_since: u64::MAX,
         overwritten: overwritten.clone(),
     })
 }
@@ -621,10 +632,10 @@ fn undo_blocking(
         UndoRecord::Restore { restored } => move_to_trash(&mut engine, restored, context),
         UndoRecord::Move { items } => move_back(&mut engine, items, context),
         UndoRecord::Trash {
-            items,
+            original_paths,
             trashed_since,
             files,
-        } => restore_trashed_since(items, *trashed_since, files, context)?,
+        } => restore_trashed_since(original_paths, *trashed_since, files, context)?,
         UndoRecord::Recycled { items } => {
             let (paths, found): (Vec<_>, Vec<_>) = items
                 .iter()

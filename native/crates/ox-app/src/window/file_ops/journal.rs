@@ -70,20 +70,17 @@ fn left_of_both(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<U
     match (first, then) {
         (
             Some(UndoRecord::Trash {
-                mut items,
+                mut original_paths,
                 trashed_since,
-                mut files,
+                files,
             }),
             Some(UndoRecord::Trash {
-                items: more,
-                files: more_files,
-                ..
+                original_paths: more, ..
             }),
         ) => {
-            items.extend(more);
-            files.extend(more_files);
+            original_paths.extend(more);
             Some(UndoRecord::Trash {
-                items,
+                original_paths,
                 trashed_since,
                 files,
             })
@@ -107,6 +104,7 @@ fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRec
                 operation,
                 mut steps,
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
             }),
@@ -116,6 +114,7 @@ fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRec
                 operation,
                 steps,
                 replaced,
+                replaced_files,
                 replaced_since,
                 overwritten,
             })
@@ -124,6 +123,7 @@ fn joined(first: Option<UndoRecord>, then: Option<UndoRecord>) -> Option<UndoRec
             operation: then.operation(),
             steps: vec![first, then],
             replaced: Vec::new(),
+            replaced_files: ox_core::transfer::TrashedFiles::default(),
             replaced_since: 0,
             overwritten: Vec::new(),
         }),
@@ -253,7 +253,7 @@ impl BrowserWindow {
         // What stays to undo when the user cancels: the items not back.
         let waiting = |restored: &TransferResult| {
             let UndoRecord::Trash {
-                items: deleted,
+                original_paths: deleted,
                 trashed_since,
                 files,
             } = &step.record
@@ -267,11 +267,11 @@ impl BrowserWindow {
                 .collect();
             let left: Vec<_> = deleted
                 .iter()
-                .filter(|item| left.contains(&item.original_path))
+                .filter(|path| left.contains(path))
                 .cloned()
                 .collect();
             (!left.is_empty()).then_some(UndoRecord::Trash {
-                items: left,
+                original_paths: left,
                 trashed_since: *trashed_since,
                 files: files.clone(),
             })
@@ -544,7 +544,8 @@ mod tests {
         let replaced = UndoRecord::Replace {
             operation: Operation::Restore,
             steps: vec![restore(&[asked])],
-            replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt").into()],
+            replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt")],
+            replaced_files: ox_core::transfer::TrashedFiles::default(),
             replaced_since: 7,
             overwritten: Vec::new(),
         };
@@ -553,7 +554,8 @@ mod tests {
             Some(UndoRecord::Replace {
                 operation: Operation::Restore,
                 steps: vec![restore(&[late]), restore(&[asked])],
-                replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt").into()],
+                replaced: vec![std::path::PathBuf::from("/tmp/example/asked.txt")],
+                replaced_files: ox_core::transfer::TrashedFiles::default(),
                 replaced_since: 7,
                 overwritten: Vec::new(),
             })

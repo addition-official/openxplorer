@@ -429,14 +429,6 @@ impl BrowserWindow {
         self.load_tab(id, LoadMode::Reload);
     }
 
-    /// Lists the folder of the active tab again, as after a change in it.
-    pub(in crate::window) fn list_active_folder_again(&self) {
-        let active = self.imp().session.borrow().active_id();
-        if let Some(id) = active {
-            self.folder_changed(id);
-        }
-    }
-
     /// Lists Gallery for tab `id`: the photos of its folders, read on a
     /// thread of their own (HOME-019, HOME-039).
     fn list_gallery_tab(&self, mode: LoadMode, run: Rc<LoadRun>, batch_run: Rc<LoadRun>) -> loader::Listing {

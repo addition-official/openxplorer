@@ -145,14 +145,13 @@ fn undoing_a_copy_deletes_the_agreed_copies_that_have_no_recycle_bin() {
     assert_in_recycle_bin(&destination.join("a.txt"), true);
     assert_in_recycle_bin(&destination.join("b.txt"), false);
     assert_eq!(fs::read(source.join("b.txt")).unwrap(), b"b");
-    let Some(UndoRecord::Trash { items, .. }) = reversal.inverse else {
+    let Some(UndoRecord::Trash { original_paths, .. }) = reversal.inverse else {
         panic!(
             "Redo restores what went to the Recycle Bin: {:?}",
             reversal.inverse
         );
     };
-    let paths: Vec<_> = items.into_iter().map(|item| item.original_path).collect();
-    assert_eq!(paths, [destination.join("a.txt")]);
+    assert_eq!(original_paths, [destination.join("a.txt")]);
 }
 
 /// A copy that overwrote one file, as Replace does with the switch off,
@@ -182,6 +181,7 @@ fn undoing_a_replacing_copy_deletes_the_agreed_copies_that_have_no_recycle_bin()
             copies: vec![copy_of_a.clone(), copy_of_b.clone()],
         }],
         replaced: Vec::new(),
+        replaced_files: ox_core::transfer::TrashedFiles::default(),
         replaced_since: 0,
         overwritten: vec![file_uri(&destination.join("replaced.txt"))],
     };
@@ -218,9 +218,8 @@ fn undoing_a_replacing_copy_deletes_the_agreed_copies_that_have_no_recycle_bin()
         );
     };
     assert!(steps.is_empty(), "{steps:?}");
-    let paths: Vec<&Path> = replaced.iter().map(|item| item.original_path.as_path()).collect();
     assert_eq!(
-        paths,
+        replaced,
         [destination.join("a.txt")],
         "only what went to the Recycle Bin"
     );
@@ -419,11 +418,11 @@ fn undoing_move_to_trash_leaves_items_trashed_before_the_operation() {
     let item = temp.path().join("old.txt");
     fs::write(&item, b"old").unwrap();
     let record = undo_record_of(&request(TransferMode::Trash, &[&item], None));
-    let UndoRecord::Trash { items, .. } = record else {
+    let UndoRecord::Trash { original_paths, .. } = record else {
         panic!("Move to Trash is undone from the Recycle Bin: {record:?}");
     };
     let later_operation = UndoRecord::Trash {
-        items,
+        original_paths,
         trashed_since: u64::MAX,
         files: ox_core::transfer::TrashedFiles::default(),
     };

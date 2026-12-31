@@ -260,26 +260,12 @@ pub struct TransferResult {
     /// free by then, as when another program removed the item after the
     /// conflict was found, is not here.
     pub overwritten: Vec<String>,
-    /// The items of `done` that went to the Recycle Bin, with what tells
-    /// each apart from another one deleted from the same place, so Undo
-    /// brings back these very items.
-    pub trashed: Vec<Trashed>,
+    /// The files of `done` that went to the Trash, where that is certain: how
+    /// Undo finds them there.
+    pub trashed: TrashedFiles,
     /// A permanent delete that failed or was cancelled removed something
     /// inside a folder that is not in `done`.
     pub removed_inside: bool,
-    /// The files of `done` that went to the Trash, where that is certain:
-    /// where the Trash keeps each, so Undo finds them there without listing
-    /// the Recycle Bin.
-    pub trashed_files: TrashedFiles,
-}
-
-/// One item that went to the Recycle Bin.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Trashed {
-    /// Where it was.
-    pub uri: String,
-    /// What it was right before it went; `None` when that could not be read.
-    pub mark: Option<ItemMark>,
 }
 
 /// An item left alone because its name is taken where it was to go.

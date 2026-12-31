@@ -63,15 +63,19 @@ pub struct JournalEntry {
     /// When the step was recorded, in seconds since the Unix epoch, so
     /// Undo can tell which copies changed since (OPS-030).
     pub recorded_at: u64,
+    /// Its place among all the journal ever recorded: a later one is higher,
+    /// also within one second.
+    pub order: u64,
 }
 
 impl JournalEntry {
     /// The entry of a finished operation, titled after it.
-    fn of_operation(record: UndoRecord) -> Self {
+    fn of_operation(record: UndoRecord, order: u64) -> Self {
         Self {
             operation: record.operation(),
             record,
             recorded_at: unix_seconds_now(),
+            order,
         }
     }
 
@@ -95,6 +99,8 @@ pub struct UndoJournal {
     redo: VecDeque<JournalEntry>,
     /// The files archives became by the app's own changes, newest last.
     written: VecDeque<ArchiveState>,
+    /// The order of the step recorded last.
+    latest: u64,
 }
 
 impl UndoJournal {
@@ -106,16 +112,29 @@ impl UndoJournal {
     /// Remembers a finished operation. A new operation makes the undone
     /// ones impossible to redo, so the Redo stack is emptied. Changes of
     /// one kind that cannot be undone, in a row, are one step: Undo says once
-    /// that it cannot take them back.
+    /// that it cannot take them back ([`Self::forget`]).
     pub fn record(&mut self, record: UndoRecord) {
         self.redo.clear();
-        if matches!(record, UndoRecord::Final { .. }) && self.last() == Some(&record) {
-            return;
+        // Not across a step taken meanwhile, which may come back between them.
+        let is_repeated = matches!(record, UndoRecord::Final { .. })
+            && self
+                .undo
+                .back()
+                .is_some_and(|last| last.order == self.latest && last.record == record);
+        if is_repeated {
+            self.undo.pop_back();
         }
         if let UndoRecord::InArchive { step, .. } = &record {
             self.remember_written(step.now());
         }
-        push_bounded(&mut self.undo, JournalEntry::of_operation(record));
+        let order = self.next_order();
+        push_bounded(&mut self.undo, JournalEntry::of_operation(record, order));
+    }
+
+    /// The order of a step recorded now.
+    fn next_order(&mut self) -> u64 {
+        self.latest += 1;
+        self.latest
     }
 
     fn remember_written(&mut self, state: ArchiveState) {
@@ -168,14 +187,20 @@ impl UndoJournal {
     /// The label of the step `direction` takes after the next one, when it
     /// has one that can be reversed.
     pub fn label_after_next(&self, direction: JournalDirection) -> Option<String> {
-        let entry = self.stack(direction).iter().rev().nth(1)?;
+        let mut steps = self.stack(direction).iter().rev();
+        let next = steps.next()?;
+        let entry = steps.find(|entry| !is_repeated(entry, next))?;
         (entry.operation != Operation::Final).then(|| entry.label(direction))
     }
 
-    /// Forgets `entry`, a step nothing can reverse, once the user was told
-    /// so; nothing happens when it is not the step Undo takes next any more.
+    /// Forgets `entry`, a step nothing can reverse, and the same change right
+    /// before it, once the user was told so; nothing happens when it is not
+    /// the step Undo takes next any more.
     pub fn forget(&mut self, entry: &JournalEntry) {
-        if self.undo.back() == Some(entry) {
+        if self.undo.back() != Some(entry) {
+            return;
+        }
+        while self.undo.back().is_some_and(|last| is_repeated(last, entry)) {
             self.undo.pop_back();
         }
     }
@@ -291,7 +316,7 @@ impl UndoJournal {
     /// while a question of the Undo was open.
     pub fn put_back(&mut self, direction: JournalDirection, entry: JournalEntry) {
         let stack = self.stack_mut(direction);
-        let is_newer = |other: &&JournalEntry| other.recorded_at > entry.recorded_at;
+        let is_newer = |other: &&JournalEntry| other.order > entry.order;
         let newer = stack.iter().rev().take_while(is_newer).count();
         let newest = stack.split_off(stack.len() - newer);
         push_bounded(stack, entry);
@@ -317,6 +342,7 @@ impl UndoJournal {
             operation,
             record,
             recorded_at: unix_seconds_now(),
+            order: self.next_order(),
         };
         push_bounded(self.stack_mut(direction.opposite()), entry);
     }
@@ -350,6 +376,12 @@ fn moved_out_of(from: &str) -> UndoRecord {
     }
 }
 
+/// Whether `entry` is the change `told` that nothing can take back, of which
+/// Undo tells once for all in a row.
+fn is_repeated(entry: &JournalEntry, told: &JournalEntry) -> bool {
+    matches!(told.record, UndoRecord::Final { .. }) && entry.record == told.record
+}
+
 /// Pushes `entry` onto `stack`, forgetting the oldest entry beyond
 /// [`UNDO_LIMIT`].
 fn push_bounded(stack: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
@@ -363,6 +395,7 @@ fn push_bounded(stack: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
 mod tests {
     use super::*;
     use crate::location::ItemKind;
+    use crate::ops::FinalChange;
 
     fn rename(number: usize) -> UndoRecord {
         UndoRecord::Rename {
@@ -382,7 +415,7 @@ mod tests {
     /// so the inverse restores it.
     fn restore_new_folder() -> UndoRecord {
         UndoRecord::Trash {
-            items: vec![std::path::PathBuf::from("/tmp/New folder").into()],
+            original_paths: vec![std::path::PathBuf::from("/tmp/New folder")],
             trashed_since: 7,
             files: crate::transfer::TrashedFiles::default(),
         }
@@ -417,7 +450,7 @@ mod tests {
         let template = include_str!("../../../../po/openxplorer.pot");
 
         for record in one_of_each_operation() {
-            let entry = JournalEntry::of_operation(record);
+            let entry = JournalEntry::of_operation(record, 1);
             for direction in [JournalDirection::Undo, JournalDirection::Redo] {
                 let label = entry.label(direction);
                 let message = format!("\nmsgid \"{label}\"\n");
@@ -550,7 +583,7 @@ mod tests {
     /// parity: OPS-029, ARC-030
     #[test]
     fn the_only_copies_of_items_cut_from_an_archive_are_never_undone() {
-        let deleted = |path: &str| crate::ops::DeletedItem::from(std::path::PathBuf::from(path));
+        let deleted = |path: &str| std::path::PathBuf::from(path);
         let replacing = |copy: &[&str], replaced: Vec<_>, overwritten: Vec<String>| UndoRecord::Replace {
             operation: Operation::Copy,
             steps: if copy.is_empty() {
@@ -559,6 +592,7 @@ mod tests {
                 vec![copies(copy)]
             },
             replaced,
+            replaced_files: crate::transfer::TrashedFiles::default(),
             replaced_since: 5,
             overwritten,
         };
@@ -621,9 +655,6 @@ mod tests {
         let mut journal = UndoJournal::new();
         journal.record(rename(1));
         journal.record(rename(2));
-        for entry in &mut journal.undo {
-            entry.recorded_at -= 60;
-        }
         let step = journal
             .take(JournalDirection::Undo)
             .expect("an operation to undo");
@@ -634,5 +665,64 @@ mod tests {
         for number in [3, 2, 1] {
             assert_eq!(journal.take_last(), Some(rename(number)));
         }
+    }
+
+    /// Properties are changed, a file is renamed, and while Undo of the
+    /// rename asks a question another window changes properties. After Cancel
+    /// that change is the newest, and Undo stops at it first; the first
+    /// change stays below the rename.
+    ///
+    /// parity: OPS-029
+    #[test]
+    fn a_change_made_while_undo_asks_is_the_newest_and_not_joined_to_an_older_one() {
+        let properties = || UndoRecord::Final {
+            change: FinalChange::Properties,
+        };
+        let mut journal = UndoJournal::new();
+        journal.record(rename(1));
+        journal.record(properties());
+        journal.record(rename(2));
+        let step = journal.take(JournalDirection::Undo).expect("the rename");
+        journal.record(properties());
+        journal.put_back(JournalDirection::Undo, step);
+
+        let told = journal.next(JournalDirection::Undo).expect("a step").clone();
+        assert_eq!(told.record, properties(), "the change comes first");
+        assert_eq!(
+            journal.label_after_next(JournalDirection::Undo).as_deref(),
+            Some("Undo Rename")
+        );
+        journal.forget(&told);
+        for step in [rename(2), properties(), rename(1)] {
+            assert_eq!(journal.take_last(), Some(step));
+        }
+        assert!(journal.is_empty());
+    }
+
+    /// Two changes nothing can take back with nothing left between them are
+    /// told once; one made while the message is up is told again.
+    ///
+    /// parity: OPS-029
+    #[test]
+    fn changes_in_a_row_are_told_once() {
+        let mut journal = UndoJournal::new();
+        journal.record(rename(1));
+        journal.record(change_in("box.zip"));
+        journal.record(rename(2));
+        let undone = journal.take(JournalDirection::Undo).expect("the rename");
+        journal.record_reversal(JournalDirection::Undo, undone.operation, Some(rename(9)));
+        journal.record(change_in("box.zip"));
+
+        let told = journal.next(JournalDirection::Undo).expect("a step").clone();
+        assert_eq!(
+            journal.label_after_next(JournalDirection::Undo).as_deref(),
+            Some("Undo Rename")
+        );
+        journal.record(change_in("box.zip"));
+        journal.forget(&told);
+        let told = journal.next(JournalDirection::Undo).expect("told again").clone();
+        assert_eq!(told.record, change_in("box.zip"));
+        journal.forget(&told);
+        assert_eq!(journal.take_last(), Some(rename(1)));
     }
 }

@@ -7,9 +7,8 @@
 //! item objects for their scroll anchor, keyboard focus and selection, so
 //! the listing is merged by URI: items that are gone are removed, new ones
 //! are appended (the views sort them), and only items whose details changed
-//! are replaced, one whose name is being edited after that. Every other
-//! [`FileItem`] stays the same object. Dolphin's `KDirLister` reports added,
-//! deleted and refreshed items the same way.
+//! are replaced. Every other [`FileItem`] stays the same object. Dolphin's
+//! `KDirLister` reports added, deleted and refreshed items the same way.
 //!
 //! Every change of the store costs a view a pass over the rows it has built
 //! and the pieces earlier changes left, so thousands of changes made one by
@@ -126,7 +125,7 @@ impl Merge {
             .map(|item| item.expect("tab stores hold FileItems, and nothing changes this one now"))
             .collect();
         let mut listing = NewListing::new(entries, &items);
-        // Entries whose items stay as they are.
+        // Entries that say what their items already say.
         let mut unchanged = Vec::new();
         // From the end, so of an item listed twice the last one stays.
         let mut fates: Vec<Fate> = items
@@ -135,7 +134,7 @@ impl Merge {
             .rev()
             .map(|(index, item)| match listing.take(index) {
                 None => Fate::Goes,
-                Some(entry) if item.stays_with(&entry) => {
+                Some(entry) if entry == *item.entry() => {
                     unchanged.push(entry);
                     Fate::Stays
                 }

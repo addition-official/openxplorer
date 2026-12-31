@@ -59,11 +59,6 @@ fn conflict_names(scan: &ConflictScan, from: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Where each of `items` was before it went to the Recycle Bin.
-fn paths_of(items: &[ox_core::ops::DeletedItem]) -> Vec<std::path::PathBuf> {
-    items.iter().map(|item| item.original_path.clone()).collect()
-}
-
 /// Writes `contents` at `path`, making its folders.
 fn write(path: &Path, contents: &[u8]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -412,7 +407,7 @@ fn undo_brings_back_a_replaced_file_and_redo_replaces_it_again() {
     let UndoRecord::Replace { replaced, .. } = &record else {
         panic!("the journal records what was replaced: {record:?}");
     };
-    assert_eq!(paths_of(replaced), [dst.join("report.png")]);
+    assert_eq!(replaced, &[dst.join("report.png")]);
     assert_eq!(record.undo_label(), "Undo Copy");
 
     let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
@@ -1119,7 +1114,7 @@ fn replacing_a_file_from_a_path_with_uri_subdelimiters_succeeds_and_is_undoable(
     let UndoRecord::Replace { replaced, .. } = &record else {
         panic!("expected Replace undo record: {record:?}");
     };
-    assert_eq!(paths_of(replaced), std::slice::from_ref(&target_file));
+    assert_eq!(replaced, std::slice::from_ref(&target_file));
 
     let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
     assert!(undone.result.errors.is_empty(), "{:?}", undone.result);
@@ -1205,7 +1200,7 @@ fn replace_recognises_done_when_scan_holds_raw_gio_uri() {
     let Some(UndoRecord::Replace { replaced, .. }) = outcome.undo else {
         panic!("expected Replace undo record: {:?}", outcome.undo);
     };
-    assert_eq!(paths_of(&replaced), [target_file]);
+    assert_eq!(replaced, &[target_file]);
 }
 
 /// What every file below `folder` holds, by its path in it.

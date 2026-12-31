@@ -208,17 +208,6 @@ impl ItemMark {
         Self::of(node)
     }
 
-    /// [`Self::of_local`] for an item `info` was read of a moment ago, so
-    /// that deleting many files does not ask about each once more. A
-    /// listing's word for a file has no date, so that one is asked about.
-    pub(crate) fn of_read_local(node: &dyn Node, info: &NodeInfo) -> Option<Self> {
-        local_path(&node.uri())?;
-        if info.modified.is_none() {
-            return Self::of(node);
-        }
-        Some(Self::from_info(node, info))
-    }
-
     /// Whether the item at `node` is still the one marked. A folder on a
     /// drive that keeps no inodes is any folder: its date changes with what
     /// goes in and out of it.
@@ -291,10 +280,6 @@ mod tests {
         std::fs::write(&path, b"one").unwrap();
         let mark = ItemMark::of_local(&node).expect("a mark");
         assert!(mark.is_at(&node));
-        let read = node.info(None).unwrap();
-        assert_eq!(ItemMark::of_read_local(&node, &read), Some(mark.clone()));
-        let listed = NodeInfo::listed_file(3);
-        assert_eq!(ItemMark::of_read_local(&node, &listed), Some(mark.clone()));
         std::fs::write(&path, b"edited since").unwrap();
         assert!(mark.is_at(&node), "edited in place");
         std::fs::write(temp.path().join("other"), b"one").unwrap();

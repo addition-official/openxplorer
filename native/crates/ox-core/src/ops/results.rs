@@ -242,7 +242,6 @@ pub fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.overwritten.extend(part.overwritten);
     total.trashed.extend(part.trashed);
     total.removed_inside |= part.removed_inside;
-    total.trashed_files.extend(part.trashed_files);
 }
 
 #[cfg(test)]
