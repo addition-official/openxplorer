@@ -1,7 +1,17 @@
-DONE b7780aca
+DONE 58600df6
 
-Branch zip-question-like-windows from f3a382fa, pushed, three commits:
+Branch zip-question-like-windows from f3a382fa, pushed, four commits:
 81b2d895 the look and the date fault, 13659a48 how the window behaves,
+58600df6 the words of the check box and two positions (a commit of its own, as
+b7780aca was already pushed):
+- "Do this for the next 2 conflicts", "Do this for the next conflict" for one: ours,
+  in the words Windows Vista and 7 had in this window. In "several files" and
+  "pointer over".
+- The lit area, which is also the area to click: y 91 to 211 and 219 to 324, as in
+  Windows. The text did not move.
+- The arrow's middle is 4 px under the middle of the name.
+  Tests for this commit: ox-app 11 of this question and 60 of the theme, clippy,
+  fmt, parity, i18n, public-data audit. All pictures are new.
 b7780aca the two details from the comparison:
 - The folder line under the file's name has the blue of the sentences.
 - The arrows are 18 px wide with a line of 2, #0078d4 light and #60cdff dark. They
@@ -11,7 +21,7 @@ b7780aca the two details from the comparison:
   taken from Windows. Recorded in SOURCES.md, awaiting the owner's review like the
   others added since the first set.
   Tests for this commit: ox-app 145 of 145 (this question, icons, theme), clippy,
-  fmt, parity, i18n, public-data audit. The pictures are new.
+  fmt, parity, i18n, public-data audit.
 
 WHAT THE USER NOTICES
 1. The question looks like Windows' "Copy File" window, in the app's dark or light
@@ -38,7 +48,7 @@ MEASURED (Windows / ours, from the window's top left, ink of the letters)
     file                  x 50, y 271      x 50, y 272
   Footer                  y 348            y 348
   Cancel                  x 342-432, 24    x 342-432, 24
-  Lit up by the pointer   418 x 120, 105   418 x 119, 104
+  Lit up by the pointer   y 91-211, 219-324, 418 wide: the same
 The test machine has another font than the user's; line distances are fixed, the
 width of the words is not.
 
@@ -101,8 +111,9 @@ SHARED CODE TOUCHED (for popups-like-windows)
 - theme/fonts.rs, dialogs.css, high-contrast.css, light.css, dark.css: rules and
   two colors only for this question.
 
-NEW TEXT
+NEW TEXTS
   "Another file operation is running. Choose again when it has finished."
+  "Do this for the next conflict" / "Do this for the next {count} conflicts"
 openxplorer.pot is regenerated, no .po file edited.
 
 TESTS, all passing on the final code unless noted
@@ -139,4 +150,4 @@ Tests of the touched parts in ox-app and ox-core, clippy, fmt, parity, i18n and 
 public-data audit; the window under openbox (X11) and KWin 5.27 (Wayland).
 
 ## Compatibility and release impact
-No setting changes. One new text needs translation.
+No setting changes. Two new texts need translation.
