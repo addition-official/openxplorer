@@ -1,0 +1,83 @@
+QUESTION 2144d19cd
+
+Branch device-icons, one commit, 2144d19cd, on test-combined-86 (f3a382fa).
+Not pushed yet: the owner has to say yes to the new branch.
+
+WHAT THE USER NOTICES
+With Windows icons on, a phone or tablet under This PC shows a dark upright tablet
+with a blue screen, not an old MP3 player. Both rows of a tablet ("Documents on
+..." and the device) use the same icon, so both change.
+Nothing has to be fetched or chosen again: the app reads the user's imageres file
+afresh by itself, because its cache depends on the list of icon numbers.
+
+HOW IT WORKS
+- Phones, tablets and other portable devices: imageres.dll, group 47. Marked
+  "BestMatch" in the code: chosen by its look, not confirmed in Windows. Which icon
+  Windows shows for such a device was not checked, and nothing claims it.
+- Cameras get the same icon, not imageres 57. The app cannot tell a camera today:
+  it only sees "gphoto2:", and an iPhone or an Android phone in camera mode can
+  also appear that way. No new detection was built.
+- wpdshext.dll.mun is gone from the guide, the Help and "Get icons from Windows",
+  and is no longer copied. "Get icons from Windows" now needs imageres and shell32,
+  as before, and looks for nothing else but the pictures.
+- Files chosen earlier that include wpdshext.dll stay valid: no warning about a
+  wrong file, and no icon is taken from it. Copies made earlier are not deleted.
+  Someone who chose ONLY wpdshext.dll gets no icon from it any more.
+
+TEXTS
+No new text. One bullet is removed from the Help and the web guide:
+  "C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other
+   portable devices. You can leave it out."
+
+STILL MARKED "Unverified" (not changed)
+All six are spares: they are used only when the user chose that file and NOT
+imageres.dll, or imageres lacks the group. With imageres chosen none is seen.
+  Phone, tablet, device   ddores.dll           group 2010
+  Documents               mydocs.dll           group 101
+  This PC                 mycomput.dll         group 101
+  Computer in Network     networkexplorer.dll  group 1
+  ZIP folder              zipfldr.dll          group 101
+  Drive                   dmdskres.dll         group 31
+Marked "BestMatch" (closest picture, not confirmed in Windows):
+  Phone, tablet, device   imageres.dll         group 47
+  Shortcut                imageres.dll         group 15
+  Script                  imageres.dll         group 68
+  Settings                shell32.dll          group 16826
+  Details button          shell32.dll          group 51681
+  Large icons button      shell32.dll          group 51685
+  Delete confirmation     shell32.dll          group 16777
+
+NOTE CHANGED
+features.toml, LOOK-030: names the device icon and says a camera has it too.
+
+TESTS
+- ox-core 16 of 16 (Windows icon files), ox-app 296 of 296 (icon files, Settings,
+  manual, This PC, navigation pane). Only made-up icon files.
+- New: a_set_with_the_old_device_file_draws_the_phone_from_imageres. The test of
+  "Get icons from Windows" now checks that wpdshext.dll.mun is not copied.
+- clippy with Rust 1.95.0 on the whole workspace, fmt, parity, i18n, sync-docs and
+  the public-data audit pass. No .po file was edited.
+Not tested: a real phone or tablet, real Windows files (so the picture itself was
+not looked at here), the full suite. No capture, as it would show Windows' icon.
+
+ZIP-QUESTION-LIKE-WINDOWS
+Not started, as asked. Nothing was changed for it, here or in any branch.
+
+DRAFT PULL REQUEST
+fix(icons): Draw phones and tablets with imageres' tablet, not an old MP3 player
+
+Model: <to be filled in by the submitter>
+CLA: I agree
+
+## Problem and resulting behavior
+With the user's Windows icon files on, a phone or tablet under This PC was drawn as
+an old MP3 player, from wpdshext.dll. It is drawn from imageres.dll now, as a
+tablet. wpdshext.dll.mun is no longer asked for or copied.
+
+## Validation
+Tests of the touched parts in ox-core (16) and ox-app (296), clippy, fmt, parity,
+i18n, sync-docs and the public-data audit. No real device or Windows file was used.
+
+## Compatibility and release impact
+No setting changes. Files chosen earlier stay valid and are read again by
+themselves.
