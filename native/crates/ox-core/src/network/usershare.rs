@@ -439,9 +439,6 @@ mod tests {
         assert!(not_allowed_text(None).contains("to the group that Samba lets share folders, then"));
     }
 
-    /// What Samba 4.19 says when folders cannot be shared becomes what is
-    /// missing.
-    ///
     /// A comment or a name that starts with a dash is what it says, never an
     /// option of Samba's command.
     ///
@@ -467,7 +464,6 @@ mod tests {
             ]
         );
     }
-
     /// parity: NET-035
     #[test]
     fn sharing_is_unavailable_without_permitted_user_shares() {
