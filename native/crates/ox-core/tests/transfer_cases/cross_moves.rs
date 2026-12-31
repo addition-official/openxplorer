@@ -587,3 +587,83 @@ fn a_declined_move_does_not_ask_about_each_item_of_a_server_that_is_away() {
     assert!(looked <= 1, "looked {looked} times");
     assert!(first.exists() && second.exists());
 }
+
+/// One folder under two addresses of its server, which tell no file numbers:
+/// nothing but the staging shows that they are one.
+struct TwoAddresses;
+
+impl Provider for TwoAddresses {
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let info = node.local_info(cancel)?;
+        Ok(NodeInfo {
+            identity: None,
+            modified: None,
+            ..info
+        })
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_move_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+
+    fn flush(&self, _node: &LocalNode, _published: &[ItemIdentity]) -> Result<(), TransferError> {
+        Ok(())
+    }
+
+    fn replace_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_replace_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+}
+
+/// Moved onto itself under the server's other address and told to replace,
+/// an item stays: its copy took its place and then went as the original.
+///
+/// parity: XFER-013
+#[test]
+fn an_item_moved_onto_itself_under_another_address_stays() {
+    let fixture = Fixture::new();
+    let file = fixture.source_folder.join("only.txt");
+    let folder = fixture.source_folder.join("Plans");
+    write(&file, "only");
+    fs::create_dir(&folder).unwrap();
+    write(&folder.join("roof.txt"), "roof");
+    let other_address = fixture.root.join("other-address");
+    symlink("source", &other_address).unwrap();
+    let mut engine = fixture
+        .engine(Arc::new(TwoAddresses))
+        .with_move_by_copying_question(|_| true);
+
+    let result = fixture.run(
+        &mut engine,
+        &[&file, &folder],
+        Request::MoveInto(&other_address, ConflictPolicy::Replace),
+    );
+
+    assert_eq!(read(&file), "only", "{result:?}");
+    assert_eq!(read(&folder.join("roof.txt")), "roof", "{result:?}");
+    assert!(result.done.is_empty(), "{result:?}");
+    assert!(result.errors[0].contains("are the same file"), "{result:?}");
+    assert_eq!(
+        list(&fixture.source_folder),
+        ["Plans", "only.txt"],
+        "no staging stays"
+    );
+}
