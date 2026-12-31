@@ -1,0 +1,88 @@
+STATUS: DONE
+
+GROUP 2: eight branches, ready on my side. None of them is on the fork as a
+pr-* branch yet, and no pull request was opened.
+All eight together, with #759 and #760, are in my work branch
+claude/beautiful-turing-gem8pm 56460ab2 on main 4288ae46.
+
+BRANCHES I NEED (please ask the user to allow them; I create none myself)
+  now:         pr-replace-on-servers, pr-fat-dates, pr-whole-launchers,
+               pr-ftp-taken-name, pr-endless-files, pr-share-name-case
+  after #759:  pr-links-back-up, pr-move-onto-itself
+
+LIST, in the order for opening
+1. pr-replace-on-servers
+   Head: 4101de938457c46eddacb892fb65a6bdd77e4db7
+   Base: 4288ae46, 1 commit
+   From: loss-replace-on-shares deb07249
+   Tests: transfer 173, unit 470, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27
+   Open points: No conflict with the rest. A break in the connection was not repeated with this version.
+2. pr-fat-dates
+   Head: 2298bfd5034f87a1ea39e32299200b47082acd61
+   Base: 4288ae46, 1 commit
+   From: loss-fat-date-step a38aafe0
+   Tests: transfer 173, unit 294
+   Open points: Copies never wait, moves up to 2 seconds. No real FAT stick.
+3. pr-whole-launchers
+   Head: 8b9d9b351190f384dbb8f8a55aa29f3c5469ced8
+   Base: 4288ae46, 1 commit
+   From: loss-shortcut-properties a6fb4f22
+   Tests: window 166, new module 1
+   Open points: Shrunk: it stood on the picture code of the photos branch. Only the part that replaces a file safely is here, as whole_file.rs; photos can use it later. Joined with what #745 brought to the same tab.
+4. pr-ftp-taken-name
+   Head: 0f9ca812a48e4fe0918ae9591efb6e959f40dc4e
+   Base: 4288ae46, 1 commit
+   From: loss-ftp-rename-onto-folder a110247d
+   Tests: unit 44, gio_node 27, ops_name_conflicts 42
+   Open points: Its test cannot see whether the question to the server is really asked.
+5. pr-endless-files
+   Head: aadb77e5b7e29db3417eb09d1ce1c620134639ff
+   Base: 4288ae46, 1 commit
+   From: night80-endless-files 7444646e
+   Tests: transfer 174, unit 470, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27
+   Open points: A file that grows from 0 bytes past 64 MB just then is stopped too.
+6. pr-share-name-case
+   Head: ed1e992246f12bc8d25da7b2f04c32b9e0772bbe
+   Base: 4288ae46, 1 commit
+   From: night80-share-name-case 7ea6cf9f
+   Tests: unit 4, window 2
+   Open points: Real net usershare not tried.
+7. pr-links-back-up
+   Head: 2b193b2a7e231977b47c5fcad9a608461f69a6ec
+   Base: pr-links-on-shares 020a618c, 1 commit
+   From: night80-links-back-up 77ae02ff
+   Tests: transfer 182, unit 476, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27
+   Open points: WAITS FOR #759. The message file openxplorer.pot conflicts with pr-endless-files; the later of the two needs a fresh i18n.py extract.
+8. pr-move-onto-itself
+   Head: 1c7ec4224ba1288bfcb02c0acfad3a8b256aa336
+   Base: pr-links-on-shares 020a618c, 1 commit
+   From: loss-same-folder-two-paths 814d0558
+   Tests: transfer 182, unit 477, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27
+   Open points: WAITS FOR #759, whose check it changes. The refusal to merge a folder into itself is a second safety: taking only that out fails no test, as each file in it is protected too.
+
+CHECKED FOR ALL
+- Nothing had to be dropped: main has none of the eight faults cured. Each was
+  cut anew on main 4288ae46, one commit each, addition-official, no trailers.
+- For seven of the eight the fix was taken out and its test then failed. The
+  FTP one cannot be shown so, see there. For the dash in pr-share-name-case
+  this was not done again.
+- Clippy 1.95.0, fmt, i18n and parity are clean on each, with the repaired
+  script (see "MY MISTAKE" in pr-group-1.txt).
+- Conflicts: only the one named at pr-links-back-up. None with main, #759 or
+  #760.
+- All together: transfer 188, unit tests of operations, transfers, gio_node,
+  network and the new module 482, ops_name_conflicts 42, ops_undo 15,
+  ops_transfer 14, gio_node 27, window 142 (picker, shortcut, sharing and
+  questions).
+- All together against a local Samba 4.19.5: a zero device, a folder with a
+  link back up (copy, delete, rename) and Replace all did what the texts say.
+
+SEEN, ON MAIN TOO
+- ops_name_conflicts crashes now and then as GVfs starts (139): 2 of 25 runs
+  here, 2 of 25 on main. All 42 pass otherwise.
+- A test of copy_resume failed once on pr-replace-on-servers because it did not
+  find its own journal, a known fault of these tests. Then 12 of 12 runs of
+  the whole group passed.
+
+NEXT, by the plan: share-limits, archive-rewrite, size-loops,
+progress-keeps-keyboard, say-waiting, photos.

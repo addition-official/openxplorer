@@ -1,0 +1,223 @@
+STATUS: DONE
+Texts for the second group of pull requests, 2026-12-31, in the order for opening them. The first six stand on main 4288ae46 and depend on nothing. The last two stand on pr-links-on-shares (#759) and must wait until it is merged.
+
+BEFORE YOU PASTE ONE
+- "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
+- "Real desktop session" is yours to fill in.
+- "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn.
+
+================================================================
+1. pr-replace-on-servers   (4101de93)
+================================================================
+Title: fix(transfer): Keep the old file on a server until the new one is in place
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+**What could be lost.** When a file is replaced on an SMB or SFTP server, GVfs deletes the old file first and then renames the new one. If the connection broke between the two, neither was there. With a copy the old file was gone for good.
+
+The app now renames the old file aside first, puts the new one in its place and then removes the old one, as it does on phones already. When the connection breaks, it asks the server what happened and gives the old file its name back. If the server stays away longer than about five seconds, the old file stays beside it under a hidden name, and the error message says where.
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 173, unit tests of operations, transfers, gio_node and network 470, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27: pass. The new test breaks the connection at three moments, for a copy and for a move, and fails without the change.
+- The app's own engine against a local Samba 4.19 server: Replace, without a break: works.
+- An earlier version of this change was tried with 390 broken connections; no file was lost.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, SFTP with this version, a server on Windows, a broken connection to a real server with this version.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. Replacing on a server takes one more rename and one delete. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+2. pr-fat-dates   (2298bfd5)
+================================================================
+Title: fix(transfer): Keep a change made while a file with a coarse date is moved
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+**What could be lost.** A move to another drive keeps the original if its size or date changed since it was read. FAT stores dates in steps of two seconds. A file on a USB stick that was saved a moment ago, and saved again with the same size while it was moved, looked unchanged, so the original went with the new work in it.
+
+A file with a date of whole seconds that is less than two seconds old is now read once those two seconds are over. A later change then shows, and the original stays. All other files are moved at once as before, and copies never wait.
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 173, unit tests of operations, transfers and gio_node 294: pass. The new test of a drive with coarse dates fails without the change.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a real FAT stick.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. The move of such a file starts up to two seconds later. Known limit: servers whose clock is more than two seconds off, or that give dates in minutes. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+3. pr-whole-launchers   (8b9d9b35)
+================================================================
+Title: fix(properties): Keep the old launcher whole while a changed one is saved
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+**What could be lost.** Properties, Shortcut tab, rewrote a launcher (.desktop file) in place. On a full disk it was cut short and its command was gone.
+
+The changed launcher is now written beside the old one and takes its place in one step, with its permissions, owner and extended attributes. If anything fails, the old one stays as it was. If another program changed the launcher at the same moment, nothing is saved and the message says so.
+
+A changed link was also put over whatever had its name by then. A file that took the name while Properties was open now stays.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the Shortcut tab, Properties and item dialog tests: 166 pass. `cargo test -p ox-core --lib`, the test of the new module: pass. The tests of the whole old launcher and of the file in the place of a link fail without the change.
+- An earlier version of this change was tried in the app on a full disk: the old launcher stayed whole.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a full disk with this version.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. A launcher in a folder one may not write to can no longer be changed, as the new one is made there. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+4. pr-ftp-taken-name   (0f9ca812)
+================================================================
+Title: fix(rename): Refuse a taken folder name on FTP
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+On FTP a folder renamed to the name of another folder was moved into that folder, and the app said it was renamed. Undo then gave the old name to the other folder. No file was lost, but the folder seemed gone.
+
+GVfs does that instead of failing. On FTP the app now looks first whether the name is taken, and refuses it as everywhere else.
+
+## Validation
+
+- `cargo test -p ox-core`: unit tests of gio_node 44, gio_node 27, ops_name_conflicts 42: pass. The new test only checks which addresses are asked first; a test cannot run an FTP server, so it would not notice if the question itself were taken out.
+- An earlier version of this change was tried on a real FTP server: without it the folder went inside the other one, with it the rename is refused.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, an FTP server with this version.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. One more question to the server for each rename on FTP. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+5. pr-endless-files   (aadb77e5)
+================================================================
+Title: fix(transfer): Stop copying a file on a share that never ends
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+On a shared system drive the server shows devices such as `dev/zero` as files of 0 bytes, but sends data for as long as it is asked. Copying one ran on at "0% complete" until the drive was full.
+
+A file on a share that says it has 0 bytes is now stopped after 64 MB, with a message, and what was written is removed. Files that say 0 bytes but do end, such as `proc/version`, are still copied.
+
+Known limit: a file that has 0 bytes when the copy looks at it and grows past 64 MB before it is read is stopped too.
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 174, unit tests of operations, transfers, gio_node and network 470, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27: pass. The new test of the endless file fails without the change; a second one checks a file that does end.
+- The app's own engine against a local Samba 4.19 server with a real zero device: stopped at once, nothing left behind.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, copies with Verify or a speed limit of such a file.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+One new message, which needs translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+6. pr-share-name-case   (ed1e9922)
+================================================================
+Title: fix(sharing): Keep a share when only the case of its name changes
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+- Changing only upper and lower case of a share's name ended the sharing without a word. Samba compares share names without case, so the "old" share that was dropped after the new one was made was the new one itself. It stays now.
+- A share name or a comment that starts with a dash was read as an option by Samba's `net` command, which only showed its help. It is taken as it is now.
+
+## Validation
+
+- `cargo test -p ox-core --lib`, the user share tests: 4 pass. `cargo test -p ox-app --lib`, the sharing tests: 2 pass. They run a stand-in for the `net` command. The test of the new case fails without the change.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, Samba's real `net usershare`.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+7. pr-links-back-up   (2b193b2a)   AFTER #759
+================================================================
+Title: fix(transfer): Rename and copy a folder on a share that has a link leading back up
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+An SMB server follows its own links and shows them as folders. A link that leads back to a folder it is in looked like a tree without an end: such a folder could not be renamed ("Folder Access Denied"), and copying it stayed at 0% for good.
+
+The app now recognizes such a link by the number the server gives each folder.
+
+- Renaming the folder works; the link is left as it is.
+- Copying it copies everything else and asks about the link alone.
+- Deleting or moving it names the link, also where the server cannot be asked about links.
+
+Known limit: a folder with a link to another folder that one may not read still cannot be renamed. On a slow connection, renaming a folder with subfolders takes a little longer.
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 182, unit tests of operations, transfers, gio_node and network 476, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27: pass. The new tests of copying and deleting fail without the change.
+- The app's own engine against a local Samba 4.19 server: copy, delete and rename of such a folder, as described.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a server on Windows.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+One new message, which needs translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+
+================================================================
+8. pr-move-onto-itself   (1c7ec422)   AFTER #759
+================================================================
+Title: fix(transfer): Never delete an item that is moved onto itself
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+**What could be lost.** One file can show under two paths: when a folder or a drive is mounted twice, or on a drive that ignores case when the address was typed in other letters. With "Replaced files" set to overwrite, which Pure Windows mode does, a move from the one path to the other took them for two names of the file and removed "the other one", which was the only one. The app said it was moved. A folder lost everything in it.
+
+The check before a paste now also compares the folders' own numbers, so it sees that both are the same folder: a move has nothing to do, and a copy goes beside the original. And a name is only taken away when the file surely has another name, in a folder that is really another one.
+
+## Validation
+
+- `cargo test -p ox-core`: transfer 182, unit tests of operations, transfers, gio_node and network 477, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27: pass. The new tests of the folder with two paths and of the file with one name fail without the change.
+- An earlier version of this change was tried on ext4, XFS, NTFS and exFAT, each mounted twice: nothing was lost.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
+- Not run: the full `native/tools/check.py`, Wayland, a drive mounted twice with this version.
+- Real desktop session: <what was tried there, or not run>
+
+## Compatibility and release impact
+
+No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
