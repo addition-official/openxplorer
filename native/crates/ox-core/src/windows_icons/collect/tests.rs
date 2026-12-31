@@ -32,7 +32,7 @@ fn windows_folder(windows: &Path) {
     let resources = windows.join("SystemResources");
     icons(&resources.join("imageres.dll.mun"), &[3, 32]);
     icons(&resources.join("shell32.dll.mun"), &[51380]);
-    icons(&resources.join("wpdshext.dll.mun"), &[704]);
+    icons(&resources.join("wpdshext.dll.mun"), &[701]);
     icons(&windows.join("System32/imageres.dll"), &[]);
     pictures(&windows.join(EXPLORER));
 }

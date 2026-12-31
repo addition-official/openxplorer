@@ -355,7 +355,7 @@ fn every_explorer_icon_file_is_recognized() {
 /// A role takes its images from the file of its first source the user
 /// chose, whatever the order of the chosen files: imageres' ZIP folder
 /// before zipfldr's, and zipfldr's when imageres is not chosen; a phone
-/// from wpdshext.dll, else DDORes.dll. Each file's group is looked up in
+/// from wpdshext.dll, else imageres, else DDORes.dll. Each file's group is looked up in
 /// that file only.
 ///
 /// parity: LOOK-030
@@ -402,19 +402,59 @@ fn each_role_takes_its_first_chosen_source() {
         "zipfldr's role is looked up by zipfldr's number"
     );
 
-    let phone_in_wpdshext = source_group(IconRole::PortableDevice, IconLibrary::Wpdshext);
-    let phone_in_ddores = source_group(IconRole::PortableDevice, IconLibrary::Ddores);
-    let ddores = write("DDORes.dll.mun", &[phone_in_ddores]);
-    let wpdshext = write("wpdshext.dll.mun", &[phone_in_wpdshext]);
-    let from_wpdshext = drawn_from(std::slice::from_ref(&wpdshext), IconRole::PortableDevice);
-    let from_ddores = drawn_from(std::slice::from_ref(&ddores), IconRole::PortableDevice);
-    assert!(from_wpdshext.is_some() && from_ddores.is_some());
+    let device = IconRole::PortableDevice;
+    let write_device = |name: &str, library| write(name, &[source_group(device, library)]);
+    let wpdshext = write_device("wpdshext.dll.mun", IconLibrary::Wpdshext);
+    let spare = write_device("imageres.dll", IconLibrary::Imageres);
+    let ddores = write_device("DDORes.dll.mun", IconLibrary::Ddores);
+    let [from_wpdshext, from_spare, from_ddores] =
+        [&wpdshext, &spare, &ddores].map(|file| drawn_from(std::slice::from_ref(file), device));
+    assert!(from_wpdshext.is_some() && from_spare.is_some() && from_ddores.is_some());
     assert_eq!(
-        drawn_from(&[ddores, wpdshext], IconRole::PortableDevice),
+        drawn_from(&[ddores.clone(), spare.clone(), wpdshext], device),
         from_wpdshext,
         "wpdshext first"
     );
+    assert_eq!(drawn_from(&[ddores, spare], device), from_spare, "then imageres");
     // A file no role draws from yet is read and gives nothing.
     let frame = write("ExplorerFrame.dll.mun", &[1, 2]);
     assert_eq!(load_icons(&[frame], &cache).found(), 0);
+}
+
+/// A portable device is wpdshext's group 701, as Windows 11 shows an iPad,
+/// not 704, the MP3 player of earlier versions, though the user's file has
+/// both. Where the file has no 701, imageres' tablet stands in.
+///
+/// parity: LOOK-030
+#[test]
+fn a_portable_device_is_the_one_windows_shows_an_ipad_with() {
+    let device = IconRole::PortableDevice;
+    assert_eq!(
+        device.sources()[..2],
+        [
+            (IconLibrary::Wpdshext, 701, Provenance::Verified),
+            (IconLibrary::Imageres, 47, Provenance::BestMatch),
+        ]
+    );
+    let folder = temporary_folder();
+    let cache = folder.path().join("cache");
+    let write = |name: &str, groups: &[u16]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, SyntheticIconFile::with_groups(groups).build()).expect("written");
+        path
+    };
+    let imageres = write("imageres.dll.mun", &[47]);
+    let whole = write("wpdshext.dll.mun", &[701, 704]);
+    let old_group_only = write("wpdshext.dll", &[704]);
+    let folder_of = |files: &[PathBuf]| {
+        let loaded = load_icons(files, &cache);
+        let image = loaded.images(device).first()?;
+        image.path.parent().map(Path::to_path_buf)
+    };
+    let alone = folder_of(std::slice::from_ref(&whole));
+    assert!(alone.is_some());
+    assert_eq!(folder_of(&[imageres.clone(), whole]), alone);
+    let tablet = folder_of(std::slice::from_ref(&imageres));
+    assert!(tablet.is_some() && tablet != alone);
+    assert_eq!(folder_of(&[old_group_only, imageres]), tablet);
 }

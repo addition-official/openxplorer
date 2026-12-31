@@ -162,8 +162,8 @@ pub enum IconRole {
     /// A folder with a white page sticking out: a folder that holds files
     /// but no picture, in the larger icon views.
     FolderWithFiles,
-    /// A phone or other portable device This PC lists, as an Android phone
-    /// over MTP.
+    /// A phone, tablet or other portable device This PC lists, as an Android
+    /// phone over MTP.
     PortableDevice,
     /// The status bar's Details toggle: shell32's old-style rounded square
     /// with four lines.
@@ -183,7 +183,7 @@ pub enum IconRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provenance {
     /// Read from Windows 11's registry (a `DefaultIcon` value) or the
-    /// owner's check of the icon in a Windows 11 virtual machine.
+    /// owner's check of the icon in Windows 11.
     Verified,
     /// The closest picture on the icon sheet, not confirmed in Windows.
     BestMatch,
@@ -253,11 +253,18 @@ impl IconRole {
     /// chosen. Their group numbers are unverified.
     pub fn sources(self) -> &'static [(IconLibrary, u16, Provenance)] {
         use IconLibrary::{Ddores, Dmdskres, Imageres, Mycomput, Mydocs, NetworkExplorer, Wpdshext, Zipfldr};
-        use Provenance::{Unverified, Verified};
+        use Provenance::{BestMatch, Unverified, Verified};
         match self {
-            // An MTP phone in This PC: the portable device of wpdshext.dll,
-            // else the phone of DDORes.dll.
-            IconRole::PortableDevice => &[(Wpdshext, 704, Unverified), (Ddores, 2010, Unverified)],
+            // The old media player with a blue screen, as Windows 11 build
+            // 26200.9974 shows an iPad on its own driver in This PC, the
+            // navigation pane and the details pane. Phones, Android devices
+            // and cameras were not looked at. Without wpdshext.dll, the
+            // tablet of imageres.dll, chosen by its look.
+            IconRole::PortableDevice => &[
+                (Wpdshext, 701, Verified),
+                (Imageres, 47, BestMatch),
+                (Ddores, 2010, Unverified),
+            ],
             IconRole::Documents => &[(Imageres, 112, Verified), (Mydocs, 101, Unverified)],
             IconRole::ThisPc => &[(Imageres, 109, Verified), (Mycomput, 101, Unverified)],
             IconRole::NetworkComputer => &[(Imageres, 109, Verified), (NetworkExplorer, 1, Unverified)],
@@ -315,8 +322,9 @@ impl IconRole {
             IconRole::FolderBack => (Imageres, 5, Verified),
             IconRole::FolderFront => (Imageres, 6, Verified),
             IconRole::FolderWithFiles => (Imageres, 162, Verified),
-            // Not in either: never used, as its sources say.
-            IconRole::PortableDevice => (Imageres, 0, Provenance::Unverified),
+            // Only the spare: Windows draws it from wpdshext.dll, which its
+            // sources name first.
+            IconRole::PortableDevice => (Imageres, 47, BestMatch),
             // The status bar's view toggles and the delete confirmation's
             // page with a red cross, matched by script on the user's own
             // shell32 against Windows' captures (ref-01, ref-33): 51681
