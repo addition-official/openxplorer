@@ -1,5 +1,5 @@
 STATUS: DONE
-Texts for the third group of pull requests, 2026-12-31, in the order for opening them. The first two stand on main 01a77648 and depend on nothing. The third stands on the second and must wait until it is merged.
+Texts for the third group of pull requests, 2026-12-31, in the order for opening them. The first two stand on main 9ee27d9b and depend on nothing. The third stands on the second and must wait until it is merged.
 
 BEFORE YOU PASTE ONE
 - "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
@@ -7,7 +7,7 @@ BEFORE YOU PASTE ONE
 - "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn.
 
 ================================================================
-1. pr-open-icon-folders   (389efb88)
+1. pr-open-icon-folders   (0132ac31)
 ================================================================
 Title: feat(menus): Show the app's colored folder on Open and line up the classic menus
 
@@ -24,7 +24,7 @@ An archive that opens like a folder still shows no colored folder on Open.
 
 ## Validation
 
-- `cargo test -p ox-app --lib`, the menu, icon and navigation pane tests: 186 pass. Six are new. The test of the folder on Open and those of the sideways start fail without the change. The one of the height fails with the old fixed pixel; with no shift at all it passes with the fonts of the test machine.
+- `cargo test -p ox-app --lib`, the menu, icon and navigation pane tests: 257 of 258 pass. `only_medium_icons_and_larger_and_tiles_show_a_folders_contents` fails in a group of this size, on main in the same way; alone it passes. Six are new. The test of the folder on Open and those of the sideways start fail without the change. The one of the height fails with the old fixed pixel; with no shift at all it passes with the fonts of the test machine.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Segoe UI itself.
 - Real desktop session: Ubuntu 26.04, KDE Plasma, Wayland, GTK 4.22.4, in a test build that holds this change together with others: the folder on Open and the classic menu's text were seen as described.
@@ -34,7 +34,7 @@ An archive that opens like a folder still shows no colored folder on Open.
 No new text. ui-spec and features.toml are updated. The classic menus are 10 pixels wider where their longest row has no icon. No change to settings, saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-2. pr-private-archives   (deb417e4)
+2. pr-private-archives   (e8a25c71)
 ================================================================
 Title: feat(archives): Keep private files private in and out of archives
 
@@ -62,7 +62,7 @@ Known limits: a ZIP the app made before still says 0644 for everything. ZIPs wri
 - With the rule taken out 6 of the 9 tests of private items fail, and with the archive left open 2 of the 4 of its own mode.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, an archive from macOS or from Windows' own Explorer, SMB.
-- Real desktop session: not run.
+- Real desktop session: the maintainer of this fork tried the change on a real desktop, in test builds that hold it together with other changes.
 
 ## Compatibility and release impact
 

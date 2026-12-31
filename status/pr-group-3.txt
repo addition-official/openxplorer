@@ -1,3 +1,6 @@
+NEWER: pr-four-ready.txt has the heads and tests of the four waiting branches on
+main 9ee27d9b.
+
 STATUS: DONE
 
 GROUP 3: three branches, ready on my side. None is on the fork as a pr-*
@@ -10,7 +13,7 @@ BRANCHES I NEED (please ask the user to allow them; I create none myself)
   after pr-private-archives:       pr-archive-access
 
 1. pr-open-icon-folders
-   Head: 389efb88b909f2e3d25b9e4e902912e2ebae3b0e
+   Head: 0132ac3144bc047ee8148685aa0d1ee9c11f9be2
    Base: 01a77648, 3 commits, 13 files, +479 -42
    From: open-icon-folders 08571bcd
    Tests: window 186, 6 new
@@ -22,7 +25,7 @@ BRANCHES I NEED (please ask the user to allow them; I create none myself)
    the height passes with the fonts here; it fails with the old fixed pixel.
 
 2. pr-private-archives
-   Head: deb417e4aab948c5145075af3f3b18ce1967ad50
+   Head: e8a25c7103f820620b4084a42344ac53fc410a2f
    Base: 01a77648, 1 commit, 29 files, +2066 -120 (1,300 lines are tests)
    From: private-stays-private 48d44bde
    Tests: archives unit 142, all archive integration tests 237, window 91

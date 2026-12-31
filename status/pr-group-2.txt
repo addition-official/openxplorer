@@ -1,3 +1,6 @@
+NEWER: pr-four-ready.txt has the heads and tests of the four waiting branches on
+main 9ee27d9b.
+
 DONE
 QUESTION: needs the manager (private). See the chat, about #763.
 
@@ -139,13 +142,13 @@ LIST, in the order for opening
    Tests: unit 4, window 2
    Open points: Real net usershare not tried.
 7. pr-links-back-up
-   Head: 196464a80335c848196a4e40b0a476914dde27c5
+   Head: cea284f71af74d02497b5dc559fbd2ef4c2fb7cd
    Base: 09a229cf, 1 commit
    From: night80-links-back-up 77ae02ff
    Tests: transfer 185, unit 484, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27
    Open points: openxplorer.pot conflicts with #765, see the top. The run against Samba was before this rebase.
 8. pr-move-onto-itself
-   Head: 067e4193e2d349705f3dd7f06374bc00bc8105a8
+   Head: 15e503256d78d380742ae68d9d6a69bfc356d3a4
    Base: 09a229cf, 1 commit
    From: loss-same-folder-two-paths 814d0558
    Tests: transfer 185, unit 485, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27

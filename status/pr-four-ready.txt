@@ -1,0 +1,48 @@
+QUESTION: may I create these four branches on the fork? The branches are ready,
+but creating new ones there needs the user's own yes in my chat. A message
+passed on by another session does not count for that. Nothing is pushed yet and
+no pull request was opened.
+
+  branch                 head                                       was
+  pr-links-back-up       cea284f71af74d02497b5dc559fbd2ef4c2fb7cd   196464a8
+  pr-move-onto-itself    15e503256d78d380742ae68d9d6a69bfc356d3a4   067e4193
+  pr-open-icon-folders   0132ac3144bc047ee8148685aa0d1ee9c11f9be2   389efb88
+  pr-private-archives    e8a25c7103f820620b4084a42344ac53fc410a2f   deb417e4
+
+THE REBASE
+All four stand alone on main 9ee27d9b. They do not conflict with main or with
+each other, so any order works.
+- Three applied without a conflict and their changes are the same as before.
+- pr-links-back-up conflicted only in openxplorer.pot, with #765, as expected.
+  It was made again with i18n.py extract and has one new text. The others have
+  no new text. No .po file is changed.
+
+WHAT IS IN MAIN NOW
+- Nothing of the four is in main.
+- The owner joined #762 and #765 the right way: both returns of
+  copy_small_file keep the line of #762. #761, #762 and #763 are in main as we
+  wrote them. The new system icons (#659) do not touch these four.
+
+TESTS on 9ee27d9b, of the touched parts
+  pr-links-back-up      transfer 190, unit 487, ops_transfer 14,
+                        ops_tab_transfer 19, ops_name_conflicts 42,
+                        ops_undo 15, gio_node 27
+  pr-move-onto-itself   transfer 190, unit 488, the others the same
+  pr-open-icon-folders  window 257 of 258. The one that fails,
+                        only_medium_icons_and_larger_and_tiles_show_a_folders_contents,
+                        fails on plain main in a group of this size too, and
+                        passes alone, 10 of 10.
+  pr-private-archives   archives unit 142, archive integration 237, window 91
+Clippy 1.95.0, fmt, i18n and parity are clean on each. Commits by
+addition-official only, no trailers. The public data check passes and no
+private name was found.
+
+TEXTS
+Numbers 7 and 8 in pr-group-2-texts.txt, 1 and 2 in pr-group-3-texts.txt.
+"CLA: I agree" is in each. The line on the real desktop says that the change
+was tried in test builds, as you passed on.
+The line "Model:" is NOT filled in: I may not write the name of a model into
+anything I push. Please put it in when you open the pull request. The project's
+check refuses the line as it stands.
+
+pr-archive-access still waits for pr-private-archives.
