@@ -4,6 +4,10 @@ PART 1, THE LIST, is below. The code is not changed yet.
 
 PLEASE LOOK AT THESE IN WINDOWS (most useful first)
 For each: title, words, icon or none, buttons left to right, which one Enter presses, close button or not, does it block Explorer.
+ L0a Recycle Bin question, one file: right-click the Recycle Bin > Properties > tick "Display delete confirmation dialog", then select a text file, Delete. Which picture is at the left?
+ L0b The same for one folder.
+ L0c The same for three selected files.
+ L0d Empty Recycle Bin: right-click the Recycle Bin > Empty Recycle Bin (then No). Picture, title, words.
  L1 Open many: a folder with 20 small .txt files, Ctrl+A, Enter. (No. 24)
  L2 Extract: right-click a .zip, Extract All. Is there a title bar, a blue heading, where is Browse, order of Extract and Cancel? (No. 7)
  L3 Create archive: right-click a file, Compress to, Additional options. Title bar? Heading size? Order of the buttons? (No. 8)
@@ -113,3 +117,4 @@ NOT POPUPS, FOR THE RECORD
 - The short message line at the bottom (toast) carries many refusals for which Windows shows a box. A question of taste, not touched.
 - Two cards at the top right, the update notice and "Star on GitHub" (window/update_notice.rs, star_prompt.rs): not modal, both off in Pure Windows mode. C. Without them: updates are found only in Settings; nobody is asked for a star.
 - Choosing a file or folder (Browse...) opens the desktop's own file dialog.
+
