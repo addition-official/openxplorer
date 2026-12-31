@@ -65,7 +65,7 @@ pub const SIZE_LIMIT: u64 = 4 * 1024 * 1024;
 /// until when "Remind me later" holds off the prompt to make the app the
 /// default file explorer, and the installed service actions turned on, which are keyed by the
 /// files of this computer and stay opt-in on each one.
-pub const COMPUTER_PREFERENCES: [&str; 11] = [
+pub const COMPUTER_PREFERENCES: [&str; 12] = [
     "windowSize",
     "dialogSize",
     "helpWindowSize",
