@@ -7236,7 +7236,7 @@ msgstr ""
 msgid "Get icons from Windows"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/windows_icons.rs
+#: crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/first_start.rs
 msgid "Get icons from Windows…"
 msgstr ""
 
@@ -7381,7 +7381,7 @@ msgstr ""
 msgid "Finish file operations before installing the update."
 msgstr ""
 
-#: crates/ox-app/src/update/launch_guard.rs
+#: crates/ox-app/src/update/launch_guard.rs crates/ox-app/src/window/first_start.rs
 msgid "Not now"
 msgstr ""
 
@@ -9792,6 +9792,10 @@ msgid "“{name}” is a symbolic link, which the destination file system cannot
 msgstr ""
 
 #: crates/ox-app/src/window/first_start.rs
+msgid "Do you want the icons of your Windows too?"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
 msgid "How should OpenXplorer look and work?"
 msgstr ""
 
@@ -9808,7 +9812,15 @@ msgid "Pure Windows"
 msgstr ""
 
 #: crates/ox-app/src/window/first_start.rs
+msgid "The icons of your own Windows 11 make the look complete. OpenXplorer can find and copy them for you."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
 msgid "Windows with extras"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "You can also do this at any time in Settings → Appearance → Icons."
 msgstr ""
 
 #: crates/ox-app/src/window/first_start.rs

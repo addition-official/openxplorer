@@ -11,6 +11,9 @@
 //! ([`ox_core::windows_icons::collect`]), sets the two settings to the
 //! copies and turns the icons on.
 //!
+//! The question of the first start offers it too, after "Pure Windows"
+//! (`window/first_start.rs`), over a window without Settings.
+//!
 //! No drive is read or connected before the user clicks. Everything read or
 //! copied is off the main thread: a drive that stops answering is given up
 //! after [`PATIENCE`], and Cancel ends it at any time.
@@ -34,9 +37,10 @@ use super::parts;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::SettingsPage;
+use crate::app_context::AppContext;
 use crate::i18n::message_id;
 use crate::volumes::{self, VolumeFacts, VolumeKind};
-use crate::window::{choice_button, ButtonStyle, Dialog};
+use crate::window::{choice_button, BrowserWindow, ButtonStyle, Dialog};
 
 const GET_ICONS: RowText = RowText {
     title: "Icons from your own Windows",
@@ -124,11 +128,19 @@ pub(super) fn row(page: &SettingsPage) -> SettingRow {
         #[weak]
         page,
         move |_| {
-            open(&page);
+            if let Some(window) = page.root().and_downcast::<gtk::Window>() {
+                open(&window, page.context());
+            }
         }
     ));
     row.add_control(&button, ControlName::OwnLabel);
     row
+}
+
+/// Opens the dialog over the browser window `window`, with Settings open or
+/// not.
+pub(crate) fn get_icons_from_windows(window: &BrowserWindow, context: &AppContext) {
+    open(window.upcast_ref(), context);
 }
 
 /// A drive Windows is on or may be on.
@@ -156,7 +168,7 @@ enum Step {
 /// The open dialog.
 pub(super) struct GetIcons {
     pub(super) dialog: Dialog,
-    page: glib::WeakRef<SettingsPage>,
+    context: AppContext,
     body: gtk::Box,
     back: gtk::Button,
     close: gtk::Button,
@@ -167,11 +179,11 @@ pub(super) struct GetIcons {
     copying: RefCell<Option<Cancellation>>,
 }
 
-/// Opens the dialog over the window of `page`.
-pub(super) fn open(page: &SettingsPage) -> Option<Rc<GetIcons>> {
-    let window = page.root().and_downcast::<gtk::Window>()?;
+/// Opens the dialog over `window`, whose settings and icons are those of
+/// `context`.
+pub(super) fn open(window: &gtk::Window, context: &AppContext) -> Option<Rc<GetIcons>> {
     let gettext = ox_core::i18n::gettext_static;
-    let dialog = Dialog::new(&window, gettext(TITLE), "");
+    let dialog = Dialog::new(window, gettext(TITLE), "");
     dialog.set_default_size(520, -1);
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -187,7 +199,7 @@ pub(super) fn open(page: &SettingsPage) -> Option<Rc<GetIcons>> {
     let close = dialog.button(close)?;
     let steps = Rc::new(GetIcons {
         dialog: dialog.clone(),
-        page: page.downgrade(),
+        context: context.clone(),
         body,
         back: back.clone(),
         close,
@@ -468,11 +480,8 @@ impl GetIcons {
     /// Sets the settings to the copies in `set` and turns the icons on; the
     /// set they named before is removed once they are saved.
     fn use_set(self: &Rc<Self>, set: &Collected) {
-        let Some(page) = self.page.upgrade() else {
-            return;
-        };
         let text = |path: &Path| path.to_str().map(str::to_owned);
-        let before = page.context().settings_data().preferences.clone();
+        let before = self.context.settings_data().preferences.clone();
         let pictures = set.pictures.as_deref().and_then(text);
         let mut in_use = set.files.clone();
         in_use.extend(
@@ -496,18 +505,17 @@ impl GetIcons {
             ..PreferencesUpdate::default()
         };
         let steps = self.clone();
-        page.context()
-            .update_preferences(update, move |saved| match saved {
-                Ok(()) => {
-                    gio::spawn_blocking(move || remove_unused_copies(&copies_folder(), &in_use, &replaced));
-                    steps.show_done(if pictures.is_some() {
-                        DONE
-                    } else {
-                        DONE_WITHOUT_PICTURES
-                    });
-                }
-                Err(error) => steps.show_failure(&error.to_string(), Step::Choices),
-            });
+        self.context.update_preferences(update, move |saved| match saved {
+            Ok(()) => {
+                gio::spawn_blocking(move || remove_unused_copies(&copies_folder(), &in_use, &replaced));
+                steps.show_done(if pictures.is_some() {
+                    DONE
+                } else {
+                    DONE_WITHOUT_PICTURES
+                });
+            }
+            Err(error) => steps.show_failure(&error.to_string(), Step::Choices),
+        });
     }
 }
 
