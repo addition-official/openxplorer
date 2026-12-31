@@ -10,9 +10,8 @@ window.ox.ox-dialog { background-color: @ox_bg; }
 /* Without a compositor a dialog keeps the frame of base.css, but not the
    title-coloured band a browser window paints behind its tab strip. */
 window.ox.ox-dialog.solid-csd { box-shadow: inset 0 0 0 3px @ox_border; }
-.ox-dialog .dialog-content { padding: 24px; }
-.ox-dialog .dialog-title { font-weight: 600; margin-bottom: 12px; }
-.ox-dialog .dialog-message { color: @ox_muted; line-height: 1.3; }
+.sign-in-dialog .dialog-title { font-weight: 600; margin-bottom: 12px; }
+.ox-dialog .dialog-message { line-height: 1.3; }
 .ox-dialog .dialog-fields { margin-top: 3px; }
 .ox-dialog .field-label { margin: 17px 0 7px 0; }
 /* A dialog text input (§4.11 "Text input", C28). */
@@ -42,7 +41,7 @@ window.ox.ox-dialog.solid-csd { box-shadow: inset 0 0 0 3px @ox_border; }
 /* The footer (§4.11 "Footer"): Cancel and the primary button on the
    chrome colour below a line. */
 .ox-dialog .dialog-actions {
-  padding: 18px 24px;
+  padding: 12px;
   border-top: 1px solid @ox_border;
   background-color: @ox_chrome;
 }

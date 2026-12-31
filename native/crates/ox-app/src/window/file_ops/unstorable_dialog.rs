@@ -67,11 +67,10 @@ impl BrowserWindow {
     /// Asks about `item`; Cancel, Escape and closing the dialog cancel.
     async fn ask_about_unstorable(&self, item: &UnstorableItem) -> UnstorableAnswer {
         let (title, message) = question_text(item);
-        let dialog = Dialog::new(self, title, &message);
+        let dialog = Dialog::message_box(self, title, &message);
         let for_all =
             dialog.add_check_button(ox_core::i18n::gettext_static("Do this for all such items"), false);
         dialog.add_cancel_button();
-        let skip = dialog.add_button(ox_core::i18n::gettext_static("Skip"), ButtonStyle::Bordered);
         let replace = match item.reason {
             UnstorableReason::InvalidCharacters => {
                 Some(ox_core::i18n::gettext_static("Replace invalid characters"))
@@ -80,6 +79,7 @@ impl BrowserWindow {
             UnstorableReason::SymbolicLink => None,
         }
         .map(|label| dialog.add_button(label, ButtonStyle::Accent));
+        let skip = dialog.add_button(ox_core::i18n::gettext_static("Skip"), ButtonStyle::Bordered);
         crate::window::progress_window::keyboard::open_question(&dialog);
         let pressed = dialog.next_response().await;
         let for_all = for_all.is_active();

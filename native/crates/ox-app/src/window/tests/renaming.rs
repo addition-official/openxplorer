@@ -363,7 +363,7 @@ fn cancelling_the_hide_question_keeps_the_name_and_the_field() {
     field.set_text(".Notes 2.txt");
     field.emit_activate();
     let question = open_dialog(&test);
-    assert_eq!(question.title_text(), "Rename and hide?");
+    assert_eq!(question.title_text(), "Rename");
     assert_eq!(
         question.message_text(),
         "Adding a dot to the beginning of this file's name will hide it from view."

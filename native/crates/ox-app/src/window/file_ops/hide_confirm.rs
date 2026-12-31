@@ -15,7 +15,7 @@ use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
 
 /// The question's title.
-const TITLE: &str = crate::i18n::message_id("Rename and hide?");
+const TITLE: &str = crate::i18n::message_id("Rename");
 
 /// The question, in Dolphin's words.
 const MESSAGE: &str =
@@ -35,7 +35,7 @@ impl BrowserWindow {
         if !asks || !would_hide(old_name, new_name, self.hidden_files_shown()) {
             return true;
         }
-        let dialog = Dialog::new(
+        let dialog = Dialog::message_box(
             self,
             ox_core::i18n::gettext_static(TITLE),
             ox_core::i18n::gettext_static(MESSAGE),

@@ -2,9 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!--
   A modal dialog window: the app's one dialog frame (dialog-frame.ui) in a
-  window of its own. The window has no title bar of its own; its title is
-  the heading, and the whole surface is a window handle, so it can be
-  dragged where the desktop does not attach it to its window.
+  window of its own. The frame draws the title bar, and the whole surface is
+  a window handle, by which the window is dragged.
   src/dialog/window.rs adds the fields and buttons.
 -->
 <interface>
@@ -14,7 +13,7 @@
     <property name="resizable">false</property>
     <property name="destroy-with-parent">true</property>
     <property name="hide-on-close">false</property>
-    <!-- .modal{width:510px}, less the 24-pixel padding on each side. -->
+    <!-- .modal{width:510px} -->
     <property name="default-width">510</property>
     <property name="titlebar">
       <object class="GtkBox">

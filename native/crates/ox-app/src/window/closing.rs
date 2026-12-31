@@ -30,7 +30,7 @@ use super::actions::plain_action;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 use super::ButtonStyle;
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 
 /// The caption's refusal while an update installs (`askClose`).
 const WAIT_FOR_UPDATE: &str =
@@ -60,18 +60,11 @@ const KEEP_OPEN: &str = crate::i18n::message_id("Keep open");
 /// The answer that cancels the operation, then closes the window.
 const CANCEL_AND_CLOSE: &str = crate::i18n::message_id("Cancel and close");
 
-/// The question before a window with several tabs closes, when the
-/// settings ask for it (Dolphin's `ConfirmClosingMultipleTabs`, SET-010).
-const CLOSE_TABS_TITLE: &str = crate::i18n::message_id("Close all tabs?");
-
-/// The answer that closes the window and its tabs.
-const CLOSE_TABS: &str = crate::i18n::message_id("Close all tabs");
-
-/// The question before Quit closes windows with several tabs.
-const QUIT_TABS_TITLE: &str = crate::i18n::message_id("Quit OpenXplorer?");
-
-/// The answer that closes every window and quits.
-const QUIT_TABS: &str = crate::i18n::message_id("Quit");
+/// The title of the questions before a window closes: the app's name, as
+/// Windows titles what a program asks about itself. The window with
+/// several tabs asks when the settings say so (Dolphin's
+/// `ConfirmClosingMultipleTabs`, SET-010).
+const APP_TITLE: &str = crate::i18n::message_id("OpenXplorer");
 
 /// How often a window that should close looks whether it may.
 const CLOSE_POLL: Duration = Duration::from_millis(100);
@@ -212,14 +205,11 @@ impl BrowserWindow {
                 &[("len", &windows.len().to_string()), ("tabs", &tabs.to_string())],
             )
         };
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(QUIT_TABS_TITLE), &question);
-        dialog.add_cancel_button();
-        let quit = dialog.add_button(ox_core::i18n::gettext_static(QUIT_TABS), ButtonStyle::Accent);
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
+        let title = ox_core::i18n::gettext_static(APP_TITLE);
+        let confirmed = Dialog::message_box(self, title, &question)
+            .asks_yes_or_no(DefaultAnswer::No)
+            .await;
         self.imp().closing.set(ClosingState::Open);
-        let confirmed = answer == Some(quit);
         if confirmed {
             for window in windows {
                 window.imp().closing_tabs_confirmed.set(true);
@@ -235,14 +225,12 @@ impl BrowserWindow {
             "This window has {count} tabs open. Close them all?",
             &[("count", &count.to_string())],
         );
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(CLOSE_TABS_TITLE), &question);
-        dialog.add_cancel_button();
-        let close = dialog.add_button(ox_core::i18n::gettext_static(CLOSE_TABS), ButtonStyle::Accent);
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
+        let title = ox_core::i18n::gettext_static(APP_TITLE);
+        let confirmed = Dialog::message_box(self, title, &question)
+            .asks_yes_or_no(DefaultAnswer::No)
+            .await;
         self.imp().closing.set(ClosingState::Open);
-        if answer == Some(close) {
+        if confirmed {
             self.imp().closing_tabs_confirmed.set(true);
             self.close();
         }
@@ -250,16 +238,15 @@ impl BrowserWindow {
 
     /// Asks whether to cancel the running write and close the window.
     async fn ask_to_cancel_and_close(&self) {
-        let dialog = Dialog::new(
-            self,
-            ox_core::i18n::gettext_static(RUNNING_TITLE),
-            ox_core::i18n::gettext_static(RUNNING_QUESTION),
-        );
+        let text = [RUNNING_TITLE, RUNNING_QUESTION]
+            .map(ox_core::i18n::gettext_static)
+            .join("\n\n");
+        let dialog = Dialog::message_box(self, ox_core::i18n::gettext_static(APP_TITLE), &text);
         // First, so it has the focus and Enter never cancels by accident.
         dialog.add_button(ox_core::i18n::gettext_static(KEEP_OPEN), ButtonStyle::Bordered);
         let close = dialog.add_button(
             ox_core::i18n::gettext_static(CANCEL_AND_CLOSE),
-            ButtonStyle::Danger,
+            ButtonStyle::Bordered,
         );
         dialog.open();
         let answer = dialog.next_response().await;

@@ -1471,7 +1471,7 @@ mod tests {
         let [question] = &questions()[..] else {
             panic!("one question for both windows");
         };
-        assert_eq!(question.title().as_deref(), Some("Quit OpenXplorer?"));
+        assert_eq!(question.title().as_deref(), Some("OpenXplorer"));
         question.close();
         wait_until("the question to close", || questions().is_empty());
         assert_eq!(browser_windows().len(), 2, "Cancel keeps every window");

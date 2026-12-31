@@ -167,7 +167,9 @@ fn a_drop_whose_folder_went_away_reports_the_failed_check() {
     let dialog = open_dialog(&test);
 
     assert!(taken);
-    assert_eq!(dialog.title_text(), "Could not check destination");
+    assert!(dialog
+        .message_text()
+        .starts_with("Could not check destination\n\n"));
     assert!(!fixture.path("Documents").exists(), "nothing was copied");
 }
 

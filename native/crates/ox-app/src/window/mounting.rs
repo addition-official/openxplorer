@@ -221,8 +221,12 @@ impl BrowserWindow {
     /// Enter presses, as Windows' Disconnect goes ahead.
     fn confirm_disconnect(&self, uri: &str) {
         let address = self.imp().locations.borrow().display_location(uri);
-        let message = format!("{address}\n\n{DISCONNECT_NOTE}");
-        let dialog = Dialog::new(self, &ox_core::i18n::gettext("Disconnect this mount?"), &message);
+        let message = format!(
+            "{}\n{address}\n\n{}",
+            ox_core::i18n::gettext("Disconnect this mount?"),
+            ox_core::i18n::gettext_static(DISCONNECT_NOTE),
+        );
+        let dialog = Dialog::message_box(self, &ox_core::i18n::gettext("Disconnect"), &message);
         dialog.add_cancel_button();
         dialog.add_button(&ox_core::i18n::gettext("Disconnect"), ButtonStyle::Accent);
         let uri = uri.to_owned();

@@ -227,7 +227,7 @@ pub(in crate::window) fn message_box_metrics(widget: &gtk::Widget) -> Vec<(Strin
             .find(|child| child.has_css_class(class) && child.is_visible())
             .unwrap_or_else(|| panic!("the box has a {class}"))
     };
-    let caption = by_class("message-box-caption");
+    let caption = by_class("dialog-titlebar");
     metrics.push(("caption height".to_owned(), drawn(&caption).1));
     let footer = by_class("dialog-actions");
     metrics.push(("footer height".to_owned(), drawn(&footer).1));

@@ -3,11 +3,11 @@
 <!--
   One dialog: section.modal of v2.0.0:desktop/ui/index.html (the title, the
   message, the body, `.modal-error` and `.modal-actions`) as
-  native/docs/ui-spec.md §4.11 refines it to WinUI's ContentDialog. The
-  title, an optional message, the body the dialog fills in, the error line
+  native/docs/ui-spec.md §4.11 draws it after Windows' dialogs. The title
+  bar (added by src/dialog/frame.rs), a heading where the title bar says
+  something else, an optional message, the body the dialog fills in, the error line
   and the footer with its buttons. It is shown in a window of its own
-  (src/dialog/window.rs) or on the dimmed layer over a browser window
-  (src/dialog/layer.rs). src/dialog/frame.rs adds the buttons and
+  (src/dialog/window.rs, src/dialog/layer.rs). src/dialog/frame.rs adds the buttons and
   the body.
 -->
 <interface>

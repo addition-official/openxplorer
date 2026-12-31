@@ -355,7 +355,7 @@ fn a_dotted_name_typed_for_a_folder_is_numbered_whole() {
 
 /// A name starting with a dot hides every renamed item while hidden files
 /// are not shown: the Rename dialog, which asks when the edited item is
-/// not on screen, asks "Rename and hide?" first, as renaming in place
+/// not on screen, asks whether to hide them first, as renaming in place
 /// does. Cancel keeps the dialog with the typed name; Rename and Hide
 /// renames them all.
 ///
@@ -372,7 +372,7 @@ fn a_hiding_name_in_the_rename_dialog_asks_first() {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|window| window.downcast::<Dialog>().ok())
-            .find(|shown| shown.is_visible() && shown.title_text() == "Rename and hide?")
+            .find(|shown| shown.is_visible() && shown.button_labels().contains(&"Rename and Hide".to_owned()))
     };
 
     field.set_text(".Plan.txt");

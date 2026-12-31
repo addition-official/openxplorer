@@ -177,9 +177,12 @@ fn tab_stays_in_a_dialog_shown_inside_the_window() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     test.wait_for_listing("the folder");
-    test.select_named("Notes 2.txt");
-    test.activate("compress-to", None);
-    let frame = test.wait_for_dialog("the Create archive dialog");
+    // As an Open or Save dialog's own question is shown.
+    let frame = crate::dialog::DialogFrame::new("Confirm Save As", crate::dialog::DialogWidth::Standard);
+    frame.body().append(&gtk::Entry::new());
+    frame.add_closing_button("Yes", crate::window::ButtonStyle::Bordered, || {});
+    frame.add_closing_button("No", crate::window::ButtonStyle::Accent, || {});
+    test.window.dialog_layer().present_inside(&frame);
     wait_for_frames(&test.window, 3);
     for direction in [gtk::DirectionType::TabForward, gtk::DirectionType::TabBackward] {
         let mut outside = Vec::new();

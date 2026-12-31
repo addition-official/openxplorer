@@ -72,13 +72,14 @@ impl BrowserWindow {
             return true;
         }
         // A message box as Windows 11 draws it: Yes is focused, so Enter
-        // changes the extension; No, Escape and the close button keep the
+        // changes the extension; No and Escape keep the
         // old name, and end a rename in place.
         let dialog = Dialog::message_box(
             parent,
             ox_core::i18n::gettext_static(TITLE),
             ox_core::i18n::gettext_static(MESSAGE),
         );
+        dialog.hide_close_button();
         let yes = dialog.add_button(ox_core::i18n::gettext_static("Yes"), ButtonStyle::Accent);
         let no = dialog.add_button(ox_core::i18n::gettext_static("No"), ButtonStyle::Bordered);
         // Alt+Y and Alt+N in every language, as Windows keeps them, and Y

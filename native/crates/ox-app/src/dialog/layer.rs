@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The in-window host of a dialog: a dimmed layer over everything under
-//! the title bar, with one dialog centred on it.
+//! Shows the browser window's one dialog that is a [`DialogFrame`] by
+//! itself: Extract, Create archive, Bulk rename, Restore a copy, result
+//! messages.
 //!
 //! Ports `#modal-layer`, `showModal` and `closeModal` of
-//! `v2.0.0:desktop/ui/app.js`, drawn as `native/docs/ui-spec.md` §4.11 says:
-//! the scrim covers the window's content under the title bar, and the
-//! dialog is at most the window's width less 30 pixels
-//! (`calc(100vw - 30px)`).
+//! `v2.0.0:desktop/ui/app.js`. As Windows' dialogs, the frame is in a
+//! window of its own, which its title bar moves anywhere and which blocks
+//! only the window it belongs to ([`DialogLayer::present`]).
 //!
-//! While a dialog is shown, the content under the layer takes neither
-//! clicks nor keyboard focus, and Escape dismisses the dialog (ACC-004).
-//! The title bar stays usable. Properties is not shown here: it is a
-//! window of its own ([`crate::properties::PropertiesWindow`]).
+//! An Open or Save dialog's own question stays inside that window
+//! ([`DialogLayer::present_inside`]): a separate modal window that opened
+//! behind it, or on another screen, left the dialog with nothing to press.
+//! It is centred on the layer, at most the window's width less 30 pixels
+//! (`calc(100vw - 30px)`); nothing is dimmed, and the content under it
+//! takes neither clicks nor keyboard focus.
+//!
+//! Escape dismisses the dialog in both (ACC-004). Properties is not shown
+//! here: it is a window of its own ([`crate::properties::PropertiesWindow`]).
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -40,6 +45,9 @@ mod imp {
         pub(super) content: glib::WeakRef<gtk::Widget>,
         /// The dialog shown, if any.
         pub(super) shown: RefCell<Option<DialogFrame>>,
+        /// The window that holds the dialog shown, unless it is on the
+        /// layer.
+        pub(super) host: RefCell<Option<gtk::Window>>,
     }
 
     #[glib::object_subclass]
@@ -62,7 +70,10 @@ mod imp {
         }
 
         fn dispose(&self) {
-            if let Some(frame) = self.shown.take() {
+            let frame = self.shown.take();
+            if let Some(host) = self.host.take() {
+                host.destroy();
+            } else if let Some(frame) = frame {
                 frame.unparent();
             }
         }
@@ -78,7 +89,12 @@ mod imp {
         /// Centres the dialog, at most its preferred width and the room
         /// the layer has, and at most as tall as that room.
         fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
-            let Some(frame) = self.shown.borrow().clone() else {
+            let Some(frame) = self
+                .shown
+                .borrow()
+                .clone()
+                .filter(|_| self.host.borrow().is_none())
+            else {
                 return;
             };
             let room_width = (width - 2 * LAYER_MARGIN).max(1);
@@ -96,7 +112,7 @@ mod imp {
 }
 
 glib::wrapper! {
-    /// The dimmed layer that shows one in-window dialog at a time.
+    /// Shows one dialog of its window at a time.
     pub(crate) struct DialogLayer(ObjectSubclass<imp::DialogLayer>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
@@ -120,10 +136,37 @@ impl DialogLayer {
         layer
     }
 
-    /// Shows `frame` in place of the dialog shown now, which is withdrawn
-    /// without closing, and moves keyboard focus into it.
-    pub(crate) fn present(&self, frame: &DialogFrame) {
+    /// Shows `frame` in a window of its own over `parent`, in place of the
+    /// dialog shown now, which is withdrawn without closing, and moves
+    /// keyboard focus into it.
+    pub(crate) fn present(&self, frame: &DialogFrame, parent: &impl IsA<gtk::Window>) {
         self.withdraw();
+        let host = host_window(frame, parent);
+        frame.set_layer(Some(self));
+        self.imp().shown.replace(Some(frame.clone()));
+        self.imp().host.replace(Some(host.clone()));
+        host.present();
+        // Its first field has the keyboard, with the text selected, as in
+        // [`super::Dialog::open`]; a message's button without one.
+        let field = crate::window::widget_tree::descendants::<gtk::Entry>(frame)
+            .into_iter()
+            .find(|field| WidgetExt::is_visible(field) && field.is_sensitive());
+        match field {
+            Some(field) => {
+                field.grab_focus();
+            }
+            None => {
+                frame.child_focus(gtk::DirectionType::TabForward);
+            }
+        }
+    }
+
+    /// Shows `frame` inside the window, in place of the dialog shown now,
+    /// which is withdrawn without closing, and moves keyboard focus into
+    /// it.
+    pub(crate) fn present_inside(&self, frame: &DialogFrame) {
+        self.withdraw();
+        frame.set_layer(Some(self));
         frame.set_parent(self);
         self.imp().shown.replace(Some(frame.clone()));
         self.set_content_available(false);
@@ -135,6 +178,14 @@ impl DialogLayer {
     /// be shown again, and hides the layer. `None` when none is shown.
     pub(crate) fn withdraw(&self) -> Option<DialogFrame> {
         let frame = self.imp().shown.take()?;
+        frame.set_layer(None);
+        if let Some(host) = self.imp().host.take() {
+            if let Some(handle) = host.child().and_downcast::<gtk::WindowHandle>() {
+                handle.set_child(None::<&gtk::Widget>);
+            }
+            host.destroy();
+            return Some(frame);
+        }
         frame.unparent();
         self.set_visible(false);
         self.set_content_available(true);
@@ -153,6 +204,51 @@ impl DialogLayer {
             content.set_can_target(available);
         }
     }
+}
+
+/// A window for `frame` over `parent`, as [`super::Dialog`] is one: modal
+/// to `parent`'s window group alone, moved by the title bar, never taller
+/// than `parent`. Escape and closing it dismiss the frame.
+fn host_window(frame: &DialogFrame, parent: &impl IsA<gtk::Window>) -> gtk::Window {
+    frame.set_accessible_role(gtk::AccessibleRole::Group);
+    let host = gtk::Window::builder()
+        .title(frame.caption())
+        .transient_for(parent)
+        .modal(true)
+        .resizable(false)
+        .destroy_with_parent(true)
+        .titlebar(&gtk::Box::builder().visible(false).build())
+        .accessible_role(gtk::AccessibleRole::Dialog)
+        .default_width(frame.width().pixels().unwrap_or(-1))
+        .child(&gtk::WindowHandle::builder().child(frame).build())
+        .build();
+    // Added, not set: GTK marks the window's own frame with classes too.
+    host.add_css_class("ox");
+    host.add_css_class("ox-dialog");
+    host.update_relation(&[gtk::accessible::Relation::LabelledBy(&[frame
+        .title_label()
+        .upcast_ref()])]);
+    crate::window::follow_text_size_keys(&host);
+    host.add_controller(crate::modal::escape_closes());
+    host.add_controller(crate::modal::f4_shows_a_list());
+    crate::modal::tab_goes_round(&host);
+    host.connect_realize(glib::clone!(
+        #[weak]
+        frame,
+        move |host| crate::modal::fit_to_parent(host, &frame.scroller())
+    ));
+    host.connect_close_request(glib::clone!(
+        #[weak]
+        frame,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_| {
+            // Closing the frame takes this window away.
+            frame.close();
+            glib::Propagation::Stop
+        }
+    ));
+    host
 }
 
 /// Escape dismisses the dialog shown (`Escape` in `showModal`'s keydown).

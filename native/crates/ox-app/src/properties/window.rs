@@ -784,7 +784,7 @@ impl PropertiesWindow {
         imp.apply.set_sensitive(sensitive && self.has_changes());
     }
 
-    /// Shows `message` in a message box over the window, as Windows shows
+    /// Shows `message` in an error box over the window, as Windows shows
     /// a failed change, with OK.
     pub(crate) fn show_error(&self, message: &str) {
         // A closed window shows nothing more.
@@ -794,7 +794,7 @@ impl PropertiesWindow {
         let window = self.clone();
         let message = message.to_owned();
         glib::spawn_future_local(async move {
-            crate::dialog::show_message(&window, &window.title_text(), &message).await;
+            crate::dialog::show_error(&window, &window.title_text(), &message).await;
         });
     }
 

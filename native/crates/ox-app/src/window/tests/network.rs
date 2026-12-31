@@ -47,7 +47,9 @@ pub(super) fn texts_in(widget: &impl IsA<gtk::Widget>) -> Vec<String> {
 
 /// Whether `widget` shows `text`.
 pub(super) fn shows(widget: &impl IsA<gtk::Widget>, text: &str) -> bool {
-    texts_in(widget).iter().any(|shown| shown == text)
+    texts_in(widget)
+        .iter()
+        .any(|shown| shown == text || shown.starts_with(&format!("{text}\n")))
 }
 
 /// The open network dialog, once it is shown.
@@ -866,7 +868,7 @@ fn signing_out_forgets_the_server_and_its_tabs() {
     let dialog = open_form_dialog();
     assert!(shows(&dialog, "Sign out of nas?"));
     descendants::<gtk::CheckButton>(&dialog)[0].set_active(false);
-    dialog.press_primary();
+    dialog.press("Sign out");
     wait_until("the Network page", || {
         test.window.current_uri().as_deref() == Some(Page::Network.uri())
     });
@@ -908,7 +910,7 @@ fn signing_out_of_the_server_on_screen_drops_its_rows() {
     test.activate("sign-out", Some("smb://example.invalid/share"));
     let dialog = open_form_dialog();
     descendants::<gtk::CheckButton>(&dialog)[0].set_active(false);
-    dialog.press_primary();
+    dialog.press("Sign out");
     wait_until("the Network page", || {
         test.window.current_uri().as_deref() == Some(Page::Network.uri())
     });
@@ -930,13 +932,13 @@ fn signing_out_without_a_keyring_says_the_credentials_remain() {
     let test = TestWindow::open(Page::Network.uri());
 
     test.activate("sign-out", Some("smb://nas/share"));
-    open_form_dialog().press_primary();
+    open_form_dialog().press("Sign out");
 
     let texts = message_box_texts("Sign-out did not fully finish");
     let detail =
         "Disconnected, but saved credentials could not be removed. Make sure the system keyring is running \
                   and try Sign out again.";
-    assert!(texts.iter().any(|text| text == detail), "{texts:?}");
+    assert!(texts.iter().any(|text| text.ends_with(detail)), "{texts:?}");
 }
 
 /// Keep in Network saves a browsed share with its label and no
@@ -1086,7 +1088,7 @@ fn mounting_a_volume_that_went_away_says_so() {
     assert!(
         texts
             .iter()
-            .any(|text| text == "This volume is no longer available."),
+            .any(|text| text.ends_with("\n\nThis volume is no longer available.")),
         "{texts:?}"
     );
 }
@@ -1101,7 +1103,7 @@ fn disconnect_asks_first_and_reports_a_location_without_a_mount() {
 
     test.activate("disconnect", Some("file:///media/demo/USB"));
     let dialog = open_form_dialog();
-    let question = "/media/demo/USB\n\nClose files using this mount first. This disconnects the session mount for other \
+    let question = "Disconnect this mount?\n/media/demo/USB\n\nClose files using this mount first. This disconnects the session mount for other \
                     applications too.";
     assert!(shows(&dialog, "Disconnect this mount?"));
     assert!(shows(&dialog, question), "{:?}", dialog.texts());
@@ -1111,7 +1113,7 @@ fn disconnect_asks_first_and_reports_a_location_without_a_mount() {
     assert!(
         texts
             .iter()
-            .any(|text| text == "This location has no active user-session mount."),
+            .any(|text| text.ends_with("\n\nThis location has no active user-session mount.")),
         "{texts:?}"
     );
 }
@@ -1130,7 +1132,7 @@ fn eject_and_safely_remove_report_a_location_without_a_mount() {
         assert!(
             texts
                 .iter()
-                .any(|text| text == "This location has no active user-session mount."),
+                .any(|text| text.ends_with("\n\nThis location has no active user-session mount.")),
             "{texts:?}"
         );
     }
@@ -1362,7 +1364,7 @@ fn a_share_that_cannot_be_reached_says_network_error_and_stays() {
     let dialog = super::file_ops_support::open_dialog(&test);
     assert_eq!(dialog.title().as_deref(), Some("Network Error"));
     assert!(
-        dialog.has_css_class("main-instruction"),
+        descendants::<crate::dialog::DialogFrame>(&dialog)[0].has_css_class("main-instruction"),
         "the heading is blue, as Windows' is"
     );
     assert_eq!(

@@ -8,12 +8,18 @@
 //! `resources/ui/dialog-frame.ui`; the code that opens a dialog fills its
 //! body and adds its buttons.
 //!
-//! Every dialog of the app is drawn by a frame. An in-window dialog's
-//! frame is shown by a [`DialogLayer`](super::DialogLayer); it emits
-//! `closed` once, when it is dismissed for good (its Close button, Escape,
-//! or its tab closing), so its owner can cancel the work it started. A
-//! modal dialog window ([`crate::window::Dialog`]) holds a frame as its
-//! content and answers through its own buttons.
+//! Every frame starts with a title bar as a Windows dialog's: a small
+//! title and a close button, by which its window is dragged. The words
+//! under it are plain; a heading shows only where the title bar says
+//! something else ([`DialogFrame::set_caption`]). There is no dialog
+//! without a title bar.
+//!
+//! Every dialog of the app is drawn by a frame. A frame of its own is
+//! shown by a [`DialogLayer`](super::DialogLayer); it emits `closed`
+//! once, when it is dismissed for good (its Close button, Escape, or its
+//! tab closing), so its owner can cancel the work it started. A modal
+//! dialog window ([`crate::window::Dialog`]) holds a frame as its content
+//! and answers through its own buttons.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -27,8 +33,7 @@ const CLOSED: &str = "closed";
 /// The edge of a message box's icon, as Windows draws it.
 const MESSAGE_ICON: i32 = 32;
 
-/// The close glyph of a message box's caption, as in a dialog window's
-/// title bar.
+/// The close glyph of a dialog's title bar, as in the Properties window's.
 const CLOSE_GLYPH: i32 = 12;
 
 /// The characters a message box's line holds before it wraps: Windows'
@@ -36,6 +41,10 @@ const CLOSE_GLYPH: i32 = 12;
 /// might become unusable." on one line, and a longer line, such as a long
 /// file name, wraps.
 const MESSAGE_BOX_LINE: i32 = 62;
+
+/// The heading of a dialog whose title bar says something else, as
+/// Windows draws a main instruction (dialogs.css).
+const MAIN_INSTRUCTION: &str = "main-instruction";
 
 /// How wide a dialog is, as the width classes of `style.css` set it
 /// (ui-spec.md §4.11: 510 by default, the archive browser 720).
@@ -110,8 +119,14 @@ mod imp {
         pub(super) width: Cell<DialogWidth>,
         /// Set once `closed` was emitted, so it is emitted only once.
         pub(super) is_closed: Cell<bool>,
-        /// A message box's caption, with its title and close button.
+        /// The title in the title bar.
         pub(super) caption: RefCell<Option<gtk::Label>>,
+        /// The close button of the title bar.
+        pub(super) close_button: glib::WeakRef<gtk::Button>,
+        /// The button that stays the last of the footer.
+        pub(super) last_button: glib::WeakRef<gtk::Button>,
+        /// The layer that shows the frame, while one does.
+        pub(super) layer: glib::WeakRef<crate::dialog::DialogLayer>,
         /// A message box's Alt+letter keys, one for each button.
         pub(super) mnemonics: RefCell<Option<gtk::ShortcutController>>,
     }
@@ -130,6 +145,9 @@ mod imp {
                 width: Cell::new(DialogWidth::Standard),
                 is_closed: Cell::new(false),
                 caption: RefCell::default(),
+                close_button: glib::WeakRef::new(),
+                last_button: glib::WeakRef::new(),
+                layer: glib::WeakRef::new(),
                 mnemonics: RefCell::default(),
             }
         }
@@ -156,6 +174,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "dialog-frame.ui");
+            self.obj().add_title_bar();
         }
 
         fn signals() -> &'static [Signal] {
@@ -169,6 +188,55 @@ mod imp {
     }
 
     impl WidgetImpl for DialogFrame {}
+}
+
+/// A dialog's title bar, its label and its close button: `title`, small, and a close button
+/// the height of the bar, which runs `close`, as a Windows dialog's. The
+/// close button is not a keyboard stop, as in Windows. The bar's window is
+/// dragged by it where a `GtkWindowHandle` holds it.
+fn title_bar(title: &str, close: impl Fn() + 'static) -> (gtk::Box, gtk::Label, gtk::Button) {
+    let bar = gtk::Box::builder()
+        .css_classes(["ox-titlebar", "dialog-titlebar"])
+        .build();
+    // As wide as its words, so a message box is never narrower than its
+    // title; one longer than a line of words is cut short.
+    let label = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(MESSAGE_BOX_LINE)
+        .css_classes(["dialog-window-title"])
+        .build();
+    bar.append(&label);
+    let close_text = ox_core::i18n::gettext("Close");
+    let button = gtk::Button::builder()
+        .child(&crate::icons::image(crate::icons::Icon::Dismiss, CLOSE_GLYPH))
+        .css_classes(["caption", "close"])
+        .focus_on_click(false)
+        .focusable(false)
+        .tooltip_text(close_text.as_str())
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(&close_text)]);
+    button.connect_clicked(move |_| close());
+    bar.append(&button);
+    (bar, label, button)
+}
+
+/// Gives `window`, a dialog with a template of its own, the title bar of
+/// every other dialog over `content`: the window's title and a close
+/// button, which closes the window as Escape does.
+pub(crate) fn add_title_bar_to(window: &impl IsA<gtk::Window>, content: &gtk::Box) {
+    let window = window.upcast_ref::<gtk::Window>();
+    let (bar, _, _) = title_bar(
+        &window.title().unwrap_or_default(),
+        glib::clone!(
+            #[weak]
+            window,
+            move || window.close()
+        ),
+    );
+    content.prepend(&bar);
 }
 
 /// The key that types `character` in lower case, for any script: GDK's
@@ -197,12 +265,34 @@ impl DialogFrame {
         frame
     }
 
-    /// Shows `title` as the heading, or in a message box's caption.
+    /// Shows `title` in the title bar; it names the dialog for screen
+    /// readers too.
     pub(crate) fn set_title(&self, title: &str) {
         self.imp().title_label.set_text(title);
-        if let Some(caption) = self.imp().caption.borrow().as_ref() {
-            caption.set_text(title);
+        self.set_caption(title);
+    }
+
+    /// Shows `caption` in the title bar. A title that says more shows as
+    /// a heading over the message, Windows' main instruction, so nothing
+    /// it says is lost.
+    pub(crate) fn set_caption(&self, caption: &str) {
+        let imp = self.imp();
+        if let Some(label) = imp.caption.borrow().as_ref() {
+            label.set_text(caption);
         }
+        let differs = imp.title_label.text() != caption;
+        imp.title_label.set_visible(differs);
+        if differs {
+            self.add_css_class(MAIN_INSTRUCTION);
+        } else {
+            self.remove_css_class(MAIN_INSTRUCTION);
+        }
+    }
+
+    /// The title in the title bar.
+    pub(crate) fn caption(&self) -> glib::GString {
+        let caption = self.imp().caption.borrow();
+        caption.as_ref().map(gtk::Label::text).unwrap_or_default()
     }
 
     /// Shows `role`'s picture from the Windows icon files the user chose
@@ -248,8 +338,7 @@ impl DialogFrame {
 
     /// Lays the dialog out as a Windows message box, as Windows 11 asks
     /// "Rename" before an extension changes and "Confirm Save As" before
-    /// a file is replaced: a caption with the title and a close button,
-    /// `icon` left of the message in the text colour, no heading or body,
+    /// a file is replaced: `icon` left of the message, no heading or body,
     /// and the buttons on the footer; the box is as wide as that needs,
     /// so a long message wraps rather than widening it, and no empty room
     /// is left. Alt with a button's first letter presses it (Alt+Y for
@@ -257,66 +346,57 @@ impl DialogFrame {
     /// Call it before adding the buttons.
     pub(crate) fn make_message_box(&self, icon: crate::icons::Icon) {
         let imp = self.imp();
-        if imp.caption.borrow().is_some() {
+        if self.width() == DialogWidth::MessageBox && imp.mnemonics.borrow().is_some() {
             return;
         }
         self.add_css_class("message-box");
         self.set_width(DialogWidth::MessageBox);
-        imp.title_label.set_visible(false);
         imp.scroller.set_visible(false);
         crate::icons::set_icon(&imp.message_icon, icon, MESSAGE_ICON);
         imp.message_icon.set_visible(true);
         imp.message_label.set_max_width_chars(MESSAGE_BOX_LINE);
-        let (caption, label) = self.message_box_caption();
-        imp.column.prepend(&caption);
-        imp.caption.replace(Some(label));
         let mnemonics = gtk::ShortcutController::new();
         self.add_controller(mnemonics.clone());
         imp.mnemonics.replace(Some(mnemonics));
     }
 
-    /// A message box's caption: the title, small, and a close button the
-    /// height of the caption, as a Windows message box's title bar. The
-    /// close button is not a keyboard stop, as in Windows.
-    fn message_box_caption(&self) -> (gtk::Box, gtk::Label) {
-        let caption = gtk::Box::builder()
-            .css_classes(["ox-titlebar", "dialog-titlebar", "message-box-caption"])
-            .build();
-        let label = gtk::Label::builder()
-            .label(self.imp().title_label.text())
-            .xalign(0.0)
-            .hexpand(true)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(1)
-            .css_classes(["dialog-window-title"])
-            .build();
-        caption.append(&label);
-        let close_text = ox_core::i18n::gettext("Close");
-        let close = gtk::Button::builder()
-            .child(&crate::icons::image(crate::icons::Icon::Dismiss, CLOSE_GLYPH))
-            .css_classes(["caption", "close"])
-            .focus_on_click(false)
-            .focusable(false)
-            .tooltip_text(close_text.as_str())
-            .build();
-        close.update_property(&[gtk::accessible::Property::Label(&close_text)]);
-        close.connect_clicked(glib::clone!(
-            #[weak(rename_to = frame)]
-            self,
-            move |_| frame.dismiss()
-        ));
-        caption.append(&close);
-        (caption, label)
+    /// Puts the title bar over the content.
+    fn add_title_bar(&self) {
+        let (bar, label, close) = title_bar(
+            "",
+            glib::clone!(
+                #[weak(rename_to = frame)]
+                self,
+                move || frame.dismiss()
+            ),
+        );
+        self.imp().column.prepend(&bar);
+        self.imp().caption.replace(Some(label));
+        self.imp().close_button.set(Some(&close));
+    }
+
+    /// Leaves the close button out of the title bar, as Windows' plain
+    /// Yes or No box has none (seen on build 26200, 2026-12-31).
+    pub(crate) fn hide_close_button(&self) {
+        if let Some(close) = self.imp().close_button.upgrade() {
+            close.set_visible(false);
+        }
     }
 
     /// Dismisses the dialog as Escape does: a dialog window closes, which
     /// answers "cancelled", and a dialog on a layer closes.
     fn dismiss(&self) {
-        let in_layer = self.ancestor(super::DialogLayer::static_type()).is_some();
+        let in_layer = self.imp().layer.upgrade().is_some();
         match self.root().and_downcast::<gtk::Window>() {
             Some(window) if !in_layer => window.close(),
             _ => self.close(),
         }
+    }
+
+    /// Says which `layer` shows the frame, so closing the frame takes it
+    /// off that layer.
+    pub(super) fn set_layer(&self, layer: Option<&super::DialogLayer>) {
+        self.imp().layer.set(layer);
     }
 
     /// Lets Alt with the first character of `button`'s label press it, in
@@ -421,7 +501,7 @@ impl DialogFrame {
         self.imp().width.get()
     }
 
-    /// The heading, for tests.
+    /// The title or heading, for tests.
     #[cfg(test)]
     pub(crate) fn title(&self) -> glib::GString {
         self.imp().title_label.text()
@@ -450,19 +530,23 @@ impl DialogFrame {
         self.imp().body.get()
     }
 
-    /// Adds a button labelled `label` at the right of the footer.
+    /// Adds a button labelled `label` at the right of the footer, before
+    /// the one [`Self::keep_last`] keeps there.
     pub(crate) fn add_button(&self, label: &str, style: ButtonStyle) -> gtk::Button {
         let button = gtk::Button::with_label(label);
         button.add_css_class(style.css_class());
-        self.imp().actions.append(&button);
-        if self.imp().caption.borrow().is_some() {
-            // One size in every host: the dialog window's and the dialog
-            // layer's own button rules differ (message-box-button,
-            // dialogs.css).
-            button.add_css_class("message-box-button");
-        }
+        // One size in every dialog (dialogs.css).
+        button.add_css_class("footer-button");
+        let last = self.imp().last_button.upgrade();
+        button.insert_before(&self.imp().actions.get(), last.as_ref());
         self.add_mnemonic(&button);
         button
+    }
+
+    /// Keeps `button` the last of the footer whatever is added after it:
+    /// Windows ends every dialog's buttons with Cancel.
+    pub(crate) fn keep_last(&self, button: &gtk::Button) {
+        self.imp().last_button.set(Some(button));
     }
 
     /// Puts `widget` at the left of the footer, before the buttons, such
@@ -508,10 +592,7 @@ impl DialogFrame {
     /// Dismisses the dialog for good: its layer lets go of it and it
     /// emits `closed`. Closing it again does nothing.
     pub(crate) fn close(&self) {
-        if let Some(layer) = self
-            .ancestor(super::DialogLayer::static_type())
-            .and_downcast::<super::DialogLayer>()
-        {
+        if let Some(layer) = self.imp().layer.upgrade() {
             layer.withdraw();
         }
         if self.imp().is_closed.replace(true) {

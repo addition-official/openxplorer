@@ -2,11 +2,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!--
   "Software updates": `updatesDialog` of v2.0.0:desktop/ui/app.js in the app's
-  modal dialog frame (`.modal` of v2.0.0:desktop/ui/style.css, refined to WinUI's
-  ContentDialog, native/docs/ui-spec.md §4.11). The installed and
+  modal dialog frame (`.modal` of v2.0.0:desktop/ui/style.css, as Windows draws a
+  dialog, native/docs/ui-spec.md §4.11). The installed and
   available versions, a live status line, what updates a build that cannot
-  install itself, then Close, Check again, Install update… and Restart
-  now. src/update/dialog.rs shows and enables the buttons.
+  install itself, then Install update…, Restart now, Check again and
+  Close. src/update/dialog.rs shows and enables the buttons.
 -->
 <interface>
   <requires lib="gtk" version="4.14"/>
@@ -29,7 +29,7 @@
     <property name="child">
       <object class="GtkWindowHandle">
         <property name="child">
-          <object class="GtkBox">
+          <object class="GtkBox" id="column">
             <property name="orientation">vertical</property>
             <child>
               <!-- The body scrolls when the dialog would be taller than its
@@ -45,15 +45,6 @@
                     <style>
                       <class name="dialog-content"/>
                     </style>
-                    <child>
-                      <object class="GtkLabel" id="i18n_1">
-                        <property name="label" translatable="yes">Software updates</property>
-                        <property name="xalign">0</property>
-                        <style>
-                          <class name="dialog-title"/>
-                        </style>
-                      </object>
-                    </child>
                     <child>
                       <!-- #update-versions -->
                       <object class="GtkLabel" id="versions_label">
@@ -104,24 +95,6 @@
                     <property name="halign">end</property>
                     <property name="spacing">8</property>
                     <child>
-                      <object class="GtkButton" id="close_button">
-                        <property name="label" translatable="yes">Close</property>
-                        <style>
-                          <class name="bordered"/>
-                          <class name="dialog-button"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkButton" id="check_button">
-                        <property name="label" translatable="yes">Check again</property>
-                        <style>
-                          <class name="bordered"/>
-                          <class name="dialog-button"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
                       <object class="GtkButton" id="install_button">
                         <property name="label" translatable="yes">Install update…</property>
                         <property name="visible">false</property>
@@ -137,6 +110,24 @@
                         <property name="visible">false</property>
                         <style>
                           <class name="accent"/>
+                          <class name="dialog-button"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="check_button">
+                        <property name="label" translatable="yes">Check again</property>
+                        <style>
+                          <class name="bordered"/>
+                          <class name="dialog-button"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="close_button">
+                        <property name="label" translatable="yes">Close</property>
+                        <style>
+                          <class name="bordered"/>
                           <class name="dialog-button"/>
                         </style>
                       </object>

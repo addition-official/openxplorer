@@ -442,11 +442,12 @@ fn every_photo_that_could_not_be_rotated_is_named() {
         assert!(
             texts
                 .iter()
-                .any(|text| text == "These pictures could not be rotated"),
+                .any(|text| text.starts_with("These pictures could not be rotated\n\n")),
             "{texts:?}"
         );
         let listed = texts.iter().find(|text| text.contains("locked"));
-        listed.expect("the photos").clone()
+        let listed = listed.expect("the photos");
+        listed.split_once("\n\n").expect("a reason").1.to_owned()
     };
     assert_eq!(
         told(),

@@ -15,6 +15,7 @@ mod archives;
 mod bulk_changes;
 mod bulk_rename;
 mod captures;
+
 mod choose_details;
 mod chrome;
 mod clipboard;
@@ -112,6 +113,7 @@ mod pane_rows;
 mod panes_layout;
 mod picture_menus;
 mod pointer_feedback;
+mod popup_look;
 mod preview_pane;
 mod preview_player;
 mod private_into_zips;

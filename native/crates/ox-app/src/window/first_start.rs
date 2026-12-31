@@ -194,7 +194,7 @@ impl BrowserWindow {
     /// gives.
     fn first_start_dialog(&self) -> (Dialog, DialogButton) {
         let gettext = ox_core::i18n::gettext_static;
-        let dialog = Dialog::new(self, gettext(TITLE), "");
+        let dialog = Dialog::with_caption(self, gettext("OpenXplorer"), gettext(TITLE), "");
         dialog.set_default_size(WIDTH, -1);
         let with_extras = choice(gettext(WITH_EXTRAS), gettext(WITH_EXTRAS_DESCRIPTION));
         let pure_windows = choice(gettext(PURE_WINDOWS), gettext(PURE_WINDOWS_DESCRIPTION));
@@ -245,8 +245,10 @@ impl BrowserWindow {
     /// Windows is, in the dialog this opens.
     fn offer_windows_icons(&self) {
         let gettext = ox_core::i18n::gettext_static;
-        let dialog = Dialog::new(self, gettext(ICONS_TITLE), gettext(ICONS_MESSAGE));
-        dialog.add_hint(gettext(ICONS_LATER));
+        let text = [ICONS_TITLE, ICONS_MESSAGE, ICONS_LATER]
+            .map(gettext)
+            .join("\n\n");
+        let dialog = Dialog::message_box(self, gettext("OpenXplorer"), &text);
         let get = dialog.add_button(gettext(GET_ICONS), ButtonStyle::Accent);
         dialog.add_button(gettext(NOT_NOW), ButtonStyle::Bordered);
         dialog.make_alert();
@@ -379,7 +381,7 @@ mod tests {
         assert!(test.context.first_start_choice_due());
         assert!(test.window.offer_first_start_choice());
         let dialog = open_dialog(&test);
-        assert_eq!(dialog.title().as_deref(), Some(TITLE));
+        assert_eq!(dialog.title_text(), TITLE);
         let both = choices(&dialog);
         assert_eq!(both.len(), 2);
         assert_eq!(texts(&both[0]), [WITH_EXTRAS, WITH_EXTRAS_DESCRIPTION]);
@@ -441,7 +443,7 @@ mod tests {
     /// The step about the icons, once it is open.
     fn icons_step(test: &TestWindow) -> Dialog {
         wait_until("the step about the icons", || {
-            dialog_over(test).is_some_and(|dialog| dialog.title().as_deref() == Some(ICONS_TITLE))
+            dialog_over(test).is_some_and(|dialog| dialog.message_text().starts_with(ICONS_TITLE))
         });
         open_dialog(test)
     }
@@ -479,8 +481,8 @@ mod tests {
                 "{name}: saved at the first click"
             );
             let said = texts(&step);
-            assert!(said.contains(&ICONS_MESSAGE.to_owned()), "{said:?}");
-            assert!(said.contains(&ICONS_LATER.to_owned()), "{said:?}");
+            assert!(said.iter().any(|text| text.contains(ICONS_MESSAGE)), "{said:?}");
+            assert!(said.iter().any(|text| text.contains(ICONS_LATER)), "{said:?}");
 
             decline(&test, &step);
             wait_until(name, || !step.is_visible());
@@ -590,7 +592,7 @@ mod tests {
         let (_fixture, test, _root) = new_profile_with_both_questions();
         test.window.offer_start_questions();
         let question = open_dialog(&test);
-        assert_eq!(question.title().as_deref(), Some(TITLE));
+        assert_eq!(question.title_text(), TITLE);
         settle();
         assert!(test.context.default_prompt_due(), "the prompt waits");
         choices(&question)[0].emit_clicked();
@@ -598,7 +600,7 @@ mod tests {
             dialog_over(&test).is_some_and(|dialog| dialog != question)
         });
         let prompt = open_dialog(&test);
-        assert_ne!(prompt.title().as_deref(), Some(TITLE));
+        assert_ne!(prompt.title_text(), TITLE);
         prompt.close();
         wait_for_no_dialog(&test);
 

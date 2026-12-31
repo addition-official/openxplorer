@@ -11,8 +11,8 @@
 //! browser window, and asking again for an item whose Properties are open
 //! brings that window to the front. They close with the browser window
 //! that opened them, which they run actions through. Other dialogs
-//! (Restore a copy, the archive dialogs, result messages) are shown over
-//! the browser window's content.
+//! (Restore a copy, the archive dialogs, result messages) are windows that
+//! block the browser window until they are closed.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
@@ -26,7 +26,7 @@ use ox_core::location::{same_location, ItemKind};
 use ox_core::settings::{template_for, FolderTemplate, SettingsError};
 use ox_core::versions::SnapshotLocation;
 
-use crate::dialog::{quiet_text, DialogFrame, DialogLayer, DialogWidth};
+use crate::dialog::{DialogFrame, DialogLayer, DialogWidth};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::shown_name::{shown_name, shows_whole};
 use crate::locations::Page;
@@ -494,7 +494,12 @@ impl BrowserWindow {
             self,
             move |_| window.dialog_closed(opener.as_ref().and_then(glib::WeakRef::upgrade))
         ));
-        self.dialog_layer().present(frame);
+        if self.is_file_dialog() {
+            self.dialog_layer().present_inside(frame);
+        } else {
+            self.quiet_for_dialog();
+            self.dialog_layer().present(frame, self);
+        }
     }
 
     /// After a window dialog closed: in an Open or Save dialog File name,
@@ -537,10 +542,19 @@ impl BrowserWindow {
         }
     }
 
-    /// A dialog titled `title` showing `text`, with OK (`showMessage`).
+    /// Says that `what` failed and the `reason`, in an error box titled
+    /// with the app's name ([`Self::show_result_dialog`]).
+    pub(super) fn show_failure(&self, what: &str, reason: &str) {
+        let title = ox_core::i18n::gettext_static("OpenXplorer");
+        self.show_result_dialog(title, &format!("{what}\n\n{reason}"));
+    }
+
+    /// Windows' error box titled `title` saying `text`, with OK
+    /// (`showMessage`).
     pub(super) fn show_result_dialog(&self, title: &str, text: &str) {
-        let frame = DialogFrame::new(title, DialogWidth::Standard);
-        frame.body().append(&quiet_text(text));
+        let frame = DialogFrame::new(title, DialogWidth::MessageBox);
+        frame.make_message_box(crate::icons::Icon::DismissCircleColor32);
+        frame.set_message(text);
         frame.add_closing_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent, || {});
         self.present_window_dialog(&frame);
     }

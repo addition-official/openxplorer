@@ -496,7 +496,7 @@ impl BrowserWindow {
             Ok(scan) => Some(scan),
             Err(OpsError::Cancelled) => None,
             Err(error) => {
-                dialog::show_message(
+                dialog::show_failure(
                     self,
                     ox_core::i18n::gettext_static(CHECK_FAILED_TITLE),
                     &error.to_string(),

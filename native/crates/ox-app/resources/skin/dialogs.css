@@ -18,34 +18,33 @@ window.ox.ox-dialog.solid-csd {
   border-radius: 0;
   box-shadow: inset 0 0 0 3px @ox_border;
 }
-window.ox.ox-dialog .dialog-content { padding: 24px 24px 18px 24px; }
-/* A dialog window with a title bar of its own (Dialog::with_title_bar):
-   Format and Map network drive, as Windows draws them,
-   with the title and a full-height close button on the dialog's colour,
-   like the Properties window's. Its content starts under the bar. */
-window.ox.ox-dialog.titled .dialog-titlebar {
-  min-height: 32px;
+/* Every dialog's title bar (src/dialog/frame.rs), as Windows draws one:
+   the small title and a full-height close button on the dialog's colour.
+   The content starts under it, in the text colour. */
+window.ox .dialog-titlebar {
   padding-left: 12px;
   background-color: @ox_bg;
   border-radius: 8px 8px 0 0;
 }
-window.ox.ox-dialog.titled.solid-csd .dialog-titlebar { border-radius: 0; }
-window.ox.ox-dialog.titled:backdrop .dialog-titlebar { background-color: @ox_bg; color: @ox_text_tertiary; }
-window.ox.ox-dialog.titled .dialog-titlebar button.caption {
+window.ox:backdrop .dialog-titlebar { background-color: @ox_bg; color: @ox_text_tertiary; }
+window.ox .dialog-titlebar .dialog-window-title { font-size: 12px; }
+window.ox .dialog-titlebar button.caption {
   min-width: 46px;
   min-height: 32px;
   border-radius: 0 8px 0 0;
 }
-window.ox.ox-dialog.titled .dialog-content { padding-top: 12px; }
-window.ox.ox-dialog .dialog-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-window.ox.ox-dialog .dialog-message { color: @ox_muted; margin-bottom: 12px; }
-/* A heading under a title bar of its own, as Windows' "Network Error"
-   draws its main instruction, is blue. */
-window.ox.ox-dialog.main-instruction .dialog-title { color: @ox_command_blue; font-weight: 400; }
+window.ox.solid-csd .dialog-titlebar,
+window.ox.solid-csd .dialog-titlebar button.caption { border-radius: 0; }
+window.ox.ox-dialog .dialog-content { padding: 12px 24px 18px 24px; }
+window.ox.ox-dialog .dialog-message { color: @ox_text; margin-bottom: 12px; }
+/* A heading under a title bar that says something else is Windows' main
+   instruction: blue and regular, 16 px at 100 % (12 point). */
+window.ox.ox-dialog .dialog-title { margin-bottom: 12px; }
+window.ox ox-dialog-frame.main-instruction .dialog-title { color: @ox_command_blue; font-weight: 400; }
+/* The app chooser has no title bar and a large heading, as Windows 11's
+   (src/integration/open_with_dialog.rs). */
+window.ox.ox-dialog.app-chooser .dialog-content { padding-top: 24px; }
+window.ox.ox-dialog.app-chooser .dialog-title { font-weight: 600; }
 window.ox.ox-dialog .field-label { color: @ox_text; margin: 8px 0 4px 0; }
 
 /* A text input: 35 high, 4px corners, the chrome fill and the stronger
@@ -82,7 +81,7 @@ window.ox.ox-dialog .dialog-actions {
   border-top: 1px solid @ox_border;
   background-color: @ox_chrome;
   border-radius: 0 0 8px 8px;
-  padding: 18px 24px;
+  padding: 12px;
 }
 /* The dialog frame in a window (src/dialog/window.rs): the body a little
    under the message, and the buttons 8 apart. */
@@ -99,26 +98,19 @@ window.ox.ox-dialog button.dialog-button {
   min-width: 90px;
   padding: 0 17px;
 }
+/* Every footer's buttons 88 wide with their padding and border, wherever
+   the dialog shows: the class outranks the window's (network-dialogs.css)
+   footer button rules. Their height, 32 at 100% with the border, follows
+   the text size (theme/fonts.rs), as the title bar's does. */
+window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button {
+  min-width: 64px;
+  padding: 0 11px;
+}
 /* A Windows message box (DialogFrame::make_message_box), in a window of
-   its own (the Rename question about an extension) or on a dialog layer
-   (Confirm Save As): a caption with the title and a close button, the
-   warning icon beside the words in the text colour, and a footer sized to
-   its buttons. The box is as large as its content: no heading, no body
-   and no empty room. One style for both hosts, so these rules start at
-   the frame. */
-window.ox ox-dialog-frame.message-box .message-box-caption {
-  padding-left: 12px;
-  background-color: @ox_bg;
-  border-radius: 8px 8px 0 0;
-}
-window.ox ox-dialog-frame.message-box .message-box-caption .dialog-window-title { font-size: 12px; }
-window.ox ox-dialog-frame.message-box .message-box-caption button.caption {
-  min-width: 46px;
-  min-height: 32px;
-  border-radius: 0 8px 0 0;
-}
-window.ox.solid-csd ox-dialog-frame.message-box .message-box-caption,
-window.ox.solid-csd ox-dialog-frame.message-box .message-box-caption button.caption { border-radius: 0; }
+   its own (the Rename question about an extension) or inside an Open or
+   Save dialog (Confirm Save As): the warning icon beside the words. The
+   box is as large as its content: no heading, no body and no empty room.
+   One style for both hosts, so these rules start at the frame. */
 window.ox ox-dialog-frame.message-box .dialog-content { padding: 8px 24px 20px 16px; }
 /* The words start right of the 32-pixel icon, 12 pixels from it, and are
    never shorter than it. */
@@ -131,28 +123,6 @@ window.ox ox-dialog-frame.message-box .dialog-message {
    halign is start), so the room for it and the paddings mirror too. */
 window.ox ox-dialog-frame.message-box .dialog-content:dir(rtl) { padding: 8px 16px 20px 24px; }
 window.ox ox-dialog-frame.message-box .dialog-message:dir(rtl) { margin: 0 44px 0 0; }
-window.ox ox-dialog-frame.message-box .dialog-actions {
-  padding: 12px 12px;
-  border-spacing: 8px;
-}
-/* Buttons 88 wide with their padding and border, in a window and on a
-   layer alike: the class outranks the window's (network-dialogs.css) and
-   the layer's (in-window-dialogs.css) footer button rules. Their height,
-   32 at 100% with the border, follows the text size (theme/fonts.rs),
-   as the caption's does. */
-window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.message-box-button {
-  min-width: 64px;
-  padding: 0 11px;
-}
-/* The red button of a destructive question. */
-window.ox button.danger {
-  background-color: @ox_critical_fill;
-  border: 1px solid @ox_critical_fill;
-  color: @ox_on_critical;
-}
-window.ox button.danger:hover { background-color: alpha(@ox_critical_fill, .9); }
-window.ox button.danger:active { background-color: alpha(@ox_critical_fill, .8); color: @ox_on_critical; }
-
 /* ---- Progress window: every running write of the application, each an
    action with Pause and Cancel, as Windows Explorer shows them
    (§4.17 "Progress window"; src/window/progress_window.rs,

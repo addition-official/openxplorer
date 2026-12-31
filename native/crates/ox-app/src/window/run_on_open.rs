@@ -56,7 +56,11 @@ impl BrowserWindow {
             "“{name}” is a program or script. Run it, or open it in its application?",
             &[("name", &program.name)],
         );
-        let dialog = Dialog::new(self, &ox_core::i18n::gettext("Run this program?"), &message);
+        let dialog = Dialog::message_box(
+            self,
+            ox_core::i18n::gettext_static(super::file_drop::RUN_TITLE),
+            &message,
+        );
         dialog.add_cancel_button();
         // Open is first and primary, so Enter never runs it by accident.
         let open = dialog.add_button(&ox_core::i18n::gettext("Open"), ButtonStyle::Accent);

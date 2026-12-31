@@ -22,8 +22,6 @@ enum Answer {
     NoButton,
     /// Escape.
     Escape,
-    /// A click on the box's own close button, in its caption.
-    CloseButton,
     /// The desktop's close request, as a window manager sends it.
     CloseRequest,
     /// N without a modifier.
@@ -78,14 +76,6 @@ fn button(dialog: &Dialog, label: &str) -> gtk::Button {
         .unwrap_or_else(|| panic!("the question has {label}"))
 }
 
-/// The close button in the caption of the message box `dialog`.
-fn close_button(dialog: &Dialog) -> gtk::Button {
-    descendants::<gtk::Button>(dialog)
-        .into_iter()
-        .find(|button| button.is_visible() && button.has_css_class("close"))
-        .expect("the message box has a close button")
-}
-
 /// Answers the question `dialog` the way `answer` says.
 fn answer_with(pointer: &mut Pointer, dialog: &Dialog, answer: Answer) {
     wait_for_frames(dialog, 3);
@@ -94,7 +84,6 @@ fn answer_with(pointer: &mut Pointer, dialog: &Dialog, answer: Answer) {
     match answer {
         Answer::NoButton => click(pointer, &button(dialog, "No")),
         Answer::YesButton => click(pointer, &button(dialog, "Yes")),
-        Answer::CloseButton => click(pointer, &close_button(dialog)),
         Answer::CloseRequest => pointer.close_window_under_pointer(),
         Answer::Escape => pointer.tap_key(gdk::Key::Escape),
         Answer::N => pointer.tap_key(gdk::Key::n),
@@ -141,6 +130,12 @@ fn answer_the_question(answer: Answer) {
     assert!(
         super::file_ops_support::is_extension_question(&question),
         "{case}: the extension question"
+    );
+    assert!(
+        !descendants::<gtk::Button>(&question)
+            .iter()
+            .any(|button| button.is_visible() && button.has_css_class("close")),
+        "{case}: Windows' box has no close button"
     );
 
     answer_with(&mut pointer, &question, answer);
@@ -212,8 +207,7 @@ fn escape_ends_the_rename_with_the_old_name() {
 
 /// parity: OPS-049
 #[gtk::test]
-fn the_close_button_ends_the_rename_with_the_old_name() {
-    answer_the_question(Answer::CloseButton);
+fn a_close_request_ends_the_rename_with_the_old_name() {
     answer_the_question(Answer::CloseRequest);
 }
 

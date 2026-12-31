@@ -371,7 +371,7 @@ fn closing_during_a_slow_create_asks_and_cancels_it() {
     assert!(!panel_shown, "no busy panel");
     assert_eq!(others_enabled, [false; 4], "the other file commands wait");
     assert!(can_cancel);
-    assert_eq!(title, "A file operation is running");
+    assert_eq!(title, "OpenXplorer");
     assert!(open_while_running, "the window waits for the create to stop");
     assert_eq!(names_on_disk(&fixture), before, "nothing is left behind");
 }

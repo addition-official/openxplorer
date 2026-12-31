@@ -682,7 +682,7 @@ fn a_dialog_is_510_pixels_with_an_accent_button_in_each_appearance() {
             .expect("the dialog has its accent button");
         let save_place = bounds_in(save, &dialog);
         assert!(
-            save_place.height >= 32 && save_place.width >= 92,
+            save_place.height >= 32 && save_place.width >= 88,
             "{save_place:?}"
         );
         dialog.close();

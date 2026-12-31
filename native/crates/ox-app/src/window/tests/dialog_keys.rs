@@ -166,12 +166,15 @@ fn the_file_keys_leave_the_items_behind_another_in_window_dialog_alone() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     select_names(&test, &["Notes 2.txt"]);
-    test.activate("compress-to", None);
-    let frame = test.wait_for_dialog("the Create archive dialog");
+    // As an Open or Save dialog's own question is shown.
+    let path = "Notes 2.zip".to_owned();
+    let frame = DialogFrame::new("Confirm Save As", crate::dialog::DialogWidth::Standard);
+    frame.body().append(&gtk::Entry::builder().text(&path).build());
+    frame.add_closing_button("Cancel", crate::window::ButtonStyle::Bordered, || {});
+    test.window.dialog_layer().present_inside(&frame);
     focus_button(&test, &frame, "Cancel");
 
-    assert_window_ignores_file_keys(&test, "Create archive");
-    let path = format!("{}/Notes 2.zip", fixture.root().display());
+    assert_window_ignores_file_keys(&test, "the question");
     let field = focused_field(&frame, &path);
     let taker = route_key(&test, gdk::Key::Delete, gdk::ModifierType::empty());
     assert!(
@@ -187,7 +190,7 @@ fn the_file_keys_leave_the_items_behind_another_in_window_dialog_alone() {
     assert_eq!(
         test.shown_dialog(),
         Some(frame.clone()),
-        "Alt+Enter leaves Create archive in front"
+        "Alt+Enter leaves the question in front"
     );
     assert!(
         test.window.properties_windows().is_empty(),
@@ -195,7 +198,8 @@ fn the_file_keys_leave_the_items_behind_another_in_window_dialog_alone() {
     );
 
     press(&frame, "Cancel");
-    wait_until("Create archive to close", || test.shown_dialog().is_none());
+    wait_until("the question to close", || test.shown_dialog().is_none());
+    test.window.folder_pane().focus_view();
     assert!(
         test.window.file_keys_apply(),
         "the keys work again once it closed"

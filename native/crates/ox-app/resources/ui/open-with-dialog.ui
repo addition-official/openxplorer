@@ -25,6 +25,7 @@
     <style>
       <class name="ox"/>
       <class name="ox-dialog"/>
+      <class name="app-chooser"/>
     </style>
     <property name="child">
       <object class="GtkWindowHandle">

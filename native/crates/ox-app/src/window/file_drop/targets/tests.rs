@@ -232,7 +232,7 @@ fn a_drop_on_an_unmounted_drive_mounts_it_first() {
     let says_so = |window: gtk::Window| {
         crate::test_support::harness::descendants::<gtk::Label>(&window)
             .iter()
-            .any(|label| label.text() == "Could not mount device")
+            .any(|label| label.text().starts_with("Could not mount device"))
     };
     let failure = || {
         gtk::Window::list_toplevels()
@@ -434,10 +434,10 @@ fn items_dropped_on_a_trusted_launcher_start_its_application() {
     // "Untrusted application launcher" does; Cancel runs nothing.
     test.window.open_with_program(program.clone(), dropped.clone());
     let question = crate::window::tests::file_ops_support::open_dialog(&test);
-    assert_eq!(question.title_text(), "Run this program?");
+    assert_eq!(question.title_text(), "Open File - Security Warning");
     assert_eq!(
         question.message_text(),
-        "“Copier” is a launcher that has not been marked as trusted. Launching it runs the command it \
+        "Run this program?\n\n“Copier” is a launcher that has not been marked as trusted. Launching it runs the command it \
          holds. Launch it only if you trust where it came from."
     );
     assert_eq!(question.button_labels(), ["Cancel", "Trust and Launch"]);
@@ -489,7 +489,7 @@ fn a_downloaded_launcher_asks_before_it_runs() {
     test.window
         .open_with_program(program, vec![fixture.uri_of("Notes 2.txt")]);
     let question = crate::window::tests::file_ops_support::open_dialog(&test);
-    assert_eq!(question.title_text(), "Run this program?");
+    assert_eq!(question.title_text(), "Open File - Security Warning");
     question.press("Cancel");
     wait_for(Duration::from_millis(300));
 

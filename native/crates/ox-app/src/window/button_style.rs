@@ -2,7 +2,7 @@
 //! The filled button looks of the skin, beside the flat buttons of the
 //! bars.
 //!
-//! Ports `.primary`, `.danger` and the bordered secondary buttons of
+//! Ports `.primary` and the bordered secondary buttons of
 //! `v2.0.0:desktop/ui/style.css`, as `native/docs/ui-spec.md` §3.6 (E06, E07) and
 //! §4.14 draw them; `resources/skin/base.css` and `dialogs.css` style the
 //! classes.
@@ -15,8 +15,6 @@ pub(crate) enum ButtonStyle {
     Accent,
     /// A secondary action with a thin border, such as Open or Try again.
     Bordered,
-    /// The red button of a destructive question, such as "Empty Recycle Bin".
-    Danger,
 }
 
 impl ButtonStyle {
@@ -25,7 +23,6 @@ impl ButtonStyle {
         match self {
             ButtonStyle::Accent => "accent",
             ButtonStyle::Bordered => "bordered",
-            ButtonStyle::Danger => "danger",
         }
     }
 }

@@ -466,7 +466,7 @@ fn closing_a_dialog_gives_focus_back_to_the_control_that_had_it() {
 
     let dialog = Dialog::new(&test.window, "Delete", "Move 1 item to the Trash?");
     dialog.add_cancel_button();
-    dialog.add_button("Move to Trash", ButtonStyle::Danger);
+    dialog.add_button("Move to Trash", ButtonStyle::Bordered);
     dialog.open();
     let focus = gtk::prelude::GtkWindowExt::focus(&dialog);
     assert!(
