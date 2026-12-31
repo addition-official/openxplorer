@@ -21,8 +21,8 @@ use std::sync::Arc;
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::permissions::{
-    apply_in_background, current_user_is_superuser, group_choices, user_choices, Access, Account, ModeChange,
-    PermissionChange, PermissionClass, PermissionRequest,
+    apply_outside_in_background, current_user_is_superuser, group_choices, user_choices, Access, Account,
+    ModeChange, PermissionChange, PermissionClass, PermissionRequest,
 };
 use ox_core::transfer::Cancellation;
 use ox_core::versions::PreviousVersions;
@@ -411,7 +411,8 @@ impl EditorChange {
         let mut result = Ok(());
         self.applied.set(None);
         for uri in uris {
-            result = apply_in_background(uri, request, Cancellation::new()).await;
+            let protected = self.versions.protected_locations();
+            result = apply_outside_in_background(uri, request, Cancellation::new(), protected).await;
             if result.is_err() {
                 break;
             }

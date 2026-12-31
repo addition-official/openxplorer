@@ -403,10 +403,11 @@ pub(super) async fn apply_request(
         Some(opener) => Some(opener.hold_write()?),
         None => None,
     };
-    ox_core::permissions::apply_in_background(
+    ox_core::permissions::apply_outside_in_background(
         facts.uri.clone(),
         request,
         ox_core::transfer::Cancellation::new(),
+        context.versions.protected_locations(),
     )
     .await
     .map_err(|error| error.to_string())?;
