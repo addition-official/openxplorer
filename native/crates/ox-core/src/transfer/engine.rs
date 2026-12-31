@@ -1401,6 +1401,7 @@ impl TransferEngine {
         self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
         wait_until_changes_show(&selected.info, cancel)?;
         let mut copied = Vec::new();
+        wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
             placement,
             selected,
