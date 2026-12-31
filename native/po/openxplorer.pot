@@ -38,6 +38,22 @@ msgid "Browse the network"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus. You need the whole folder. The right one has a folder named contrast-standard in it."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "C:\\Windows\\SystemResources\\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "C:\\Windows\\SystemResources\\shell32.dll.mun has the icons of Home and Gallery and a few others."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "C:\\Windows\\SystemResources\\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Change a folder that needs administrator rights"
 msgstr ""
 
@@ -138,6 +154,14 @@ msgid "Click View in the command bar and choose a view, from Extra large icons t
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun. Press Ctrl+C."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the address bar again, type C:\\Windows\\SystemApps and press Enter. Open MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Click the empty part of the address bar, or press Ctrl+L."
 msgstr ""
 
@@ -147,6 +171,14 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Click the empty part of the address bar."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the folder images and press Ctrl+C. Open the USB stick and press Ctrl+V."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Click the folder images and press Ctrl+C. Open your new folder again and press Ctrl+V."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -194,7 +226,15 @@ msgid "Disconnect a share"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Double-click the drive that Windows is on. This connects the drive. Your desktop may ask for your password."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Drives and phones"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Eject the USB stick and plug it into this computer."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -234,6 +274,10 @@ msgid "Give a share a drive letter"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Go back to the Windows drive. Open Windows, then SystemApps, then MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Go to a folder by typing"
 msgstr ""
 
@@ -246,11 +290,27 @@ msgid "In Details view, click a column heading to sort by that column. Click it 
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "In OpenXplorer, make a new folder in your Documents, for example Windows icons. Copy the two files and the folder images from the USB stick into it."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "In OpenXplorer, open This PC."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "In the Recycle Bin, click Empty Recycle Bin in the command bar. OpenXplorer asks first, then deletes everything in it for good."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "In the Recycle Bin, click Restore all items in the command bar."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "In the row Windows Explorer icons folder, click Choose folder…, choose the folder images and confirm."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "In the row Windows icon files, click Choose files… and open your folder. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun, and confirm."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -263,6 +323,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Keep a folder in the navigation pane"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Keep the files where they are: OpenXplorer remembers only the place. Choosing files again replaces the ones chosen before, so choose all of them together."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -283,6 +347,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Make OpenXplorer your file manager"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Make a new folder in your Documents, for example Windows icons. Open it and press Ctrl+V."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -307,6 +375,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Once a day, when it starts, OpenXplorer asks GitHub whether a newer release exists. Check for updates in Settings > About asks at once."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open File Explorer there. Click the address bar, type C:\\Windows\\SystemResources and press Enter."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -354,6 +426,14 @@ msgid "Open the Previous Versions tab."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Open the USB stick and press Ctrl+V."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Open the folder Windows, then the folder SystemResources."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Open the folder of a result"
 msgstr ""
 
@@ -378,11 +458,19 @@ msgid "OpenXplorer can keep a list of the file names in folders you choose. It h
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only files from your own copy of Windows: they belong to Microsoft, and OpenXplorer includes none of them."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "OpenXplorer finds computers through the discovery services of your desktop. It never turns them on or changes them itself."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "OpenXplorer offers the KDE service menus and Nautilus scripts that are already on this computer. It installs and downloads none itself. A file that other users can change is left out."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "OpenXplorer only reads these files and changes nothing on the Windows drive. If the drive does not open, it may be locked by BitLocker: unlock it with its recovery key if you are asked for one. Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux. If neither helps, copy the files in Windows, as described below."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -398,7 +486,15 @@ msgid "Pack or unpack a ZIP file"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Plug a USB stick into the Windows computer."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Press Ctrl and the comma key together."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it, so its rows show."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -542,6 +638,10 @@ msgid "The file goes back to the folder it was deleted from. Right after deletin
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "The files imageres.dll and shell32.dll in C:\\Windows\\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "The firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702."
 msgstr ""
 
@@ -562,7 +662,15 @@ msgid "The share then shows under This PC."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Then choose them in Settings:"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Then right-click a file or folder. The commands are under Service actions."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "These are the files you need, and where Windows keeps them:"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -579,6 +687,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "To choose the folders, open Settings > Search and click Manage… beside Indexed folders."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "To go back to OpenXplorer's own icons, turn off Icons from Windows icon files. To make OpenXplorer forget the files too, click Clear in each row. Your copies stay in your folder until you delete them."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -599,6 +711,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Turn off the daily update check"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Turn on Icons from Windows icon files. The row then says how many icons were found."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -686,6 +802,14 @@ msgid "Where there is no Recycle Bin, as on many network shares, Delete deletes 
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Windows is on another computer:"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Windows is on this computer:"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "With Remember my credentials ticked when you sign in to a share, the password is saved in the keyring of your desktop. Unticked, it is used until you log out and is not saved."
 msgstr ""
 
@@ -699,6 +823,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Work with tabs"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "You can also skip the copying and choose the files right on the Windows drive. Then the icons show only if that drive is connected when OpenXplorer starts."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -4398,7 +4526,7 @@ msgid "Text uses your desktop's interface font and size instead of OpenXplorer's
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "The .dll, .mun or .exe files the icons are read from. Only where they are is saved, never the icons. Choosing files again replaces the list."
+msgid "The .dll, .mun or .exe files the icons are read from. In Windows they are in C:\\Windows\\SystemResources, with names that end in .dll.mun. Only where they are is saved, never the icons. Choosing files again replaces the list."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4418,7 +4546,11 @@ msgid "The chosen files have none of these icons, so OpenXplorer's own are shown
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "The folder of Windows 11 File Explorer's own command pictures (the Assets\\images folder beside File Explorer in Windows, or a copy of it), which then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon."
+msgid "The chosen files have none of these icons. The right files are in Windows\\SystemResources and end in .dll.mun, not those in System32"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The folder of Windows 11 File Explorer's own command pictures. In Windows it is the Assets\\images folder inside C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy; a copy of it works too. Its pictures then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4443,6 +4575,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Use the desktop font"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Where to find them"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4613,6 +4749,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "{found} of {total} icons come from the chosen files"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "{found} of {total} icons come from the chosen files. A chosen file has none of them: the right files are in Windows\\SystemResources and end in .dll.mun, not those in System32"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9774,6 +9915,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/help.rs
 msgid "Help topics"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/help.rs
+msgid "Icons from Windows"
 msgstr ""
 
 #: crates/ox-app/src/window/help.rs

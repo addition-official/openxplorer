@@ -246,6 +246,17 @@ pub(crate) fn status() -> Status {
     STATE.with_borrow(|state| state.status)
 }
 
+/// Whether a chosen file is one Windows keeps no icons in
+/// ([`LoadedIcons::has_wrong_file`]).
+pub(crate) fn has_wrong_file() -> bool {
+    STATE.with_borrow(|state| {
+        state
+            .loaded
+            .as_ref()
+            .is_some_and(|loaded| loaded.has_wrong_file())
+    })
+}
+
 /// Calls `follower` with the status now and whenever it changes, until it
 /// returns false.
 pub(crate) fn follow_status(follower: impl Fn(Status) -> bool + 'static) {

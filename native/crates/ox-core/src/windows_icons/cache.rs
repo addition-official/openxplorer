@@ -50,6 +50,8 @@ pub struct CachedImage {
 pub struct LoadedIcons {
     /// Each role's images, smallest first.
     roles: BTreeMap<IconRole, Vec<CachedImage>>,
+    /// The chosen files that were read and draw no role.
+    without_icons: Vec<PathBuf>,
 }
 
 impl LoadedIcons {
@@ -62,6 +64,16 @@ impl LoadedIcons {
     /// How many roles the chosen files draw.
     pub fn found(&self) -> usize {
         self.roles.len()
+    }
+
+    /// Whether a chosen file has no icon the app draws and is not one of
+    /// the `.mun` files Windows keeps the icons in, as `imageres.dll` in
+    /// `System32`, which has almost none.
+    pub fn has_wrong_file(&self) -> bool {
+        self.without_icons.iter().any(|path| {
+            path.extension()
+                .is_none_or(|extension| !extension.eq_ignore_ascii_case("mun"))
+        })
     }
 
     /// The image of `role` to draw `pixels` device pixels square: the
@@ -97,19 +109,24 @@ pub fn load_icons(files: &[PathBuf], cache: &Path) -> LoadedIcons {
     // Each file's images, with its library, in the order chosen.
     let mut found: Vec<(IconLibrary, BTreeMap<IconRole, Vec<CachedImage>>)> = Vec::new();
     for path in files.iter().take(MAX_FILES) {
-        let Some(library) = IconLibrary::of_file(path) else {
-            continue;
-        };
         let Ok(metadata) = fs::metadata(path) else {
             continue;
         };
         if !metadata.is_file() {
             continue;
         }
+        let Some(library) = IconLibrary::of_file(path) else {
+            loaded.without_icons.push(path.clone());
+            continue;
+        };
         let images = if usable {
             let key = cache_key(path, &metadata);
             used.insert(key.clone());
-            cached_or_decoded(path, library, &cache.join(key))
+            let images = cached_or_decoded(path, library, &cache.join(key));
+            if images.is_empty() {
+                loaded.without_icons.push(path.clone());
+            }
+            images
         } else {
             BTreeMap::new()
         };

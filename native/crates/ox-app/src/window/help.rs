@@ -41,6 +41,9 @@ pub(super) const REPORT_ISSUE: &str = crate::i18n::message_id("Report an issue")
 /// The topic that says how to turn network discovery on.
 const DISCOVERY_TOPIC: &str = crate::i18n::message_id("Turning on network discovery");
 
+/// The topic that says which Windows files hold the icons.
+const WINDOWS_ICONS_TOPIC: &str = crate::i18n::message_id("Icons from Windows");
+
 /// The topic the manual opens at when nothing more specific applies.
 const FIRST_TOPIC: &str = crate::i18n::message_id("Getting started");
 
@@ -253,6 +256,12 @@ impl BrowserWindow {
     /// Network's info bar.
     pub(super) fn show_network_discovery_help(&self) {
         self.show_help_at(DISCOVERY_TOPIC);
+    }
+
+    /// Opens the manual at which Windows files hold the icons and where,
+    /// from Settings.
+    pub(super) fn show_windows_icons_help(&self) {
+        self.show_help_at(WINDOWS_ICONS_TOPIC);
     }
 
     /// The app's Help window showing `topic`, asked from this window:

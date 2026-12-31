@@ -289,6 +289,39 @@ fn the_cache_follows_the_chosen_files() {
     );
 }
 
+/// `imageres.dll` as `System32` has it, without icons, is a wrong file, and
+/// so is one the app takes no icon from; a `.mun` file the app needs none of
+/// is not, nor is a file that is not there now, as on a drive not connected.
+///
+/// parity: LOOK-030
+#[test]
+fn a_file_windows_keeps_no_icons_in_is_a_wrong_one() {
+    let folder = temporary_folder();
+    let cache = folder.path().join("cache");
+    let write = |name: &str, groups: &[u16]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, SyntheticIconFile::with_groups(groups).build()).expect("written");
+        path
+    };
+    let right = write("imageres.dll.mun", &[3]);
+    let empty = write("shell32.dll", &[]);
+    let other = write("moricons.dll", &[3]);
+    let unused = write("netshell.dll.mun", &[3]);
+    let missing = folder.path().join("imageres.dll");
+    let is_wrong = |files: &[&PathBuf]| {
+        let files: Vec<PathBuf> = files.iter().copied().cloned().collect();
+        // Twice: the second time from the cache.
+        load_icons(&files, &cache);
+        load_icons(&files, &cache).has_wrong_file()
+    };
+    assert!(is_wrong(&[&empty]));
+    assert!(is_wrong(&[&right, &empty]), "beside a right one");
+    assert!(is_wrong(&[&other]));
+    assert!(!is_wrong(&[&right]));
+    assert!(!is_wrong(&[&right, &unused]));
+    assert!(!is_wrong(&[&missing]));
+}
+
 /// Every Windows file Explorer draws icons from is recognized by its name,
 /// with or without `.mun`, in any letter case; another file is not.
 ///

@@ -309,6 +309,10 @@ impl BrowserWindow {
                 BrowserWindow::show_network_discovery_help,
             ),
             plain_action(
+                WindowAction::WindowsIconsHelp,
+                BrowserWindow::show_windows_icons_help,
+            ),
+            plain_action(
                 WindowAction::DismissNetworkInfoBar,
                 BrowserWindow::dismiss_network_info_bar,
             ),

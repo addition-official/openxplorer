@@ -245,15 +245,18 @@ const ICON_FILES: RowText = RowText {
 
 const CHOSEN_ICON_FILES: RowText = RowText {
     title: "Windows icon files",
-    description: "The .dll, .mun or .exe files the icons are read from. Only where they are is saved, \
+    description: "The .dll, .mun or .exe files the icons are read from. In Windows they are in \
+                  C:\\Windows\\SystemResources, with names that end in .dll.mun. Only where they are is saved, \
                   never the icons. Choosing files again replaces the list.",
     keywords: "windows icons icon files choose browse imageres shell32 dll mun exe clear remove",
 };
 
 const EXPLORER_ICONS: RowText = RowText {
     title: "Windows Explorer icons folder",
-    description: "The folder of Windows 11 File Explorer's own command pictures (the Assets\\images \
-                  folder beside File Explorer in Windows, or a copy of it), which then draw the command \
+    description: "The folder of Windows 11 File Explorer's own command pictures. In Windows it is the \
+                  Assets\\images folder inside \
+                  C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy; a copy of it works \
+                  too. Its pictures then draw the command \
                   bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, \
                   light, dark or high contrast as the app is. Only where the folder is is saved; nothing is \
                   copied. Commands it has no picture for keep their icon.",
@@ -611,9 +614,21 @@ fn explorer_icons_row(page: &SettingsPage) -> SettingRow {
             clear.set_sensitive(preferences.explorer_icons.is_some());
         }
     ));
+    row.add_control(&where_to_find_them(), ControlName::OwnLabel);
     row.add_control(&choose, ControlName::OwnLabel);
     row.add_control(&clear, ControlName::OwnLabel);
     row
+}
+
+/// "Where to find them", which opens the manual at where Windows keeps its
+/// icons.
+fn where_to_find_them() -> gtk::Button {
+    let button = parts::button(
+        &ox_core::i18n::gettext("Where to find them"),
+        ButtonStyle::Bordered,
+    );
+    WindowAction::WindowsIconsHelp.assign_to(&button);
+    button
 }
 
 /// What the Explorer icons row says: the folder's name and whether its
@@ -791,8 +806,20 @@ fn icon_files_status(preferences: &ox_core::settings::Preferences, status: user_
         user_icons::Status::Off | user_icons::Status::Reading => {
             ox_core::i18n::gettext("Reading the chosen files…")
         }
+        user_icons::Status::Ready { found: 0 } if user_icons::has_wrong_file() => ox_core::i18n::gettext(
+            "The chosen files have none of these icons. The right files are in Windows\\SystemResources and end in \
+             .dll.mun, not those in System32",
+        ),
         user_icons::Status::Ready { found: 0 } => ox_core::i18n::gettext(
             "The chosen files have none of these icons, so OpenXplorer's own are shown",
+        ),
+        user_icons::Status::Ready { found } if user_icons::has_wrong_file() => ox_core::i18n::format_message(
+            "{found} of {total} icons come from the chosen files. A chosen file has none of them: the right \
+             files are in Windows\\SystemResources and end in .dll.mun, not those in System32",
+            &[
+                ("found", &found.to_string()),
+                ("total", &ox_core::windows_icons::IconRole::ALL.len().to_string()),
+            ],
         ),
         user_icons::Status::Ready { found } => ox_core::i18n::format_message(
             "{found} of {total} icons come from the chosen files",
@@ -835,6 +862,7 @@ fn chosen_icon_files_row(page: &SettingsPage) -> SettingRow {
             clear.set_sensitive(!preferences.icon_files.is_empty());
         }
     ));
+    row.add_control(&where_to_find_them(), ControlName::OwnLabel);
     row.add_control(&choose, ControlName::OwnLabel);
     row.add_control(&clear, ControlName::OwnLabel);
     row
