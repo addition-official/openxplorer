@@ -1,7 +1,7 @@
-QUESTION e23bf3119
+DONE e23bf3119
 
 Branch network-menu-and-zip-question, one commit, e23bf3119, on test-combined-85
-(7e7b8c17). Not pushed yet: the owner has to say yes to the new branch.
+(7e7b8c17), pushed.
 
 WHAT THE USER NOTICES
 1. Right-click on a drive or a network drive in the navigation pane: the same
