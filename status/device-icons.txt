@@ -1,37 +1,37 @@
-QUESTION 2144d19cd
+QUESTION d05817505
 
-Branch device-icons, one commit, 2144d19cd, on test-combined-86 (f3a382fa).
+Branch device-icons, one commit, d05817505, on test-combined-86 (f3a382fa).
 Not pushed yet: the owner has to say yes to the new branch.
+This replaces the earlier 2144d19cd, which used imageres 47 and was never pushed.
 
 WHAT THE USER NOTICES
-With Windows icons on, a phone or tablet under This PC shows a dark upright tablet
-with a blue screen, not an old MP3 player. Both rows of a tablet ("Documents on
-..." and the device) use the same icon, so both change.
-Nothing has to be fetched or chosen again: the app reads the user's imageres file
-afresh by itself, because its cache depends on the list of icon numbers.
+With Windows icons on, a tablet or phone under This PC shows the media player with a
+blue screen that Windows 11 shows for an iPad, not the MP3 player with earphones.
+Both rows of a tablet ("Documents on ..." and the device) use the same icon.
+Whoever got the icons with deb 85 or 86 has the file already and need not get them
+again: the app reads it afresh by itself, because its cache depends on the list of
+icon numbers.
+Whoever did not choose wpdshext.dll now sees the dark tablet of imageres.dll; before,
+the app's own phone glyph.
 
 HOW IT WORKS
-- Phones, tablets and other portable devices: imageres.dll, group 47. Marked
-  "BestMatch" in the code: chosen by its look, not confirmed in Windows. Which icon
-  Windows shows for such a device was not checked, and nothing claims it.
-- Cameras get the same icon, not imageres 57. The app cannot tell a camera today:
-  it only sees "gphoto2:", and an iPhone or an Android phone in camera mode can
-  also appear that way. No new detection was built.
-- wpdshext.dll.mun is gone from the guide, the Help and "Get icons from Windows",
-  and is no longer copied. "Get icons from Windows" now needs imageres and shell32,
-  as before, and looks for nothing else but the pictures.
-- Files chosen earlier that include wpdshext.dll stay valid: no warning about a
-  wrong file, and no icon is taken from it. Copies made earlier are not deleted.
-  Someone who chose ONLY wpdshext.dll gets no icon from it any more.
+- Order for a portable device: wpdshext.dll 701, then imageres.dll 47, then
+  ddores.dll 2010. The first one the user's files have is taken.
+- 701 is marked "Verified". The note says what was seen: an iPad on Windows' own
+  driver, build 26200.9974, in This PC, the navigation pane and the details pane.
+  Phones, Android devices and cameras were not looked at in Windows; the notes say so.
+- The app has one icon for all of them. It cannot tell a camera: it only sees
+  "gphoto2:", and an iPhone or an Android phone in camera mode can also appear that
+  way. The camera type in Windows' driver file is not used.
+- Guide, Help and "Get icons from Windows" are exactly as in deb 86: wpdshext.dll.mun
+  is fetched again and stays optional.
 
 TEXTS
-No new text. One bullet is removed from the Help and the web guide:
-  "C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other
-   portable devices. You can leave it out."
+No new or changed text.
 
 STILL MARKED "Unverified" (not changed)
-All six are spares: they are used only when the user chose that file and NOT
-imageres.dll, or imageres lacks the group. With imageres chosen none is seen.
+All six are spares, used only when the files named before them were not chosen or do
+not have the icon:
   Phone, tablet, device   ddores.dll           group 2010
   Documents               mydocs.dll           group 101
   This PC                 mycomput.dll         group 101
@@ -39,7 +39,7 @@ imageres.dll, or imageres lacks the group. With imageres chosen none is seen.
   ZIP folder              zipfldr.dll          group 101
   Drive                   dmdskres.dll         group 31
 Marked "BestMatch" (closest picture, not confirmed in Windows):
-  Phone, tablet, device   imageres.dll         group 47
+  Device, spare           imageres.dll         group 47
   Shortcut                imageres.dll         group 15
   Script                  imageres.dll         group 68
   Settings                shell32.dll          group 16826
@@ -47,14 +47,16 @@ Marked "BestMatch" (closest picture, not confirmed in Windows):
   Large icons button      shell32.dll          group 51685
   Delete confirmation     shell32.dll          group 16777
 
-NOTE CHANGED
-features.toml, LOOK-030: names the device icon and says a camera has it too.
+NOTES CHANGED
+- features.toml, LOOK-030: the device icon, what was seen and what was not.
+- roles.rs: "Verified" now means the owner's check in Windows 11, no longer only in a
+  virtual machine.
 
 TESTS
 - ox-core 16 of 16 (Windows icon files), ox-app 296 of 296 (icon files, Settings,
   manual, This PC, navigation pane). Only made-up icon files.
-- New: a_set_with_the_old_device_file_draws_the_phone_from_imageres. The test of
-  "Get icons from Windows" now checks that wpdshext.dll.mun is not copied.
+- New: a_portable_device_is_the_one_windows_shows_an_ipad_with (701 before 704 and
+  before the tablet; the tablet stands in where 701 is missing).
 - clippy with Rust 1.95.0 on the whole workspace, fmt, parity, i18n, sync-docs and
   the public-data audit pass. No .po file was edited.
 Not tested: a real phone or tablet, real Windows files (so the picture itself was
@@ -64,20 +66,20 @@ ZIP-QUESTION-LIKE-WINDOWS
 Not started, as asked. Nothing was changed for it, here or in any branch.
 
 DRAFT PULL REQUEST
-fix(icons): Draw phones and tablets with imageres' tablet, not an old MP3 player
+fix(icons): Draw portable devices with the icon Windows 11 shows for an iPad
 
 Model: <to be filled in by the submitter>
 CLA: I agree
 
 ## Problem and resulting behavior
 With the user's Windows icon files on, a phone or tablet under This PC was drawn as
-an old MP3 player, from wpdshext.dll. It is drawn from imageres.dll now, as a
-tablet. wpdshext.dll.mun is no longer asked for or copied.
+an MP3 player with earphones (wpdshext.dll, group 704). Windows 11 shows an iPad with
+group 701 of that file; the app takes it now. Without that file, the tablet of
+imageres.dll stands in.
 
 ## Validation
 Tests of the touched parts in ox-core (16) and ox-app (296), clippy, fmt, parity,
 i18n, sync-docs and the public-data audit. No real device or Windows file was used.
 
 ## Compatibility and release impact
-No setting changes. Files chosen earlier stay valid and are read again by
-themselves.
+No setting changes. Files chosen or got earlier are read again by themselves.
