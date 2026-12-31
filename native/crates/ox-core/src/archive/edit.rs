@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use gio::prelude::*;
 use rustix::fs::{flock, renameat_with, FlockOperation, OFlags, RenameFlags, CWD};
 
+use super::access_list::{carry_over, AccessList};
 use super::copies::Origin;
 use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
@@ -257,6 +258,7 @@ impl ArchiveEditor {
         if !is_writable(&path) {
             return Err(ArchiveError::ArchiveReadOnly);
         }
+        let access = AccessList::of(&open_original(&path, original)?)?;
         let opener: Arc<dyn ArchiveOpener> = Arc::new(PinnedOpener {
             path: path.clone(),
             fingerprint: original,
@@ -294,7 +296,7 @@ impl ArchiveEditor {
         let written = self
             .write(&mut archive, format, &plan, &output, (&name, cancel))
             .and_then(|()| Ok(cancel.check()?))
-            .and_then(|()| staging.finish(mode))
+            .and_then(|()| staging.finish(&path, original, (mode, access)))
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);
@@ -486,16 +488,21 @@ struct PinnedOpener {
 impl ArchiveOpener for PinnedOpener {
     fn open(&self, _uri: &str, cancel: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError> {
         cancel.check()?;
-        // `O_NONBLOCK`: a FIFO put in its place fails instead of waiting.
-        let file = OpenOptions::new()
-            .read(true)
-            .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
-            .open(&self.path)?;
-        if !self.fingerprint.is_same(&Fingerprint::of(&file.metadata()?)) {
-            return Err(ArchiveError::ArchiveChangedDuringEdit);
-        }
-        Ok(Box::new(file))
+        Ok(Box::new(open_original(&self.path, self.fingerprint)?))
     }
+}
+
+/// Opens the archive at `path` while it is the file `original` describes.
+fn open_original(path: &Path, original: Fingerprint) -> Result<File, ArchiveError> {
+    // `O_NONBLOCK`: a FIFO put in its place fails instead of waiting.
+    let file = OpenOptions::new()
+        .read(true)
+        .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
+        .open(path)?;
+    if !original.is_same(&Fingerprint::of(&file.metadata()?)) {
+        return Err(ArchiveError::ArchiveChangedDuringEdit);
+    }
+    Ok(file)
 }
 
 /// The format the archive is written in again: the one it has.
@@ -1208,10 +1215,23 @@ impl Staging {
         Ok(file)
     }
 
-    /// Gives the finished staging file the mode `mode` and writes it to the
+    /// Gives the finished staging file the group of the archive at `archive`,
+    /// which `original` describes, the mode `mode` and the access list
+    /// `access` the archive had when the edit began, and writes it to the
     /// disk.
-    fn finish(&self, mode: u32) -> Result<(), ArchiveError> {
+    fn finish(
+        &self,
+        archive: &Path,
+        original: Fingerprint,
+        (mode, access): (u32, Option<AccessList>),
+    ) -> Result<(), ArchiveError> {
         let file = self.open_own()?;
+        let previous = open_original(archive, original)?;
+        // A list somebody gave the archive meanwhile is not undone.
+        if AccessList::of(&previous)? != access {
+            return Err(ArchiveError::ArchiveChangedDuringEdit);
+        }
+        let mode = carry_over(access.as_ref(), &previous, &file, mode)?;
         create::set_archive_mode(&file, mode)?;
         file.sync_all()?;
         Ok(())
