@@ -3,7 +3,7 @@ DONE
 File loss hunt, second night, part 4: archives. 2026-12-31. Base test-combined-83 (7ffee6b3), compared with upstream main 4288ae46, the newest I can reach.
 
 RESULT
-No file inside an archive was lost by any change the app makes itself: about 200,000 random changes, over 600 times killed, disk full, two copies of the app. It was always the whole old archive or the whole new one.
+No file inside an archive was lost by any change the app makes itself: about 200,000 random changes, over 500 times killed, disk full, two copies of the app. It was always the whole old archive or the whole new one.
 Found: seven faults, all fixed. Six are in upstream main too. None comes from joining 83 by hand.
 All seven together on 83: hunt2-archives-on-83 25634743. All branches are pushed. No pull request, no new text, no .po file.
 
@@ -11,13 +11,13 @@ FAULTS, WORST FIRST
 
 1. A damaged .tar.zst is unpacked with wrong contents, and the app says it worked.
    Steps: one bit of the file is wrong (bad download, old drive); Extract all or Extract here.
-   Damage: files with wrong contents and no warning. Who then deletes the archive has only those. About a third of the damaged .tar.zst files.
+   Damage: files with wrong contents and no warning. Who then deletes the archive has only those.
    How likely: only with damage, but then often. In main too. It was known since night 4 and left open, as the library needs one more part for it.
    Fixed: hunt2-zst-checksum 17794299, from main, without a new part. Damaged archives are refused; the list still shows.
 
 2. The same for .tar.bz2, when the damage is in the last block. A small archive has only one.
    Changing such an archive wrote the wrong contents with a correct checksum, so no program could find the damage any more.
-   How likely: rare. Most damage breaks the archive so badly that it was noticed; seen once in 1,100 damaged archives of all kinds. In main too.
+   How likely: rare. Most damage breaks the archive so badly that it was noticed; seen once in about 2,200 damaged archives of all kinds. In main too.
    Fixed: hunt2-bz2-last-block 7cf1fe0e, from main.
 
 3. Data beside the archive in the same file is gone after any change, without a word.
@@ -52,7 +52,7 @@ OPEN, SMALL, NOT CHANGED
 - Unused space inside a ZIP between two members is not copied. It is normally rest of old changes.
 - The name and comment in a .gz header are not kept.
 - An archive with two names (hard link): after a change only the one changed has the new contents. The other keeps the old archive.
-- A program that has the archive open and writes into it at the very instant of the swap writes into the old file, which is then removed. Seen once in 130 tries that aimed at it. No program that replaces a file can avoid that.
+- A program that has the archive open and writes into it at the very instant of the swap writes into the old file, which is then removed. Seen once in 76 tries that aimed at it. No program that replaces a file can avoid that.
 - 7z archives with encrypted names cannot be opened at all, only refused.
 
 TRIED AND FINE (contents compared by checksum through unzip, 7z, bsdtar, tar and Python)
@@ -64,7 +64,7 @@ TRIED AND FINE (contents compared by checksum through unzip, 7z, bsdtar, tar and
 - Over 4 GB: a sparse 4.5 GB file in ZIP packed and stored, TAR, .tar.gz and 7z, changed and compared. A ZIP with 70,000 members. ZIPs written as a stream.
 - Refused, as they should be: encrypted archives, split ZIP and 7z, hard links, pipes, sparse files, a 7z with links, self-extracting 7z.
 - Kept: archive comments, links, empty folders, members with one name twice, a file and a folder of one name, methods the app cannot unpack itself (Deflate64, PPMd in ZIP).
-- Unpacking against other tools (#754, #755 included): 782 archives with the fixes and 745 before, 22 kinds, many file and block sizes, joined streams, passwords: all the same. 2,346 damaged ones with the fixes: refused, or nothing wrong in them. 782 cancelled: nothing left.
+- Unpacking against other tools (#754, #755 included): 782 archives with the fixes and 745 before, 21 kinds or more, many file and block sizes, joined streams, passwords: all the same. 2,346 damaged ones with the fixes: refused, or nothing wrong in them. 782 cancelled: nothing left.
 - 42 hostile archives: links that lead outside, .. and absolute paths, one name twice, names that differ in case, a wrong password for the second file. Nothing outside the new folder was touched, nothing left behind.
 
 NOT TRIED OR READ ONLY
@@ -75,7 +75,7 @@ NOT TRIED OR READ ONLY
 - Real quotas, a drive pulled out, .rar files.
 
 TESTS
-- hunt2-archives-on-83: 424 archive tests of the core and 104 window tests pass (archives 28, drop_on_zip 6, zip_folder 37, undo_in_archives 12, private 10, zip_menus 11).
+- hunt2-archives-on-83: 424 archive tests of the core and 103 window tests pass (archives 28, drop_on_zip 6, zip_folder 37, undo_in_archives 12, private 9, zip_menus 11).
 - Each branch: the archive tests it touches, formatting, Clippy of the pinned Rust 1.95.0 and native/parity/check.py are clean. The whole suite was not run.
 
 MERGING
