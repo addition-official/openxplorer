@@ -8184,6 +8184,11 @@ msgstr ""
 msgid "The desktop clipboard could not be claimed."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/delete.rs
+msgid "{name} is another item now than the one you were asked about, so it was not deleted."
+msgstr ""
+
 #: crates/ox-app/src/window/file_ops/delete_label.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Delete permanently"
 msgstr ""

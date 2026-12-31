@@ -23,7 +23,7 @@ use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::gio_node::GioNode;
 use crate::location::parent_location;
-use crate::transfer::{Cancellation, Node};
+use crate::transfer::{Cancellation, ItemMark, Node};
 
 /// The unlisted items of one folder, still to be decided once the folder
 /// has answered "no Trash", from which the planner reads their answers
@@ -395,6 +395,51 @@ impl DeletePlan {
             return permanent_delete_confirmation(subject);
         }
         recycle_confirmation(subject)
+    }
+}
+
+/// The most items on servers told apart before a question: each costs a
+/// request, and the user waits for the question.
+const MOST_REMOTE_MARKS: usize = 200;
+
+/// Which items a question is about, not only their names: while it is
+/// open, another program may put another item in one's place.
+#[derive(Debug, Clone)]
+pub struct AskedItems(Vec<(String, ItemMark)>);
+
+impl AskedItems {
+    /// The items at `uris` now, read on a worker thread. One that cannot
+    /// be read is left out.
+    pub async fn at(uris: Vec<String>) -> Self {
+        let marked = on_worker(move || {
+            let tells_all = uris.len() <= MOST_REMOTE_MARKS;
+            let mark = |uri: String| {
+                let node = GioNode::new(&uri);
+                let mark = if tells_all {
+                    ItemMark::of(&node)
+                } else {
+                    ItemMark::of_local(&node)
+                };
+                mark.map(|mark| (uri, mark))
+            };
+            Ok(uris.into_iter().filter_map(mark).collect())
+        })
+        .await;
+        Self(marked.unwrap_or_default())
+    }
+
+    /// The addresses where another item is now. A place that is empty by
+    /// now is not one of them.
+    pub async fn replaced(self) -> Vec<String> {
+        let replaced = on_worker(move || {
+            let is_other = |(uri, mark): &(String, ItemMark)| {
+                let node = GioNode::new(uri);
+                !mark.is_at(&node) && node.exists(None)
+            };
+            Ok(self.0.into_iter().filter(is_other).map(|(uri, _)| uri).collect())
+        })
+        .await;
+        replaced.unwrap_or_default()
     }
 }
 

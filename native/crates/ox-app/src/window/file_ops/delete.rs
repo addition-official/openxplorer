@@ -23,6 +23,7 @@
 //! both delete the selected items for good ([`super::recycle_bin`]). Items
 //! dropped on the Recycle Bin go the way of Delete (OPS-045).
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gtk::gio::prelude::*;
@@ -32,7 +33,7 @@ use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, EntryKind, ATTRIBUTES};
 use ox_core::i18n::{format_message, gettext};
 use ox_core::ops::{
-    permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem, DeleteSubject,
+    permanent_delete_confirmation, plan_delete, AskedItems, DeleteConfirmation, DeleteItem, DeleteSubject,
     TransferRequest,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, TransferMode};
@@ -70,6 +71,11 @@ pub(crate) fn report_no_recycle_bin(uri: &str) {
 fn has_no_recycle_bin(uri: &str) -> bool {
     let file = gio::File::for_uri(uri);
     WITHOUT_RECYCLE_BIN.with(|items| items.borrow().iter().any(|item| item.equal(&file)))
+}
+
+/// The addresses of `items`.
+fn uris_of(items: &[DeleteItem]) -> Vec<String> {
+    items.iter().map(|item| item.uri.clone()).collect()
 }
 
 /// `uris` with the names their confirmations show.
@@ -275,10 +281,10 @@ impl BrowserWindow {
     /// Shift+Delete's confirmation (SIDE-028).
     pub(crate) async fn delete_permanently_at(&self, uri: &str) {
         let items = named_items(vec![uri.to_owned()]);
-        if !self.confirms_permanent_delete(&items).await {
+        let Some(uris) = self.confirmed_permanent_delete(&items).await else {
             return;
-        }
-        self.run_deletion(&removal(TransferMode::Delete, vec![uri.to_owned()]), None)
+        };
+        self.run_deletion(&removal(TransferMode::Delete, uris), None)
             .await;
     }
 
@@ -299,12 +305,18 @@ impl BrowserWindow {
         };
         let asks = (!plan.to_trash.is_empty() && preferences.confirm_trash)
             || (!plan.to_delete.is_empty() && preferences.confirm_delete);
-        if asks
-            && !self
+        let mut plan = plan;
+        if asks {
+            let asked = AskedItems::at(uris_of(items)).await;
+            if !self
                 .confirm_deletion(items, |subject| plan.confirmation(subject))
                 .await
-        {
-            return;
+            {
+                return;
+            }
+            let replaced = self.replaced_meanwhile(asked).await;
+            plan.to_trash.retain(|uri| !replaced.contains(uri));
+            plan.to_delete.retain(|uri| !replaced.contains(uri));
         }
         if !plan.to_trash.is_empty() {
             self.run_deletion(&removal(TransferMode::Trash, plan.to_trash), next)
@@ -355,12 +367,39 @@ impl BrowserWindow {
         }
         let items = self.items_to_delete();
         let next = self.uri_after_selection();
-        if !self.confirms_permanent_delete(&items).await {
+        let Some(uris) = self.confirmed_permanent_delete(&items).await else {
             return;
-        }
-        let uris = items.into_iter().map(|item| item.uri).collect();
+        };
         self.run_deletion(&removal(TransferMode::Delete, uris), next.as_deref())
             .await;
+    }
+
+    /// The items of `items` the user agreed to delete permanently: those
+    /// that are still the ones the question was about. `None` for No and
+    /// when none is.
+    async fn confirmed_permanent_delete(&self, items: &[DeleteItem]) -> Option<Vec<String>> {
+        let asked = AskedItems::at(uris_of(items)).await;
+        if !self.confirms_permanent_delete(items).await {
+            return None;
+        }
+        let replaced = self.replaced_meanwhile(asked).await;
+        let mut uris = uris_of(items);
+        uris.retain(|uri| !replaced.contains(uri));
+        (!uris.is_empty()).then_some(uris)
+    }
+
+    /// The addresses of `asked` where another item is now, which the
+    /// question was not about; says that they are left alone.
+    async fn replaced_meanwhile(&self, asked: AskedItems) -> HashSet<String> {
+        let replaced = asked.replaced().await;
+        if let Some(first) = replaced.first() {
+            let name = self.imp().locations.borrow().base_name(first);
+            self.show_message(&format_message(
+                "{name} is another item now than the one you were asked about, so it was not deleted.",
+                &[("name", &name)],
+            ));
+        }
+        replaced.into_iter().collect()
     }
 
     /// Asks before `items` are deleted permanently, unless the settings
