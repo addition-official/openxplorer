@@ -660,6 +660,22 @@ fn gio_cancellable(cancel: Option<&Cancellation>) -> Option<&gio::Cancellable> {
 }
 
 #[cfg(test)]
+mod replace_tests {
+    use super::GioNode;
+    use crate::transfer::Node;
+
+    /// parity: XFER-010
+    #[test]
+    fn servers_that_delete_before_they_rename_replace_through_a_backup() {
+        let deletes_first = |uri| GioNode::new(uri).replaces_by_deleting();
+        for uri in ["smb://nas/share/a", "sftp://nas/a", "dav://nas/a", "davs://nas/a"] {
+            assert!(deletes_first(uri), "{uri}");
+        }
+        assert!(!deletes_first("file:///srv/a"));
+    }
+}
+
+#[cfg(test)]
 mod flush_tests {
     use std::os::unix::fs::MetadataExt;
 
@@ -741,15 +757,5 @@ pub(crate) mod pretended {
                 free: None,
                 id: Some("a pretended NTFS drive".to_owned()),
             })
-    }
-
-    /// parity: XFER-010
-    #[test]
-    fn servers_that_delete_before_they_rename_replace_through_a_backup() {
-        let deletes_first = |uri| GioNode::new(uri).replaces_by_deleting();
-        for uri in ["smb://nas/share/a", "sftp://nas/a", "dav://nas/a", "davs://nas/a"] {
-            assert!(deletes_first(uri), "{uri}");
-        }
-        assert!(!deletes_first("file:///srv/a"));
     }
 }
