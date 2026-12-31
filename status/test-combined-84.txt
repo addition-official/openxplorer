@@ -1,2 +1,169 @@
-IN WORK
-Test deb 84 is being built on test-combined-84 from test-combined-83 7ffee6b3. This file will be replaced with the full report.
+DONE
+Deb branch claude/test-combined-84-deb, commit 65094e01f372697b35559af59691c110f81c44ec, openxplorer_2.1.11+test84_all.deb, SHA256 9a259e25c00cb2d30af78583d8f061488d1963f9c7fa2054858d6a2f890c709c (checked here against the file). Built by Actions (run https://github.com/addition-official/openxplorer/actions/runs/52931384881) from test-combined-84 9bd95c66290482caffa72f8ea69e3c8ab01f68e5.
+THE LINK TEST PASSED on the local Samba share with the password saved, for the session only and as guest, also deleting 100 folders with one link among them: no file of the linked folder was lost.
+
+DEB
+- 716 files (83: 716), no Windows files (no .dll, .mun, .exe, .ico); the same email addresses as 83. preinst, postinst and postrm byte for byte as in 83; native/packaging identical to main 457c2762 (main's #753 is Arch packaging, outside the deb).
+- Upgrade: 83 installed, then "Unpacking openxplorer (2.1.11+test84) over (2.1.11+test83)". Password-free updates: the record was "off" before and after; no rule written.
+
+BRANCH test-combined-84 (from test-combined-83 7ffee6b3)
+- Every named head is an ancestor. Every commit on top of upstream main is by addition-official or AKolenda; the author check passed (the commits of #659's author are inside main 457c2762, below the check). No trailers (cherry-picks without -x). No .po change from our side (the .po changes since 83 are #659's own, inside main). No pull request; nothing upstream.
+- Nothing asked for was left out. hunt2-delete-only-chosen, hunt2-undo-own-items, hunt2-undo-only-own-items and hunt2-all-on-83 are not in it (checked: none is inside any merged head).
+
+STEP 1
+  upstream main 457c27622f4030acd31d8fbb7325c5727cd7dada   by hand: main now has #742, #754, #755, #757, #758, #759, #760 as squashes. Five equal the heads 83 merged, so our side was kept there; #755 and #758 were revised before merging: tar/xz.rs is main's revised file (the owner's alone), #758's two import lines joined. icons.rs (#768 = #659): our drawn-by-the-font check plus "not while system icons are on"; our AddCircle icon gets the theme name list-add-symbolic, as in 82. "useSystemIcons" is in the Pure Windows mode table as in main.
+  pr-replace-on-servers 4101de93 (#761)   imports joined; commit.rs keeps the stricter is_another_name and "An item cannot replace itself" beside it.
+  pr-fat-dates 174645f3 (#762)            its final date_step.rs; copy.rs and parallel.rs take its "before" and wait_until_changes_show; the end of copy_small_file in parallel.rs is #765's body with #762's last line: copied.map(|()| Handled::Copied(before.unwrap_or(info))). The earlier form left a second wait in engine.rs; removed (each file now waits as often as #762 does).
+  pr-whole-launchers 37306deb (#763)      shortcut_tab.rs is #763's file (83 had main plus the earlier form of this fix only).
+  pr-ftp-taken-name 0f9ca812 (#764)       cleanly; move_item.rs equals the final form.
+  pr-endless-files aadb77e5 (#765)        ours kept (same body plus #762's line); endless.rs equals the final form.
+  pr-share-name-case ed1e9922 (#766)      tests joined by name, the final ones where both had a test.
+  windows-icons-guide 6715cc2c            help.rs: our Help window plus show_windows_icons_help; its dialog-only test line not taken (checked by hand instead). Its manual topic is recast into the Help window's sections and short pieces (words unchanged, two long pieces split), and the Help window, like the dialog, now breaks a long Windows path without a hyphen (own commit 6893f9a3).
+  first-start-choice 5757df72             both CSS blocks; own fix cd88d029: twelve computer preferences now.
+  menu-open-no-hover 80b3273b             both popover calls and test modules; features.toml line split after the merge.
+STEP 2
+  hunt2-archives-on-83 25634743           cleanly (all seven).
+  cherry-picked from hunt2-network: 7000fe93 (cross_moves.rs both kept), c0bf51cd, aa48a15c (both methods kept; engine.rs: first info_now, then wait_until_changes_show(&before, ...)), 91fdc756, 5e0bb180 + 7c2b4647 as one commit (bc814830), ccc24468. Both open decisions taken as asked.
+  hunt2-commands, merged: selection-after-job b7f9c515, keys-in-navigation-pane 83bda3b8, undo-asks-for-changed de6836ee, permissions-inside f7cdf5a0, restore-folder-version a45f12f2, damaged-side-files bd09a1b5, leftovers-on-absent-drives 3146bda1, rename-under-hidden-name 74abed41, rename-crash-is-told 522fb821, paste-folder bb8611a9, format-swapped-drive f2a63301, names-not-in-utf8 afc495c8, hidden-list-link 51fb4b78, then (after hunt2-local) delete-the-item-asked-about aa86602d.
+  hunt2-local-on-83 f8c481a7               running.rs: its signature with the chosen items and our operation_start (selection fix); tests joined.
+  Own commits: cd88d029 (preference count), 18d5e513 (a new Undo test gets main's replaced_files), 79131b19 (Clippy), 6893f9a3 (Help topic and hyphens), 9bd95c66 (a test, see below).
+
+WHERE TWO FIXES MET (the stricter kept)
+- Undo of changed copies: undo-asks-for-changed (new item) and undo-changed-copy-on-share (for good on a share) joined: a new item deleted for good gets "... after it was made. Undo permanently deletes it anyway?", built from the two texts; every case asks.
+- Delete of an item replaced while asked: hunt2-local's delete-chosen-items (the very items noted before the question) is used; delete-the-item-asked-about's own mechanism (AskedItems) is left out as it does the same; its test stays and passes, now expecting the refusal in the Interrupted Action question ("“{name}” was not deleted, because another item has taken its place since you chose it."), with Try Again refusing again.
+- Permissions "apply inside": the version that leaves old versions out AND reports whether something changed (main's), plus the new owner forcing the special bits.
+- .hidden list: kept a link, with main's "was anything written".
+- Tags: the unreadable-tags refusal before main's "was anything written".
+- Rename: the crash mark around our waiting-for-server sign.
+
+OPEN POINT, NOT JOINED (no loss here, same as 83)
+- The selection fix (hunt2-selection-after-job) covers copy, move, delete and Undo in folders. The app's own archive jobs (a change inside a ZIP, Undo inside a ZIP) still select their result when they end, as in 83: they set no choice mark at their start, so joining it needs new code. A Delete right after such a job could take the selected members; inside an archive that is for good. Worth a branch for the next deb.
+- Redo after Undo of a cut out of a ZIP does nothing (no message, nothing lost); 83 does the same.
+
+FUNCTIONS OF 83 THAT ARE GONE
+- once_changes_show: replaced by #762's final form.
+- archive_stamp: replaced in hunt2-archives (f05d0149, cut items only out of the archive looked at).
+- a_gzip_tar_of_several_members_with_padding_extracts: replaced in hunt2-archives (7cf1fe0e).
+
+CHECKS (9bd95c66)
+- cargo check, fmt, Clippy 1.95.0 -D warnings, parity, i18n, sync-docs, features.toml clean.
+
+TESTS (worktree, GTK 4.14.5 under Xvfb, throwaway homes, without root's rights)
+- Every new test of tonight's branches (79, found in each branch's diff) ran on the joined code: all 79 pass (four in a second targeted run on 9bd95c66).
+- Touched parts as for 83 plus first start, menu hover, new text document, sidebar, name conflicts: 3,858 tests, 3,850 passed, 8 failed: the five of 81 to 83 (admin_delete, mount_assistant, address_bar crumb, dock icon, progress_window, each explained in 83's report) and three fixed since and passing (the manual and Help tests, by the recast topic; the delete test, by its expectation).
+
+REAL START (installed deb 84 over 83, ordinary user, Xvfb, throwaway homes, made-up names, Pure Windows mode on)
+- First start: a new profile gets "How should OpenXplorer look and work?" (Windows with extras / Pure Windows); Pure Windows turned the mode on, and it was not asked again after a restart. A profile with existing settings (as from 83) is not asked.
+- Paste something big (1.5 GB from the share), click another file while it shows "82% complete", Delete when done: the clicked file went, the pasted one stayed. (A same-drive paste was too quick to test this.)
+- Files selected, keyboard on a folder (Music) in the navigation pane, Delete, Shift+Delete, Ctrl+X, F2: nothing happened, nothing went.
+- New > Text Document, written in, Ctrl+Z: "Undo new item?" with "“New Text Document.txt” may have changed after it was made. Undo moves it to the Recycle Bin anyway?"; Cancel kept it.
+- Shift+Delete on Draft.txt, another Draft.txt written while the question was open, Yes: the new one stayed, "“Draft.txt” was not deleted, because another item has taken its place since you chose it." (Try Again refuses again.)
+- A ZIP changed and undone: drop on Box.zip, Ctrl+Z, Ctrl+Y, Ctrl+Z: right each time, the ZIP whole. Cut out of a ZIP, Ctrl+Z: back in the ZIP; Ctrl+Y does nothing (as in 83).
+- Settings > Icons: "Where to find them" opens the Help window at "Icons from Windows", in sections, paths without a hyphen.
+- A menu held open in the navigation pane: no row lights up under the pointer; after Escape the hover is back.
+- LINK TEST, as for 83 (Data with five files, links in Box, LinkAlone, Stack with 100 folders and Folder 050 a link to Data), Data checked after every case, whole every time:
+   saved password and session only: Delete and Shift+Delete of the folder with links refused with the reason; LinkAlone refused; cut to the local disk refused before copying; onto Other's Box merged with the links moved as links; Replace through a link to the same folder refused; a folder without links deleted after the usual question only; Stack: the folders before the link went, Folder 050 refused, Skip let the rest go.
+   guest: "Links to other folders?" where the app cannot tell; Cancel left everything, all 100 folders stayed.
+   The same cases again on the final build 9bd95c66 with the password saved: the same.
+- Ordinary use, 84 and 83 side by side with the same steps (saved password): delete, copy, move, Replace and Undo on the home drive and on the SMB share opened exactly the same windows at the same steps and ended with the same files. No new question in ordinary use.
+
+NEW QUESTIONS AND MESSAGES SINCE 83, WITH WHEN THEY COME
+- "How should OpenXplorer look and work?": once, at the first start of a new profile.
+- "Undo new item?": Undo of a new file or a mixed organizer run whose item changed after it was made.
+- "... Undo permanently deletes it/them anyway?": Undo of a copy that changed, where it is deleted for good (a share without a Recycle Bin).
+- "Links to other folders?" (no new text): also when deleting or moving off a folder on an FTP or WebDAV server, unless the server shows a link there.
+- Refusals in the Interrupted Action question, only when another program changed the item meanwhile: "“{name}” was not deleted, because another item has taken its place since you chose it.", "“{name}” was not replaced, because it has changed since you were asked. Look at it, then try again."
+- Rarely: a rename that could not get its name back, letters that can't be read in Bulk rename, tags that can't be read (texts below).
+
+NOT TESTED
+- Kernel cifs and NFS mounts, real FAT drives, a real drive for Format (the fix was tested with a made-up drive service by its branch), FTP and WebDAV servers by hand (their fixes by their tests only), phones, real graphics cards.
+
+EVERY VISIBLE CHANGE SINCE 83, ONE SENTENCE EACH
+- #659/#768 New setting "Use system icons" (off by default and in Pure Windows mode) draws the window with the desktop's icon theme, with "Keep original icons in the sidebar" beside it.
+- #767 The website offers the packages straight from GitHub.
+- #761 Replace on a server keeps the old file until the new one is in place.
+- #762 A file saved a moment ago on a drive with coarse dates is moved once its date step is over, so a change made meanwhile is not lost.
+- #763 A changed launcher is written beside the old one and swapped in, keeping its attributes and access list, and a huge file or pipe in its place is refused.
+- #764 On FTP a taken name is refused when it is a folder's.
+- #765 A file on a share that never ends is not copied for ever.
+- #766 Changing only the case of a share's name keeps the share, and a dash cannot be taken as an option.
+- windows-icons-guide: Settings says which Windows files hold the icons and where, with "Where to find them" opening a new Help topic.
+- first-start-choice: a new profile is asked once whether OpenXplorer should work as Windows with extras or as pure Windows.
+- menu-open-no-hover: while a menu is open, no row of the navigation pane lights up under the pointer.
+- hunt2-archives: a damaged .tar.zst or .tar.bz2 is refused, a changed ZIP, TAR or 7z keeps comments, exact dates and attributes and the data beside the archive, and cut items leave only the archive looked at.
+- hunt2-network: a file moved onto itself under another address of its server stays, an FTP server is asked again before an original goes or before a taken name is reported, a WebDAV Replace sets the old file aside first, and Undo of a changed copy on a share asks first.
+- hunt2-commands: the selection made during a copy, move, delete or Undo is kept; delete keys in the navigation pane touch nothing; Undo asks before taking away a new file with work in it; "apply to all inside" leaves old versions alone; Restore over the original puts a whole folder back; damaged side files are put aside; leftovers on absent drives are told when they are back; a file left under a hidden name gets its name back or is named; Paste goes where it was asked for; Format checks the drive again; unreadable letters and tags are refused; a .hidden list that is a link stays one.
+- hunt2-local: Delete takes only the very items chosen, Replace only the file the question showed, and Undo and Redo touch only the items of the step.
+- The Help window breaks long paths without a hyphen.
+
+NEW TEXT SINCE 83, WORD FOR WORD
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus.
+- C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
+- C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
+- C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
+- Choose them in Settings
+- Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun. Press Ctrl+C.
+- Click the address bar again, type C:\Windows\SystemApps and press Enter. Open MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets.
+- Click the folder images and press Ctrl+C. Open the USB stick and press Ctrl+V.
+- Click the folder images and press Ctrl+C. Open your new folder again and press Ctrl+V.
+- Double-click the drive that Windows is on. This connects the drive. Your desktop may ask for your password.
+- Eject the USB stick and plug it into this computer.
+- Go back to OpenXplorer's own icons
+- Go back to the Windows drive. Open Windows, then SystemApps, then MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets.
+- If neither helps, copy the files in Windows, as described below.
+- If the Windows drive does not open
+- In OpenXplorer, make a new folder in your Documents, for example Windows icons. Copy the two files and the folder images from the USB stick into it.
+- In OpenXplorer, open This PC.
+- In the row Windows Explorer icons folder, click Choose folder…, choose the folder images and confirm.
+- In the row Windows icon files, click Choose files… and open your folder. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun, and confirm.
+- It may be locked by BitLocker: unlock it with its recovery key if you are asked for one.
+- Keep the files where they are: OpenXplorer remembers only the place. Choosing files again replaces the ones chosen before, so choose all of them together.
+- Make a new folder in your Documents, for example Windows icons. Open it and press Ctrl+V.
+- Open File Explorer there. Click the address bar, type C:\Windows\SystemResources and press Enter.
+- Open the USB stick and press Ctrl+V.
+- Open the folder Windows, then the folder SystemResources.
+- OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only files from your own copy of Windows: they belong to Microsoft, and OpenXplorer includes none of them.
+- OpenXplorer only reads these files and changes nothing on the Windows drive.
+- Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux.
+- Plug a USB stick into the Windows computer.
+- Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it, so its rows show.
+- The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
+- The files you need, and where Windows keeps them
+- To go back to OpenXplorer's own icons, turn off Icons from Windows icon files. To make OpenXplorer forget the files too, click Clear in each row. Your copies stay in your folder until you delete them.
+- Turn on Icons from Windows icon files. The row then says how many icons were found.
+- Windows is on another computer
+- Windows is on this computer
+- You can also skip the copying and choose the files right on the Windows drive. Then the icons show only if that drive is connected when OpenXplorer starts.
+- You need the whole images folder. The right one has a folder named contrast-standard in it.
+- The .dll, .mun or .exe files the icons are read from. In Windows they are in C:\Windows\SystemResources, with names that end in .dll.mun. Only where they are is saved, never the icons. Choosing files again replaces the list.
+- The chosen files have none of these icons. The right files are in Windows\SystemResources and end in .dll.mun, not those in System32
+- The folder of Windows 11 File Explorer's own command pictures. In Windows it is the Assets\images folder inside C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy; a copy of it works too. Its pictures then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon.
+- Where to find them
+- {found} of {total} icons come from the chosen files. A chosen file has none of them: the right files are in Windows\SystemResources and end in .dll.mun, not those in System32
+- Draws files, folders, drives, places, navigation rows and commands with your desktop's icon theme (for example Yaru) instead of OpenXplorer's own icons. Off, OpenXplorer keeps its own icons. While on, the choices in File icons and Icons from Windows icon files do not change the icons; turn this off to use them again.
+- Keep original icons in the sidebar
+- Use system icons
+- While Use system icons is on, the navigation pane keeps OpenXplorer's own Fluent icons, which are quicker to recognise, while files, folders and the rest of the window use your desktop's icon theme. Off, the desktop theme draws the sidebar too.
+- sidebar navigation pane icons fluent original keep system theme yaru places desktop downloads documents pictures music videos
+- system icons desktop theme yaru adwaita breeze gtk gnome nautilus native look folder file drive places symbolic
+- Undo new item?
+- {len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?
+- “{first}” may have changed after it was copied. Undo permanently deletes it anyway?
+- “{first}” may have changed after it was made. Undo moves it to the Recycle Bin anyway?
+- “{first}” may have changed after it was made. Undo permanently deletes it anyway?
+- How should OpenXplorer look and work?
+- Like Windows 11 File Explorer, with additions such as split view and more places in the navigation pane.
+- Like Windows 11 File Explorer, without the additions.
+- Pure Windows
+- Windows with extras
+- You can change this at any time in Settings → General → Pure Windows mode.
+- Icons from Windows
+- This name has letters that can't be read and would be lost. Rename this item by itself.
+- The item could not get its name back and is now named {kept}: {reason} Rename it by hand.
+- Another application tagged this file with tags that can't be read, so they were left as they are.
+- “{name}” was not deleted, because another item has taken its place since you chose it.
+- “{name}” was not replaced, because it has changed since you were asked. Look at it, then try again.
+
+TEXT REMOVED SINCE 83, WORD FOR WORD
+- The .dll, .mun or .exe files the icons are read from. Only where they are is saved, never the icons. Choosing files again replaces the list.
+- The folder of Windows 11 File Explorer's own command pictures (the Assets\images folder beside File Explorer in Windows, or a copy of it), which then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon.
