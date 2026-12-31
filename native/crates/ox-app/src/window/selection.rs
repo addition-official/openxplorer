@@ -101,6 +101,8 @@ impl BrowserWindow {
         if self.imp().changing_model.get() {
             return;
         }
+        let choices = &self.imp().selection_choices;
+        choices.set(choices.get().wrapping_add(1));
         // The user chose: a tab's results found again keep that choice.
         self.forget_results_view();
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {

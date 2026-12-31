@@ -16,6 +16,7 @@
 use std::time::Duration;
 
 use gtk::glib;
+use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::ops::{
     run_transfer, starting_label, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
@@ -56,6 +57,15 @@ pub(super) struct FinishedOperation {
     /// or moved items are now, or after a deletion the item that followed
     /// the removed ones.
     pub(super) select_after: Vec<String>,
+}
+
+/// What the window showed when an operation started.
+#[derive(Debug, Clone)]
+pub(super) struct OperationStart {
+    /// The folder shown.
+    folder: Option<String>,
+    /// How often the user had chosen items ([`BrowserWindow::show_result`]).
+    pub(super) choices: u64,
 }
 
 impl FinishedOperation {
@@ -179,6 +189,9 @@ impl BrowserWindow {
             return None;
         }
         self.imp().file_operations.borrow_mut().running = Some(context.cancel.clone());
+        self.imp()
+            .choices_at_start
+            .set(self.imp().selection_choices.get());
         self.update_file_commands();
         Some(context)
     }
@@ -338,7 +351,7 @@ impl BrowserWindow {
     /// [`Self::run_request`], then [`Self::conclude_operation`], which
     /// selects `next`, the item that followed the removed ones (SEL-017).
     pub(super) async fn run_deletion(&self, request: &TransferRequest, next: Option<&str>) {
-        let origin = self.current_uri();
+        let start = self.operation_start();
         let Some(outcome) = self.run_request(request).await else {
             return;
         };
@@ -351,7 +364,7 @@ impl BrowserWindow {
             select_after: next.map(str::to_owned).into_iter().collect(),
             ..FinishedOperation::of_transfer(outcome)
         });
-        self.conclude_operation_in(finished, origin.as_deref()).await;
+        self.conclude_operation_in(finished, &start).await;
     }
 
     /// Concludes an ended operation: Undo remembers it and the folder is
@@ -359,29 +372,41 @@ impl BrowserWindow {
     /// Windows Explorer, except "Operation stopped" for a request refused
     /// before it started.
     pub(super) async fn conclude_operation(&self, outcome: Result<FinishedOperation, OpsError>) {
-        let origin = self.current_uri();
-        self.conclude_operation_in(outcome, origin.as_deref()).await;
+        let start = OperationStart {
+            folder: self.current_uri(),
+            choices: self.imp().choices_at_start.get(),
+        };
+        self.conclude_operation_in(outcome, &start).await;
     }
 
-    /// Completion must not replace a selection made while browsing another folder.
+    /// What the window shows now, as an operation starts.
+    pub(super) fn operation_start(&self) -> OperationStart {
+        OperationStart {
+            folder: self.current_uri(),
+            choices: self.imp().selection_choices.get(),
+        }
+    }
+
+    /// Completion must not replace a selection made while browsing another
+    /// folder, nor one made in this folder since the operation started.
     pub(super) async fn conclude_operation_in(
         &self,
         outcome: Result<FinishedOperation, OpsError>,
-        origin: Option<&str>,
+        start: &OperationStart,
     ) {
-        let still_here = self.current_uri().as_deref() == origin;
+        let still_here = self.current_uri() == start.folder;
         match outcome {
             Ok(finished) => {
                 if let Some(record) = finished.undo {
                     self.context().record_operation(record);
                 }
                 if still_here {
-                    self.reload_selecting(finished.select_after);
+                    self.show_result(finished.select_after, start.choices);
                 }
             }
             Err(error) => {
                 if still_here {
-                    self.reload_selecting(Vec::new());
+                    self.show_result(Vec::new(), start.choices);
                 }
                 // Cancelled before any item ran, as during the free-space
                 // check: nothing to say.
@@ -395,6 +420,44 @@ impl BrowserWindow {
                 )
                 .await;
             }
+        }
+    }
+
+    /// Lists the active folder again once an operation ended, and selects
+    /// `uris`, what it left, unless the user chose items since `choices`,
+    /// has a menu open on them, or types a name. The next key or menu item
+    /// is meant for those: Delete must not take what was just pasted.
+    pub(in crate::window) fn show_result(&self, uris: Vec<String>, choices: u64) {
+        let is_in_use = self.imp().selection_choices.get() != choices
+            || self.has_open_menu()
+            || self.focus_is_in_text_field();
+        if !is_in_use {
+            self.reload_selecting(uris);
+            // A click while the folder is listed again still wins.
+            if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+                tab.yields_to_new_selection = true;
+            }
+            return;
+        }
+        let folder = self.current_uri();
+        let changed = changed_folders(folder.as_deref(), uris.iter().map(String::as_str));
+        self.context().search_cache().folders_written(changed);
+        self.save_selection();
+        self.refresh_active_folder();
+    }
+
+    /// Whether a menu of the window is open.
+    fn has_open_menu(&self) -> bool {
+        let focus = GtkWindowExt::focus(self);
+        let menu = focus.and_then(|focus| focus.ancestor(gtk::Popover::static_type()));
+        menu.is_some_and(|menu| menu.is_mapped())
+    }
+
+    /// Lists the active folder again as it is.
+    fn refresh_active_folder(&self) {
+        let id = self.imp().session.borrow().active_id();
+        if let Some(id) = id {
+            self.load_tab(id, LoadMode::Reload);
         }
     }
 

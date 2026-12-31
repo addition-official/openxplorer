@@ -20,6 +20,7 @@
 //! that brings items back from the Recycle Bin onto names that are taken
 //! again asks "Replace or Skip Files", as Restore there does (OPS-041).
 
+use gtk::subclass::prelude::ObjectSubclassIsExt as _;
 use ox_core::ops::{
     changed_copies_except, merge_results, plan_delete, removed_by_undo, reverse_deleting,
     trashed_items_for_taken_names, JournalDirection, JournalEntry, OperationContext, OpsError, Reversal,
@@ -155,18 +156,18 @@ impl BrowserWindow {
             // stays to undo.
             Ok(reversed) if reversed.cancelled_at_question => {
                 self.context().put_back_journal_step(direction, step);
-                self.reload_selecting(Vec::new());
+                self.show_result(Vec::new(), self.imp().choices_at_start.get());
             }
             Ok(Reversed { reversal, select, .. }) => {
                 self.context()
                     .record_reversal(direction, step.operation, reversal.inverse);
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
-                self.reload_selecting(select);
+                self.show_result(select, self.imp().choices_at_start.get());
             }
             Err(error) => {
                 self.context().put_back_journal_step(direction, step);
-                self.reload_selecting(Vec::new());
+                self.show_result(Vec::new(), self.imp().choices_at_start.get());
                 if error.is_cancelled() {
                     return;
                 }

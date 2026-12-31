@@ -343,6 +343,10 @@ pub(crate) struct BrowserWindow {
     /// so a slow New ▸ Text document renames in place only when the user
     /// did nothing meanwhile.
     pub(super) input_generation: Cell<u64>,
+    /// Counts what the user selected, or cleared, in the folder panes.
+    pub(super) selection_choices: Cell<u64>,
+    /// [`Self::selection_choices`] when the operation that runs alone began.
+    pub(super) choices_at_start: Cell<u64>,
     /// The passwords that opened password-protected ZIPs, by archive URI,
     /// in memory until the window closes (`archive_password`).
     pub(super) archive_passwords:

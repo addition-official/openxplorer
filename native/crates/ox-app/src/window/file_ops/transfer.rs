@@ -259,7 +259,7 @@ impl BrowserWindow {
             }
         };
         if items.is_empty() {
-            let origin = self.current_uri();
+            let start = self.operation_start();
             let removed = remove_if_empty(source).await.map_err(OpsError::from);
             let finished = removed.map(|()| FinishedOperation {
                 undo: Some(
@@ -274,7 +274,7 @@ impl BrowserWindow {
                 ),
                 select_after: vec![target.to_owned()],
             });
-            self.conclude_operation_in(finished, origin.as_deref()).await;
+            self.conclude_operation_in(finished, &start).await;
             return;
         }
         let incoming = IncomingItems {
@@ -311,7 +311,7 @@ impl BrowserWindow {
         resumed: Option<Resumed>,
     ) -> Option<TransferOutcome> {
         let incoming = incoming.without_items_already_there()?;
-        let origin = self.current_uri();
+        let start = self.operation_start();
         let mode = incoming.mode;
         let destination = incoming.destination_folder.clone();
         let label = match extracted_from {
@@ -396,7 +396,7 @@ impl BrowserWindow {
             }
             finished
         });
-        self.conclude_operation_in(finished, origin.as_deref()).await;
+        self.conclude_operation_in(finished, &start).await;
         if let Some(message) = not_removed {
             self.show_message(&message);
         }
