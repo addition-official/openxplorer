@@ -202,6 +202,16 @@ fn next_goal(at: f64, goal: f64, way: f64) -> f64 {
     }
 }
 
+/// Whether what `scroller` scrolls is a list that GTK keeps at whole pixels
+/// (`gtk_list_base_get_adjustment_values`): it drops the fraction after
+/// each jump, so the goal does after each notch and both end at the same
+/// place.
+fn keeps_whole_pixels(scroller: &gtk::ScrolledWindow) -> bool {
+    scroller
+        .child()
+        .is_some_and(|child| child.is::<gtk::ListBase>() || child.is::<gtk::ColumnView>())
+}
+
 /// The place `part` of the way from `at` to `goal`: a whole pixel, which
 /// keeps text sharp, but never past the goal nor back.
 fn part_of_the_way(at: f64, goal: f64, part: f64) -> f64 {
@@ -313,13 +323,15 @@ impl Glider {
         if same == Some(false) {
             self.stop();
         }
+        let whole = keeps_whole_pixels(scroller);
+        let place = |place: f64| within(&adjustment, if whole { place.floor() } else { place });
         if let Some(glide) = self.glide.borrow_mut().as_mut() {
-            glide.goal = within(&adjustment, next_goal(glide.at, glide.goal, way));
+            glide.goal = place(next_goal(glide.at, glide.goal, way));
             glide.pace = None;
             return;
         }
         let at = adjustment.value();
-        let goal = within(&adjustment, at + way);
+        let goal = place(at + way);
         if (goal - at).abs() < f64::EPSILON {
             return;
         }
