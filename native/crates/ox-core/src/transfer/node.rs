@@ -510,6 +510,14 @@ pub trait Node: Send + Sync {
         false
     }
 
+    /// True where what an item is may come from an older listing of its
+    /// folder, which [`Self::refresh_listing`] renews: `GVfs` keeps the
+    /// listings of an FTP server and answers from them, however long ago
+    /// they were made.
+    fn is_remembered(&self) -> bool {
+        false
+    }
+
     /// True for an item on an SMB share, where every question about a path
     /// takes round trips to the server and waits for the one before it: the
     /// engine then asks no more than it needs, and stages a single file

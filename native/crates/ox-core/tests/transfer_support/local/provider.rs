@@ -39,6 +39,11 @@ pub trait Provider: Send + Sync + 'static {
         self.base().is_some_and(Provider::has_sibling_staging)
     }
 
+    /// [`Node::is_remembered`]: `false` by default.
+    fn is_remembered(&self) -> bool {
+        self.base().is_some_and(Provider::is_remembered)
+    }
+
     /// [`Node::is_on_share`]: `false` by default.
     fn is_on_share(&self) -> bool {
         self.base().is_some_and(Provider::is_on_share)

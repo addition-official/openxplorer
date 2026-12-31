@@ -329,6 +329,10 @@ impl Node for LocalNode {
         self.provider.has_sibling_staging()
     }
 
+    fn is_remembered(&self) -> bool {
+        self.provider.is_remembered()
+    }
+
     fn is_on_share(&self) -> bool {
         self.provider.is_on_share()
     }
