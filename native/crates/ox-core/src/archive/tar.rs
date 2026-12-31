@@ -15,14 +15,14 @@
 mod header;
 mod zstd;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::source::ArchiveStream;
+use super::source::{holds_more_than_zeros, ArchiveStream};
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
@@ -121,6 +121,8 @@ impl SharedStream {
 /// tape, is passed over, as `gzip` and `bzip2` do.
 struct JoinedParts<D> {
     part: Option<D>,
+    /// Whether what follows the last part is more than zeros.
+    has_more: Rc<Cell<bool>>,
     /// What every part starts with.
     first_byte: u8,
     start: fn(BufReader<SharedStream>) -> D,
@@ -130,12 +132,14 @@ struct JoinedParts<D> {
 impl<D> JoinedParts<D> {
     fn new(
         source: SharedStream,
+        has_more: &Rc<Cell<bool>>,
         first_byte: u8,
         start: fn(BufReader<SharedStream>) -> D,
         into_rest: fn(D) -> BufReader<SharedStream>,
     ) -> Self {
         Self {
             part: Some(start(BufReader::new(source))),
+            has_more: Rc::clone(has_more),
             first_byte,
             start,
             into_rest,
@@ -155,6 +159,8 @@ impl<D: Read> Read for JoinedParts<D> {
                 let mut rest = (self.into_rest)(ended);
                 if rest.fill_buf()?.first() == Some(&self.first_byte) {
                     self.part = Some((self.start)(rest));
+                } else if holds_more_than_zeros(rest, u64::MAX)? {
+                    self.has_more.set(true);
                 }
             }
         }
@@ -225,6 +231,10 @@ pub(crate) struct TarArchive {
     /// Some member is a pax sparse file, whose stored data is not the
     /// file itself, so an edited archive could not keep it.
     has_sparse_members: bool,
+    /// Something but zeros was read behind the TAR's end, or behind the
+    /// compressed stream.
+    has_data_behind: bool,
+    has_more: Rc<Cell<bool>>,
     /// Who owns each member, which an edited archive keeps.
     owners: Vec<TarOwner>,
     /// The whole decompressed stream up to its end blocks, when it was
@@ -345,7 +355,8 @@ impl TarArchive {
                 TarCompression::Gzip | TarCompression::Bzip2 | TarCompression::Xz
             );
         let limit = limit.unwrap_or(0);
-        let mut reader = decoder(&source, compression);
+        let has_more = Rc::default();
+        let mut reader = decoder(&source, compression, &has_more);
         // A plain TAR is read again from its file.
         let keeps = limit > 0 && compression != TarCompression::None;
         let kept = Rc::new(RefCell::new(keeps.then(Vec::new)));
@@ -363,6 +374,8 @@ impl TarArchive {
             data_offsets: Vec::new(),
             modified_seconds: Vec::new(),
             has_sparse_members: false,
+            has_data_behind: false,
+            has_more,
             owners: Vec::new(),
             kept: None,
             file_length: if seeks { Some(source.length()?) } else { None },
@@ -457,7 +470,7 @@ impl TarArchive {
             return Ok(());
         }
         self.source.0.borrow_mut().seek(SeekFrom::Start(0))?;
-        self.reader = decoder(&self.source, self.compression);
+        self.reader = decoder(&self.source, self.compression, &self.has_more);
         self.position = 0;
         Ok(())
     }
@@ -513,11 +526,25 @@ impl TarArchive {
             if read == 0 {
                 return Ok(());
             }
+            self.has_data_behind |= buffer[..read].iter().any(|&byte| byte != 0);
             self.position += read as u64;
             if self.position > end {
                 return Err(ArchiveError::ArchiveTooLarge);
             }
         }
+    }
+
+    /// Whether anything but zeros follows the TAR in its stream, such as a
+    /// second TAR joined to it, or that stream in its file.
+    ///
+    /// # Errors
+    ///
+    /// The source's error, or [`ArchiveError::Cancelled`].
+    pub(crate) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
+        // What is left when the end was not looked at yet.
+        self.has_data_behind |= holds_more_than_zeros(&mut self.reader, u64::MAX).map_err(damaged)?;
+        self.restart()?;
+        Ok(self.has_data_behind || self.has_more.get())
     }
 
     /// The cancellation the archive was opened with.
@@ -699,18 +726,20 @@ impl TarMemberReader<'_> {
 }
 
 /// A decoder over the archive from its current position.
-fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> {
+fn decoder(source: &SharedStream, compression: TarCompression, has_more: &Rc<Cell<bool>>) -> Box<dyn Read> {
     let source = source.clone();
     match compression {
         TarCompression::None => Box::new(source),
         TarCompression::Gzip => Box::new(JoinedParts::new(
             source,
+            has_more,
             GZIP_FIRST_BYTE,
             flate2::bufread::GzDecoder::new,
             flate2::bufread::GzDecoder::into_inner,
         )),
         TarCompression::Bzip2 => Box::new(JoinedParts::new(
             source,
+            has_more,
             BZIP2_FIRST_BYTE,
             bzip2::bufread::BzDecoder::new,
             bzip2::bufread::BzDecoder::into_inner,

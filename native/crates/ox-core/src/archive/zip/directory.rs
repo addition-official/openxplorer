@@ -38,6 +38,10 @@ pub(super) struct CentralDirectory {
     pub(super) shift: i128,
     /// The archive's own comment, as stored; empty when it has none.
     pub(super) comment: Vec<u8>,
+    /// The file position of the directory.
+    pub(super) start: u64,
+    /// The file position after the archive's last byte.
+    pub(super) end: u64,
 }
 
 /// Where the central directory is, from the end records.
@@ -52,6 +56,8 @@ struct DirectoryLocation {
     end: u64,
     /// The comment after the end record.
     comment: Vec<u8>,
+    /// The file position after the comment.
+    archive_end: u64,
 }
 
 /// Reads the central directory of the archive in `source`.
@@ -79,6 +85,8 @@ pub(super) fn read_directory(source: &mut (impl Read + Seek)) -> Result<CentralD
         members,
         shift: i128::from(start) - i128::from(location.recorded_offset),
         comment: location.comment,
+        start,
+        end: location.archive_end,
     })
 }
 
@@ -89,6 +97,7 @@ fn locate_directory(source: &mut (impl Read + Seek)) -> Result<DirectoryLocation
         size: u64::from(end_record.size),
         recorded_offset: u64::from(end_record.offset),
         end: position,
+        archive_end: position + EndOfDirectory::SIZE as u64 + comment.len() as u64,
         comment,
     };
     apply_zip64_record(source, location)
@@ -172,6 +181,7 @@ fn apply_zip64_record(
         recorded_offset: record.directory_offset,
         end: position,
         comment: location.comment,
+        archive_end: location.archive_end,
     })
 }
 

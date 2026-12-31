@@ -772,3 +772,39 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(!has_staging(), "the new archive is gone");
 }
+
+/// Data in the file of an archive that is no member of it would be gone from
+/// the new one, so the edit is refused: a program in front of a ZIP, a
+/// second TAR joined to the first, or anything behind an archive. Zeros are
+/// padding and are no reason to refuse.
+///
+/// parity: ARC-030
+#[test]
+fn an_archive_with_other_data_in_its_file_is_not_changed() {
+    let root = tempfile::tempdir().unwrap();
+    let edit = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    let edited = |path: &Path| ArchiveEditor::new().edit(&file_uri(path), &edit, &Cancellation::new());
+    for name in ["box.zip", "box.7z", "box.tar", "box.tar.gz", "box.tar.bz2"] {
+        let path = archive(root.path(), name);
+        let whole = fs::read(&path).unwrap();
+        let mut refused = vec![[whole.as_slice(), b"appended"].concat()];
+        if name == "box.zip" {
+            refused.push([b"#!/bin/sh\nexit\n", whole.as_slice()].concat());
+        }
+        if name.starts_with("box.tar") {
+            refused.push([whole.as_slice(), whole.as_slice()].concat());
+        }
+        for bytes in refused {
+            fs::write(&path, &bytes).unwrap();
+            assert_eq!(edited(&path), Err(ArchiveError::EditWouldLoseItems), "{name}");
+            assert_eq!(fs::read(&path).unwrap(), bytes, "{name} is as it was");
+        }
+        fs::write(&path, [whole.as_slice(), &[0; 700]].concat()).unwrap();
+        edited(&path).unwrap_or_else(|error| panic!("{name} with padding: {error}"));
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir_all(root.path().join("items")).unwrap();
+    }
+}

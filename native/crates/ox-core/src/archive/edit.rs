@@ -29,6 +29,9 @@
 //!   hard links or special files, a 7z with links, an archive whose names
 //!   the reader altered, a `.tar.zst`, a RAR, an ISO image and any archive
 //!   not stored on this PC are refused before anything is written.
+//! - So is an archive with other data in its file, in front of it or behind
+//!   it: a program that unpacks it, or a second TAR joined to it. The new
+//!   archive would hold only its members.
 //! - The write guard is asked about the archive and its folder, so a
 //!   previous version is never changed (PROP-024).
 //! - Nothing is replaced inside the archive either: an added item or a
@@ -271,6 +274,9 @@ impl ArchiveEditor {
         let mut archive = open_archive_checked(&opener, &uri, cancel)?;
         let format = Format::of(&archive)?;
         check_keepable(&archive, format)?;
+        if archive.holds_other_data()? {
+            return Err(ArchiveError::EditWouldLoseItems);
+        }
         let added = match edit {
             ArchiveEdit::AddItems { uris, .. } => Some(plan_items(uris, cancel)?),
             _ => None,

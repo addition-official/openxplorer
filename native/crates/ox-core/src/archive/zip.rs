@@ -33,7 +33,7 @@ mod python_repr;
 mod reader;
 mod records;
 
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, SeekFrom};
 
 pub use error::{Zip64Field, ZipFormatError};
 pub(crate) use member::{
@@ -42,9 +42,13 @@ pub(crate) use member::{
 use reader::raw_data;
 pub(crate) use reader::MemberReader;
 
+use crate::archive::source::holds_more_than_zeros;
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 use directory::read_directory;
+
+/// What starts a ZIP written for several disks that then needed one.
+const DISK_MARKS: [&[u8]; 2] = [b"PK\x07\x08", b"PK00"];
 
 /// An open ZIP archive: its members, and the source to read their data
 /// from.
@@ -56,6 +60,9 @@ pub(crate) struct ZipArchive<S> {
     shift: i128,
     /// The archive's own comment, as stored.
     comment: Vec<u8>,
+    /// The file positions of the directory and after the archive.
+    directory_start: u64,
+    end: u64,
     cancel: Cancellation,
 }
 
@@ -75,6 +82,8 @@ impl<S: Read + Seek> ZipArchive<S> {
             members: directory.members,
             shift: directory.shift,
             comment: directory.comment,
+            directory_start: directory.start,
+            end: directory.end,
             cancel: cancel.clone(),
         })
     }
@@ -87,6 +96,31 @@ impl<S: Read + Seek> ZipArchive<S> {
     /// The archive's own comment, as stored; empty when it has none.
     pub(crate) fn comment(&self) -> &[u8] {
         &self.comment
+    }
+
+    /// Whether the file holds anything but zeros in front of the first
+    /// member or behind the archive ([`OpenedArchive::holds_other_data`]).
+    /// The mark of an archive once meant for several disks is nothing.
+    ///
+    /// [`OpenedArchive::holds_other_data`]: super::source::OpenedArchive::holds_other_data
+    ///
+    /// # Errors
+    ///
+    /// The source's read error.
+    pub(crate) fn holds_other_data(&mut self) -> Result<bool, ArchiveError> {
+        let first = self.members.iter().map(|member| member.header_offset).min();
+        let first = first.map(|offset| i128::from(offset) + self.shift);
+        let first = first.map_or(self.directory_start, |first| u64::try_from(first).unwrap_or(0));
+        self.source.seek(SeekFrom::Start(0))?;
+        let mut mark = Vec::new();
+        self.source.by_ref().take(first.min(4)).read_to_end(&mut mark)?;
+        let is_mark = first == 4 && DISK_MARKS.contains(&mark.as_slice());
+        self.source.seek(SeekFrom::Start(0))?;
+        if !is_mark && holds_more_than_zeros(&mut self.source, first)? {
+            return Ok(true);
+        }
+        self.source.seek(SeekFrom::Start(self.end))?;
+        Ok(holds_more_than_zeros(&mut self.source, u64::MAX)?)
     }
 
     /// Starts reading the data of the member at `index` in
