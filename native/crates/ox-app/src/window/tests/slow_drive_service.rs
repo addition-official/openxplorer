@@ -118,18 +118,17 @@ fn drive_service() {
         gio::Cancellable::NONE,
     )
     .expect("the name can be asked for");
+    // The connection ends the process when the bus goes.
     glib::MainLoop::new(None, false).run();
 }
 
-/// Runs the ignored test `name` in a process of its own, with the stand-in.
-/// Skipped without check.py's private session.
+/// Runs the ignored test `name` in a process and on a session bus of its
+/// own, with the stand-in. Skipped without check.py's private session.
 fn in_a_process_of_its_own(name: &str) {
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
-    let isolated = std::env::var_os("OX_ISOLATED_SESSION").is_some_and(|marker| marker == "1");
-    let Some(data) = data.filter(|data| isolated && data.starts_with(std::env::temp_dir())) else {
-        eprintln!("skipped: run inside native/tools/check.py, which gives a private session bus");
+    if std::env::var_os("OX_ISOLATED_SESSION").is_none() {
+        eprintln!("skipped: run inside native/tools/check.py, which gives a private session");
         return;
-    };
+    }
     let folder = tempfile::tempdir().expect("a temporary folder");
     std::fs::write(
         folder.path().join("udisks2.monitor"),
@@ -137,62 +136,37 @@ fn in_a_process_of_its_own(name: &str) {
     )
     .expect("the monitor's file");
     let program = std::env::current_exe().expect("this test program");
-    let services = data.join("dbus-1/services");
-    std::fs::create_dir_all(&services).expect("the services folder");
     let test = |name: &str| format!("window::tests::slow_drive_service::{name}");
     let stand_in = format!(
-        "/usr/bin/env {FOLDER}={} {} {} --exact --ignored --nocapture",
-        folder.path().display(),
+        "{} {} --exact --ignored --nocapture",
         program.display(),
-        test("drive_service"),
+        test("drive_service")
     );
+    let services = folder.path().join("dbus-1/services");
+    std::fs::create_dir_all(&services).expect("the services folder");
     // GVfs asks its daemon for its monitors before it reads their files, and
     // the daemon would list the computer's own.
-    let started = [
+    for (name, command) in [
         (SERVICE, stand_in.as_str()),
         ("org.gtk.vfs.Daemon", "/usr/bin/env false"),
-    ]
-    .map(|(name, command)| {
-        let file = services.join(format!("{name}.service"));
-        std::fs::write(&file, format!("[D-BUS Service]\nName={name}\nExec={command}\n"))
-            .expect("the service file");
-        file
-    });
-    reload_bus();
-    let output = Command::new(&program)
+    ] {
+        let service = format!("[D-BUS Service]\nName={name}\nExec={command}\n");
+        std::fs::write(services.join(format!("{name}.service")), service).expect("the service file");
+    }
+    let output = Command::new("dbus-run-session")
+        .arg("--")
+        .arg(&program)
         .args([&test(name), "--exact", "--ignored", "--test-threads=1"])
         .env(FOLDER, folder.path())
+        .env("XDG_DATA_HOME", folder.path())
         .env("GVFS_MONITOR_DIR", folder.path())
         .env_remove("GVFS_REMOTE_VOLUME_MONITOR_IGNORE")
         .output()
         .expect("the test program starts");
-    for file in started {
-        let _ = std::fs::remove_file(file);
-    }
-    reload_bus();
     let report = String::from_utf8_lossy(&output.stdout);
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{name} failed:\n{report}\n{errors}");
     assert!(report.contains("1 passed"), "{name} ran:\n{report}");
-}
-
-/// Has the private bus read its service files again.
-fn reload_bus() {
-    gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
-        .and_then(|bus| {
-            bus.call_sync(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                "org.freedesktop.DBus",
-                "ReloadConfig",
-                None,
-                None,
-                gio::DBusCallFlags::NONE,
-                5000,
-                gio::Cancellable::NONE,
-            )
-        })
-        .expect("the bus reads its service files");
 }
 
 /// Whether GIO has `GVfs`'s monitor for `UDisks2`, which comes with `GVfs`.

@@ -127,16 +127,15 @@ fn wait_for_native_monitors() {
             )
         };
         let supported = ask("IsSupported").is_ok_and(|reply| reply.get() == Some((true,)));
-        // GIO uses the first that works here, and asks no other.
         if supported {
             let _ = ask("List");
-            return;
         }
     }
 }
 
 /// The bus names of the native monitors `GVfs` installs and GIO has loaded.
 fn native_monitors() -> Vec<String> {
+    let _ = gio::Vfs::default(); // Has GIO load its modules.
     let Some(loaded) = gio::IOExtensionPoint::lookup("gio-native-volume-monitor") else {
         return Vec::new();
     };
