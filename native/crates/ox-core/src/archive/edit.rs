@@ -253,13 +253,21 @@ impl ArchiveState {
 pub(super) struct ModeChange {
     from: u32,
     to: u32,
+    /// The archive's group, for which alone the modes are meant.
+    group: u32,
 }
 
 impl ModeChange {
-    /// The one the edit that made `edited` made, if it did.
+    /// The one the edit that made `edited` made, if it did. One that could
+    /// not keep the archive's group is never taken back: another group would
+    /// get what the old one had.
     pub(super) fn by(edited: &EditedArchive) -> Option<Self> {
-        let (from, to) = (edited.before.0.mode, edited.after.0.mode);
-        (from != to).then_some(Self { from, to })
+        let (before, after) = (edited.before.0, edited.after.0);
+        (before.mode != after.mode && before.group == after.group).then_some(Self {
+            from: before.mode,
+            to: after.mode,
+            group: after.group,
+        })
     }
 }
 
@@ -283,7 +291,7 @@ impl Expected {
     /// some gives them back, unless somebody chose another mode since.
     fn mode_after(&self, original: Fingerprint, withheld: u32) -> u32 {
         match self.mode_change {
-            Some(change) if change.to == original.mode => change.from,
+            Some(change) if (change.to, change.group) == (original.mode, original.group) => change.from,
             _ => original.mode & !withheld,
         }
     }
@@ -866,8 +874,10 @@ struct Fingerprint {
     inode: u64,
     size: u64,
     modified: (i64, i64),
-    /// Not compared: the permissions the rewritten archive gets.
+    /// Not compared: the permissions the rewritten archive gets, and whom
+    /// they are for.
     mode: u32,
+    group: u32,
 }
 
 impl Fingerprint {
@@ -878,6 +888,7 @@ impl Fingerprint {
             size: metadata.len(),
             modified: (metadata.mtime(), metadata.mtime_nsec()),
             mode: metadata.mode() & 0o7777,
+            group: metadata.gid(),
         }
     }
 
@@ -1794,8 +1805,8 @@ impl Staging {
 
     /// Gives the finished staging file the extended attributes (colour
     /// tags among them) of the archive at `archive`, which `original`
-    /// describes, the mode `mode` and the access list `access` the archive
-    /// had when the edit began, and writes it to the disk.
+    /// describes, its group, the mode `mode` and the access list `access`
+    /// the archive had when the edit began, and writes it to the disk.
     fn finish(
         &self,
         archive: &Path,
@@ -1810,7 +1821,7 @@ impl Staging {
         if AccessList::of(&previous)? != access {
             return Err(ArchiveError::ArchiveChangedDuringEdit);
         }
-        carry_over(access.as_ref(), &previous, &file, mode)?;
+        let mode = carry_over(access.as_ref(), &previous, &file, mode)?;
         copy_extended_attributes(&previous, &file);
         create::set_archive_mode(&file, mode)?;
         file.sync_all()?;
