@@ -1,9 +1,82 @@
-IN WORK
+DONE
 
 File loss hunt, second night, part 2: network places. Base test-combined-83 (7ffee6b3), compared with upstream main 09a229cf.
+Every case ran the app's own file engine against real servers inside this machine (Samba, OpenSSH, vsftpd, pyftpdlib, Apache WebDAV, wsgidav, NFS-Ganesha), made-up names only, with a full listing and checksums of both sides before and after.
+The questions of the app were answered by script. The windows themselves were only run in the tests of fix 5.
 
-FIXED SO FAR (details follow)
-- hunt2-same-file-two-addresses 7000fe93: a file moved onto itself under another address of the server was lost.
-- hunt2-ftp-remembers aa48a15c: a file somebody else saved during a move off an FTP server was lost.
-- hunt2-links-on-ftp-and-webdav c0bf51cd: deleting or moving a linked folder on some FTP and WebDAV servers emptied the original.
-- hunt2-webdav-replace 7c2b4647: Replace through a link on a WebDAV server deleted the only file.
+NEEDS YOUR DECISION
+- Fix 2 (links on FTP and WebDAV) adds one question to deleting or moving off a folder on such a server, unless the server visibly shows a link in that folder or beside it. I recommend it: the loss is for good.
+- Fix 4 (WebDAV Replace) has a side effect, described there. I recommend it, but it is the one with a price.
+
+
+FOUND, worst and likeliest first
+
+1. A FILE MOVED ONTO ITSELF UNDER ANOTHER ADDRESS OF THE SERVER IS LOST. Main: yes.
+   Steps: open the same folder twice, once by the server's name and once by its number or .local name (or once by WebDAV and once by SFTP). Move a file or folder from one to the other, answer Replace.
+   Lost: the file, or every file in the folder. The copy takes the place of the original and is then deleted as the original.
+   Where: SFTP, FTP, WebDAV to SFTP. SMB, NFS and WebDAV to WebDAV kept the files. Copy, Skip and Keep both are fine.
+   Fix: hunt2-same-file-two-addresses 7000fe93, on main. Before the Replace the app looks whether its own temporary copy shows up in the folder of the original. If so, nothing is moved and it says that both are the same file.
+
+2. DELETING A LINKED FOLDER ON SOME FTP AND WEBDAV SERVERS EMPTIES THE REAL FOLDER. Main: yes.
+   The fault of #759 again, on other protocols. Some of these servers follow links and show them as plain folders (here pyftpdlib with links followed, wsgidav, and Apache when the link's address is typed).
+   Steps: delete a folder that holds such a link, delete the link itself, move either off the server, or merge it into another folder there.
+   Lost: everything in the folder the link leads to, for good, without a question.
+   Safe: SFTP, NFS, and FTP servers that show links as links.
+   Fix: hunt2-links-on-ftp-and-webdav c0bf51cd, on main. Asks the question #759 asks when it cannot tell.
+
+3. FTP: A FILE SOMEBODY ELSE SAVES DURING A MOVE IS LOST. Main: yes.
+   The system answers questions about FTP files from an older listing of the folder. So the last check before the original is deleted sees no change.
+   Steps: move a file off an FTP server; somebody saves a new version on the server before the original is removed.
+   Lost: the new version, whatever its size.
+   Fix: hunt2-ftp-remembers aa48a15c, on main. Lists the folder again before the check, at most once a second (600 files took as long as before).
+   Same cause: "Replace or Skip Files" showed the size and date of the old version (3 bytes instead of 3,893), so one could agree to replace something else than what is there.
+   Fix: hunt2-ftp-question 91fdc756, on top of hunt2-ftp-remembers. Its test covers the shared step in the engine; the question itself I checked against the two real FTP servers.
+   Still open: FTP tells times only to the minute. A new version of exactly the same size within the same minute is still lost. Waiting a minute for every file would be worse.
+
+4. WEBDAV: REPLACE THROUGH A LINK TO THE SAME FOLDER DELETES THE ONLY FILE. Main: yes. Rare.
+   Steps: on a server that follows links (wsgidav), move a file into a link that leads to its own folder, answer Replace.
+   Lost: the file. The server deletes the target first, which is the file itself.
+   Fix: hunt2-webdav-replace 7c2b4647, on test-combined-83, because it uses the "set the old file aside first" of that build. Two commits: the first has a unit test that does not compile, the second repairs it. Please squash them.
+   Side effect: if the server drops out in the instant between setting aside and installing, the system's WebDAV part can hang for good (see OPEN, a). If the app is then closed by force, the old file is still there but under a hidden name (.winspace-replaced-....backup), and the new one is still at its source. Seen in 2 of 12 runs with cut connections on wsgidav. By its code the app looks for such leftovers at the next start; I did not run that.
+
+5. UNDO OF A COPY DOES NOT SAY THAT SOMEBODY HAS CHANGED THE COPY. Main: yes.
+   On a local drive Undo asks "may have changed after it was copied", and the copy goes to the Recycle Bin. On a network place, where it is deleted for good, only the usual "permanently delete this file?" came, without a word about the change.
+   Steps: copy a file to a share, a colleague works in it, press Undo, answer Yes.
+   Lost: the colleague's work.
+   Fix: hunt2-undo-changed-copy-on-share ccc24468, on main. Asks the second question there too. Two new texts to translate.
+   Limits: it compares with the server's clock. If that clock is ahead, the question can come without need; if it is behind, a change can be missed. On FTP a change can be missed (cause as in 3).
+
+
+OPEN, NOT FIXED
+a) If a WebDAV server drops out at the wrong moment, the app can wait forever for one answer (still hanging after 400 seconds, server long back). Also in test-combined-83 and main without my fixes. Nothing is lost by it alone.
+b) #759 cannot see another file system or a bind mount inside a folder on the server: deleting the folder empties that too. Samba gives nothing to tell it by. If the mounted folder and its original lie side by side, it is refused.
+c) A server mounted with sshfs and its option follow_symlinks: permanently deleting a folder with a link, or the link, empties the real folder and then reports an error. Without that option it is safe. Main: yes. The app sees a normal local folder and cannot read the option; asking for every sshfs folder would hit many people for a rare setting.
+d) Apache WebDAV reports a folder as deleted although a rest with links in it stays. Nothing is lost.
+Security side of these faults: see chat.
+
+
+TRIED AND FINE (nothing lost)
+- #759 on the merged code, saved password, normal share and share with wide links: links in links, link to a link, to the share's root, to another share, absolute links; 5,000 files with a link among them; server slow, frozen for 12 seconds, or away for 3 during the check.
+- Connection cut at a random moment and server restarted, during move on, off and within, Replace, and Undo: 198 runs over SMB, SFTP, FTP, WebDAV and NFS (some of them cut nothing because the job was done first). Apart from the 2 runs under fix 4, nothing was missing. The check that a replaced name is never left empty was only in the last 72 of these. Not cut during a plain delete or rename.
+- Password changed and connection dropped during move, Replace, delete, Undo on SMB and SFTP: 20 runs, 16 of them really hit.
+- File locked by another SMB client, both kinds of lock, 14 cases: kept, with a clear message.
+- Server disk full, a file and a folder, all servers.
+- Read-only folders on six kinds of server, and a read-only share.
+- Names: 26 odd names plus twins that differ only in case, onto and off every server, one that ignores case and one that changes Unicode forms; 36 renames.
+- Name taken by somebody else before publishing, renaming, Undo or merging: 49 cases, never overwritten.
+- File growing, cut short, rewritten or replaced while it is moved off SMB, SFTP, WebDAV, NFS; new files appearing in a moved folder.
+- Between two shares of one server, between protocols, with Undo and Redo. (Replacing a file with a different one there removes the old one for good, as the app says.)
+- Undo and Redo after a change by somebody else on all seven servers: 70 cases. The 18 deletions were all of kind 5.
+- Delete from search results, Recent and a second window: read in the code only. All go through the same delete and the same check.
+
+
+TESTS
+Each fix has a test that fails without it; I ran each both ways. On each branch the transfer tests of ox-core pass (on hunt2-undo-changed-copy-on-share instead: the 13 window tests about Undo). All six branches also pass together on test-combined-83 in ox-core: transfer 204, Undo 15, ops_transfer 14, gio_node 28. The window tests of fix 5 I ran on its own branch only. No full suite.
+Cherry-pick onto test-combined-83, do not merge. Conflicts there: 1 and 3 at the end of cross_moves.rs (keep both) and one line in engine.rs (first info_now, then wait_until_changes_show(&before, ...)); 2 against 3 where both add a method in the same place (keep both). Fix 5 goes on cleanly.
+
+
+NOT TRIED
+- Shares mounted by the kernel (cifs, NFS): this kernel has neither.
+- Real NAS boxes, Windows servers, Kerberos, FTPS, WebDAV over https.
+- 8.3 short names.
+- The app's own windows against these servers, except as said above.
