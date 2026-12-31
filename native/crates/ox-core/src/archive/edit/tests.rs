@@ -772,3 +772,112 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(!has_staging(), "the new archive is gone");
 }
+
+/// Each member of the TAR at `path` with its date and pax records, and the
+/// records of the whole archive, as Python reads them.
+fn python_tar_records(path: &Path) -> Vec<String> {
+    let script = "import sys, tarfile\n\
+                  with tarfile.open(sys.argv[1]) as archive:\n\
+                  \x20   for i in archive: print(i.name, i.mtime, i.type, i.linkname, sorted(i.pax_headers.items()))\n\
+                  \x20   print(archive.pax_headers)\n";
+    let output = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(path)
+        .output()
+        .expect("Python 3 is required to read archives");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.lines().map(str::to_owned).collect()
+}
+
+/// A changed TAR keeps the pax records of its members, which hold what a
+/// header has no room for: parts of a second, extended attributes, access
+/// lists; the comment of the whole archive; and dates before 1970. Records
+/// that speak of every member at once would change new ones too, so such an
+/// archive is not changed.
+///
+/// parity: ARC-030
+#[test]
+fn pax_records_a_tar_keeps_are_the_same_after_a_change() {
+    let root = tempfile::tempdir().unwrap();
+    let script = "import io, sys, tarfile\n\
+                  headers = {sys.argv[3]: 'made-up'}\n\
+                  with tarfile.open(sys.argv[1], 'w:' + sys.argv[2], format=tarfile.PAX_FORMAT, pax_headers=headers) as archive:\n\
+                  \x20   for name, kind, time in (('Docs', b'5', 1e9 + .5), ('Docs/a.txt', b'0', -86400.25), ('l' * 120, b'2', 5), ('plain.txt', b'0', 7)):\n\
+                  \x20       member = tarfile.TarInfo(name)\n\
+                  \x20       member.type, member.mtime = kind, time\n\
+                  \x20       if kind == b'0': member.size = 4\n\
+                  \x20       if kind == b'2': member.linkname = 'Docs/a.txt'\n\
+                  \x20       if name != 'plain.txt': member.pax_headers = {'SCHILY.xattr.user.note': 'of ' + name[:9], 'atime': '12.75'}\n\
+                  \x20       archive.addfile(member, io.BytesIO(b'text'))\n\
+                  with tarfile.open(sys.argv[1] + '.gnu', 'w', format=tarfile.GNU_FORMAT) as archive:\n\
+                  \x20   member = tarfile.TarInfo('old.txt'); member.mtime = -86400; archive.addfile(member)\n";
+    let write = |path: &Path, kind: &str, key: &str| {
+        let written = std::process::Command::new("python3")
+            .args(["-I", "-c", script])
+            .arg(path)
+            .args([kind, key])
+            .status()
+            .expect("Python 3 is required to write reference archives");
+        assert!(written.success());
+    };
+    let edit = |path: &Path, edit: &ArchiveEdit| {
+        ArchiveEditor::new().edit(&file_uri(path), edit, &Cancellation::new())
+    };
+    let folder = ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    };
+    for (name, kind) in [("box.tar", ""), ("box.tar.gz", "gz"), ("box.tar.xz", "xz")] {
+        let path = root.path().join(name);
+        write(&path, kind, "comment");
+        let before = python_tar_records(&path);
+        assert!(
+            before[1].contains("-86400.25") && before[4].contains("made-up"),
+            "{before:?}"
+        );
+
+        edit(&path, &folder).unwrap();
+        let after = python_tar_records(&path);
+        // The name of 120 letters is in GNU's form now, not in a record.
+        let shown = |line: &String| {
+            line.replace(&format!("('path', '{}')", "l".repeat(120)), "")
+                .replace(", ]", "]")
+        };
+        assert_eq!(
+            after[..4].iter().map(shown).collect::<Vec<_>>(),
+            before[..4].iter().map(shown).collect::<Vec<_>>(),
+            "{name}"
+        );
+        assert_eq!(after[5], before[4], "{name}: the archive's comment");
+        assert!(
+            !after[4].contains("atime"),
+            "the new folder has no record of another: {after:?}"
+        );
+
+        let rename = ArchiveEdit::RenameMember {
+            member: "Docs/a.txt".to_owned(),
+            new_name: "b.txt".to_owned(),
+        };
+        edit(&path, &rename).unwrap();
+        let renamed = python_tar_records(&path);
+        assert_eq!(
+            renamed[1],
+            before[1].replace("Docs/a.txt ", "Docs/b.txt "),
+            "{name}"
+        );
+
+        write(&path, kind, "mtime");
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(edit(&path, &folder), Err(ArchiveError::EditWouldLoseItems));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    let old = root.path().join("old.tar");
+    fs::rename(root.path().join("box.tar.gnu"), &old).unwrap();
+    edit(&old, &folder).unwrap();
+    assert!(python_tar_records(&old)[0].starts_with("old.txt -86400"));
+}

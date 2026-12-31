@@ -24,7 +24,7 @@
 //!   stay byte for byte. A TAR or a 7z, compressed as a whole, is written
 //!   again with the writers that create new archives, keeping each
 //!   member's name, data, time and permissions, and a TAR's symbolic
-//!   links.
+//!   links and pax records, which hold exact dates, attributes and more.
 //! - Only what can be kept is changed: an encrypted archive, a TAR with
 //!   hard links or special files, a 7z with links, an archive whose names
 //!   the reader altered, a `.tar.zst`, a RAR, an ISO image and any archive
@@ -346,6 +346,9 @@ impl ArchiveEditor {
             _ => Vec::new(),
         };
         let mut sink = Sink::new(format, comment, output, cancel)?;
+        if let (OpenedArchive::Tar(tar), Sink::Tar(writer)) = (&*archive, &mut sink) {
+            writer.add_archive_records(tar.archive_records())?;
+        }
         let members = archive.members().to_vec();
         let mut job = JobProgress {
             bytes_total: plan.total_bytes(&members, format),
@@ -529,7 +532,7 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
                 owner.uname.len() > OWNER_NAME_BYTES || owner.gname.len() > OWNER_NAME_BYTES
             })
         });
-        if tar.has_sparse_members() || has_long_owner {
+        if tar.has_sparse_members() || tar.has_lost_records() || has_long_owner {
             return Err(ArchiveError::EditWouldLoseItems);
         }
     }
@@ -1026,6 +1029,9 @@ fn keep_member(
     }
     if let OpenedArchive::Tar(tar) = &*archive {
         sink.set_owner(tar.owner(index).cloned());
+        if let Sink::Tar(writer) = &mut *sink {
+            writer.set_records(tar.other_records(index));
+        }
     }
     let modified = exact_modified(archive, index, member);
     let recorded = (member.external_attributes >> 16) & 0o7777;

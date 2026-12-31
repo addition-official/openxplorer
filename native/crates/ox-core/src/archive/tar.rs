@@ -27,7 +27,9 @@ use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
 pub(crate) use header::TarOwner;
-use header::{is_end, parse, pax_records, HeaderKind, PaxRecords, BLOCK};
+use header::{
+    is_end, only_describe_the_archive, parse, pax_record, pax_records, HeaderKind, PaxRecords, BLOCK,
+};
 
 /// The most bytes of a GNU long name or pax record set.
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
@@ -35,6 +37,8 @@ const MAX_METADATA_BYTES: u64 = 1024 * 1024;
 /// ZIP directory the viewer reads holds. A compressed TAR of long names
 /// is tiny, but every name is kept while it is browsed.
 const MAX_NAME_BYTES: usize = 32 * 1024 * 1024;
+/// The most bytes of pax records kept for an edited archive.
+const MAX_KEPT_RECORDS: usize = 64 * 1024 * 1024;
 /// The Unix file type bits of a regular file and a folder, as a ZIP
 /// records them.
 const REGULAR_FILE: u32 = 0o100_000;
@@ -195,6 +199,52 @@ impl Read for ZstdFrames {
     }
 }
 
+/// The pax records this reader does not use and an edited archive keeps, read
+/// only with an archive's contents.
+#[derive(Default)]
+struct KeptRecords {
+    is_wanted: bool,
+    /// Those of members, by index.
+    of_members: HashMap<usize, Vec<u8>>,
+    of_archive: Vec<u8>,
+    bytes: usize,
+    /// Some could not be kept: too many of them, or some that speak of every
+    /// member at once.
+    are_lost: bool,
+}
+
+impl KeptRecords {
+    /// Whether there is room for `count` more bytes.
+    fn takes(&mut self, count: usize) -> bool {
+        self.bytes += count;
+        self.are_lost |= self.bytes > MAX_KEPT_RECORDS;
+        !self.are_lost
+    }
+
+    /// Keeps `records`, those of the whole archive.
+    fn keep_of_archive(&mut self, records: &[u8]) {
+        self.are_lost |= !only_describe_the_archive(records);
+        if self.takes(records.len()) {
+            self.of_archive.extend_from_slice(records);
+        }
+    }
+
+    /// Keeps what `records` say of the member at `index`, whose header may
+    /// hold a date so many seconds `before_epoch`.
+    fn keep_of_member(&mut self, index: usize, records: Option<PaxRecords>, before_epoch: Option<u64>) {
+        if !self.is_wanted {
+            return;
+        }
+        let mut others = records.map_or_else(Vec::new, |records| records.others);
+        if let Some(seconds) = before_epoch.filter(|_| others.is_empty()) {
+            others = pax_record("mtime", &format!("-{seconds}"));
+        }
+        if !others.is_empty() && self.takes(others.len()) {
+            self.of_members.insert(index, others);
+        }
+    }
+}
+
 /// An open TAR archive.
 pub(crate) struct TarArchive {
     source: SharedStream,
@@ -211,6 +261,8 @@ pub(crate) struct TarArchive {
     /// Some member is a pax sparse file, whose stored data is not the
     /// file itself, so an edited archive could not keep it.
     has_sparse_members: bool,
+    /// The pax records an edited archive keeps.
+    records: Box<KeptRecords>,
     /// Who owns each member, which an edited archive keeps.
     owners: Vec<TarOwner>,
     /// The whole decompressed stream up to its end blocks, when it was
@@ -326,6 +378,7 @@ impl TarArchive {
     ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)), cancel.clone());
         let checks_end = limit.is_some() && matches!(compression, TarCompression::Gzip | TarCompression::Xz);
+        let limit_given = limit.is_some();
         let limit = limit.unwrap_or(0);
         let mut reader = decoder(&source, compression);
         // A plain TAR is read again from its file.
@@ -345,6 +398,10 @@ impl TarArchive {
             data_offsets: Vec::new(),
             modified_seconds: Vec::new(),
             has_sparse_members: false,
+            records: Box::new(KeptRecords {
+                is_wanted: limit_given,
+                ..KeptRecords::default()
+            }),
             owners: Vec::new(),
             kept: None,
             file_length: if seeks { Some(source.length()?) } else { None },
@@ -385,6 +442,21 @@ impl TarArchive {
     /// Whether some member is a pax sparse file.
     pub(crate) fn has_sparse_members(&self) -> bool {
         self.has_sparse_members
+    }
+
+    /// Whether the archive holds pax records an edited one could not keep.
+    pub(crate) fn has_lost_records(&self) -> bool {
+        self.records.are_lost
+    }
+
+    /// The pax records of the member at `index` this reader does not use.
+    pub(crate) fn other_records(&self, index: usize) -> &[u8] {
+        self.records.of_members.get(&index).map_or(&[], Vec::as_slice)
+    }
+
+    /// The pax records that tell about the whole archive.
+    pub(crate) fn archive_records(&self) -> &[u8] {
+        &self.records.of_archive
     }
 
     /// How the archive is compressed.
@@ -554,13 +626,20 @@ impl TarArchive {
                     continue;
                 }
                 HeaderKind::GlobalPax => {
-                    self.skip(metadata_blocks)?;
+                    if self.records.is_wanted && header.size <= MAX_METADATA_BYTES {
+                        let data = self.read_data(metadata_blocks, header.size)?;
+                        self.records.keep_of_archive(&data);
+                    } else {
+                        self.records.are_lost = true;
+                        self.skip(metadata_blocks)?;
+                    }
                     continue;
                 }
                 HeaderKind::File | HeaderKind::Folder | HeaderKind::SymbolicLink | HeaderKind::Special => {}
             }
             let size = pax_size.take().unwrap_or(header.size);
-            let owner = match pax_owner.take() {
+            let records = pax_owner.take();
+            let owner = match &records {
                 Some(records) => records.owning(header.owner.clone()),
                 None => header.owner.clone(),
             };
@@ -584,6 +663,8 @@ impl TarArchive {
                 if let Some(target) = kept_link {
                     self.link_targets.insert(self.members.len(), target);
                 }
+                self.records
+                    .keep_of_member(self.members.len(), records, header.before_epoch);
                 self.members.push(member);
                 self.data_offsets.push(self.position);
                 self.modified_seconds.push(header.modified);
