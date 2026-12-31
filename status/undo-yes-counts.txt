@@ -1,0 +1,60 @@
+DONE ca5336b1f36740ad2a15b6cf45b47c8591f3d331
+
+Yes to Undo's question now takes away the item it showed, 2026-12-31.
+Branch: undo-yes-counts, one commit on test-combined-85 (7e7b8c17). Pushed to the fork, no pull request.
+
+CAUSE
+Confirmed with failing tests on the unchanged code first. An editor that writes a new file and renames it over the old one
+leaves another file in the place. Undo asked about it, but the Yes never reached the two later checks, which still
+compared with the file the step had made. A third check, for copies that had replaced each other, had the same gap.
+
+WHAT IT DOES NOW
+- Right before the dialog opens, Undo notes the item: which file it is, its size and exact dates, and for a folder the
+  same of everything inside. Yes covers exactly that, whether the program wrote into the file or replaced it.
+- Changed or replaced again while the dialog is open: it stays, and the dialog opens again and shows it as it is now.
+  The same in the moment between Yes and the removal, in place of "Interrupted Action". No keeps it and the step.
+- The question names only what may have changed, as before. An item it did not name is protected as before. For several
+  copies Yes covers only the counted ones; if one of them changes again, only that one is asked about again.
+- An item that cannot be read gets no such pass: the old protection applies to it.
+
+EACH KIND, saved both ways unless noted
+- New file: goes after Yes. Redo brings back the saved text.
+- New folder replaced by another folder of the name, with something newer inside: goes after Yes.
+- One copy, three copies: go after Yes. Copies that had replaced each other too (tested with the save by rename only).
+- No Recycle Bin: both questions as before. A change while the second is open brings it up again, with the permanent
+  wording.
+
+STILL REFUSES AFTER A SAVE BY RENAME, WITHOUT ASKING FIRST (not changed, as asked)
+Each ends in "Interrupted Action ... because it was changed or replaced since", where Try Again cannot help:
+- Rename, bulk rename and Move. Rename was seen in the real app, Move is covered by an existing test, bulk rename is from
+  reading the code.
+- Undo after a Redo. Undo a new file or copy, Redo, save by rename, Undo: it refuses, seen in the real app for a new
+  file. After a Redo the step counts as a restore, and the question does not cover restores. From reading the code, a
+  file written into in place goes to the Recycle Bin there without a question.
+- Restore from the Recycle Bin, a created shortcut (link), and Redo of a delete: the same check, from reading the code.
+- An item replaced by an older one, such as a folder that existed before, or by one saved in the same second as the step:
+  the question tells changes by date, so it does not name it.
+
+LIMITS
+- For a folder with more than 20,000 items, or with something in it that cannot be read, only the folder itself is
+  compared, not what changed inside while the dialog was open. Before, that was so for every folder.
+- After Yes, Undo looks at the changed items once more. In a large folder on a slow share that takes extra time; the
+  window does not freeze.
+- Not tried on a real network share.
+
+TEXTS: none new, none changed. No .po file touched.
+
+CHECKS
+- 7 new window tests in undo_yes_counts.rs, run on the final code; 241 window tests of undo, Recycle Bin, new items,
+  clipboard, delete, file operations, name conflicts and selection (one test line was reworded for clippy after that
+  run, and the 7 were run again): all passed.
+- Core: ops_undo 19, ops_undo_cancel 13, ops_name_conflicts 44, ops_transfer 15, unit tests of the touched parts 53:
+  all passed.
+- fmt, clippy with the project's flags, parity check, i18n check: clean. No full suite.
+- Real app, real input, throwaway home, files saved by a script that writes a new file and renames it over the old one:
+  new text file (saved again while the dialog was open: asked again; Escape kept it; then Yes; Redo) and three copies.
+  All right.
+
+QUESTION (nothing waits for it)
+Should "Undo after a Redo" get the same question as the first Undo? To the user it is the same step, and today it ends in
+the dead end this job removed. I would do that one first.
