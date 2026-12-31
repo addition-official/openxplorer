@@ -1,9 +1,28 @@
-STATUS: IN WORK (the group of archives without a list)
+DONE 7be1242f
 
-archive-keeps-acl, two commits on private-stays-private (48d44bde), pushed. No pull request. 2026-12-31.
+NEW: ARCHIVES WITHOUT A LIST KEEP THEIR GROUP (7be1242f)
+- The new file gets the group of the old one while it is still 0600, then the mode. It works for every group the user is in, also in a setgid folder.
+- Where the system does not allow the group, group and others each keep only the rights both had:
+    before          0660   0640   0664   0644   0604
+    new group gets  0600   0600   0644   0644   0600
+  Others are narrowed too, not only the group: the members of the old group count among the others now, and 0604 would let them in.
+- The same rule now holds for others in an access list whose group cannot be kept.
+- Undo gives rights back only while the archive has the same group.
+- A refusal is never an error, so every change goes on working. A server that says yes and ignores the group counts as a refusal: the app looks at the result.
+- The owner is left as it is.
+Tried with real accounts: plain and setgid folder, own group, second group, a group not allowed, five modes each, 30 cases. The old build gave somebody more access in 16 of them, the new one in none, and all 30 changes worked. FAT and NTFS drives with a foreign group: no error, group and mode as before.
+Tests: 2 new (group kept with Undo and Redo, also in setgid folders; group not allowed and a file system that refuses owners). Both fail without the fix. The first needs a user with a second group and ends early without one; it was run with one here.
+Checks at 7be1242f: all archive tests 390 passed; fmt, Clippy of the pinned Rust 1.95.0 on everything, and native/parity/check.py are clean. The whole suite was not run again; the numbers below are from f2ef2f92.
+Merges without a conflict into test-combined-82 and 82b and all loss-* branches (not built).
+Not tried: NFS, SMB and SSH mounts.
+
+FIRST PART (f2ef2f92)
+
+archive-keeps-acl, three commits on private-stays-private (48d44bde), pushed. No pull request. 2026-12-31.
 Base: private-stays-private, because both change the same place, where the new file gets its mode (Staging::finish in archive/edit.rs).
   376e4ad4 the fix
   f2ef2f92 one line of style in the code of private-stays-private that Clippy refuses. test-combined-82b has the same change already.
+  7be1242f the group
 
 WHAT WAS WRONG
 Changing an archive writes a new file in its place. That file got the old mode, but not the access list (POSIX ACL). With a list, the group part of the mode is the most anybody but the owner may do, not what the owning group may. So the group got rights it did not have. Tried with real accounts, before and after adding a file:
@@ -25,15 +44,14 @@ ONE EXCEPTION: THE GROUP
 The new file is given to the group of the old one. The system allows that only to members of the group. If you are not one (somebody shared their archive with you by name), the list is kept, but the entry for the owning group gets no rights, as it would now mean your own group. People and groups named in the list keep theirs. Refusing here would stop work on shared archives that is possible today.
 
 ARCHIVES WITHOUT A LIST
-As before, with one difference: in a folder with a default ACL the new file used to take a list from the folder that the archive did not have, and people named there could get in. Now the archive has none afterwards either. New archives still follow the folder's default ACL.
+As before, but for the group (see the top) and one difference: in a folder with a default ACL the new file used to take a list from the folder that the archive did not have, and people named there could get in. Now the archive has none afterwards either. New archives still follow the folder's default ACL.
 
 OTHER EXTENDED ATTRIBUTES (only looked at)
 - user.*: not lost. The app copies them already; an existing test covers it, and a made-up one was still there after each change above.
 - Everything else is not copied: security.* labels and the access lists of NFSv4 (system.nfs4_acl) and SMB mounts. Read from the code, not tried.
 
 QUESTIONS
-1. An archive without a list also gets your main group when it is rewritten, not the group it had. With 0640 or 0660 other people can then read it, and the old group cannot. Left as it is, as archives without a list were to stay as today. Should it keep its group where the system allows it?
-2. If you change an archive that belongs to somebody else, the new file belongs to you, with and without a list. The former owner then has only what the list or mode gives others. That is as before. Is it wanted?
+Both answered: the group is kept now, the owner stays as it is.
 
 TESTS
 - New: archive/access_list/tests.rs, 7: every change with a list that narrows the group and one that names a user and a group; a private item; no list, also in a folder with a default ACL; private while written; list changed meanwhile; a file system without lists; another group. They set lists directly and need no setfacl; without ACL support they end early. They did run with ACLs here.
@@ -54,23 +72,26 @@ NFS and SMB mounts, a full disk at the moment the list is set, the app by hand.
 PULL REQUEST TEXT
 For upstream it needs private-stays-private first. The lines "Model" and "CLA" of the template are for whoever opens it.
 
-Title: fix(archives): Keep the access list of a changed archive
+Title: fix(archives): Keep the group and access list of a changed archive
 
 ## Problem and resulting behavior
 
-Adding, deleting, renaming or moving items in an archive writes a new file in its place. That file got the old one's mode but not its access list (POSIX ACL). With a list, the group part of the mode is the most anybody but the owner may do, so the owning group could read and change an archive it was shut out of, a user the list shut out could read one open to others, and users it let in lost it.
+Adding, deleting, renaming or moving items in an archive writes a new file in its place. That file got the old one's mode but not its group or its access list (POSIX ACL). With the mode of 0660 or 0640, the user's main group, or the folder's, could then read or change an archive meant for another group. With a list, the group part of the mode is the most anybody but the owner may do, so the owning group could read and change an archive it was shut out of, a user the list shut out could read one open to others, and users it let in lost it.
 
-The access list now stays the same through every change, Undo and Redo included. It is set together with the mode in one step, before the new file takes its place, so nobody has more access than before at any moment. If the list cannot be read or set, or somebody changes it meanwhile, the change is refused and the archive stays as it was. If the archive cannot stay with its group, the new owning group gets nothing. An archive without a list no longer takes one from its folder.
+The access list now stays the same through every change, Undo and Redo included. It is set together with the mode in one step, before the new file takes its place, so nobody has more access than before at any moment. If the list cannot be read or set, or somebody changes it meanwhile, the change is refused and the archive stays as it was. An archive without a list no longer takes one from its folder.
+
+The archive also stays with its group. The system allows that only to members of the group. Otherwise group and others each keep only the rights both had, so nobody gets more, and the change still works. The owner is not changed.
 
 ## Validation
 
-- `python3 native/tools/check.py`: Clippy and rustfmt clean, 6328 tests passed, 5 failed. The same 5, three window tests and two Python comparison tests, fail on this machine without the change.
-- `python3 native/parity/check.py`: clean.
-- 7 new tests: a list that narrows the group, one that names a user and a group, no list, a folder with a default ACL, a file system without lists. 5 of them fail without the fix.
+- `python3 native/tools/check.py`, before the commit about the group: Clippy and rustfmt clean, 6328 tests passed, 5 failed. The same 5, three window tests and two Python comparison tests, fail on this machine without the change.
+- After it: all archive tests (390) pass; rustfmt, Clippy and `python3 native/parity/check.py` are clean.
+- 9 new tests: the group kept, a group that is not allowed, a list that narrows the group, one that names a user and a group, no list, a folder with a default ACL, a file system without lists. 7 of them fail without the fix.
+- 30 cases of group, folder and mode with real accounts: nobody has more access after a change; with the old code somebody had in 16.
 - Two real accounts on ext4: access before and after a change is the same; with the old code the group gained read and write.
 - FAT and NTFS images: a change works and the mode stays.
 - Not run: NFS and SMB mounts, the app by hand.
 
 ## Compatibility and release impact
 
-No new text, setting, dependency or change to stored data. Archives without an access list keep their mode as before. Test data is made up.
+No new text, setting, dependency or change to stored data. Archives without an access list keep their mode, except where their group cannot be kept. Test data is made up.
