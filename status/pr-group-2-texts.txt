@@ -1,5 +1,5 @@
 STATUS: DONE
-Texts for the second group of pull requests, 2026-12-31, in the order for opening them. The first six stand on main 4288ae46 and depend on nothing. The last two stand on pr-links-on-shares (#759) and must wait until it is merged.
+Texts for the second group of pull requests, 2026-12-31, in the order for opening them. The first six are open as #761 to #766. #759 is merged, so the last two stand on main 09a229cf now and depend on nothing.
 
 BEFORE YOU PASTE ONE
 - "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
@@ -165,7 +165,7 @@ CLA: I agree
 No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-7. pr-links-back-up   (2b193b2a)   AFTER #759
+7. pr-links-back-up   (196464a8)
 ================================================================
 Title: fix(transfer): Rename and copy a folder on a share that has a link leading back up
 
@@ -186,8 +186,8 @@ Known limit: a folder with a link to another folder that one may not read still 
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 182, unit tests of operations, transfers, gio_node and network 476, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27: pass. The new tests of copying and deleting fail without the change.
-- The app's own engine against a local Samba 4.19 server: copy, delete and rename of such a folder, as described.
+- `cargo test -p ox-core`: transfer 185, unit tests of operations, transfers, gio_node and network 484, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27: pass. The new tests of copying and deleting fail without the change.
+- The app's own engine against a local Samba 4.19 server, before the rebase onto #757 to #760: copy, delete and rename of such a folder, as described.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a server on Windows.
 - Real desktop session: <what was tried there, or not run>
@@ -197,7 +197,7 @@ Known limit: a folder with a link to another folder that one may not read still 
 One new message, which needs translations. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-8. pr-move-onto-itself   (1c7ec422)   AFTER #759
+8. pr-move-onto-itself   (067e4193)
 ================================================================
 Title: fix(transfer): Never delete an item that is moved onto itself
 
@@ -212,7 +212,7 @@ The check before a paste now also compares the folders' own numbers, so it sees 
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 182, unit tests of operations, transfers, gio_node and network 477, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27: pass. The new tests of the folder with two paths and of the file with one name fail without the change.
+- `cargo test -p ox-core`: transfer 185, unit tests of operations, transfers, gio_node and network 485, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27: pass. The new tests of the folder with two paths and of the file with one name fail without the change.
 - An earlier version of this change was tried on ext4, XFS, NTFS and exFAT, each mounted twice: nothing was lost.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a drive mounted twice with this version.

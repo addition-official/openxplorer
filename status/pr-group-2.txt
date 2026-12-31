@@ -10,13 +10,17 @@ request was opened.
   pr-endless-files        aadb77e5
   pr-share-name-case      ed1e9922
 
-NOT ON THE FORK, they wait until #759 is merged:
-  pr-links-back-up        2b193b2a
-  pr-move-onto-itself     1c7ec422
-After the merge they need a rebase onto main, so their heads will change.
-
-All eight together, with #759 and #760, are in my work branch
-claude/beautiful-turing-gem8pm 56460ab2.
+REBASED ONTO MAIN 09a229cf on 2026-12-31, as #759 is merged. Not on the fork
+yet; they can be created when the user says so.
+  pr-links-back-up        196464a8
+  pr-move-onto-itself     067e4193
+Both without a conflict, and the changes themselves are the same as before.
+Main brought new code for copies and dead shares (#757, #758); all tests of
+the touched parts were run again on it and pass. Neither conflicts with the
+other. The six open ones, #761 to #766, still apply cleanly to 09a229cf.
+openxplorer.pot of pr-links-back-up was made as if #765 were not merged. The
+two conflict in that file only: whichever is merged second needs
+i18n.py extract once more.
 
 LIST, in the order for opening
 1. pr-replace-on-servers
@@ -56,17 +60,17 @@ LIST, in the order for opening
    Tests: unit 4, window 2
    Open points: Real net usershare not tried.
 7. pr-links-back-up
-   Head: 2b193b2a7e231977b47c5fcad9a608461f69a6ec
-   Base: pr-links-on-shares 020a618c, 1 commit
+   Head: 196464a80335c848196a4e40b0a476914dde27c5
+   Base: 09a229cf, 1 commit
    From: night80-links-back-up 77ae02ff
-   Tests: transfer 182, unit 476, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27
-   Open points: WAITS FOR #759. The message file openxplorer.pot conflicts with pr-endless-files; the later of the two needs a fresh i18n.py extract.
+   Tests: transfer 185, unit 484, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27
+   Open points: openxplorer.pot conflicts with #765, see the top. The run against Samba was before this rebase.
 8. pr-move-onto-itself
-   Head: 1c7ec4224ba1288bfcb02c0acfad3a8b256aa336
-   Base: pr-links-on-shares 020a618c, 1 commit
+   Head: 067e4193e2d349705f3dd7f06374bc00bc8105a8
+   Base: 09a229cf, 1 commit
    From: loss-same-folder-two-paths 814d0558
-   Tests: transfer 182, unit 477, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27
-   Open points: WAITS FOR #759, whose check it changes. The refusal to merge a folder into itself is a second safety: taking only that out fails no test, as each file in it is protected too.
+   Tests: transfer 185, unit 485, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27
+   Open points: It changes a check of #759. A test of copy_resume failed once in its own preparation, as before; then 12 of 12 runs of the group passed. The refusal to merge a folder into itself is a second safety: taking only that out fails no test, as each file in it is protected too.
 
 CHECKED FOR ALL
 - Nothing had to be dropped: main has none of the eight faults cured. Each was
