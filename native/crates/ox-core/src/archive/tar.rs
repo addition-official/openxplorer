@@ -47,8 +47,9 @@ const SYMBOLIC_LINK: u32 = 0o120_000;
 /// anything.
 const MAX_TRAILER: u64 = 256 * 1024 * 1024;
 
-/// The first byte of every gzip member.
+/// The first byte of every gzip member, and of every bzip2 stream.
 const GZIP_FIRST_BYTE: u8 = 0x1f;
+const BZIP2_FIRST_BYTE: u8 = b'B';
 
 /// How the TAR stream is compressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,33 +115,46 @@ impl SharedStream {
     }
 }
 
-/// A gzip stream of one member or more, as `pigz` or files joined together
-/// make it. What follows the last member and is no other one, such as the
-/// padding of a tape, is passed over, as `gzip` does.
-struct GzipMembers {
-    member: Option<flate2::bufread::GzDecoder<BufReader<SharedStream>>>,
+/// A gzip or bzip2 stream of one part or more, as `pigz`, `pbzip2` or files
+/// joined together make it: gzip's members, or whole bzip2 streams. What
+/// follows the last part and is no other one, such as the padding of a
+/// tape, is passed over, as `gzip` and `bzip2` do.
+struct JoinedParts<D> {
+    part: Option<D>,
+    /// What every part starts with.
+    first_byte: u8,
+    start: fn(BufReader<SharedStream>) -> D,
+    into_rest: fn(D) -> BufReader<SharedStream>,
 }
 
-impl GzipMembers {
-    fn new(source: SharedStream) -> Self {
+impl<D> JoinedParts<D> {
+    fn new(
+        source: SharedStream,
+        first_byte: u8,
+        start: fn(BufReader<SharedStream>) -> D,
+        into_rest: fn(D) -> BufReader<SharedStream>,
+    ) -> Self {
         Self {
-            member: Some(flate2::bufread::GzDecoder::new(BufReader::new(source))),
+            part: Some(start(BufReader::new(source))),
+            first_byte,
+            start,
+            into_rest,
         }
     }
 }
 
-impl Read for GzipMembers {
+impl<D: Read> Read for JoinedParts<D> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        while let Some(member) = &mut self.member {
-            // The member's CRC-32 and size are checked as it ends.
-            let count = member.read(buffer)?;
+        while let Some(part) = &mut self.part {
+            // The part's checksum is checked as it ends.
+            let count = part.read(buffer)?;
             if count > 0 || buffer.is_empty() {
                 return Ok(count);
             }
-            if let Some(ended) = self.member.take() {
-                let mut rest = ended.into_inner();
-                if rest.fill_buf()?.first() == Some(&GZIP_FIRST_BYTE) {
-                    self.member = Some(flate2::bufread::GzDecoder::new(rest));
+            if let Some(ended) = self.part.take() {
+                let mut rest = (self.into_rest)(ended);
+                if rest.fill_buf()?.first() == Some(&self.first_byte) {
+                    self.part = Some((self.start)(rest));
                 }
             }
         }
@@ -296,10 +310,10 @@ impl TarArchive {
     /// that goes on to read every member: reading the headers decompresses
     /// the whole archive, and the members would decompress it once more.
     ///
-    /// With a limit, even 0, a gzip or XZ stream is read to its end, where
-    /// its checksum is: damaged data can still unpack to a whole TAR, with
-    /// wrong contents. Without one, for a listing, a damaged archive still
-    /// shows what its headers name. Bzip2 checks each block as it unpacks.
+    /// With a limit, even 0, a gzip, bzip2 or XZ stream is read to its end,
+    /// where its last checksum is: damaged data can still unpack to a whole
+    /// TAR, with wrong contents. Without one, for a listing, a damaged archive
+    /// still shows what its headers name.
     ///
     /// # Errors
     ///
@@ -325,7 +339,11 @@ impl TarArchive {
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)), cancel.clone());
-        let checks_end = limit.is_some() && matches!(compression, TarCompression::Gzip | TarCompression::Xz);
+        let checks_end = limit.is_some()
+            && matches!(
+                compression,
+                TarCompression::Gzip | TarCompression::Bzip2 | TarCompression::Xz
+            );
         let limit = limit.unwrap_or(0);
         let mut reader = decoder(&source, compression);
         // A plain TAR is read again from its file.
@@ -685,8 +703,18 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> 
     let source = source.clone();
     match compression {
         TarCompression::None => Box::new(source),
-        TarCompression::Gzip => Box::new(GzipMembers::new(source)),
-        TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
+        TarCompression::Gzip => Box::new(JoinedParts::new(
+            source,
+            GZIP_FIRST_BYTE,
+            flate2::bufread::GzDecoder::new,
+            flate2::bufread::GzDecoder::into_inner,
+        )),
+        TarCompression::Bzip2 => Box::new(JoinedParts::new(
+            source,
+            BZIP2_FIRST_BYTE,
+            bzip2::bufread::BzDecoder::new,
+            bzip2::bufread::BzDecoder::into_inner,
+        )),
         TarCompression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
             source,
             true,
