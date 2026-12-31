@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The navigation pane under an open menu (SIDE-037), with a real pointer:
-//! no row and no button lights up until the menu is closed, then the row
-//! under the pointer does at once.
+//! the row that was right-clicked stays dark until the pointer has left it,
+//! every other row lights up as usual.
 
 use std::time::Duration;
 
@@ -59,6 +59,8 @@ struct Pane {
     test: TestWindow,
     pointer: Pointer,
     folders: [Fixture; 2],
+    /// Where the pointer was put last, on the screen.
+    at: (i32, i32),
 }
 
 impl Pane {
@@ -72,6 +74,7 @@ impl Pane {
             test,
             pointer,
             folders: [shown, stick],
+            at: (0, 0),
         }
     }
 
@@ -85,6 +88,16 @@ impl Pane {
         // Two movements, as GTK takes the first over a new widget as entering.
         self.pointer.move_to(x - 1, y);
         self.pointer.move_to(x, y);
+        self.at = (x, y);
+        wait_for(FADE);
+    }
+
+    /// Moves the pointer by (`x`, `y`) from where [`Pane::move_onto`] put
+    /// it last, and nowhere else on the way: that one first looks for the
+    /// window, across the screen, when a menu is under the pointer.
+    fn nudge(&mut self, x: i32, y: i32) {
+        let (at_x, at_y) = self.at;
+        self.pointer.move_to(at_x + x, at_y + y);
         wait_for(FADE);
     }
 
@@ -104,63 +117,62 @@ impl Pane {
     }
 }
 
-/// With its menu open the row that was right-clicked is as if the pointer
-/// were elsewhere, also when the pointer moves over it, over another row,
-/// its chevron or its eject button, and with a submenu open. Once the menu
-/// is closed the row under the pointer lights up without a movement.
+/// The row that was right-clicked stays dark while the pointer moves inside
+/// it, on its chevron and its eject button too. Another row lights up as
+/// usual, and so does the first once the pointer comes back to it. A closed
+/// menu leaves nothing behind: the row under the pointer lights up without
+/// a movement.
 ///
 /// parity: SIDE-037
 #[gtk::test]
-fn nothing_in_the_pane_lights_up_while_a_menu_is_open() {
+fn the_row_of_an_open_menu_stays_dark_until_the_pointer_has_left_it() {
     let mut pane = Pane::open();
     let (stick, network) = (row(&pane.test, "STICK"), row(&pane.test, "Network"));
-    let chevron = || chevron_of(&pane.test, "STICK").expect("the drive's chevron");
-    let chevron = chevron().upcast::<gtk::Widget>();
+    let chevron = chevron_of(&pane.test, "STICK").expect("the drive's chevron");
+    let chevron = chevron.upcast::<gtk::Widget>();
     let eject = descendants::<gtk::Button>(&stick)
         .into_iter()
         .find(|button| button.has_css_class("side-eject"))
         .expect("the drive's eject button")
         .upcast::<gtk::Widget>();
     pane.move_onto(&network, 90.0);
-    let (plain, plain_chevron, plain_eject) = (
-        fill(&pane.test, &stick),
-        fill(&pane.test, &chevron),
-        fill(&pane.test, &eject),
-    );
+    let (plain, plain_eject) = (fill(&pane.test, &stick), fill(&pane.test, &eject));
+    let plain_chevron = fill(&pane.test, &chevron);
     pane.move_onto(&stick, 90.0);
     let lit = fill(&pane.test, &stick);
     assert_ne!(lit, plain, "the row lights up under the pointer");
-    pane.move_onto(&chevron, 6.0);
-    assert_ne!(fill(&pane.test, &chevron), plain_chevron, "its chevron too");
     pane.move_onto(&eject, 6.0);
     assert_ne!(fill(&pane.test, &eject), plain_eject, "its eject button too");
+    pane.move_onto(&chevron, 6.0);
+    assert_eq!(fill(&pane.test, &stick), lit, "the row, on its chevron");
+    assert_eq!(fill(&pane.test, &chevron), plain_chevron, "which has no box");
 
     pane.move_onto(&stick, 90.0);
-    let menu = pane.right_click();
+    pane.right_click();
     assert_eq!(fill(&pane.test, &stick), plain, "the menu came up");
-    pane.move_onto(&stick, 60.0);
+    // Onto the menu's corner, still over the row, and back beside it.
+    pane.nudge(3, 3);
+    pane.nudge(-30, 0);
     assert_eq!(fill(&pane.test, &stick), plain, "a little to the left");
-    pane.move_onto(&chevron, 6.0);
-    assert_eq!(fill(&pane.test, &stick), plain, "the row, on its chevron");
-    assert_eq!(fill(&pane.test, &chevron), plain_chevron, "the chevron");
+    pane.nudge(-62, 0);
+    assert!(
+        chevron.state_flags().contains(gtk::StateFlags::PRELIGHT),
+        "the pointer is on the chevron"
+    );
+    assert_eq!(fill(&pane.test, &stick), plain, "on its chevron");
     pane.move_onto(&network, 60.0);
-    assert_eq!(fill(&pane.test, &network), plain, "another row");
-    let submenu = menu.items().into_iter().find(|item| {
-        menu.open_submenu_labelled(&item.label) && {
-            wait_for(FADE);
-            menu.open_submenu_menu().is_some()
-        }
-    });
-    if submenu.is_some() {
-        pane.move_onto(&stick, 60.0);
-        assert_eq!(fill(&pane.test, &stick), plain, "with a submenu open");
-        pane.pointer.tap_key(gdk::Key::Escape);
-        wait_until("the submenu to close", || menu.open_submenu_menu().is_none());
-        wait_for(FADE);
-        assert_eq!(fill(&pane.test, &stick), plain, "the menu is still open");
-    }
-
+    assert_eq!(fill(&pane.test, &network), lit, "another row");
+    assert_eq!(fill(&pane.test, &stick), plain, "the first, left");
     pane.move_onto(&stick, 60.0);
+    assert_eq!(fill(&pane.test, &stick), lit, "back on the first");
+    assert!(open_menu(&pane.test).is_some(), "the menu is still open");
+    pane.escape();
+    assert_eq!(fill(&pane.test, &stick), lit, "after Escape");
+
+    // Closed with the pointer still in the row.
+    pane.right_click();
+    pane.nudge(-15, 0);
+    assert_eq!(fill(&pane.test, &stick), plain, "dark again for the next menu");
     pane.escape();
     assert_eq!(fill(&pane.test, &stick), lit, "at once after Escape");
 
@@ -168,6 +180,23 @@ fn nothing_in_the_pane_lights_up_while_a_menu_is_open() {
     pane.right_click();
     pane.escape();
     assert_eq!(fill(&pane.test, &stick), lit, "under where the menu was");
+}
+
+/// The command bar's buttons light up as usual while a row's menu is open.
+///
+/// parity: SIDE-037
+#[gtk::test]
+fn the_command_bar_lights_up_under_a_menu() {
+    let mut pane = Pane::open();
+    let stick = row(&pane.test, "STICK");
+    let view = super::support::menu_button_with_class(&pane.test, "view-command").upcast::<gtk::Widget>();
+    pane.move_onto(&view, 8.0);
+    let lit = fill(&pane.test, &view);
+    pane.move_onto(&stick, 90.0);
+    assert_ne!(fill(&pane.test, &view), lit);
+    pane.right_click();
+    pane.move_onto(&view, 8.0);
+    assert_eq!(fill(&pane.test, &view), lit);
 }
 
 /// A press outside the menu closes it, and the row it is on lights up
@@ -179,11 +208,10 @@ fn the_row_under_a_press_outside_the_menu_lights_up() {
     let mut pane = Pane::open();
     let (stick, network) = (row(&pane.test, "STICK"), row(&pane.test, "Network"));
     pane.move_onto(&stick, 90.0);
-    let plain = fill(&pane.test, &network);
     let lit = fill(&pane.test, &stick);
     let of_the_drive = pane.right_click().items().len();
     pane.move_onto(&network, 30.0);
-    assert_eq!(fill(&pane.test, &network), plain, "not while the menu is open");
+    assert_eq!(fill(&pane.test, &network), lit, "while the menu is open");
     // A right press, which opens no folder.
     pane.pointer.press(Button::Secondary);
     pane.pointer.release(Button::Secondary);
@@ -199,8 +227,7 @@ fn the_row_under_a_press_outside_the_menu_lights_up() {
     assert_eq!(fill(&pane.test, &network), lit, "and after its own menu");
 }
 
-/// The place shown keeps its look under a menu, and the command bar's menus
-/// keep the pane still too.
+/// The place shown keeps its look under its own menu.
 ///
 /// parity: SIDE-037
 #[gtk::test]
@@ -219,7 +246,7 @@ fn the_place_shown_keeps_its_look_under_a_menu() {
     pane.move_onto(&stick, 90.0);
     let selected = fill(&pane.test, &stick);
     pane.right_click();
-    pane.move_onto(&stick, 60.0);
+    pane.nudge(-30, 0);
     assert_eq!(fill(&pane.test, &stick), selected);
     pane.escape();
     assert_eq!(fill(&pane.test, &stick), selected);
@@ -229,7 +256,7 @@ fn the_place_shown_keeps_its_look_under_a_menu() {
 ///
 /// parity: SIDE-037
 #[gtk::test]
-fn the_folder_tree_does_not_light_up_under_a_menu() {
+fn the_folder_trees_row_stays_dark_until_the_pointer_has_left_it() {
     let mut pane = Pane::open();
     pane.test.activate("folder-tree", None);
     let tree = pane.test.window.folder_tree().clone();
@@ -241,16 +268,20 @@ fn the_folder_tree_does_not_light_up_under_a_menu() {
     };
     wait_until("the tree's rows", || tree.is_mapped() && !rows().is_empty());
     wait_for_frames(&pane.test.window, 6);
-    let first = rows().remove(0);
+    // The tree may draw its rows anew as other folders come and go.
+    let first = || rows().remove(0);
     let network = row(&pane.test, "Network");
     pane.move_onto(&network, 90.0);
-    let plain = fill(&pane.test, &first);
-    pane.move_onto(&first, 90.0);
-    let lit = fill(&pane.test, &first);
+    let plain = fill(&pane.test, &first());
+    pane.move_onto(&first(), 90.0);
+    let lit = fill(&pane.test, &first());
     assert_ne!(lit, plain);
     pane.right_click();
-    pane.move_onto(&first, 60.0);
-    assert_eq!(fill(&pane.test, &first), plain, "under a menu");
+    pane.nudge(-30, 0);
+    assert_eq!(fill(&pane.test, &first()), plain, "under its menu");
+    pane.move_onto(&network, 60.0);
+    pane.move_onto(&first(), 60.0);
+    assert_eq!(fill(&pane.test, &first()), lit, "back on it");
     pane.escape();
-    assert_eq!(fill(&pane.test, &first), lit, "after it");
+    assert_eq!(fill(&pane.test, &first()), lit, "after it");
 }

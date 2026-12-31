@@ -124,10 +124,21 @@ fn places(pointer: &mut Pointer, scroller: &gtk::ScrolledWindow, down: f64, turn
 /// it glides to the same places, never past the end, and off again it jumps
 /// as before.
 fn check(test: &TestWindow, pointer: &mut Pointer, scroller: &gtk::ScrolledWindow, what: &str) {
+    check_with(test, pointer, scroller, what, 40);
+}
+
+/// [`check`] with `quick` notches at once.
+fn check_with(
+    test: &TestWindow,
+    pointer: &mut Pointer,
+    scroller: &gtk::ScrolledWindow,
+    what: &str,
+    quick: i32,
+) {
     let ends = |turns: &[Vec<f64>]| -> Vec<f64> {
         turns.iter().filter_map(|places| places.last().copied()).collect()
     };
-    let turns = [1, 40, -1];
+    let turns = [1, quick, -1];
     let same = |one: &[f64], other: &[f64]| {
         one.len() == other.len()
             && one
@@ -217,7 +228,10 @@ fn the_navigation_pane_glides() {
     test.show(&fixture.uri_of("Folder 30"));
     wait_until("the folder tree", || tree.is_mapped());
     let tree = longest(&tree);
-    check(&test, &mut pointer, &tree, "the folder tree");
+    // Not as far as its end, which moves as folders beside the test's come
+    // and go. GTK keeps a list at whole pixels: after so many notches a
+    // glide that kept the fractions would end pixels further.
+    check_with(&test, &mut pointer, &tree, "the folder tree", 20);
 }
 
 /// Both parts of Help glide.
@@ -288,7 +302,7 @@ impl Page {
         let (inner, short) = (area(600), area(40));
         let number = gtk::SpinButton::with_range(0.0, 100.0, 1.0);
         let slider = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
-        let names: Vec<String> = (0..40).map(|name| format!("Choice {name}")).collect();
+        let names: Vec<String> = (0..80).map(|name| format!("Choice {name}")).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let choice = gtk::DropDown::from_strings(&names);
         let page = gtk::Box::new(gtk::Orientation::Vertical, 6);
