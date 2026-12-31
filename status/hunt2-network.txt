@@ -1,0 +1,9 @@
+IN WORK
+
+File loss hunt, second night, part 2: network places. Base test-combined-83 (7ffee6b3), compared with upstream main 09a229cf.
+
+FIXED SO FAR (details follow)
+- hunt2-same-file-two-addresses 7000fe93: a file moved onto itself under another address of the server was lost.
+- hunt2-ftp-remembers aa48a15c: a file somebody else saved during a move off an FTP server was lost.
+- hunt2-links-on-ftp-and-webdav c0bf51cd: deleting or moving a linked folder on some FTP and WebDAV servers emptied the original.
+- hunt2-webdav-replace 7c2b4647: Replace through a link on a WebDAV server deleted the only file.
