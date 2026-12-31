@@ -1,3 +1,76 @@
-STATUS: IN WORK
+DONE f2ef2f92
 
-archive-keeps-acl, base private-stays-private 48d44bde.
+archive-keeps-acl, two commits on private-stays-private (48d44bde), pushed. No pull request. 2026-12-31.
+Base: private-stays-private, because both change the same place, where the new file gets its mode (Staging::finish in archive/edit.rs).
+  376e4ad4 the fix
+  f2ef2f92 one line of style in the code of private-stays-private that Clippy refuses. test-combined-82b has the same change already.
+
+WHAT WAS WRONG
+Changing an archive writes a new file in its place. That file got the old mode, but not the access list (POSIX ACL). With a list, the group part of the mode is the most anybody but the owner may do, not what the owning group may. So the group got rights it did not have. Tried with real accounts, before and after adding a file:
+  archive before                              old build                       now
+  group shut out, one user may read           group reads and writes,         as before
+                                              the one user is locked out
+  one user shut out, all others may read      that user reads it              as before
+
+WHAT HAPPENS NOW
+- The list is the same, byte for byte, after add, delete, rename, move inside, new folder, Undo and Redo, in ZIP, .tar.gz and 7z.
+- The list and the mode are set in one step, on the hidden file that was 0600 until then. There is no moment in which more people can read it.
+- Adding a private item still makes the archive private: only the mask of the list and the entry for all others change. Undo brings the old list back.
+- If the list cannot be read or set, the change is refused with the system's own reason, and the archive stays as it was. The same if somebody changes the list while the archive is written.
+
+WHY REFUSE AND NOT NARROW THE MODE
+A mode cannot replace a list without risk. A list can shut out one user while all others may read; with a mode alone that user would be let in. Making that safe means working out every entry. Refusing is simpler and can never widen anything. It should hardly ever happen, as the new file is in the same folder as the old one.
+
+ONE EXCEPTION: THE GROUP
+The new file is given to the group of the old one. The system allows that only to members of the group. If you are not one (somebody shared their archive with you by name), the list is kept, but the entry for the owning group gets no rights, as it would now mean your own group. People and groups named in the list keep theirs. Refusing here would stop work on shared archives that is possible today.
+
+ARCHIVES WITHOUT A LIST
+As before, with one difference: in a folder with a default ACL the new file used to take a list from the folder that the archive did not have, and people named there could get in. Now the archive has none afterwards either. New archives still follow the folder's default ACL.
+
+OTHER EXTENDED ATTRIBUTES (only looked at)
+- user.*: not lost. The app copies them already; an existing test covers it, and a made-up one was still there after each change above.
+- Everything else is not copied: security.* labels and the access lists of NFSv4 (system.nfs4_acl) and SMB mounts. Read from the code, not tried.
+
+QUESTIONS
+1. An archive without a list also gets your main group when it is rewritten, not the group it had. With 0640 or 0660 other people can then read it, and the old group cannot. Left as it is, as archives without a list were to stay as today. Should it keep its group where the system allows it?
+2. If you change an archive that belongs to somebody else, the new file belongs to you, with and without a list. The former owner then has only what the list or mode gives others. That is as before. Is it wanted?
+
+TESTS
+- New: archive/access_list/tests.rs, 7: every change with a list that narrows the group and one that names a user and a group; a private item; no list, also in a folder with a default ACL; private while written; list changed meanwhile; a file system without lists; another group. They set lists directly and need no setfacl; without ACL support they end early. They did run with ACLs here.
+- Without the fix 5 of the 7 fail. The other two check that the file is private while written, and how the entries are worked out.
+- Real drives without ACLs, from image files: FAT and NTFS, adding to a ZIP: no error, mode as before.
+- native/tools/check.py, whole, as an ordinary user with the pinned Rust 1.95.0: 6328 tests passed, 5 failed, so it ends with an error. Clippy and rustfmt are clean, all archive tests pass. The same 5 fail on 48d44bde without this work, three times out of three each:
+    a_plugged_in_drive_leaves_the_keyboard_on_its_crumb, the_progress_of_a_copy_in_a_dialog_belongs_to_the_dialog, compact_view_rows_keep_their_spacing_at_twice_the_scale (window tests)
+    fuse_export_paths_match_native_opening_py, python_fixture_matches_desktop_core_py (they need other Python packages than this machine has)
+  The fork has no tag v2.0.0, which check.py needs. A local tag on the release commit e0286b27 stood in for it; it was not pushed.
+- native/parity/check.py: clean.
+
+OTHER BRANCHES
+Merges without a conflict into test-combined-82 and 82b and all six loss-* branches. With upstream main f7225625 the conflicts are those of the branches below it, which 82b has solved. The merges were not built.
+
+NOT TRIED
+NFS and SMB mounts, a full disk at the moment the list is set, the app by hand.
+
+PULL REQUEST TEXT
+For upstream it needs private-stays-private first. The lines "Model" and "CLA" of the template are for whoever opens it.
+
+Title: fix(archives): Keep the access list of a changed archive
+
+## Problem and resulting behavior
+
+Adding, deleting, renaming or moving items in an archive writes a new file in its place. That file got the old one's mode but not its access list (POSIX ACL). With a list, the group part of the mode is the most anybody but the owner may do, so the owning group could read and change an archive it was shut out of, a user the list shut out could read one open to others, and users it let in lost it.
+
+The access list now stays the same through every change, Undo and Redo included. It is set together with the mode in one step, before the new file takes its place, so nobody has more access than before at any moment. If the list cannot be read or set, or somebody changes it meanwhile, the change is refused and the archive stays as it was. If the archive cannot stay with its group, the new owning group gets nothing. An archive without a list no longer takes one from its folder.
+
+## Validation
+
+- `python3 native/tools/check.py`: Clippy and rustfmt clean, 6328 tests passed, 5 failed. The same 5, three window tests and two Python comparison tests, fail on this machine without the change.
+- `python3 native/parity/check.py`: clean.
+- 7 new tests: a list that narrows the group, one that names a user and a group, no list, a folder with a default ACL, a file system without lists. 5 of them fail without the fix.
+- Two real accounts on ext4: access before and after a change is the same; with the old code the group gained read and write.
+- FAT and NTFS images: a change works and the mode stays.
+- Not run: NFS and SMB mounts, the app by hand.
+
+## Compatibility and release impact
+
+No new text, setting, dependency or change to stored data. Archives without an access list keep their mode as before. Test data is made up.
