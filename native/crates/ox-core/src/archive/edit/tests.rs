@@ -772,3 +772,87 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(!has_staging(), "the new archive is gone");
 }
+
+/// What the directory of the ZIP at `path` records of each member, and the
+/// extra fields in front of its data, as Python reads them.
+fn python_records(path: &Path) -> Vec<String> {
+    let script = "import struct, sys, zipfile\n\
+                  with zipfile.ZipFile(sys.argv[1]) as archive:\n\
+                  \x20   assert archive.testzip() is None\n\
+                  \x20   for i in archive.infolist():\n\
+                  \x20       archive.fp.seek(i.header_offset + 26)\n\
+                  \x20       name, extra = struct.unpack('<HH', archive.fp.read(4))\n\
+                  \x20       archive.fp.seek(name, 1)\n\
+                  \x20       local = archive.fp.read(extra).hex()\n\
+                  \x20       print(i.filename, i.comment, i.internal_attr, i.extra.hex(), local, i.flag_bits & 0x800)\n";
+    let output = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(path)
+        .env("PYTHONIOENCODING", "utf-8")
+        .output()
+        .expect("Python 3 is required to read archives");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.lines().map(str::to_owned).collect()
+}
+
+/// The comments and extra fields of the members a ZIP keeps are the same
+/// after a change: exact dates, owners and whatever a program put there. The
+/// ZIP64 field alone is written where the new archive needs one, and a
+/// renamed member does not keep its old name in one.
+///
+/// parity: ARC-030
+#[test]
+fn members_a_zip_keeps_have_their_comments_and_extra_fields() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("box.zip");
+    let script = "import struct, sys, zipfile, zlib\n\
+                  stamp = struct.pack('<HHBl', 0x5455, 5, 1, 1000000001)\n\
+                  named = struct.pack('<HHBL', 0x7075, 10, 1, zlib.crc32(b'b.txt')) + b'b.txt'\n\
+                  with zipfile.ZipFile(sys.argv[1], 'w') as archive:\n\
+                  \x20   for name, extra in (('a.txt', stamp), ('b.txt', named + stamp), ('Docs/', stamp), ('c.txt', b'')):\n\
+                  \x20       member = zipfile.ZipInfo(name)\n\
+                  \x20       member.extra, member.internal_attr = extra, 1\n\
+                  \x20       member.comment = b'made-up \\x81 ' + name.encode()\n\
+                  \x20       with archive.open(member, 'w', force_zip64=name == 'c.txt') as data:\n\
+                  \x20           data.write(b'' if name == 'Docs/' else b'text')\n";
+    let written = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(&path)
+        .status()
+        .expect("Python 3 is required to write reference archives");
+    assert!(written.success());
+    let before = python_records(&path);
+    assert!(before[0].contains("55540500"), "{before:?}");
+
+    let edit = |edit: &ArchiveEdit| {
+        ArchiveEditor::new()
+            .edit(&file_uri(&path), edit, &Cancellation::new())
+            .unwrap();
+        python_records(&path)
+    };
+    let after = edit(&ArchiveEdit::CreateFolder {
+        folder: String::new(),
+        name: "New folder".to_owned(),
+    });
+    assert_eq!(after[..3], before[..3]);
+    // Only its sizes were in the field that is gone.
+    assert!(
+        after[3].starts_with("c.txt b'made-up \\x81 c.txt' 1  "),
+        "{after:?}"
+    );
+
+    let renamed = edit(&ArchiveEdit::RenameMember {
+        member: "b.txt".to_owned(),
+        new_name: "d.txt".to_owned(),
+    });
+    assert!(
+        renamed[1].starts_with("d.txt b'made-up \\x81 b.txt' 1 55540500"),
+        "{renamed:?}"
+    );
+    assert!(!renamed[1].contains("7570"), "{renamed:?}");
+}

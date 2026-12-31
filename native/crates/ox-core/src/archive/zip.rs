@@ -36,15 +36,27 @@ mod records;
 use std::io::{Read, Seek};
 
 pub use error::{Zip64Field, ZipFormatError};
+use extra::kept_fields;
 pub(crate) use member::{
     CompressionMethod, DosDateTime, Encryption, MemberFileType, SevenZipCoding, ZipMember,
 };
-use reader::raw_data;
 pub(crate) use reader::MemberReader;
+use reader::{local_extra, raw_data};
 
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 use directory::read_directory;
+
+/// What a ZIP records of a member that the app shows nowhere but keeps when
+/// it changes the archive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct MemberDetails {
+    /// Whether it is text, as the program that packed it thought.
+    pub(crate) internal_attributes: u16,
+    /// Its extra fields in the central directory.
+    pub(crate) extra: Box<[u8]>,
+    pub(crate) comment: Box<[u8]>,
+}
 
 /// An open ZIP archive: its members, and the source to read their data
 /// from.
@@ -52,6 +64,7 @@ use directory::read_directory;
 pub(crate) struct ZipArchive<S> {
     source: S,
     members: Vec<ZipMember>,
+    details: Vec<MemberDetails>,
     /// Added to a recorded offset, gives the file position.
     shift: i128,
     /// The archive's own comment, as stored.
@@ -73,6 +86,7 @@ impl<S: Read + Seek> ZipArchive<S> {
         Ok(Self {
             source,
             members: directory.members,
+            details: directory.details,
             shift: directory.shift,
             comment: directory.comment,
             cancel: cancel.clone(),
@@ -110,6 +124,34 @@ impl<S: Read + Seek> ZipArchive<S> {
         let position = i128::from(member.header_offset) + self.shift;
         let header_position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
         MemberReader::open(&mut self.source, member, header_position, password, &self.cancel)
+    }
+
+    /// What else the archive records of the member at `index`, for a copy of
+    /// it in another archive, and the extra fields in front of its data. A
+    /// `renamed` copy has no other name in them.
+    ///
+    /// # Errors
+    ///
+    /// The source's read error.
+    ///
+    /// # Panics
+    ///
+    /// When `index` is not an index of [`Self::members`].
+    pub(crate) fn details(
+        &mut self,
+        index: usize,
+        renamed: bool,
+    ) -> Result<(MemberDetails, Vec<u8>), ArchiveError> {
+        let position = i128::from(self.members[index].header_offset) + self.shift;
+        let position = u64::try_from(position).map_err(|_| ZipFormatError::BadHeaderSignature)?;
+        let local =
+            local_extra(&mut self.source, position).map_err(|error| error.unless_cancelled(&self.cancel))?;
+        let details = &self.details[index];
+        let kept = MemberDetails {
+            extra: kept_fields(&details.extra, renamed).into(),
+            ..details.clone()
+        };
+        Ok((kept, kept_fields(&local, renamed)))
     }
 
     /// The compressed bytes of the member at `index`, exactly as stored,

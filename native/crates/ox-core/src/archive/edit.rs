@@ -21,7 +21,8 @@
 //!   what the other had just put in place lost one of the two changes.
 //! - Members a ZIP keeps are copied as they are stored, never
 //!   decompressed and compressed again: their method, data and CRC-32
-//!   stay byte for byte. A TAR or a 7z, compressed as a whole, is written
+//!   stay byte for byte, and so do its comment and extra fields, which hold
+//!   its exact dates and owner. A TAR or a 7z, compressed as a whole, is written
 //!   again with the writers that create new archives, keeping each
 //!   member's name, data, time and permissions, and a TAR's symbolic
 //!   links.
@@ -49,7 +50,7 @@ use rustix::fs::{flock, renameat_with, FlockOperation, OFlags, RenameFlags, CWD}
 use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
-use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
+use super::create::zip_writer::{DosTime, MemberCopy, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::path_set::PathSet;
 use super::progress::JobProgress;
@@ -1021,8 +1022,10 @@ fn keep_member(
             external_attributes: member.external_attributes,
             version_made_by: member.version_made_by,
         };
+        let (details, local_extra) = zip.details(index, name != member.name)?;
+        let copy = MemberCopy { details, local_extra };
         let mut data = zip.open_raw(index)?;
-        return writer.add_raw(&raw, &mut data, cancel, progress);
+        return writer.add_raw(&raw, copy, &mut data, cancel, progress);
     }
     if let OpenedArchive::Tar(tar) = &*archive {
         sink.set_owner(tar.owner(index).cloned());
