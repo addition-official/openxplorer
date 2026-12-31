@@ -682,6 +682,7 @@ fn undo_asks_about_a_new_file_and_a_mixed_runs_copy_that_changed() {
             },
         ],
         replaced: Vec::new(),
+        replaced_files: ox_core::transfer::TrashedFiles::default(),
         replaced_since: 0,
         overwritten: Vec::new(),
     };
