@@ -38,7 +38,9 @@
 //! - The write guard is asked about the archive and its folder, so a
 //!   previous version is never changed (PROP-024).
 //! - Nothing is replaced inside the archive either: an added item or a
-//!   new name that an item already has refuses the edit.
+//!   new name that an item already has refuses the edit, unless the user
+//!   decided about it ([`ArchiveEditor::answering`]). What is replaced is
+//!   kept for Undo before anything is written.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -66,6 +68,7 @@ use super::source::{
     MemberData, OpenedArchive,
 };
 use super::step::OutsideItem;
+use super::taken_names::{self, KeptMembers, NameAnswers};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{
@@ -180,6 +183,39 @@ pub struct EditedArchive {
     /// What the archive recorded about the members an
     /// [`ArchiveEdit::DeleteMembers`] removed.
     pub(super) removed: RecordedMembers,
+    /// What an [`ArchiveEdit::AddItems`] did to what was there already.
+    pub(super) replacement: Option<Replacement>,
+}
+
+impl EditedArchive {
+    /// An edit of the archive at `uri` that wrote nothing.
+    fn unchanged(uri: String, changed: Vec<String>, state: ArchiveState, sources: Vec<OutsideItem>) -> Self {
+        Self {
+            uri,
+            changed,
+            left_out: Vec::new(),
+            is_changed: false,
+            previous_left_at: None,
+            before: state,
+            after: state,
+            sources,
+            held: held_digest(std::iter::empty()),
+            removed: RecordedMembers::default(),
+            replacement: None,
+        }
+    }
+}
+
+/// What adding items did beside putting them in, for Undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Replacement {
+    /// Every member it put in, each by its whole name: a folder that was
+    /// there keeps the rest of what it holds.
+    pub(super) added: Vec<String>,
+    /// What the user decided, to add the same again.
+    pub(super) answers: NameAnswers,
+    /// The members it replaced.
+    pub(super) kept: Option<KeptMembers>,
 }
 
 /// What an archive records about some of its members besides their data, by
@@ -281,6 +317,8 @@ struct Expected {
     state: Option<ArchiveState>,
     /// Members, and the digest of all they hold ([`held_digest`]).
     held: Option<(Vec<String>, [u8; 32])>,
+    /// The members are those alone, not what else their folders hold.
+    is_exact: bool,
     /// Asked right before the archive is replaced.
     last: Option<Box<dyn Fn() -> bool + Send>>,
     /// The new name of a rename is one an item of the archive had.
@@ -307,7 +345,16 @@ impl Expected {
         };
         let inside = members
             .iter()
-            .filter(|member| tops.iter().any(|top| is_within(&member.name, top)))
+            .filter(|member| {
+                let is_one = |top: &String| {
+                    if self.is_exact {
+                        member.name == *top
+                    } else {
+                        is_within(&member.name, top)
+                    }
+                };
+                tops.iter().any(is_one)
+            })
             .map(|member| (member.name.as_str(), member.size));
         if held_digest(inside) == *held {
             Ok(())
@@ -495,6 +542,10 @@ pub struct ArchiveEditor {
     write_guard: Option<Box<WriteGuard>>,
     expected: Expected,
     recorded: RecordedMembers,
+    /// What the user decided about taken names; `None` refuses them.
+    answers: Option<NameAnswers>,
+    /// The members to put back in place of the removed ones.
+    restored: Option<KeptMembers>,
 }
 
 impl std::fmt::Debug for ArchiveEditor {
@@ -520,7 +571,27 @@ impl ArchiveEditor {
             write_guard: None,
             expected: Expected::default(),
             recorded: RecordedMembers::default(),
+            answers: None,
+            restored: None,
         }
+    }
+
+    /// Adds items as `answers` says where the archive holds their names, and
+    /// folders into those of their name. A name nothing was decided about
+    /// refuses the edit with [`ArchiveError::NamesTaken`].
+    #[must_use]
+    pub fn answering(mut self, answers: NameAnswers) -> Self {
+        self.answers = Some(answers);
+        self
+    }
+
+    /// Removes exactly the members of the edit, not what else their folders
+    /// hold, and puts `kept` back, which they had replaced.
+    #[must_use]
+    pub(super) fn taking_out_exactly(mut self, kept: Option<KeptMembers>) -> Self {
+        self.expected.is_exact = true;
+        self.restored = kept;
+        self
     }
 
     /// Changes the archive only while its file is `state`.
@@ -679,25 +750,30 @@ impl ArchiveEditor {
             }
             _ => (None, Vec::new()),
         };
-        let plan = match edit {
-            ArchiveEdit::RenameMember { member, new_name } if expected.is_old_name => {
-                plan_rename_to(archive.members(), member, new_name)?
-            }
-            _ => plan_edit(archive.members(), edit, added, now_seconds())?,
+        let answers = self.answers.take();
+        let kept = self.restored.take();
+        let mut restored = kept.map(|kept| open_kept(&kept, cancel)).transpose()?;
+        let decided = Decided {
+            answers: answers.as_ref(),
+            expected: &expected,
+            restored: restored.as_ref(),
+            state: ArchiveState(original),
         };
+        let plan = plan_decided(&archive, edit, added, &decided)?;
         if plan.is_unchanged {
-            return Ok(EditedArchive {
+            return Ok(EditedArchive::unchanged(
                 uri,
-                changed: plan.changed,
-                left_out: Vec::new(),
-                is_changed: false,
-                previous_left_at: None,
-                before: ArchiveState(original),
-                after: ArchiveState(original),
+                plan.changed,
+                ArchiveState(original),
                 sources,
-                held: held_digest(std::iter::empty()),
-                removed: RecordedMembers::default(),
-            });
+            ));
+        }
+        let sources = plan.sources_in(sources);
+        let mut replacement = plan.replacement.clone();
+        if let Some(replacement) = &mut replacement {
+            // Undo needs what is replaced, so it is kept before anything is
+            // written; without it nothing is replaced.
+            replacement.kept = self.keep_replaced(&mut archive, format, &plan, &path, cancel)?;
         }
         let removed = match edit {
             ArchiveEdit::DeleteMembers { .. } => RecordedMembers::left_out_by(&plan, &archive),
@@ -709,7 +785,13 @@ impl ArchiveEditor {
         // it is checked after the writing, after the file reaches the
         // disk and just before the replacement, which cannot be undone.
         let written = self
-            .write(&mut archive, format, &plan, &output, (&name, cancel))
+            .write(
+                (&mut archive, restored.as_mut()),
+                format,
+                &plan,
+                &output,
+                (&name, cancel),
+            )
             .and_then(|()| Ok(cancel.check()?))
             .and_then(|()| staging.finish(&path, original, (mode, access)))
             .and_then(|()| Ok(cancel.check()?));
@@ -730,14 +812,7 @@ impl ArchiveEditor {
         };
         let previous_left_at = publish(&staging, &path, original, cancel)?;
         sync_folder(&folder);
-        let files_total = plan.file_count();
-        let finished = JobProgress {
-            files_total,
-            ..JobProgress::default()
-        };
-        (self.emit)(
-            finished.finished_report(crate::i18n::format_message("Updated {name}", &[("name", &name)])),
-        );
+        self.report_finished(plan.file_count(), &name);
         Ok(EditedArchive {
             uri,
             before: ArchiveState(original),
@@ -745,6 +820,7 @@ impl ArchiveEditor {
             sources,
             held: held_after(&plan),
             removed,
+            replacement,
             is_changed: !matches!(edit, ArchiveEdit::AddItems { .. }) || !plan.changed.is_empty(),
             changed: plan.changed,
             left_out: plan.added.map(|added| added.left_out).unwrap_or_default(),
@@ -769,7 +845,7 @@ impl ArchiveEditor {
     /// Writes the planned archive into `output`, the staging file.
     fn write(
         &mut self,
-        archive: &mut OpenedArchive,
+        (archive, mut restored): (&mut OpenedArchive, Option<&mut OpenedArchive>),
         format: Format,
         plan: &EditPlan,
         output: &gio::FileOutputStream,
@@ -835,6 +911,14 @@ impl ArchiveEditor {
                         writer.set_last_details(from.details(*index));
                     }
                 }
+                Output::Restored { index, name, .. } => {
+                    let kept = restored.as_deref_mut().ok_or(ArchiveError::MemberMissing)?;
+                    let member = kept.members()[*index].clone();
+                    keep_member(kept, &mut sink, (*index, &member, name), cancel, &mut report)?;
+                    if let (OpenedArchive::SevenZip(from), Sink::SevenZip(writer)) = (&*kept, &mut sink) {
+                        writer.set_last_details(from.details(*index));
+                    }
+                }
                 Output::Folder { name, modified } => sink.folder(name, *modified, FOLDER_MODE)?,
                 Output::Added(index) => {
                     let added = plan.added.as_ref().ok_or(ArchiveError::MemberMissing)?;
@@ -859,12 +943,66 @@ impl ArchiveEditor {
         Ok(())
     }
 
+    /// Keeps the members `plan` replaces in an archive of their own, of the
+    /// kind of the one at `path`; `None` when it replaces none.
+    fn keep_replaced(
+        &mut self,
+        archive: &mut OpenedArchive,
+        format: Format,
+        plan: &EditPlan,
+        path: &Path,
+        cancel: &Cancellation,
+    ) -> Result<Option<KeptMembers>, ArchiveError> {
+        if plan.replaced.is_empty() {
+            return Ok(None);
+        }
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        let ending = EDITABLE_ENDINGS.iter().rfind(|ending| name.ends_with(**ending));
+        let kept = KeptMembers::new(ending.copied().unwrap_or(".zip"))?;
+        let members = archive.members().iter().enumerate();
+        let outputs = members
+            .filter(|(index, _)| plan.replaced.contains(index))
+            .map(|(index, member)| Output::Keep {
+                index,
+                name: member.name.clone(),
+            })
+            .collect();
+        let only = EditPlan {
+            outputs,
+            ..EditPlan::default()
+        };
+        let output = gio::File::for_path(kept.archive())
+            .create(gio::FileCreateFlags::PRIVATE, Some(cancel.cancellable()))
+            .map_err(|error| ArchiveError::from(error).unless_cancelled(cancel))?;
+        let label = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        self.write((archive, None), format, &only, &output, (&label, cancel))?;
+        Ok(Some(kept))
+    }
+
     /// Asks the write guard, if there is one, about `uri`.
     fn check_writable(&self, uri: &str) -> Result<(), ArchiveError> {
         match &self.write_guard {
             Some(guard) => Ok(guard(uri)?),
             None => Ok(()),
         }
+    }
+
+    /// Reports the archive called `name` finished, with its `files_total` files.
+    fn report_finished(&mut self, files_total: u64, name: &str) {
+        let finished = JobProgress {
+            files_total,
+            ..JobProgress::default()
+        };
+        let label = crate::i18n::format_message("Updated {name}", &[("name", name)]);
+        (self.emit)(finished.finished_report(label));
     }
 
     fn report(&mut self, label: String, fraction: f64) {
@@ -1034,6 +1172,8 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
 enum Output {
     /// The member at `index`, under `name`.
     Keep { index: usize, name: String },
+    /// The member at `index` of the replaced ones, back under `name`.
+    Restored { index: usize, name: String, size: u64 },
     /// A new empty folder.
     Folder { name: String, modified: u64 },
     /// The added item at this index of [`EditPlan::added`].
@@ -1044,7 +1184,7 @@ impl Output {
     /// The entry's name in the rewritten archive.
     fn name<'a>(&'a self, plan: &'a EditPlan) -> &'a str {
         match self {
-            Self::Keep { name, .. } | Self::Folder { name, .. } => name,
+            Self::Keep { name, .. } | Self::Restored { name, .. } | Self::Folder { name, .. } => name,
             Self::Added(index) => plan
                 .added
                 .as_ref()
@@ -1056,6 +1196,7 @@ impl Output {
     fn is_file(&self, members: &[ZipMember], plan: &EditPlan) -> bool {
         match self {
             Self::Keep { index, .. } => !members[*index].is_directory(),
+            Self::Restored { name, .. } => !name.ends_with('/'),
             Self::Folder { .. } => false,
             Self::Added(index) => plan
                 .added
@@ -1075,6 +1216,7 @@ impl Output {
                     _ => member.size,
                 }
             }
+            Self::Restored { size, .. } => *size,
             Self::Folder { .. } => 0,
             Self::Added(index) => plan.added.as_ref().map_or(0, |added| added.entries[*index].size),
         }
@@ -1094,6 +1236,13 @@ struct EditPlan {
     added_from: HashMap<String, PathBuf>,
     /// The edit changes nothing, as a rename to the same name.
     is_unchanged: bool,
+    /// The members added items take the place of.
+    replaced: HashSet<usize>,
+    /// The names of the added items that go in, where the user was asked
+    /// about some.
+    placed: Option<HashSet<String>>,
+    /// What Undo needs to know when some were replaced or folders merged.
+    replacement: Option<Replacement>,
 }
 
 impl EditPlan {
@@ -1136,12 +1285,24 @@ impl EditPlan {
         Origin::of(&path)
     }
 
+    /// Those of `sources` that went in, at least in part: one the user left
+    /// out whole did not.
+    fn sources_in(&self, mut sources: Vec<OutsideItem>) -> Vec<OutsideItem> {
+        if let Some(placed) = &self.placed {
+            sources.retain(|source| {
+                let name = gio::File::for_uri(&source.uri).basename();
+                name.is_some_and(|name| placed.contains(&*name.to_string_lossy()))
+            });
+        }
+        sources
+    }
+
     fn file_count(&self) -> u64 {
         let files = self
             .outputs
             .iter()
             .filter(|output| match output {
-                Output::Keep { name, .. } => !name.ends_with('/'),
+                Output::Keep { name, .. } | Output::Restored { name, .. } => !name.ends_with('/'),
                 Output::Folder { .. } => false,
                 Output::Added(index) => self
                     .added
@@ -1298,10 +1459,149 @@ fn plan_edit(
                 changed,
                 added: Some(added),
                 added_from,
-                is_unchanged: false,
+                ..EditPlan::default()
             })
         }
     }
+}
+
+/// What an edit was told besides what to do.
+struct Decided<'a> {
+    answers: Option<&'a NameAnswers>,
+    expected: &'a Expected,
+    /// The archive of the members to put back.
+    restored: Option<&'a OpenedArchive>,
+    state: ArchiveState,
+}
+
+/// Plans `edit` of `archive` as `decided` says ([`plan_edit`]).
+fn plan_decided(
+    archive: &OpenedArchive,
+    edit: &ArchiveEdit,
+    added: Option<CompressionPlan>,
+    decided: &Decided<'_>,
+) -> Result<EditPlan, ArchiveError> {
+    let members = archive.members();
+    match (edit, decided.answers) {
+        (ArchiveEdit::AddItems { uris, folder }, Some(answers)) => {
+            let modified = |index| archive.modified_seconds(index);
+            let added = added.unwrap_or_default();
+            plan_adding(members, uris, folder, added, answers, &modified).map_err(|stop| match stop {
+                Stop::Asks(taken) => ArchiveError::NamesTaken {
+                    taken,
+                    state: decided.state,
+                },
+                Stop::Refused(error) => error,
+            })
+        }
+        (ArchiveEdit::DeleteMembers { members: targets }, _) if decided.expected.is_exact => {
+            let back = decided.restored.map_or(&[][..], |kept| kept.members());
+            plan_taking_out(members, targets, back)
+        }
+        (ArchiveEdit::RenameMember { member, new_name }, _) if decided.expected.is_old_name => {
+            plan_rename_to(members, member, new_name)
+        }
+        _ => plan_edit(members, edit, added, now_seconds()),
+    }
+}
+
+/// Why adding items stopped before anything was written.
+enum Stop {
+    /// Names the user has not decided about.
+    Asks(Vec<super::TakenName>),
+    Refused(ArchiveError),
+}
+
+/// Plans adding `added`, the items at `uris`, to `folder` as `answers` says
+/// where their names are taken.
+fn plan_adding(
+    members: &[ZipMember],
+    uris: &[String],
+    folder: &str,
+    mut added: CompressionPlan,
+    answers: &NameAnswers,
+    modified: &dyn Fn(usize) -> Option<u64>,
+) -> Result<EditPlan, Stop> {
+    let folder = folder_path(folder).map_err(Stop::Refused)?;
+    let placement =
+        taken_names::place(members, &mut added, &folder, answers, modified).map_err(Stop::Asks)?;
+    if added.entries.is_empty() {
+        return Ok(EditPlan {
+            is_unchanged: true,
+            placed: Some(HashSet::new()),
+            added: Some(added),
+            ..EditPlan::default()
+        });
+    }
+    let paths = uris.iter().filter_map(|uri| local_path(uri));
+    let added_from = paths.filter_map(|path| {
+        let at = placement.top_paths.get(path.file_name()?.to_str()?)?;
+        Some((at.clone(), path.clone()))
+    });
+    let added_from = added_from.collect();
+    let is_beside = placement.replaced.is_empty() && !placement.is_merged;
+    let replacement = (!is_beside).then(|| Replacement {
+        added: added.entries.iter().map(|entry| entry.name.clone()).collect(),
+        answers: answers.clone(),
+        kept: None,
+    });
+    let kept = EditPlan::keeping_all(members).into_iter();
+    let kept = kept
+        .filter(|output| !matches!(output, Output::Keep { index, .. } if placement.replaced.contains(index)));
+    let outputs = kept.chain((0..added.entries.len()).map(Output::Added)).collect();
+    Ok(EditPlan {
+        outputs,
+        changed: placement.tops,
+        added: Some(added),
+        added_from,
+        is_unchanged: false,
+        replaced: placement.replaced,
+        placed: Some(placement.top_paths.into_keys().collect()),
+        replacement,
+    })
+}
+
+/// Plans removing exactly `targets`, which were added, and putting `back`
+/// the members they replaced.
+fn plan_taking_out(
+    members: &[ZipMember],
+    targets: &[String],
+    back: &[ZipMember],
+) -> Result<EditPlan, ArchiveError> {
+    let targets: HashSet<&str> = targets.iter().map(String::as_str).collect();
+    let stays = |member: &&ZipMember| !targets.contains(member.name.as_str());
+    let staying: HashSet<&str> = members
+        .iter()
+        .filter(stays)
+        .map(|member| member.name.as_str())
+        .collect();
+    if back.iter().any(|member| staying.contains(member.name.as_str())) {
+        return Err(ArchiveError::MemberMissing);
+    }
+    let kept = members.iter().enumerate().filter(|(_, member)| stays(member));
+    let kept = kept.map(|(index, member)| Output::Keep {
+        index,
+        name: member.name.clone(),
+    });
+    let restored = back.iter().enumerate().map(|(index, member)| Output::Restored {
+        index,
+        name: member.name.clone(),
+        size: member.size,
+    });
+    Ok(EditPlan {
+        outputs: kept.chain(restored).collect(),
+        changed: back.iter().map(|member| member.name.clone()).collect(),
+        ..EditPlan::default()
+    })
+}
+
+/// Opens the archive of the replaced members `kept`.
+fn open_kept(kept: &KeptMembers, cancel: &Cancellation) -> Result<OpenedArchive, ArchiveError> {
+    let opener: Arc<dyn ArchiveOpener> = Arc::new(PinnedOpener {
+        path: kept.archive().to_path_buf(),
+        fingerprint: Fingerprint::at(kept.archive())?,
+    });
+    open_archive_checked(&opener, &file_uri(kept.archive()), cancel)
 }
 
 /// Plans renaming `member` to `new_name` in its folder.

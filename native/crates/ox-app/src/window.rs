@@ -57,6 +57,7 @@ mod appearance;
 mod archive_actions;
 mod archive_edit;
 mod archive_password;
+mod archive_question;
 mod breakpoints;
 mod button_style;
 mod cache_folder;

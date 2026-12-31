@@ -38,7 +38,7 @@ msgid "Browse the network"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it."
+msgid "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -670,6 +670,10 @@ msgid "The results come from that folder and its subfolders."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "The right images folder has a folder named contrast-standard in it."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "The share then shows under This PC."
 msgstr ""
 
@@ -1198,7 +1202,7 @@ msgstr ""
 msgid "Browse…"
 msgstr ""
 
-#: crates/ox-app/resources/ui/brave-dialog.ui crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/restore.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_drop/action.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/loading/network_error.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/transfer_panel/failure.rs
+#: crates/ox-app/resources/ui/brave-dialog.ui crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/restore.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/archive_question.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_drop/action.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/loading/network_error.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/transfer_panel/failure.rs
 msgid "Cancel"
 msgstr ""
 
@@ -1715,7 +1719,7 @@ msgid "Folders: {names}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/cells/folder_summary.rs crates/ox-app/src/folder_view/cells/row_tooltip.rs crates/ox-app/src/folder_view/gallery_view.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
+#: crates/ox-app/src/folder_view/cells/folder_summary.rs crates/ox-app/src/folder_view/cells/row_tooltip.rs crates/ox-app/src/folder_view/gallery_view.rs crates/ox-app/src/window/archive_question.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "Size: {size}"
 msgstr ""
 
@@ -1729,7 +1733,7 @@ msgid "Date created: {date}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/cells/row_tooltip.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
+#: crates/ox-app/src/folder_view/cells/row_tooltip.rs crates/ox-app/src/window/archive_question.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "Date modified: {date}"
 msgstr ""
 
@@ -7772,6 +7776,69 @@ msgstr ""
 msgid "“{name}” is password protected. Enter the password below."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_question.rs
+msgid "A file cannot take the place of a folder, so {name} cannot be copied here."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_question.rs
+msgid "A folder cannot take the place of a file, so {name} cannot be copied here."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Click the file you want to keep"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Copy File"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Copy and Replace"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Date modified: {date} (newer)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Do this for the next {count} item too"
+msgid_plural "Do this for the next {count} items too"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Don't copy"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "No files will be changed. Leave this file in the destination folder:"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "No files will be changed. Leave this folder in the destination folder:"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Replace the file in the destination folder with the file you are copying:"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_question.rs
+msgid "Size: {size} (larger)"
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "There is already a file with the same name in this location."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
+msgid "There is already a folder with the same name in this location."
+msgstr ""
+
 #: crates/ox-app/src/window/cache_folder.rs
 msgid "Cache disabled; this root’s indexed names were removed."
 msgstr ""
@@ -7940,7 +8007,7 @@ msgstr ""
 msgid "New"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Paste"
 msgstr ""
 
@@ -8487,7 +8554,7 @@ msgstr ""
 msgid "Rename items…"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/place_menus.rs
 msgid "Restore previous versions"
 msgstr ""
 

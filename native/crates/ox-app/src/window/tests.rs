@@ -178,3 +178,4 @@ mod windows_icon_files;
 mod worker_questions;
 mod zip_folder;
 mod zip_menus;
+mod zip_questions;

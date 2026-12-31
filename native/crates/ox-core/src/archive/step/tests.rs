@@ -14,7 +14,7 @@ use crate::archive::create::tar_writer::TarWriter;
 use crate::archive::create::zip_writer::{DosTime, ZipWriter};
 use crate::archive::source::{open_archive, OpenedArchive};
 use crate::archive::tar::TarOwner;
-use crate::archive::{CompressionRequest, GioArchiveOpener, ZipCompressor};
+use crate::archive::{CompressionRequest, GioArchiveOpener, TakenName, ZipCompressor};
 use crate::location::file_uri;
 use crate::ops::{JournalDirection, Operation, UndoJournal, UndoRecord};
 
@@ -738,4 +738,200 @@ fn undo_gives_back_the_mode_a_private_item_took() {
         test.walk(JournalDirection::Undo).unwrap();
         assert_eq!(mode(), 0o600, "{name}: the user's own choice");
     }
+}
+
+/// Adds `names` with `answers` to the archive of `test`, and has the journal
+/// take the step.
+fn add_answering(
+    test: &mut TestBox,
+    names: &[&str],
+    answers: &NameAnswers,
+) -> Result<EditedArchive, ArchiveError> {
+    let edit = ArchiveEdit::AddItems {
+        uris: names.iter().map(|name| test.uri(name)).collect(),
+        folder: String::new(),
+    };
+    let mut editor = ArchiveEditor::new().answering(answers.clone());
+    let edited = editor.edit(&test.archive(), &edit, &Cancellation::new())?;
+    if let Some(step) = ArchiveStep::taking_back(&edit, &edited) {
+        test.journal.record(UndoRecord::InArchive {
+            operation: Operation::Copy,
+            step,
+        });
+    }
+    Ok(edited)
+}
+
+/// A box whose folder has a `kept.txt` and a `Docs` with a
+/// `plan.txt` and a `new.txt` of its own beside the archive.
+fn box_with_taken_names(name: &'static str) -> TestBox {
+    let test = TestBox::new(name);
+    let path = |name: &str| test.root.path().join(name);
+    fs::write(path("kept.txt"), "kept, but newer").unwrap();
+    fs::create_dir(path("Docs")).unwrap();
+    fs::write(path("Docs/plan.txt"), "another plan").unwrap();
+    fs::write(path("Docs/new.txt"), "new").unwrap();
+    test
+}
+
+/// Every name the archive holds is asked about before anything is written;
+/// what is replaced comes back whole with Undo, in every format, and Redo
+/// replaces it again. A folder goes into the one of its name, and Undo takes
+/// only what was added out of it.
+///
+/// parity: ARC-032, OPS-029, OPS-031
+#[test]
+fn replaced_items_come_back_with_undo_in_every_format() {
+    for name in FORMATS {
+        let mut test = box_with_taken_names(name);
+        let before = test.contents();
+        let whole = test.bytes();
+        let names = ["kept.txt", "Docs", "added.txt"];
+        let Err(ArchiveError::NamesTaken { taken, state }) =
+            add_answering(&mut test, &names, &NameAnswers::default())
+        else {
+            panic!("{name}: a question");
+        };
+        assert_eq!(test.bytes(), whole, "{name}: nothing is written yet");
+        assert_eq!(ArchiveState::of(&test.archive()), Some(state));
+        let paths: Vec<&str> = taken.iter().map(|taken| taken.path.as_str()).collect();
+        assert_eq!(paths, ["kept.txt", "Docs/plan.txt"], "{name}");
+        assert!(taken.iter().all(TakenName::is_replaceable));
+        assert_eq!((taken[0].added.size, taken[0].present.size), (15, 4), "{name}");
+        assert!(taken[0].present.modified.is_some(), "{name}");
+        assert_eq!(taken[1].source_uri, test.uri("Docs/plan.txt"));
+
+        let mut answers = NameAnswers::default();
+        answers.replace("kept.txt");
+        answers.replace("Docs/plan.txt");
+        add_answering(&mut test, &names, &answers).expect(name);
+        let after = test.contents();
+        let text = |name: &str| after[name].as_deref();
+        assert_eq!(text("kept.txt"), Some("kept, but newer"), "{name}");
+        assert_eq!(text("Docs/plan.txt"), Some("another plan"), "{name}");
+        assert_eq!(text("Docs/new.txt"), Some("new"), "{name}");
+        assert_eq!(text("added.txt"), Some("added"), "{name}");
+
+        for _ in 0..2 {
+            test.walk(JournalDirection::Undo).expect(name);
+            assert_eq!(test.contents(), before, "{name}: Undo");
+            test.walk(JournalDirection::Redo).expect(name);
+            assert_eq!(test.contents(), after, "{name}: Redo");
+        }
+        test.assert_tidy();
+    }
+}
+
+/// A replaced item comes back with its dates, permissions and owner too.
+///
+/// parity: ARC-032, OPS-029
+#[test]
+fn a_replaced_item_comes_back_as_the_archive_recorded_it() {
+    for name in FORMATS {
+        let mut test = box_with_taken_names(name);
+        let before = recorded(&test);
+        let newer = test.root.path().join("kept.txt");
+        fs::set_permissions(&newer, fs::Permissions::from_mode(0o755)).unwrap();
+        let long_ago = SystemTime::now() - Duration::from_hours(48);
+        fs::File::open(&newer).unwrap().set_modified(long_ago).unwrap();
+        let mut answers = NameAnswers::default();
+        answers.replace("kept.txt");
+        add_answering(&mut test, &["kept.txt"], &answers).expect(name);
+        assert_ne!(recorded(&test), before, "{name}");
+        test.walk(JournalDirection::Undo).expect(name);
+        assert_eq!(recorded(&test), before, "{name}");
+    }
+}
+
+/// What is left out stays outside while the rest goes in, also a file in a
+/// folder; when all is left out the archive is not written at all.
+///
+/// parity: ARC-032
+#[test]
+fn items_left_out_stay_outside_and_the_rest_goes_in() {
+    let mut test = box_with_taken_names("box.zip");
+    let mut answers = NameAnswers::default();
+    answers.leave_out("kept.txt");
+    let whole = test.bytes();
+    let edited = add_answering(&mut test, &["kept.txt"], &answers).unwrap();
+    assert!(!edited.is_changed);
+    assert_eq!(test.bytes(), whole);
+
+    answers.leave_out("Docs/plan.txt");
+    let edited = add_answering(&mut test, &["kept.txt", "Docs", "added.txt"], &answers).unwrap();
+    assert_eq!(edited.changed, ["Docs/", "added.txt"]);
+    let after = test.contents();
+    assert_eq!(after["kept.txt"].as_deref(), Some("kept"));
+    assert_eq!(after["Docs/plan.txt"].as_deref(), Some("plan"));
+    assert_eq!(after["Docs/new.txt"].as_deref(), Some("new"));
+    // What was left out is not among what may be lost.
+    fs::remove_file(test.root.path().join("kept.txt")).unwrap();
+    assert_eq!(test.next(JournalDirection::Undo).only_copies(), []);
+}
+
+/// A name in another letter case is the same name, as in Windows; a file and
+/// a folder never take each other's place.
+///
+/// parity: ARC-032
+#[test]
+fn letter_case_and_the_kind_of_item_are_looked_at() {
+    let mut test = TestBox::new("box.zip");
+    let path = |name: &str| test.root.path().join(name);
+    fs::write(path("KEPT.txt"), "loud").unwrap();
+    fs::write(path("docs"), "a file").unwrap();
+    fs::create_dir(path("Kept.TXT")).unwrap();
+    let ask = |test: &mut TestBox, name: &str| match add_answering(test, &[name], &NameAnswers::default()) {
+        Err(ArchiveError::NamesTaken { mut taken, .. }) => taken.remove(0),
+        other => panic!("{name}: a question, not {other:?}"),
+    };
+    let file = ask(&mut test, "KEPT.txt");
+    assert_eq!(
+        (file.added.name.as_str(), file.present.name.as_str()),
+        ("KEPT.txt", "kept.txt")
+    );
+    assert!(file.is_replaceable());
+    let onto_folder = ask(&mut test, "docs");
+    assert!(onto_folder.present.is_folder && !onto_folder.is_replaceable());
+    let onto_file = ask(&mut test, "Kept.TXT");
+    assert!(onto_file.added.is_folder && !onto_file.is_replaceable());
+
+    let before = test.contents();
+    let mut answers = NameAnswers::default();
+    answers.replace("KEPT.txt");
+    answers.replace("docs");
+    let refused = add_answering(&mut test, &["KEPT.txt", "docs"], &answers);
+    assert!(matches!(refused, Err(ArchiveError::NamesTaken { taken, .. }) if taken.len() == 1));
+    assert_eq!(test.contents(), before, "a folder is never replaced by a file");
+    answers.leave_out("docs");
+    add_answering(&mut test, &["KEPT.txt", "docs"], &answers).unwrap();
+    let after = test.contents();
+    assert_eq!(after["KEPT.txt"].as_deref(), Some("loud"));
+    assert!(!after.contains_key("kept.txt") && after.contains_key("Docs/plan.txt"));
+    test.walk(JournalDirection::Undo).unwrap();
+    assert_eq!(test.contents(), before);
+}
+
+/// The replaced items are kept in private, and only while Undo can bring
+/// them back.
+///
+/// parity: ARC-032
+#[test]
+fn replaced_items_are_kept_in_private_and_only_for_undo() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut test = box_with_taken_names("box.zip");
+    let mut answers = NameAnswers::default();
+    answers.replace("kept.txt");
+    let edited = add_answering(&mut test, &["kept.txt"], &answers).unwrap();
+    let kept = edited
+        .replacement
+        .clone()
+        .and_then(|replacement| replacement.kept);
+    let archive = kept.as_ref().expect("kept").archive().to_path_buf();
+    drop((edited, kept));
+    let mode = fs::metadata(&archive).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+    assert!(archive.starts_with(glib::user_cache_dir()));
+    test.journal = UndoJournal::new();
+    assert!(!archive.exists() && !archive.parent().unwrap().exists());
 }

@@ -410,7 +410,7 @@ impl BrowserWindow {
                     self.context().release_copies(kept);
                     return false;
                 }
-                (Remember::PartOfAnother, Some(step))
+                (Remember::PartOfAnother, Some(*step))
             }
         };
         let is_removed = self
@@ -473,8 +473,14 @@ impl BrowserWindow {
         .unwrap_or_default();
         let whole = uris.iter().filter(|_| is_whole).cloned();
         let whole = whole.map(|copy| (copy, folder.to_owned())).collect();
-        self.remove_cut_members(files.token(), whole, uris.len(), GoneTo::Archive(added), || true)
-            .await;
+        self.remove_cut_members(
+            files.token(),
+            whole,
+            uris.len(),
+            GoneTo::Archive(Box::new(added)),
+            || true,
+        )
+        .await;
         self.consume_cut(files, &uris).await;
     }
 }
@@ -484,7 +490,7 @@ enum GoneTo {
     /// Into a folder, as these copies; none when Undo cannot put them back.
     Folder(Vec<OutsideItem>),
     /// Into another archive, by the change this step takes back.
-    Archive(ArchiveStep),
+    Archive(Box<ArchiveStep>),
 }
 
 /// The last Cut in an archive, if its clipboard token is `token`.

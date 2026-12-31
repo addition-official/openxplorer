@@ -1051,7 +1051,7 @@ fn delete_one_by_one(members: &[ZipMember], targets: &[String]) -> Option<Vec<Ou
         let is_removed_too = targets.iter().any(|other| is_within(parent, other));
         let is_shown = outputs.iter().any(|output| match output {
             Output::Keep { name, .. } | Output::Folder { name, .. } => name.starts_with(parent),
-            Output::Added(_) => false,
+            Output::Added(_) | Output::Restored { .. } => false,
         });
         if !parent.is_empty() && !is_removed_too && !is_shown {
             outputs.push(Output::Folder {

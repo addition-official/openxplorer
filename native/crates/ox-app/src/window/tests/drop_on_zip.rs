@@ -231,22 +231,6 @@ fn an_archive_that_cannot_be_changed_refuses_the_drop_and_says_why() {
         );
         assert!(!fixture.path("plan.txt").exists());
     }
-
-    // A name taken inside it refuses the whole change.
-    let fixture = fixture_with_archive("Bundle.zip");
-    fixture.write("kept.txt");
-    let before = fs::read(fixture.path("Bundle.zip")).expect("the archive");
-    let test = TestWindow::open(&fixture.uri());
-    assert!(drop_on(
-        &test,
-        &fixture,
-        &["kept.txt", "Notes 2.txt"],
-        "Bundle.zip",
-        DropAction::Copy
-    ));
-    let text = refusal_shown(&test);
-    assert!(text.contains("already holds an item named kept.txt"), "{text}");
-    assert_eq!(fs::read(fixture.path("Bundle.zip")).expect("the archive"), before);
 }
 
 /// Another program can drop the archive on itself: nothing happens to it.
