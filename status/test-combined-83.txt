@@ -1,2 +1,109 @@
-STATUS: IN WORK
-Test deb 83 is being built on test-combined-83 from test-combined-82b b213de2e. This file will be replaced with the full report.
+DONE
+THE LINK TEST PASSED: on the local Samba share no file of the linked folder was lost in any case, with the password saved, for the session only and as guest, also when about 100 folders with one link among them were deleted at once.
+Deb branch claude/test-combined-83-deb, commit a3f6a0bbed265acc0cef8e9ca32c97199b816cca, openxplorer_2.1.11+test83_all.deb, SHA256 e3ffc83998599ac59b515e8db77768ee1a1acd15cd4f9840a9112d2e664d37cc (checked here against the file).
+
+DEB
+- Built by Actions (run https://github.com/addition-official/openxplorer/actions/runs/52884126577) from test-combined-83 0aa7b95cd2a3c46af4fafba5a45bc6a4a06c367c. The branch head is 7ffee6b3, one test-only commit later ([skip ci], so the deb was not built again; the tested deb is this one).
+- 716 files (82b: 715), no Windows files; the same email addresses as 82b. preinst, postinst and postrm byte for byte as in 82b; native/packaging identical to main 4288ae46 (main's #753 changed only Arch packaging, which is outside the deb).
+- Upgrade: "Unpacking openxplorer (2.1.11+test83) over (2.1.11+test82b)". Password-free updates: the record was "off" before and after; no rule written.
+
+BRANCH test-combined-83 (from test-combined-82b b213de2e)
+- Every named head is an ancestor of the result. Every commit on top of upstream main is by addition-official or AKolenda (the workflow's author check passed). No trailers. No .po change from our side (the only .po changes are main's own, such as #744). No pull request; nothing upstream.
+- Left out: #659 (author check). #718 and #744 are in main now, so they are in 83 through main.
+
+MERGES (in order)
+  upstream main 4288ae463b20783d95a4b25f657bd13387b5590b   by hand (81913eb9), see below
+  #742 e6c6fa14   by hand: its rewritten version replaces the earlier one 82b had (cf0a8b9b); volume_monitor.rs and its test are the new head's, the owner's alone
+  #754 14a12c89   both imports kept; own fix d4213742: its new ZIP test gets the permissions argument private-stays-private added
+  #755 bf353087   cleanly
+  #757 57b8c1de   imports joined
+  #758 9f896540   imports joined
+  open-icon-folders 08571bcd, private-stays-private 48d44bde, archive-keeps-acl f2ef2f92 then 7be1242f   cleanly
+  pr-links-on-shares (#759) 020a618c   by hand, see below
+  pr-dialog-answers (#760) 197f121c   picker.rs takes #760's named_to_save (the fix for "report.txt .pdf"); removed_folder.rs keeps our wider visibility
+  own 7ffee6b3   drops main's test undo_stops_at_a_change_inside_a_zip_and_says_so (see below)
+
+HOW MAIN WAS SETTLED
+Main now holds our #745 to #750 in their final form. 47 files conflicted (about 120 places).
+- Where our side named nothing that main lacks (it was the older form of the same change), main's final version was taken.
+- Where our side held later work main does not have, ours was kept and joined with main's: undo-inside-zip (InArchive steps, kept copies, archive bookkeeping in both journals and the window), private-stays-private (restrict_folder, narrowed, check_storable), PROBE_WAIT (Try Again reconnects), when_moved (tabs follow a moved folder), the loss-* fixes.
+- Undo of a delete: main's way everywhere. Our own record (DeletedItem, marks) is gone: TransferResult.trashed is main's TrashedFiles again, UndoRecord::Trash has main's original_paths and files, Replace has main's replaced and replaced_files; recycle_bin.rs, resolved_transfer.rs, run_transfer.rs, undo_apply.rs, restore_conflicts.rs, ops_undo.rs and ops_name_conflicts.rs are main's text, with two link checks of ours put back (emptying the Recycle Bin of a share, merging folders on a move). On drives that do not tell files apart the newest item from the place comes back, as main does.
+- The core journal has main's step order (latest, next_order, is_repeated, label_after_next, forget) and our archive functions; FinalChange keeps our DeletedInArchive and MovedOutOfArchive instead of main's InArchive, as Undo takes other changes inside a ZIP back.
+- #741 against night1-rename-keeps-name: the owner's way. Our test a_file_that_grows_while_it_is_renamed_keeps_the_name_being_typed is dropped, and the code only it needed (begin_rename, end_rename, stays_with, renamed_file, list_active_folder_again, the relisting after a rename) is reverted. The name being typed stays (#741 does not relist while a name is edited).
+- The owner's new settings are as in main.
+- Main's test undo_stops_at_a_change_inside_a_zip_and_says_so expects every change inside a ZIP to be final; this build takes them back, so it is dropped (7ffee6b3); our tests of Undo in archives cover it.
+
+HOW #759 WAS SETTLED
+82b had the older delete-through-links with night80-links-back-up on top. folder_links.rs, shadow_copies/linked_folders.rs and tests/transfer_cases/linked_folders.rs are #759's (82b's equalled links-back-up's, so nothing else was in them), then links-back-up's own changes were applied on top (cleanly, three-way). transfer.rs merged three-way (folders_above kept). commit.rs keeps our stricter is_another_name (loss-same-folder-two-paths: the file must really have two names); engine.rs keeps the date wait and the server cleanup (loss-*).
+
+FIXES AGAINST FILE LOSS THAT 82b HAD, AND WHERE EACH IS NOW
+- Undo of a Replace never brings back a file deleted a moment before: now main's #745 (the owner's record of the very file); its test passes.
+- Links on shares never empty another folder: #759's version, links-back-up on top, plus our Recycle Bin and merge checks; link test passed (below).
+- loss-same-folder-two-paths: transfer/commit.rs is_another_name (kept, stricter than #759's).
+- loss-ftp-rename-onto-folder: unchanged (no conflict).
+- loss-replace-on-shares: transfer/commit.rs move_aside and server_cleanup (kept).
+- loss-shortcut-properties: write_launcher writes beside the old launcher and swaps it in one step (kept), now with main's (changed, result) answer; main's version would have emptied the launcher first.
+- loss-fat-date-step: transfer/date_step.rs, called in engine, copy and parallel (kept).
+- The only copies of items cut from an archive are never undone (keep_copies, release_copies): kept in both journals.
+- private-stays-private and archive-keeps-acl: kept and newer.
+
+FUNCTIONS OF 82b THAT ARE GONE, EACH WITH ITS REASON
+- all_of, found_in, listed_with_places, of_read_local, undo_finds_the_very_item_that_was_deleted: our Undo record, replaced by main's way (#745).
+- a_file_that_grows_while_it_is_renamed_keeps_the_name_being_typed, begin_rename, end_rename, stays_with, list_active_folder_again: night1-rename-keeps-name, replaced by #741's way as asked.
+- builtin_variant: replaced in main by told_variant (#751).
+- undo_stops_at_a_change_inside_a_zip_and_says_so (main's, not 82b's): dropped, see above.
+
+CHECKS (0aa7b95c, and 7ffee6b3 for the tests)
+- cargo check, fmt, parity, i18n, sync-docs, features.toml clean. Clippy 1.95.0 -D warnings clean on 7ffee6b3.
+
+TESTS (worktree, GTK 4.14.5 under Xvfb, throwaway homes, without root's rights; the same parts as for 82)
+- Before #759 and #760: core 2,418 passed, 1 failed; with the window 3,749 passed, 6 failed (the sixth was main's ZIP test above).
+- Final head 7ffee6b3: 3,759 tests, 3,754 passed, 5 failed, the same five as in 81 and 82: admin_delete and mount_assistant (fail on main too here), address_bar a_plugged_in_drive_leaves_the_keyboard_on_its_crumb (fails on its branch alone too), file_operations dock icon and progress_window a_key_typed... (pass alone, fail only in the large group).
+
+REAL START (installed deb 83 over 82b, ordinary user, Xvfb, throwaway homes, made-up names, Pure Windows mode on, Dark)
+LINK TEST, local Samba share (Data with five files; Box with Notes.txt, a link LinkToData to Data and a link Here to Box; LinkAlone to Data; Other/Box; Plain; Stack with 100 folders, Folder 050 a link to Data). Data checked after every case: whole every time, in every mode.
+ Password saved (Remember ticked, "Saved in your system keyring"), and session only (Remember unticked, "Reused for this server during your Linux login session. Not saved permanently."), both the same:
+  - Delete and Shift+Delete of Box: refused ("“Here” is a link to another folder on the server. Deleting it here would delete the files in that folder, so nothing was deleted. Remove the link on the server itself."); Cancel and Escape.
+  - Delete of LinkAlone: refused (same folder as Data through a link).
+  - Cut Box to a local folder: "Move by copying?", then refused before anything was copied; the local folder stayed empty.
+  - Cut Box onto Other's Box: merged on the server, links moved as links (as in 82).
+  - Notes.txt pasted into Box/Here with Replace: refused as the same file; Notes.txt there.
+  - Plain (no links): deleted after the usual question only.
+  - Stack, all 100 selected, Delete: the 49 folders before the link went, then "Folder 050" was refused with the reason above; Skip: the other 50 went too, the link stayed. (The progress line says "Deleting 149 items" for 100 folders holding 99 files.)
+ Guest: Delete and Shift+Delete of Box refused as above. LinkAlone, the move onto Other's Box, Plain and Stack asked "Links to other folders?" ("OpenXplorer can't tell whether “Folder 001”, or a folder in it, is a link to another folder on the server. If one is, the files in that other folder are deleted too."); Cancel: nothing changed, all 100 folders stayed. Move to the local disk and the Replace case refused as above.
+OTHER TRIES
+ - Open's icon with a chosen icons folder of made-up SVGs (contrast-standard/theme-dark and theme-light, with windows.cut, windows.copy and windows.openfolder): with Icons from Windows icon files on, Cut and Copy show the made-up pictures in the menu and the command bar; Open keeps the app's colored folder for a folder and for a share. (Settings says plainly when the folder lacks a contrast-standard folder.)
+ - Classic menu ("Show more options"): every text at the same x, level with the icons, for a folder and a share.
+ - A ZIP changed and undone: Notes.txt dropped on Box.zip, Ctrl+Z, Ctrl+Y, Ctrl+Z: added, out, added, out; the ZIP whole each time.
+ - A file with holes (#758): 1 GiB with two small pieces of data (8 KB on disk) copied with Ctrl+C, Ctrl+V: the copy is 1 GiB, 8 KB on disk, the same content, in 3 s.
+ - A share that stops answering (#757): smbd stopped with SIGSTOP while a tab showed the share. Another tab: a new folder named and made in 3.9 s, a local copy, a typed address, switching tabs: all answered. The share's tab kept its list with a spinner. After SIGCONT the share listed normally.
+ - Private file: Compress to ZIP now makes the ZIP 0600 too (82: 0644).
+ - FOUND, NOT NEW: "Show more options" by mouse gives the GTK critical gtk_widget_get_native, as in 81 and 82; with criticals made fatal (the test session) the app stops, for a user it is a warning in the log.
+
+NOT TESTED
+ Kernel cifs mounts, a real FAT drive, phones, real graphics cards, the website. #754 and #755 (speed of password ZIPs and .tar.xz) only by their tests.
+
+EVERY VISIBLE CHANGE SINCE 82b, ONE SENTENCE EACH
+- #745 Undo never takes an older step in place of the one meant, and after a change nothing can take back it says so once and names the step before it.
+- #746 A list put back at its place never freezes or stays blank while files still come in.
+- #747 A key pressed before a folder has finished opening neither freezes the window nor picks the wrong file.
+- #748 Damaged TAR archives are refused, and members refused by mistake are extracted.
+- #749 Two running copies of the app take turns to replace an archive, so neither loses the other's change.
+- #750 A refused rename ends instead of asking again at every click.
+- #751 Renamed names stay readable in dark mode, and name suggestions are no longer squashed.
+- #742 The first window shows without waiting for the drive service.
+- #754 Password-protected ZIPs are read faster (keys made once, side by side).
+- #755 .tar.xz archives unpack faster (blocks side by side).
+- #757 A share that stops answering no longer holds up updates and file operations elsewhere.
+- #758 Copying a file with holes keeps the holes instead of writing zeros.
+- #759 Deleting or moving on a share never empties another folder through a link, now also checked once for a whole selection, and a server still holding an earlier question about links is left alone.
+- #760 The Open and Save windows open a file by the name they show, stay when the folder shown is gone, say when a name is too long, add no second extension after a space, keep a space before a hidden extension, and show one colon after a program's own list.
+- open-icon-folders: Open keeps the app's colored folder also with a chosen Windows Explorer icons folder, and the classic menus' text is level with the icons in any font.
+- private-stays-private: the archive made of a private file is private too.
+- archive-keeps-acl: a changed archive keeps its access list and its group.
+- night1-rename-keeps-name is replaced by #741: a new file or change in a folder shows a moment after a rename there ends.
+
+NEW TEXT SINCE 82b, WORD FOR WORD
+- none (openxplorer.pot has the same 3,801 messages)
+TEXT REMOVED SINCE 82b
+- none
