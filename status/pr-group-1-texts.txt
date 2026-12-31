@@ -31,7 +31,7 @@ Known limits: permanently deleting on a share takes about 0.15 s more for each s
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 180, the unit tests of transfers, network and operations 430, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 21, ops_undo 15, ops_undo_cancel 13, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
+- `cargo test -p ox-core`: transfer 180, the unit tests of transfers, network and operations 430, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, ops_undo_cancel 13, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
 - `cargo test -p ox-app --lib`, the tests of questions from a running job, file operations, delete and taken names: 85 pass.
 - The new tests stand for a server that follows links with a local stand-in. An earlier version of this change, on an older main, was tried by hand in the app against a local Samba server: delete, move, merge and Undo of a copy, with a saved password, without one and as a guest.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.

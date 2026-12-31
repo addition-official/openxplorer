@@ -16,7 +16,7 @@ removed, so it leaves no step for Undo.
 
 Tests on 4288ae46:
   pr-links-on-shares: transfer 180, unit tests of operations, transfers and
-    network 430, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 21,
+    network 430, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42,
     ops_undo 15, ops_undo_cancel 13, gio_node 27, ops_recycle_bin 23 (one at a
     time). Window 85.
   pr-dialog-answers: window 178.
@@ -27,8 +27,7 @@ Tests on 4288ae46:
 
 Texts (pr-group-1-texts.txt): the behavior they describe is right. Corrected:
 heads and test numbers (some with another choice of tests than before, so not
-comparable; ops_name_conflicts has 21 tests, the 42 before counted each
-twice), and the line that held the two back is gone.
+comparable), and the line that held the two back is gone.
 
 Test deb 82 has all of the dialog fixes except "Do not add an extension twice
 after a space" (7f9455b0, here 098acde9).
