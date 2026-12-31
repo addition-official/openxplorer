@@ -1,0 +1,69 @@
+QUESTION 973166f2
+
+The work is finished, but the branch first-start-icons is NOT pushed: the owner
+has not yet approved this new branch and has been asked. One commit, 973166f2, on
+test-combined-85 (7e7b8c17).
+
+WHAT THE USER NOTICES
+After choosing "Pure Windows" at the first start, one more step offers the icons
+of their own Windows. Picture, dark and light: status/first-start-icons-step.png
+
+HOW IT WORKS
+- Pure Windows mode is saved at the first click. The new step opens only when
+  that worked; if saving fails, the error shows as before.
+- "Get icons from Windows…" opens the same dialog as Settings, reused, not
+  copied. It needs no Settings page. Nothing is searched or connected before the
+  user clicks "On this computer" in it.
+- "Not now", Escape, closing the dialog and closing the window end it. The mode
+  stays on and it is never asked again. A cancelled or failed fetch does not
+  touch the mode either.
+- The icons change in the open window at once.
+- "Windows with extras" goes on as before, without this step.
+- Open and Save windows of other programs never ask, as before.
+- If the app is closed or crashes between the two steps, the second one does not
+  come back. Settings still has the button.
+
+NEW TEXTS, WORD FOR WORD
+  "Do you want the icons of your Windows too?"
+  "The icons of your own Windows 11 make the look complete. OpenXplorer can find
+   and copy them for you."  (one line in the app)
+  "You can also do this at any time in Settings → Appearance → Icons."
+The buttons "Get icons from Windows…" and "Not now" use texts the app had.
+
+NOTE CHANGED
+ui-spec.md 1.2 said that whoever wants Windows alone "sees one question and never
+another". It now names this second step and why it is there.
+
+TESTS
+- ox-app 169 of 169 (first start, Settings, the prompt for the default program,
+  the file dialog that never asks, icon files).
+- New: pure_windows_offers_the_icons_once_and_declining_keeps_the_mode,
+  the_icons_step_opens_the_dialog_of_settings and
+  the_open_window_takes_the_icons_without_settings. Two older tests now answer the
+  new step too. Only made-up icon files.
+- clippy with Rust 1.95.0 on the whole workspace, fmt, parity, i18n, sync-docs and
+  the public-data audit pass.
+Not tested: a first start of the installed app, a real Windows drive from this
+step, a failed fetch started from this step (the failures are tested in the dialog
+itself, which does not touch the mode), the full suite.
+
+DRAFT PULL REQUEST
+feat(first-start): Offer the icons of the user's own Windows after Pure Windows
+
+Model: <to be filled in by the submitter>
+CLA: I agree
+
+## Problem and resulting behavior
+Pure Windows mode looks complete only with Windows' own icons, which the app does
+not ship, and a new user would not find the button in Settings. After "Pure
+Windows" is chosen and saved at the first start, one more step offers to get them,
+once.
+
+## Validation
+Isolated native tests of the touched parts (169, all passed), clippy with Rust
+1.95.0, fmt, parity, i18n, sync-docs and the public-data audit. Not run: the full
+suite, a real Windows drive.
+
+## Compatibility and release impact
+No new setting, stored value or dependency. No Microsoft files, icons or
+screenshots are included.
