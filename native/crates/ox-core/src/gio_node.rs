@@ -419,9 +419,13 @@ impl Node for GioNode {
     }
 
     /// What `GVfs` does on SMB and SFTP, whose servers may refuse to rename
-    /// over a file.
+    /// over a file, and what WebDAV servers do themselves (RFC 4918, 9.9.3).
+    /// There a file moved onto itself through a link its server follows was
+    /// deleted, with nothing left to move.
     fn replaces_by_deleting(&self) -> bool {
-        self.file.has_uri_scheme("smb") || self.file.has_uri_scheme("sftp")
+        ["smb", "sftp", "dav", "davs"]
+            .iter()
+            .any(|scheme| self.file.has_uri_scheme(scheme))
     }
 
     fn delete(&self) -> Result<(), TransferError> {
@@ -737,5 +741,15 @@ pub(crate) mod pretended {
                 free: None,
                 id: Some("a pretended NTFS drive".to_owned()),
             })
+    }
+
+    /// parity: XFER-010
+    #[test]
+    fn servers_that_delete_before_they_rename_replace_through_a_backup() {
+        let deletes_first = |uri| GioNode::new(uri).replaces_by_deleting();
+        for uri in ["smb://nas/share/a", "sftp://nas/a", "dav://nas/a", "davs://nas/a"] {
+            assert!(deletes_first(uri), "{uri}");
+        }
+        assert!(!deletes_first("file:///srv/a"));
     }
 }
