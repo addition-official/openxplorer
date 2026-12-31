@@ -1,3 +1,48 @@
+DONE (round 2)
+
+pr-private-archives, pull request 773
+New head: 7294072d4297e5b7b5fd0e70e239e483e85c2209   (was 755aa715), one new commit
+
+CODEX IS RIGHT, and a RAR had the same fault. Every kind was looked at:
+- 7z: the reader made up 0644 and 0755 where nothing was recorded. It now keeps
+  the type alone. Decided for each item, so a 7z where only some items have
+  Unix attributes is right too.
+- RAR: the same fault. bsdtar makes up 0644 and 0755 for a RAR made on Windows
+  and does not say so. The app now reads from the RAR itself which system its
+  items were made on (RAR4 and RAR5).
+- RAR5, when only unar is installed: the other way round. The permissions of
+  one made on Unix were not seen, so a private file came out readable for
+  others. Fixed.
+- TAR: missing, 0 or unreadable modes were right already. A mode written in
+  base 256 was not read, so a private file could come out open. Fixed.
+- ZIP: right already, for each item. ISO: right already.
+
+One limit: in a RAR with items from both Windows and Unix, read by bsdtar, the
+items from Windows still get 0644 and 0755. That only takes rights away.
+
+TESTS
+an_item_without_recorded_permissions_gets_the_usual_ones runs with umask 0002:
+file 0664 and folder 0775 for 7z, mixed 7z, TAR, mixed ZIP, RAR4 and RAR5, and
+a recorded 0644 beside them stays 0644. It fails without each of the 7z, RAR and
+TAR fixes. The private RAR5 test fails without its fix when only unar is there.
+Archives unit 142, archive integration 238, window 91. Clippy 1.95.0, fmt, i18n
+and parity clean. It applies cleanly to main 9ee27d9b.
+bsdtar and unar were missing on my machine before, so my earlier RAR tests had
+passed without reading a RAR. Both are installed now. The RAR tests ran with
+bsdtar, and with unar alone.
+
+pr-archive-access fits on top. It conflicted in one long line of
+features.toml, which is resolved (4dc5d8ab, only on my side): archives unit 151,
+Clippy and the other checks clean.
+
+TEST BUILD
+test-combined-86 has the same 7z code. It needs 7294072d as well as 755aa715;
+neither was tried on that branch.
+
+FOR THE PULL REQUEST
+Right, and a RAR made on Windows had the same fault: both now count as recording no permissions, so their items get the usual rights of the destination. While checking every archive kind, two gaps the other way were closed too: modes in base 256 in a TAR, and those of a RAR5 read with unar.
+
+========== ROUND 1 ==========
 DONE
 
 pr-private-archives, pull request 773

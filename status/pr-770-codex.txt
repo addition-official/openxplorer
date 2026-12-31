@@ -47,3 +47,8 @@ test-combined-86 has the same code and the same fault. The new commit is
 
 FOR THE PULL REQUEST
 Confirmed and fixed: what the app remembers about the folders above an item now ends with the operation, and two folders are only taken for the same one after the server was asked about both again. A new test moves a folder into a new one of its old name, both between two operations and during one, and fails without the change.
+
+CHECKED AGAIN AFTER THE PUSH
+One run right before the push showed 3 failures in the transfer group, and I
+pushed without looking at it. The cause was my build folder, which held another
+branch's build. Everything was built anew at 8a612036: all groups above pass.
