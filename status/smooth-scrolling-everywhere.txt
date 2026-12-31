@@ -1,0 +1,62 @@
+QUESTION commit 48a828925f5b5ea1821b7eb198fa01b1ff3ab301
+May I push the new branch smooth-scrolling-everywhere to the fork? The work is finished; creating a new branch there needs the user's own yes. Until then it is committed on this machine only.
+Branch: smooth-scrolling-everywhere, one commit on test-combined-84 (9bd95c66). Author and committer addition-official, no trailers.
+
+WHAT YOU NOTICE
+With "Smooth scrolling with the mouse wheel" on, one notch glides everywhere the wheel scrolls up and down, not only in the file lists: same 150 ms, fast at first and then slowing. It ends where the jump ends. Quick notches add up, turning back reverses at once, and it stops at the end. A click, a key or the scroll bar ends it where it is. It counts at once in open windows. Off (also Pure Windows mode's default), or with the desktop's animations off, everything jumps as before.
+
+HOW IT WORKS
+One helper, native/crates/ox-app/src/wheel_glide.rs. No place asks for it: it follows every window of the app, and every popover from the moment the keyboard moves into it, and readies the scrolling areas under the pointer when the wheel turns. A new dialog or page gets it by itself. With the setting off it touches no area. The file lists keep their own way by whole rows; both share the timing.
+
+EVERY SCROLLING AREA (T = tested here with a real wheel, setting on and off; the others come through the same helper and were not tried one by one)
+- Settings pages T, the Settings category column
+- Navigation pane T, folder tree T
+- Gallery
+- Details pane; preview pane: text T, tables T, PDF and picture pages, archive contents; quick preview (Space)
+- Help: topic text T, the list of topics
+- Properties: page, Details, Security, Previous Versions, Change Icon
+- Long menus, also with submenus; the Places list
+- Lists that open from boxes: T with a 40-entry drop-down box
+- Dialogs: the common dialog frame, conflicts, bulk rename, organizer, folder options, choose details, Gallery locations, saved tab sessions, service actions, Open with, sign-in, update, progress, shortcuts, command palette
+- Disk usage: its lists
+- Address and search suggestions
+- Open and Save windows: their file list by rows as before, their navigation pane as above
+- Empty folder page
+
+LEFT AS IT IS, AND WHY
+- File lists, Home, This PC, Network: they glide already, by whole rows.
+- Touchpads, wheels that report parts of a notch, Ctrl+wheel, Shift+wheel; number boxes, sliders and closed drop-down boxes keep the wheel; an inner area comes first and keeps it at its end, as now. Tested on and off with the same result, except touchpad and fine wheels, which cannot be made here with a real device: they use the file lists' own check.
+- What scrolls sideways only: the tab strip and the path rows.
+- The wheel exactly over a scroll bar: GTK moves it by its own larger step there, also in the file lists.
+- Windows the desktop draws itself (its own file chooser): not in our process.
+- Web previews: the app has none. Videos do not scroll.
+In a list box GTK rounds each jump down to whole pixels, the glide keeps the fraction: after 40 quick notches the drop-down list was 33 pixels further than the jump. One notch ends within 1 pixel of the same place.
+
+CHANGED TEXT (Settings > Appearance > Window and layout), because "Lists" was no longer the whole truth
+Before: "Lists glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
+Now: "Lists and pages glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
+.pot regenerated, no .po touched: this one sentence shows in English in other languages until it is translated.
+Guide (docs/interface.md, from docs.json), added after "unless your desktop turns animations off": "; so does everything else the wheel scrolls, such as Settings, the navigation pane, the preview pane, Help, dialogs and long menus."
+Also updated: ui-spec M09, features.toml VIEW-078.
+
+MEASURED in the real app, Settings, KWin 6.6.4 on Wayland, GTK 4.22.2 (debug build, pixels from a 60 Hz film)
+  one notch:      off 0, 92                 on 0, 27, 84, 92
+  three quick:    off 0, 92, 185, 277       on 0, 27, 76, 108, 158, 246, 277
+  one back:       off 0, -92                on 0, -26, -75, -90, -92
+
+TESTS
+- New, window/tests/wheel_everywhere.rs: 8 with real wheel events, all pass; 2 small ones in wheel_glide.rs pass.
+- The wheel, glide and row tests of the file lists and the settings switch pass.
+- 170 tests of touched neighbors (navigation pane, folder tree, menus, Gallery, previews, tooltips, Help): all pass in the end, not in one go. a_folder_without_write_permission... fails as root and passes as an ordinary user; the_compact_menu... fails only right after it and passes alone. One group was cut short by GTK's known "gdk_surface_get_device_position" message, seen before on code without this change (see menu-open-no-hover.txt); I ran its skipped tests afterwards.
+- fmt, Clippy 1.95.0, parity, i18n, sync-docs, public-data audit: pass.
+- The tests caught two crashes in my first drafts (at start, and at the first notch on X11); both are fixed.
+NOT TESTED: a real touchpad or fine wheel, a full Plasma session, smoothness in a release build, the areas without T above.
+
+DRAFT PULL REQUEST
+Title: feat(settings): Let smooth scrolling with the wheel work everywhere
+## Problem and resulting behavior
+"Smooth scrolling with the mouse wheel" moved only the folder lists and the landing pages; Settings and everything else still jumped. With the setting on, everything that scrolls down now glides at the same pace, to the place the jump goes to: Settings, the navigation pane, Gallery, the details and preview panes, Help, dialogs, long menus and drop-down lists. With it off, and in Pure Windows mode's default, nothing changes. Touchpads, fine-step wheels, Ctrl and Shift, number boxes and sliders stay as they are.
+## Validation
+New tests with real wheel events in Settings, the navigation pane, the folder tree, Help, the preview pane and a drop-down list, with the setting on, off and off again. Tests of the touched parts, fmt, Clippy, parity, i18n and docs checks pass. Checked in the running app on KWin 6.6.4 with GTK 4.22.2. Not checked: SMB, a full Plasma session, the full suite.
+## Compatibility and release impact
+No change to stored data, dependencies or licenses. One Settings description changed and needs translating.
