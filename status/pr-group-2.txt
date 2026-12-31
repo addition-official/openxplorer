@@ -1,6 +1,40 @@
 DONE
 QUESTION: needs the manager (private). See the chat, about #763.
 
+CODEX, SECOND ROUND, ON #763. Both findings are real and fixed, one commit
+each. Ordinary push, nothing on GitHub upstream. #762 is clean.
+
+  PR   branch               new head                                   was
+  763  pr-whole-launchers   37306deba86a839815399793d7a6a2b20ac42538   e0ae2518
+
+1. Attributes in a folder that makes new files read-only: REAL. Commit 1914083b
+The new file can now be written by its owner until it is finished, and by
+nobody else. It gets the old one's mode at the very end.
+Test: a_folder_that_makes_files_read_only_keeps_the_attributes. Without the fix
+it ends with "Permission denied", as Codex saw.
+
+2. The second read without a limit: REAL. Commit 37306deb
+There is only one read now, and it has the limit of 1 MiB itself, also for a
+file that says it is smaller. It does not wait for a pipe that took the name
+either, which was the same gap.
+Tests: a_file_is_never_read_beyond_the_limit fails without the limit.
+a_huge_file_or_a_pipe_in_the_place_of_a_launcher_is_refused is a guard in the
+tab; it does not repeat the race itself.
+
+archive-keeps-acl: does NOT have the first fault as it is cut for group 3. It
+copies no attributes there, and the list, the group and the mode need only the
+owner. A test in such a folder is added all the same. The private archives had
+a neighbor of it: making an archive failed where a folder does not even let the
+owner read new files. Fixed in the group 3 version, with a test.
+For later: the branch that keeps the color tags of a changed archive (7100446e)
+copies attributes and passes over errors. Together with such a folder it would
+lose the tags without a word. To be fixed when it is cut.
+
+Tests again: window 167, new module 4. Clippy 1.95.0, fmt, i18n and parity are
+clean. It applies cleanly to main 09a229cf.
+Text: number 3 in pr-group-2-texts.txt is corrected.
+
+----------------------------------------------------------------------
 CODEX ON #762 AND #763. Both findings are real and fixed, one commit each.
 Ordinary pushes, nothing on GitHub upstream.
 
@@ -47,7 +81,7 @@ below. All six apply cleanly to main 4288ae46, which has not moved. No pull
 request was opened.
   pr-replace-on-servers   4101de93
   pr-fat-dates            174645f3
-  pr-whole-launchers      e0ae2518
+  pr-whole-launchers      37306deb
   pr-ftp-taken-name       0f9ca812
   pr-endless-files        aadb77e5
   pr-share-name-case      ed1e9922
@@ -78,10 +112,10 @@ LIST, in the order for opening
    Tests: transfer 174, unit 294, ops_transfer 14, ops_name_conflicts 42
    Open points: Copies never wait, moves up to 2 seconds. No real FAT stick.
 3. pr-whole-launchers
-   Head: e0ae251827ddf9dae193bee36cf56180ef0526f4
-   Base: 4288ae46, 2 commits
+   Head: 37306deba86a839815399793d7a6a2b20ac42538
+   Base: 4288ae46, 4 commits
    From: loss-shortcut-properties a6fb4f22
-   Tests: window 166, new module 2
+   Tests: window 167, new module 4
    Open points: Shrunk: it stood on the picture code of the photos branch. Only the part that replaces a file safely is here, as whole_file.rs; photos can use it later. Joined with what #745 brought to the same tab.
 4. pr-ftp-taken-name
    Head: 0f9ca812a48e4fe0918ae9591efb6e959f40dc4e
