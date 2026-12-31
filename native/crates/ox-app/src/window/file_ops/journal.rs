@@ -35,6 +35,8 @@ use crate::window::ButtonStyle;
 /// The title of the question before Undo moves changed copies to the
 /// Trash (Dolphin's "Undo File Copy Confirmation").
 const UNDO_COPY_TITLE: &str = crate::i18n::message_id("Undo copy?");
+/// The title of the question before Undo takes a changed new item away.
+const UNDO_NEW_ITEM_TITLE: &str = crate::i18n::message_id("Undo new item?");
 
 /// What the user said when Undo named the files a Replace overwrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,7 +322,13 @@ impl BrowserWindow {
         let Some(first) = changed.first() else {
             return true;
         };
-        let message = if changed.len() == 1 {
+        let is_new_item = matches!(step.record, UndoRecord::Create { .. });
+        let message = if is_new_item {
+            ox_core::i18n::format_message(
+                "“{first}” may have changed after it was made. Undo moves it to the Recycle Bin anyway?",
+                &[("first", first)],
+            )
+        } else if changed.len() == 1 {
             ox_core::i18n::format_message(
                 "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?",
                 &[("first", first)],
@@ -328,9 +336,14 @@ impl BrowserWindow {
         } else {
             ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo moves them to the Recycle Bin anyway?", &[("len", &changed.len().to_string()), ("first", first)])
         };
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(UNDO_COPY_TITLE), &message);
+        let (title, undo) = if is_new_item {
+            (UNDO_NEW_ITEM_TITLE, crate::i18n::message_id("Undo"))
+        } else {
+            (UNDO_COPY_TITLE, crate::i18n::message_id("Undo copy"))
+        };
+        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(title), &message);
         dialog.add_cancel_button();
-        dialog.add_button(ox_core::i18n::gettext_static("Undo copy"), ButtonStyle::Accent);
+        dialog.add_button(ox_core::i18n::gettext_static(undo), ButtonStyle::Accent);
         dialog.open();
         let confirmed = dialog.next_response().await.is_some();
         if confirmed {
