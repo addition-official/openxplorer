@@ -71,7 +71,7 @@ pub(super) fn issue_tracker() -> String {
 /// with the class `class`. No stop for the keyboard: GTK offers Tab to a
 /// selectable label, which claims it without taking the keyboard.
 fn text_line(text: &str, class: &str) -> gtk::Label {
-    gtk::Label::builder()
+    let label = gtk::Label::builder()
         .label(text)
         .xalign(0.0)
         .yalign(0.0)
@@ -82,7 +82,13 @@ fn text_line(text: &str, class: &str) -> gtk::Label {
         .focusable(false)
         .can_focus(false)
         .css_classes([class])
-        .build()
+        .build();
+    // A long Windows path breaks without a hyphen, which would read as
+    // part of it.
+    let no_hyphens = gtk::pango::AttrList::new();
+    no_hyphens.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+    label.set_attributes(Some(&no_hyphens));
+    label
 }
 
 /// A heading of `level` reading `text`, which a screen reader announces

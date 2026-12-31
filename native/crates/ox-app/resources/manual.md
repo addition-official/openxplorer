@@ -347,16 +347,18 @@ This forgets recent files, recent locations and the addresses you typed.
 
 OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only files from your own copy of Windows: they belong to Microsoft, and OpenXplorer includes none of them.
 
-These are the files you need, and where Windows keeps them:
+### The files you need, and where Windows keeps them
 
 - C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
 - C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
 - C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
-- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. You need the whole folder. The right one has a folder named contrast-standard in it.
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus.
+
+You need the whole images folder. The right one has a folder named contrast-standard in it.
 
 The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
 
-Windows is on this computer:
+### Windows is on this computer
 
 1. In OpenXplorer, open This PC.
 2. Double-click the drive that Windows is on. This connects the drive. Your desktop may ask for your password.
@@ -368,9 +370,17 @@ Windows is on this computer:
 
 You can also skip the copying and choose the files right on the Windows drive. Then the icons show only if that drive is connected when OpenXplorer starts.
 
-OpenXplorer only reads these files and changes nothing on the Windows drive. If the drive does not open, it may be locked by BitLocker: unlock it with its recovery key if you are asked for one. Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux. If neither helps, copy the files in Windows, as described below.
+OpenXplorer only reads these files and changes nothing on the Windows drive.
 
-Windows is on another computer:
+### If the Windows drive does not open
+
+It may be locked by BitLocker: unlock it with its recovery key if you are asked for one.
+
+Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux.
+
+If neither helps, copy the files in Windows, as described below.
+
+### Windows is on another computer
 
 1. Plug a USB stick into the Windows computer.
 2. Open File Explorer there. Click the address bar, type C:\Windows\SystemResources and press Enter.
@@ -381,7 +391,7 @@ Windows is on another computer:
 7. Eject the USB stick and plug it into this computer.
 8. In OpenXplorer, make a new folder in your Documents, for example Windows icons. Copy the two files and the folder images from the USB stick into it.
 
-Then choose them in Settings:
+### Choose them in Settings
 
 1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it, so its rows show.
 2. In the row Windows icon files, click Choose files… and open your folder. Click imageres.dll.mun, then hold Ctrl and click shell32.dll.mun, and confirm.
@@ -389,6 +399,8 @@ Then choose them in Settings:
 4. Turn on Icons from Windows icon files. The row then says how many icons were found.
 
 Keep the files where they are: OpenXplorer remembers only the place. Choosing files again replaces the ones chosen before, so choose all of them together.
+
+### Go back to OpenXplorer's own icons
 
 To go back to OpenXplorer's own icons, turn off Icons from Windows icon files. To make OpenXplorer forget the files too, click Clear in each row. Your copies stay in your folder until you delete them.
 

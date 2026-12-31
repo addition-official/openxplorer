@@ -38,7 +38,7 @@ msgid "Browse the network"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus. You need the whole folder. The right one has a folder named contrast-standard in it."
+msgid "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -99,6 +99,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Choose the columns of Details view"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Choose them in Settings"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -274,11 +278,23 @@ msgid "Give a share a drive letter"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "Go back to OpenXplorer's own icons"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Go back to the Windows drive. Open Windows, then SystemApps, then MicrosoftWindows.Client.FileExp_cw5n1h2txyewy, then FileExplorerExtensions, then Assets."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "Go to a folder by typing"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "If neither helps, copy the files in Windows, as described below."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "If the Windows drive does not open"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -315,6 +331,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "It contacts the computers and shares you open, and looks for computers when you open Network."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "It may be locked by BitLocker: unlock it with its recovery key if you are asked for one."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -470,7 +490,7 @@ msgid "OpenXplorer offers the KDE service menus and Nautilus scripts that are al
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "OpenXplorer only reads these files and changes nothing on the Windows drive. If the drive does not open, it may be locked by BitLocker: unlock it with its recovery key if you are asked for one. Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux. If neither helps, copy the files in Windows, as described below."
+msgid "OpenXplorer only reads these files and changes nothing on the Windows drive."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -479,6 +499,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "OpenXplorer shows your folders, drives and network shares in one window with tabs."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "Or Windows was not fully shut down, because of its Fast Startup: start Windows, choose Restart instead of Shut down, and then start Linux."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -642,6 +666,10 @@ msgid "The files imageres.dll and shell32.dll in C:\\Windows\\System32 are the w
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "The files you need, and where Windows keeps them"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "The firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702."
 msgstr ""
 
@@ -662,15 +690,7 @@ msgid "The share then shows under This PC."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Then choose them in Settings:"
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
 msgid "Then right-click a file or folder. The commands are under Service actions."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md
-msgid "These are the files you need, and where Windows keeps them:"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -802,11 +822,11 @@ msgid "Where there is no Recycle Bin, as on many network shares, Delete deletes 
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Windows is on another computer:"
+msgid "Windows is on another computer"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "Windows is on this computer:"
+msgid "Windows is on this computer"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -827,6 +847,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md
 msgid "You can also skip the copying and choose the files right on the Windows drive. Then the icons show only if that drive is connected when OpenXplorer starts."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
+msgid "You need the whole images folder. The right one has a folder named contrast-standard in it."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
