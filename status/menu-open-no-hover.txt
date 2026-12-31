@@ -1,5 +1,5 @@
-QUESTION commit 80b3273bc40bf6a8f06f8b1e2f40cc650a4ed2ad
-May I push the new branch menu-open-no-hover to the fork? The work is finished; my standing instructions let me create a new branch there only with the user's own yes. Until then it is committed on this machine only.
+DONE commit 80b3273bc40bf6a8f06f8b1e2f40cc650a4ed2ad
+Pushed to the fork as the new branch menu-open-no-hover with the user's yes. No pull request. The file list and the command bar stay as they are until Windows was looked at (the user's decision).
 Branch: menu-open-no-hover, one commit on upstream main 09a229cfa (the code is there). Author and committer addition-official, no trailers.
 
 WHAT YOU NOTICE
