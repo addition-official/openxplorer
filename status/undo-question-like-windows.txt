@@ -1,0 +1,51 @@
+DONE a514f9f293484b95076de94b646168c30dd8fbe8
+
+The question before Undo takes away a changed new item or copy is now the app's delete dialog, 2026-12-31.
+Branch: undo-question-like-windows, one commit on test-combined-84 (9bd95c66). Pushed to the fork, no pull request.
+
+WHAT CHANGED
+- "Undo new item?" and "Undo copy?" are gone. Undo opens the same dialog as Delete: "Delete File", "Delete Folder" or
+  "Delete Multiple Items", the question, for one item its icon, name, type, size and date modified (a folder: date
+  created), Yes and No. Yes is the default button, as in the delete dialog.
+- When it asks is unchanged: only for items that may have changed, and whatever the settings say about asking before
+  a delete. Several copies: only those that may have changed are counted.
+- No, Escape and closing the window keep the item and the step; Ctrl+Z works again.
+- The details are read from the file when the question opens, not from the list. The read does not block the window. If a
+  share does not answer within 2 seconds, the dialog opens with the name only, as Delete's does.
+
+ONE DIFFERENCE FROM THE BRIEF
+Where there is no Recycle Bin (a share), Undo already asked twice: first Delete's question about everything it removes,
+then the one about changes. With the same words, the same dialog would come up twice in a row and look like a failed Yes.
+So the second one is the same dialog but keeps the existing sentence, such as:
+  “{first}” may have changed after it was copied. Undo permanently deletes it anyway?
+If the setting to ask before a permanent delete is off, only one question comes, and it says
+"Are you sure you want to permanently delete this file?".
+
+WORTH KNOWING
+The Recycle Bin question no longer says in words that the item may have changed. The size and date show it.
+
+TEXTS
+No new text. Six are no longer used and left the .pot: "Undo copy", "Undo copy?", "Undo new item?" and the three
+"... may have changed after ... Undo moves it/them to the Recycle Bin anyway?". No .po file was touched.
+
+OTHER QUESTION OF UNDO WITH ITS OWN BUTTONS (not changed)
+- After a Replace that overwrote files: "“{name}” was replaced, so Undo can't bring back the old file. Undo the rest
+  anyway?" with Undo and Cancel. It is a message box already, but not Yes and No.
+
+NOT CHECKED
+- What Windows asks on Undo of a new file. Neither code nor texts claim anything about it.
+- A real network folder: only a test that treats a local file as one without a Recycle Bin.
+
+CHECKS on the final code
+- Window tests of undo, Recycle Bin, new items, clipboard, delete, file operations and name conflicts: 219 passed.
+- Core: ops_undo and ops_undo_cancel 19, ops_name_conflicts 43, changed copies and delete plan 20: passed.
+- fmt, clippy with the project's flags, parity check, i18n check: clean. No full suite.
+- Real app with real input in a throwaway home: new text file (Escape, No, close, then Yes; the size was right after a
+  second edit), copied folder and three copies (Escape, then Yes). All right.
+
+CAPTURES (dark, 1x, made-up names)
+  undo-question-like-windows-1x-dark-file.png
+  undo-question-like-windows-1x-dark-folder.png
+  undo-question-like-windows-1x-dark-three.png
+
+QUESTIONS: none.
