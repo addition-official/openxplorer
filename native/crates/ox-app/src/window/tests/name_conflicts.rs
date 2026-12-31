@@ -9,6 +9,7 @@
 use std::fs;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use super::file_ops_support::{answer_conflicts, dialog_over, is_enabled, select_names, ConflictAnswer};
 use crate::resize_edges::ResizeHandle;
@@ -806,4 +807,49 @@ fn the_file_conflict_window_resizes_from_inside_its_edges() {
         );
     }
     button(&conflicts, "Cancel").emit_clicked();
+}
+
+/// What the user selected while a paste ran stays selected when it ends,
+/// so Delete never takes the files that were just pasted.
+///
+/// parity: SEL-016
+#[gtk::test]
+fn a_paste_that_ends_leaves_a_newer_selection_alone() {
+    let fixture = Fixture::standard();
+    let test = copy_namesakes(&fixture, &["Notes 2.txt"]);
+    test.activate("paste", None);
+    let question = question_window(&test);
+    select_names(&test, &["Documents"]);
+
+    button(&question, "Replace the file in the destination").emit_clicked();
+    wait_until("the action to end", || test.context.progress_window().is_none());
+    wait_until("the list", || !test.window.is_loading());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+
+    assert_eq!(
+        test.window.folder_pane().model().selected_uris(),
+        [fixture.uri_of("Documents")]
+    );
+}
+
+/// A click between the end of a paste and the end of the new listing
+/// counts as well.
+///
+/// parity: SEL-016
+#[gtk::test]
+fn a_click_as_the_folder_is_listed_again_after_a_paste_wins() {
+    let fixture = Fixture::standard();
+    let test = copy_namesakes(&fixture, &["Notes 2.txt"]);
+    let choices = test.window.imp().selection_choices.get();
+
+    test.window
+        .show_result(vec![fixture.uri_of("Notes 2.txt")], choices);
+    select_names(&test, &["Documents"]);
+    wait_until("the list", || !test.window.is_loading());
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));
+
+    assert_eq!(
+        test.window.folder_pane().model().selected_uris(),
+        [fixture.uri_of("Documents")]
+    );
 }
