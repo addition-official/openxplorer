@@ -38,7 +38,7 @@ NOT CHECKED
 
 CHECKS on the final code
 - Window tests of undo, Recycle Bin, new items, clipboard, delete, file operations and name conflicts: 219 passed.
-- Core: ops_undo and ops_undo_cancel 19, ops_name_conflicts 43, changed copies and delete plan 20: passed.
+- Core: ops_undo 19, ops_name_conflicts 43, changed copies and delete plan 20: passed.
 - fmt, clippy with the project's flags, parity check, i18n check: clean. No full suite.
 - Real app with real input in a throwaway home: new text file (Escape, No, close, then Yes; the size was right after a
   second edit), copied folder and three copies (Escape, then Yes). All right.
