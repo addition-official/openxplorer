@@ -1,8 +1,7 @@
-QUESTION 1f07aef0
+DONE 1f07aef0
 
-The work is finished, but the branch windows-icons-easy is NOT pushed: the owner
-has not yet approved this new branch and has been asked. One commit, 1f07aef0, on
-test-combined-84 (9bd95c66).
+Branch windows-icons-easy, one commit, 1f07aef0, on test-combined-84 (9bd95c66),
+pushed.
 
 WHAT THE USER NOTICES
 Settings > Appearance > Icons starts with "Get icons from Windows…". Click it,
