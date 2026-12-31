@@ -817,12 +817,11 @@ impl ArchiveEditor {
                 Output::Added(index) => {
                     let added = plan.added.as_ref().ok_or(ArchiveError::MemberMissing)?;
                     let added = &added.entries[*index];
-                    match self.recorded.0.get(&added.name) {
-                        Some(recorded) => put_back(&mut sink, added, recorded, cancel, &mut report)?,
-                        None => {
-                            let mode = plan.permissions(added, matches!(sink, Sink::Zip(_)));
-                            add_external(&mut sink, (added, mode), cancel, &mut report)?;
-                        }
+                    if let Some(recorded) = self.recorded.0.get(&added.name) {
+                        put_back(&mut sink, added, recorded, cancel, &mut report)?;
+                    } else {
+                        let mode = plan.permissions(added, matches!(sink, Sink::Zip(_)));
+                        add_external(&mut sink, (added, mode), cancel, &mut report)?;
                     }
                 }
             }
