@@ -165,8 +165,8 @@ impl BrowserWindow {
                 self.context().put_back_journal_step(direction, step);
                 return;
             };
-            // The permanent delete was just confirmed with the item's
-            // details; the Recycle Bin question is for the others.
+            // The permanent delete was just confirmed, but not that there is
+            // somebody's later work in what goes.
             if !self
                 .confirm_undoing_changed_copies(&step, &without_recycle_bin)
                 .await
@@ -439,14 +439,37 @@ impl BrowserWindow {
         self.confirms_permanent_delete(&items).await.then_some(to_delete)
     }
 
-    /// True when Undo may move the copies of `step` to the Trash: none
-    /// was modified after the copy, or the user confirmed (OPS-030).
+    /// True when Undo may move the copies of `step` to the Trash, and
+    /// permanently delete those in `deleted`: none was modified after the
+    /// copy, or the user confirmed (OPS-030).
     async fn confirm_undoing_changed_copies(&self, step: &JournalEntry, deleted: &[String]) -> bool {
+        if !deleted.is_empty() {
+            let mut kept = removed_by_undo(&step.record);
+            kept.retain(|uri| !deleted.contains(uri));
+            let changed = changed_copies_except(&step.record, step.recorded_at, &kept).await;
+            if !self.confirm_losing_changes(&changed, true).await {
+                return false;
+            }
+        }
         let changed = changed_copies_except(&step.record, step.recorded_at, deleted).await;
+        self.confirm_losing_changes(&changed, false).await
+    }
+
+    /// Asks whether Undo may take the copies called `changed`, which may
+    /// have changed since, away: for good when `is_permanent`, else to the
+    /// Recycle Bin. True without a question when there are none.
+    async fn confirm_losing_changes(&self, changed: &[String], is_permanent: bool) -> bool {
         let Some(first) = changed.first() else {
             return true;
         };
-        let message = if changed.len() == 1 {
+        let message = if is_permanent && changed.len() == 1 {
+            ox_core::i18n::format_message(
+                "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?",
+                &[("first", first)],
+            )
+        } else if is_permanent {
+            ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
+        } else if changed.len() == 1 {
             ox_core::i18n::format_message(
                 "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?",
                 &[("first", first)],
