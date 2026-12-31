@@ -1,1 +1,159 @@
-IN WORK (first-start-choice: started, nothing to test yet)
+DONE 5757df72 (branch first-start-choice, one commit on upstream main 09a229cf, pushed to the fork; no pull request)
+
+Job: on its very first start the app asks once whether to use Pure Windows mode.
+
+WHAT I FOUND FIRST
+There was no first-start question. An interactive start already looked for the settings file (to
+skip the search hint in a new profile) and then wrote it, so "no settings file" could not be the
+whole rule: a start in the background or for another program's Save window would have used the
+chance up. So a start that finds no settings.json now writes a mark into it (firstStartChoiceDue),
+and the first browsing window asks while the mark is there.
+
+WHAT IT DOES
+1. One dialog over the first window, in the app's own dialog style, 600 wide, two equal buttons side
+   by side, neither accented. The first has the keyboard, as something must.
+2. "Pure Windows" turns Pure Windows mode on with the same code as the switch (turn_on, saved in one
+   write together with clearing the mark; a test compares the result and the file byte for byte with
+   what the switch writes). "Windows with extras" changes nothing. Escape, closing the dialog and
+   closing the window count as "Windows with extras". Never asked again after any of them.
+3. Only a profile without settings.json is asked. Never asked: settings of an earlier version, a
+   restored file, a file that cannot be read (it stays untouched), a link that leads nowhere, and a
+   profile that imports a backup. An export leaves the mark out, and an import does not bring a mark
+   along nor clear this computer's.
+4. Not in Open and Save windows for other programs, and not in a start without a window: the mark
+   stays and the first browsing window asks, also days later. One window takes the question, once
+   per run of the app; the app is single-instance, so two starts at the same moment are one run.
+   Started with a folder: the folder opens and the question is over it.
+5. It is shown after the window's first frame, like the default-explorer prompt, so the folder
+   loads behind it. The default-explorer prompt now waits for the answer: after "Windows with
+   extras" it shows as before, after "Pure Windows" never, as that mode turns it off.
+6. Arrow keys and Tab move between the choices, Enter or Space takes the focused one. Each choice has
+   an accessible name and description; the dialog is an alert that reads its heading and the line
+   about Settings. Over a window narrower than 560 px the choices are one above the other. The
+   dialog has no animation of its own.
+7. Resetting all settings: the app has no such command today (only Reset for single things such as
+   widths, shortcuts and file icons). So nothing to decide in code. The natural result holds:
+   whoever deletes settings.json has a new profile and is asked at the next start. I added nothing
+   that asks again otherwise.
+
+PURE WINDOWS MODE RULE (AGENTS.md)
+The question is a thing Windows lacks, but it cannot be a line in WINDOWS_SETTINGS: it is asked
+before any setting was chosen and is itself the way into the mode. Turning the mode off would also
+"put back" the mark and ask again. I recorded this in the list under rule 2 of ui-spec 1.2 as the
+owner's request of 2026-12-30. Say if you want it handled differently.
+
+NEW TEXTS, WORD FOR WORD
+  Title:        How should OpenXplorer look and work?
+  Choice 1:     Windows with extras
+                Like Windows 11 File Explorer, with additions such as split view and more places in
+                the navigation pane.
+  Choice 2:     Pure Windows
+                Like Windows 11 File Explorer, without the additions.
+  Below:        You can change this at any time in Settings → General → Pure Windows mode.
+Changes to your drafts, and why:
+  - "sidebar" became "navigation pane", the word the window and Help use for it.
+  - "Only what Windows 11 File Explorer has." became "Like Windows 11 File Explorer, without the
+    additions.": Pure Windows mode keeps a few things Windows lacks (the list under rule 2 of
+    ui-spec 1.2, such as undo limits and Linux-only behavior), so "only" would not be true.
+  - The last line names the page and the switch as Settings shows them, with the arrows the other
+    start prompt uses.
+Website docs (interface), new sentence before the Pure Windows mode paragraph:
+  The very first time OpenXplorer starts, it asks once how it should look and work: Windows with
+  extras, which is how it is installed, or Pure Windows, which turns Pure Windows mode on. Whoever
+  already has settings from an earlier version is not asked.
+No picture in the dialog.
+
+TESTS RUN
+  cargo fmt --all --check: pass
+  cargo clippy --workspace --all-targets --locked -- -D warnings (Rust 1.95.0): pass
+  python3 native/parity/check.py: exit 0        python3 native/tools/i18n.py check: exit 0
+  ox-core settings tests: 173 passed, 0 failed (2 new)
+  ox-app tests of the first start, default prompt, dialogs, theme, star prompt, search hint, Pure
+  Windows mode page, application and the file dialog case: 135 passed, 0 failed (9 new)
+  Not run: the full suite, native/tools/check.py as a whole, the website build.
+New tests by point:
+  2  the_answer_of_the_first_start_is_the_switch_or_nothing; pure_windows_turns_the_mode_on_as_its_
+     switch_does; every_other_answer_changes_nothing_and_is_final (extras, Escape/close, close window)
+  3  a_start_with_any_settings_file_never_marks_the_question (earlier version, import, unreadable,
+     dangling link); earlier_settings_and_imports_never_hold_the_mark_of_the_first_start;
+     a_profile_with_settings_is_not_asked
+  4  an_open_dialog_never_asks_the_question_of_the_first_start;
+     a_start_without_a_settings_file_marks_the_question_and_keeps_it_for_a_window (background start,
+     once per run); a_new_profile_is_asked_once_with_two_choices (second window not asked)
+  5  the_default_prompt_follows_the_answer_and_never_pure_windows
+  6  arrows_move_between_the_choices_and_a_narrow_window_stacks_them
+Real app, real keys and clicks (Xvfb, with and without a window manager, never the live desktop):
+  - New profile, light: the question shows over Documents with the folder listed behind it. Click
+    on "Windows with extras": mark gone from the file, no Pure Windows settings, then the
+    default-explorer prompt. Second start of the same profile: no question.
+  - Right, Left and Tab move the focus ring; Enter on "Pure Windows": gear, Recent rows and Recycle
+    Bin row gone at once, no default-explorer prompt, mark gone.
+  - Dark with animations off: shown, Escape: mark gone, nothing else changed.
+  - Text at 150 % and 200 % (Ctrl+plus while it is open): everything readable, nothing cut off.
+  - Window 520 px wide: choices one above the other; Down then Enter took "Pure Windows".
+  - High contrast theme, light and dark: choices outlined, descriptions in the text color.
+  - Started in the background first (--gapplication-service), then with a folder: one window, one
+    question; a further start while it was open: still one question.
+Not verified: a screen reader reading it out (names and descriptions are set in code, not heard),
+Wayland, a Flatpak build, 2x scale.
+
+HOW TO SEE IT WITHOUT LOSING YOUR SETTINGS
+With the test build installed, in a terminal:
+
+  env XDG_CONFIG_HOME="$(mktemp -d)" dbus-run-session -- openxplorer
+
+This starts a separate copy with an empty settings folder in /tmp and its own session bus, so the
+OpenXplorer that is already running does not take the start over. Your own settings in
+~/.config/winspace are not read or written (tried here with the debug build: the question showed
+and that folder was not created). Things to know about that copy: desktop settings kept in
+~/.config (fonts, theme of GTK apps on KDE) are not seen, so it may look a little different;
+saved passwords and the desktop's dialogs are not reachable from its own session bus; the Recycle
+Bin and files are your real ones, so do not delete anything you want to keep. Close its window to
+end it. Run the line again to see the question again.
+
+PULL REQUEST (not opened)
+Title: feat(settings): Ask once at the very first start whether to use Pure Windows mode
+
+## Summary
+Pure Windows mode is off by default (issue #461: Windows by default plus extras), and new users
+never learn that the switch exists. The very first start now asks once, over the first browsing
+window: "How should OpenXplorer look and work?" with two equal choices, "Windows with extras"
+(nothing changes) and "Pure Windows" (turns Pure Windows mode on through the code of its switch).
+Escape, closing the dialog or the window is the first choice. It is never asked again.
+
+## Who is asked
+Only a profile without settings.json. The start marks such a profile in the file it writes
+(firstStartChoiceDue), so a start in the background or for another program's Open or Save window
+keeps the question for the first browsing window. Settings of any earlier version, a restored or
+imported file and a file that cannot be read are never asked. Exports leave the mark out.
+
+## Details
+- The folder loads behind the question; it is shown after the window's first frame.
+- The prompt to make OpenXplorer the default file explorer follows the answer instead of showing
+  beside it. Pure Windows mode turns that prompt off, as before.
+- Arrow keys and Tab move between the choices; each has an accessible name and description; narrow
+  windows stack the choices; high contrast outlines them.
+- Not a line of WINDOWS_SETTINGS: recorded under rule 2 of ui-spec 1.2 with the reason.
+- There is no "reset all settings" command; deleting settings.json makes the profile new again.
+
+## Testing
+- cargo fmt --check, clippy -D warnings (1.95.0), native/parity/check.py, native/tools/i18n.py check
+- ox-core settings tests (173) and the ox-app tests of the touched modules (135), 11 of them new
+- Real app under Xvfb with real input: light, dark, high contrast, 100 to 200 % text, narrow
+  window, animations off, background start, second start. Not run: full suite, Wayland, Flatpak,
+  a screen reader.
+
+## Docs
+ui-spec.md (4.11 row, 1.2 rule 2), parity/features.toml (SET-023), website docs JSON and Markdown,
+openxplorer.pot regenerated; no .po file edited.
+
+Model: <to be filled in by whoever opens the pull request>
+
+CAPTURES (status/first-start-choice/, made-up names, the app's own icons only)
+  light.png, dark.png, dark-text-200.png, light-narrow.png, high-contrast-light-and-dark.png
+
+QUESTIONS
+1. Is recording the question under rule 2 of ui-spec 1.2 (instead of a WINDOWS_SETTINGS line) what
+   you want?
+2. Help (branch help-window) has "Work as Windows File Explorer does" in its Settings topic. Should
+   that section mention the first-start question once both branches are in?
