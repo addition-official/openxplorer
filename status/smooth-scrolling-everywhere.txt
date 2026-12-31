@@ -1,5 +1,5 @@
-QUESTION commit 48a828925f5b5ea1821b7eb198fa01b1ff3ab301
-May I push the new branch smooth-scrolling-everywhere to the fork? The work is finished; creating a new branch there needs the user's own yes. Until then it is committed on this machine only.
+DONE commit 48a828925f5b5ea1821b7eb198fa01b1ff3ab301
+Pushed to the fork as the new branch smooth-scrolling-everywhere with the user's yes. No pull request.
 Branch: smooth-scrolling-everywhere, one commit on test-combined-84 (9bd95c66). Author and committer addition-official, no trailers.
 
 WHAT YOU NOTICE
