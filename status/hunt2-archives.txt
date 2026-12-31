@@ -1,3 +1,83 @@
-IN WORK
+DONE
 
-File loss hunt, second night, part 4: archives. Base test-combined-83 (7ffee6b3).
+File loss hunt, second night, part 4: archives. 2026-12-31. Base test-combined-83 (7ffee6b3), compared with upstream main 4288ae46, the newest I can reach.
+
+RESULT
+No file inside an archive was lost by any change the app makes itself: about 200,000 random changes, over 600 times killed, disk full, two copies of the app. It was always the whole old archive or the whole new one.
+Found: seven faults, all fixed. Six are in upstream main too. None comes from joining 83 by hand.
+All seven together on 83: hunt2-archives-on-83 25634743. All branches are pushed. No pull request, no new text, no .po file.
+
+FAULTS, WORST FIRST
+
+1. A damaged .tar.zst is unpacked with wrong contents, and the app says it worked.
+   Steps: one bit of the file is wrong (bad download, old drive); Extract all or Extract here.
+   Damage: files with wrong contents and no warning. Who then deletes the archive has only those. About a third of the damaged .tar.zst files.
+   How likely: only with damage, but then often. In main too. It was known since night 4 and left open, as the library needs one more part for it.
+   Fixed: hunt2-zst-checksum 17794299, from main, without a new part. Damaged archives are refused; the list still shows.
+
+2. The same for .tar.bz2, when the damage is in the last block. A small archive has only one.
+   Changing such an archive wrote the wrong contents with a correct checksum, so no program could find the damage any more.
+   How likely: rare. Most damage breaks the archive so badly that it was noticed; seen once in 1,100 damaged archives of all kinds. In main too.
+   Fixed: hunt2-bz2-last-block 7cf1fe0e, from main.
+
+3. Data beside the archive in the same file is gone after any change, without a word.
+   Steps: two TARs joined to one (cat a.tar b.tar); a ZIP with a program in front (self-extracting); something appended to a ZIP, 7z, .tar.gz or .tar.bz2. Then New folder, Delete or Rename in it.
+   Damage: the whole second TAR, or the program, is gone for good. Undo does not bring it back.
+   How likely: rare, but then every time. In main too.
+   Fixed: hunt2-data-behind-archive c2ecf7c2, from main, on top of number 2. The change is refused: "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
+
+4. Changing a TAR drops what it records beyond the simplest: parts of a second, dates before 1970, extended attributes, access lists, the comment where git archive writes the commit.
+   How likely: every time with TARs from bsdtar or tar --format=posix; noticed rarely. In main too.
+   Fixed: hunt2-tar-details 7f45f7c0, from main. If records speak of all members at once, the change is refused.
+
+5. Changing a ZIP drops the comments of its other members and their extra fields. These hold the exact time.
+   Damage: after a change, unzip gives other times than before: steps of 2 seconds, and wrong hours in another time zone.
+   How likely: every time with ZIPs from "zip" or 7-Zip; noticed rarely. In main too.
+   Fixed: hunt2-zip-details 39be6343, from main.
+
+6. Changing a 7z drops parts of a second, the created and accessed dates and Windows' attributes such as Hidden. Marks for deleted files in update archives were dropped too; such archives are refused now.
+   How likely: every time; noticed rarely. In main too.
+   Fixed: hunt2-7z-details 1f247856, from main, two commits: the second is one line of style.
+
+7. Cut in an archive, pasted elsewhere, and another program replaces the archive at the very moment the app takes the items out: the new archive loses its items of the same names.
+   How likely: a few thousandths of a second. Found by reading, not seen. Only in our branches.
+   Fixed: hunt2-cut-stays-with-archive f05d0149, from 83.
+
+For each: a test that fails without the fix.
+
+OPEN, SMALL, NOT CHANGED
+- Undo after cutting something out of an archive brings it back without its comment, exact time and extended attributes. The contents, date, permissions and owner are right.
+- Two joined TARs: Extract unpacks only the first and does not say there is more. tar does the same.
+- Names like ./Docs become Docs when a TAR is changed, and the entry for the folder itself (.) goes. A backslash in a ZIP name becomes a slash. The unpacked result is the same.
+- Unused space inside a ZIP between two members is not copied. It is normally rest of old changes.
+- The name and comment in a .gz header are not kept.
+- An archive with two names (hard link): after a change only the one changed has the new contents. The other keeps the old archive.
+- A program that has the archive open and writes into it at the very instant of the swap writes into the old file, which is then removed. Seen once in 130 tries that aimed at it. No program that replaces a file can avoid that.
+- 7z archives with encrypted names cannot be opened at all, only refused.
+
+TRIED AND FINE (contents compared by checksum through unzip, 7z, bsdtar, tar and Python)
+- Random add, delete, rename, move, new folder, with Undo and Redo, in ZIP, 7z, TAR, .tar.gz, .tar.bz2, .tar.xz, with odd names: 133,000 changes on 83, 68,000 with the fixes, 718 times starting from archives of zip, 7z, tar and bsdtar. No difference.
+- SIGKILL at each step of a rewrite: 224 points on 83 and 303 with the fixes. Old or new, always whole. A hidden .openxplorer-edit file can stay; the next start names it.
+- Disk full, quota and read error at each step of a rewrite: 327 points on 83; disk full again with the fixes, 145. Also a really full drive. The old archive stays, nothing is left over.
+- Several copies of the app adding to one archive at once, another program replacing or appending meanwhile, Cancel at random moments: about 280 rounds on ext4 and NTFS with 83, 136 on ext4 and SSHFS with the fixes. Nothing lost but by fault 3 and the instant named above.
+- Read-only folder, read-only archive, archive opened through a link (the link stays).
+- Over 4 GB: a sparse 4.5 GB file in ZIP packed and stored, TAR, .tar.gz and 7z, changed and compared. A ZIP with 70,000 members. ZIPs written as a stream.
+- Refused, as they should be: encrypted archives, split ZIP and 7z, hard links, pipes, sparse files, a 7z with links, self-extracting 7z.
+- Kept: archive comments, links, empty folders, members with one name twice, a file and a folder of one name, methods the app cannot unpack itself (Deflate64, PPMd in ZIP).
+- Unpacking against other tools (#754, #755 included): 782 archives with the fixes and 745 before, 22 kinds, many file and block sizes, joined streams, passwords: all the same. 2,346 damaged ones with the fixes: refused, or nothing wrong in them. 782 cancelled: nothing left.
+- 42 hostile archives: links that lead outside, .. and absolute paths, one name twice, names that differ in case, a wrong password for the second file. Nothing outside the new folder was touched, nothing left behind.
+
+NOT TRIED OR READ ONLY
+- The real app by hand. Cut, paste and Undo between archives ran only in the project's window tests; the app killed between "added to the second archive" and "deleted from the first" was only read: the order is add, read back and compare, then delete.
+- Two windows of one copy: not again, see loss-hunt.txt.
+- Extract into an existing folder with Replace and Skip: not again, see loss-hunt.txt.
+- FAT: my test program could not run on the FAT driver here. SMB and SFTP opened in the app: archives there cannot be changed, only read in the code.
+- Real quotas, a drive pulled out, .rar files.
+
+TESTS
+- hunt2-archives-on-83: 424 archive tests of the core and 104 window tests pass (archives 28, drop_on_zip 6, zip_folder 37, undo_in_archives 12, private 10, zip_menus 11).
+- Each branch: the archive tests it touches, formatting, Clippy of the pinned Rust 1.95.0 and native/parity/check.py are clean. The whole suite was not run.
+
+MERGING
+- The branches from main do not merge into 83 without conflicts, except hunt2-tar-details: both add code at the same places. hunt2-archives-on-83 has them solved. It merges cleanly with hunt2-local-on-83.
+- PLEASE DELETE hunt2-all-on-83 (d47bb88d): I pushed it with five merge commits under a wrong author name. I did not force push or delete it. hunt2-archives-on-83 replaces it, with the right author, and has fault 7 as well.
