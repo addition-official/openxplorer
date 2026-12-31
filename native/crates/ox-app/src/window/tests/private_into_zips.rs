@@ -2,6 +2,7 @@
 //! Private items stay private on every way into a ZIP and out again in a
 //! real window (ARC-018, ARC-030): Compress to, and New > Compressed folder
 //! with items dropped on it, pasted into it and put in a folder made in it.
+//! The ZIP that holds them is private too, until Undo takes them out.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -61,6 +62,12 @@ fn unpack(test: &TestWindow, fixture: &Fixture, name: &str) -> PathBuf {
     folder
 }
 
+/// The mode of the item `name` of the fixture.
+fn mode_of(fixture: &Fixture, name: &str) -> u32 {
+    let metadata = fs::metadata(fixture.path(name)).expect(name);
+    metadata.permissions().mode() & 0o7777
+}
+
 /// Checks that the items `names`, and those in them, are in `folder` with
 /// the modes of [`ITEMS`].
 fn assert_modes(folder: &Path, names: &[&str]) {
@@ -82,6 +89,7 @@ fn compress_to_zip_keeps_private_items_private() {
     wait_until("the new ZIP", || {
         fixture.path("Documents.zip").exists() && !test.window.is_writing_files()
     });
+    assert_eq!(mode_of(&fixture, "Documents.zip"), 0o600, "the ZIP itself");
     // The ZIP's one folder comes out under its own name.
     fs::remove_dir_all(fixture.path("Documents")).expect("only the ZIP is left");
 
@@ -95,6 +103,7 @@ fn compress_to_zip_keeps_private_items_private() {
 fn items_dropped_on_a_new_zip_stay_private() {
     let fixture = fixture_with_private_items();
     let test = window_with_new_zip(&fixture);
+    assert_eq!(mode_of(&fixture, "Box.zip"), 0o644);
     let names = ["Documents", "Notes 2.txt", "Résumé.txt"];
     let uris: Vec<String> = names.iter().map(|name| fixture.uri_of(name)).collect();
     wait_until("the ZIP in the list", || {
@@ -106,6 +115,15 @@ fn items_dropped_on_a_new_zip_stay_private() {
     wait_until("the items in the ZIP", || {
         !test.window.is_writing_files() && members_of(&fixture.path("Box.zip")).len() == ITEMS.len()
     });
+    assert_eq!(mode_of(&fixture, "Box.zip"), 0o600, "the ZIP itself");
+    for (command, count, mode) in [("undo", 0, 0o644), ("redo", ITEMS.len(), 0o600)] {
+        wait_until("the command to be enabled", || is_enabled(&test, command));
+        test.activate(command, None);
+        wait_until(command, || {
+            !test.window.is_writing_files() && members_of(&fixture.path("Box.zip")).len() == count
+        });
+        assert_eq!(mode_of(&fixture, "Box.zip"), mode, "after {command}");
+    }
 
     let folder = unpack(&test, &fixture, "Box.zip");
 
@@ -132,6 +150,7 @@ fn items_pasted_into_a_new_zip_and_a_folder_in_it_stay_private() {
     wait_until("the items in the ZIP", || {
         !test.window.is_writing_files() && members_of(&zip).len() == ITEMS.len()
     });
+    assert_eq!(mode_of(&fixture, "Box.zip"), 0o600, "the ZIP itself");
     make(&test, "new-folder", "Inner");
     test.window
         .navigate(&root.member("Inner/").uri())
