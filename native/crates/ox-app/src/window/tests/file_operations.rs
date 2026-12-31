@@ -960,15 +960,22 @@ fn yes_does_not_delete_another_file_that_took_the_name() {
         fs::rename(&newer, &path).expect("it takes the name");
 
         question.press("Yes");
-        wait_for_no_dialog(&test);
-        crate::test_support::harness::wait_for(std::time::Duration::from_millis(500));
+        // The deletion takes only the very item chosen, and says why it
+        // left the other one alone.
+        let failed = super::file_ops_support::failure_question(&test);
+        let texts = failed.failure_texts();
+        assert!(
+            texts.iter().any(|text| text.contains("another item")),
+            "{command}: {texts:?}"
+        );
+        failed.press_failure("Cancel");
+        wait_until("the delete to end", || !test.window.is_writing_files());
 
         assert_eq!(
             fs::read(&path).expect("the other file is there"),
             b"written while the question was open",
             "{command}"
         );
-        assert!(test.window.shown_message().contains("another item"), "{command}");
         wait_until("the list", || !test.window.is_loading());
     }
 }
