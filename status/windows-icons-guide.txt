@@ -1,9 +1,7 @@
-QUESTION 6715cc2c
+DONE 6715cc2c
 
-The work is finished, but the branch windows-icons-guide is NOT pushed. Another
-session asked for it, and the owner has not yet approved this branch. The owner
-has been asked. Branch windows-icons-guide, from upstream main 09a229cf, one
-commit, 6715cc2c.
+Branch windows-icons-guide, from upstream main 09a229cf, one
+commit, 6715cc2c, pushed.
 
 WHAT THE USER NOTICES
 The guide and the Help window say which Windows files hold the icons, where they
