@@ -104,6 +104,25 @@ impl SharedStream {
         Ok(end)
     }
 
+    /// Whether only zeros, which pad a file, are left. The position stays
+    /// where it is unless so.
+    fn has_only_zeros_left(&self) -> io::Result<bool> {
+        let mut stream = self.0.borrow_mut();
+        let position = stream.stream_position()?;
+        let mut buffer = [0; 4096];
+        loop {
+            self.1.check().map_err(io::Error::other)?;
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                return Ok(true);
+            }
+            if buffer[..count].iter().any(|&byte| byte != 0) {
+                stream.seek(SeekFrom::Start(position))?;
+                return Ok(false);
+            }
+        }
+    }
+
     /// Whether every byte has been read.
     fn is_at_end(&self) -> io::Result<bool> {
         let mut stream = self.0.borrow_mut();
@@ -153,6 +172,10 @@ impl Read for GzipMembers {
 struct ZstdFrames {
     source: SharedStream,
     frame: Option<ruzstd::decoding::StreamingDecoder<ZstdSource, ruzstd::decoding::FrameDecoder>>,
+    /// The hash of what the frame gave so far.
+    hash: zstd::XxHash64,
+    /// A frame was read whole.
+    has_ended_one: bool,
 }
 
 /// Replays the checked header so a mutable source cannot substitute an
@@ -167,11 +190,23 @@ impl Read for ZstdFrames {
             if let Some(frame) = &mut self.frame {
                 let count = frame.read(buffer)?;
                 if count > 0 || buffer.is_empty() {
+                    self.hash.update(&buffer[..count]);
                     return Ok(count);
                 }
+                // The decoder reads the frame's checksum, but compares it
+                // with nothing.
+                let recorded = frame.decoder.get_checksum_from_data();
+                let computed = std::mem::take(&mut self.hash).finish_low();
+                if recorded.is_some_and(|recorded| recorded != computed) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "a Zstandard frame has a wrong checksum",
+                    ));
+                }
                 self.frame = None;
+                self.has_ended_one = true;
             }
-            if self.source.is_at_end()? {
+            if self.source.is_at_end()? || (self.has_ended_one && self.source.has_only_zeros_left()?) {
                 return Ok(0);
             }
             // Check before constructing a fresh decoder for every frame:
@@ -296,8 +331,8 @@ impl TarArchive {
     /// that goes on to read every member: reading the headers decompresses
     /// the whole archive, and the members would decompress it once more.
     ///
-    /// With a limit, even 0, a gzip or XZ stream is read to its end, where
-    /// its checksum is: damaged data can still unpack to a whole TAR, with
+    /// With a limit, even 0, a gzip, XZ or Zstandard stream is read to its
+    /// end, where its checksum is: damaged data can still unpack to a whole TAR, with
     /// wrong contents. Without one, for a listing, a damaged archive still
     /// shows what its headers name. Bzip2 checks each block as it unpacks.
     ///
@@ -325,7 +360,11 @@ impl TarArchive {
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)), cancel.clone());
-        let checks_end = limit.is_some() && matches!(compression, TarCompression::Gzip | TarCompression::Xz);
+        let checks_end = limit.is_some()
+            && matches!(
+                compression,
+                TarCompression::Gzip | TarCompression::Xz | TarCompression::Zstd
+            );
         let limit = limit.unwrap_or(0);
         let mut reader = decoder(&source, compression);
         // A plain TAR is read again from its file.
@@ -692,7 +731,12 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> 
             true,
             super::MAX_DECODER_MEMORY_KIB,
         )),
-        TarCompression::Zstd => Box::new(ZstdFrames { source, frame: None }),
+        TarCompression::Zstd => Box::new(ZstdFrames {
+            source,
+            frame: None,
+            hash: zstd::XxHash64::default(),
+            has_ended_one: false,
+        }),
     }
 }
 
@@ -840,6 +884,57 @@ pub(super) mod tests {
         );
         assert_eq!(read_all(&mut archive, 3), b"notes");
         assert_eq!(read_all(&mut archive, 1), b"the plan", "going back starts again");
+    }
+
+    /// `data` as a Zstandard frame that stores it as it is, with its checksum,
+    /// as `zstd` writes one.
+    fn stored_frame(data: &[u8]) -> Vec<u8> {
+        let size = u32::try_from(data.len()).unwrap();
+        // The size takes four bytes, there is one segment, and a checksum.
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0b1010_0100];
+        frame.extend_from_slice(&size.to_le_bytes());
+        // The last block, of raw data.
+        frame.extend_from_slice(&(1 | size << 3).to_le_bytes()[..3]);
+        frame.extend_from_slice(data);
+        let mut hash = zstd::XxHash64::default();
+        hash.update(data);
+        frame.extend_from_slice(&hash.finish_low().to_le_bytes());
+        frame
+    }
+
+    /// A damaged `.tar.zst` still lists, but none of its contents are used:
+    /// the checksum of each frame is compared, that of the last one too,
+    /// which lies behind the end of the TAR. Zeros behind it are padding.
+    ///
+    /// parity: ARC-022
+    #[test]
+    fn a_zstandard_tar_with_a_wrong_checksum_gives_no_contents() {
+        let tar = tar_of(&[("a.txt", b'0', b"first"), ("b.txt", b'0', b"second")]);
+        let (head, tail) = tar.split_at(2 * BLOCK);
+        let frames = [stored_frame(head), stored_frame(tail)];
+        let whole = frames.concat();
+        let open = |bytes: &[u8], limit| {
+            let source = Box::new(Cursor::new(bytes.to_vec()));
+            TarArchive::open_keeping(source, TarCompression::Zstd, 100, limit, &Cancellation::new())
+        };
+        let mut archive = open(&whole, Some(0)).expect("opens");
+        assert_eq!(read_all(&mut archive, 0), b"first");
+        assert_eq!(read_all(&mut archive, 1), b"second");
+        open(&[whole.as_slice(), &[0; 5000]].concat(), Some(0)).expect("padded");
+
+        // One letter of a file, in the first frame and in the last.
+        for at in [12 + BLOCK, frames[0].len() + 12 + BLOCK] {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 1;
+            assert_eq!(
+                open(&damaged, Some(0)).err(),
+                Some(ArchiveError::DamagedArchive),
+                "at {at}"
+            );
+        }
+        let mut damaged = whole.clone();
+        damaged[frames[0].len() + 12 + BLOCK] ^= 1;
+        assert_eq!(open(&damaged, None).expect("lists").members().len(), 2);
     }
 
     /// A Zstandard TAR of several frames lists every member, and a TAR
