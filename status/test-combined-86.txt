@@ -1,0 +1,26 @@
+DONE (deb ready; hand checks and the tests still running, this file is updated when they are through)
+STATUS: DONE (deb ready)
+HEAD: test-combined-86 f3a382fa7844dae7174cbdd179319ce4d30bd2ab
+DEB: claude/test-combined-86-deb 0a7b1c9471d79be7125f9231e95e04426356e84c
+  openxplorer_2.1.11+test86_all.deb (io.winspace.Development)
+SHA256: 654533e4a14a44cd762a9ce8a0232d21c8ebb4599bd7d4b65512bddc34e559d3 (checked here against the downloaded file)
+RUN: https://github.com/addition-official/openxplorer/actions/runs/53040974599
+
+BRANCH test-combined-86 (from test-combined-85 7e7b8c17)
+  baade339 upstream main 9ee27d9bc997 (by hand, see MAIN)
+  d10060f6 own fix: a move waits once for its date step (see MAIN)
+  9c509cf4 undo-question-setting 9c0048f0 (holds undo-yes-counts ca5336b1), cleanly
+  714bf375 first-start-icons 973166f2, cleanly
+  d3ddc326 sidebar-hover-and-pins 176d3da7, cleanly
+  f3a382fa network-menu-and-zip-question e23bf311, cleanly
+  Nothing else. The .pot regenerated; no .po change from our side.
+
+MAIN 9ee27d9bc997
+- Main's six squashes (#761 81efa32e, #762 9ee27d9b, #763 73eed500, #764 7b661487, #765 ea1e9ad7, #766 0434a6d0) are line for line the patches of the PR heads we merged (4101de93, 174645f3, 37306deb, 0f9ca812, aadb77e5, ed1e9922): no line only in main's squash, none only in the PR. The owner merged #765, then #762 on top; I found no commit 02ecf478d in main or in the fork, and no change of his own in the join.
+- Conflicts in sharing_panel.rs, gio_node.rs, network.rs, usershare.rs, transfer/commit.rs, copy.rs, parallel.rs, tests/transfer.rs, transfer_cases/cross_moves.rs and the .pot. Ours kept in each, since ours is the same six changes plus the later fixes; checked by file that every line main added is in ours. The exceptions are only our later forms: gio_node replaces_by_deleting also covers dav/davs (hunt2-webdav-replace); commit.rs keeps the set-aside-first install of the same fix; copy.rs and parallel.rs import unless_endless where main writes super::endless::unless_endless.
+- copy_small_file: main and ours do the same; both end in copied.map(|()| Handled::Copied(before.unwrap_or(info))). Nothing for a pull request there.
+- The merge took #762's line `wait_until_changes_show(&selected.info, cancel)?;` into engine.rs beside our wait on the fresh date (from hunt2-ftp-remembers), so a move would wait twice. Removed in d10060f6; engine.rs is 85's again. Main itself waits on selected.info, the date listed when the item was chosen; ours waits on the date read just before the move. That difference comes from hunt2-ftp-remembers, not from #762, and would go upstream with that fix.
+- Also from main: #769 (website: site.tsx, interactions.js, site.css, tests/test_launch_production.py).
+
+QUICK CHECKS on f3a382fa: fmt clean, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0, sync-docs current, features.toml parses. Commits on top of main: 27 AKolenda (inside earlier main merges), the rest addition-official; no trailers; no Windows files.
+DEB: 716 files (85: 716), no .dll/.mun/.exe/.ico, the same email addresses as 85, preinst/postinst/postrm byte for byte as 85. Installed over 85 ("Unpacking openxplorer (2.1.11+test86) over (2.1.11+test85)"); password-free updates "off" before and after, no rule written.
