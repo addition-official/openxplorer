@@ -2,6 +2,21 @@ WORKING
 HEAD: none yet (branch popups-like-windows, cut from f3a382fa)
 PART 1, THE LIST, is below. The code is not changed yet.
 
+PLEASE LOOK AT THESE IN WINDOWS (most useful first)
+For each: title, words, icon or none, buttons left to right, which one Enter presses, close button or not, does it block Explorer.
+ L1 Open many: a folder with 20 small .txt files, Ctrl+A, Enter. (No. 24)
+ L2 Extract: right-click a .zip, Extract All. Is there a title bar, a blue heading, where is Browse, order of Extract and Cancel? (No. 7)
+ L3 Create archive: right-click a file, Compress to, Additional options. Title bar? Heading size? Order of the buttons? (No. 8)
+ L4 Password: open a password-protected .zip made elsewhere, drag a file out of it. (No. 19)
+ L5 A rename that fails: open a .docx in Word (or any program that locks its file), then F2 on it in Explorer, type a new name, Enter. (No. 30)
+ L6 A Recent file that is gone: Home > Recent, delete the file from another window, then double-click its row. (No. 13)
+ L7 Folder Views: "..." > Options > View > Apply to Folders. (No. 46)
+ L8 Format: a USB stick you can spare, right-click > Format > Start, then CANCEL in the warning. (No. 43)
+ L9 Running a downloaded program: double-click an .exe just downloaded from the web, then Cancel. (No. 25)
+L10 A disconnected network drive: This PC, right-click a mapped drive with a file open from it, Disconnect. (No. 37)
+L11 Moving a known folder: Properties of Documents > Location > another empty folder > OK, then CANCEL. (No. 52)
+L12 A broken .zip: rename a .txt to .zip and choose Extract All. (No. 18)
+
 HOW TO READ IT
 Look today:
   BOX     = like Windows' message box: title bar, icon beside 12 px text, footer. Already right.
