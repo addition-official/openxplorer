@@ -29,15 +29,17 @@ use std::collections::HashSet;
 
 use gtk::subclass::prelude::ObjectSubclassIsExt as _;
 use ox_core::ops::{
-    changed_copies_except, items_still_there, merge_results, note_chosen_items,
+    changed_copies_except, items_still_there, merge_results, not_agreed, note_chosen_items, note_shown_items,
     permanent_delete_confirmation, plan_delete, recycle_confirmation, removed_by_undo, reverse_deleting,
-    trashed_items_for_taken_names, DeleteItem, FinalChange, JournalDirection, JournalEntry, OperationContext,
-    OpsError, Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
+    trashed_items_for_taken_names, DeleteConfirmation, DeleteItem, DeleteSubject, FailureAsker, FinalChange,
+    JournalDirection, JournalEntry, OperationContext, OpsError, Reversal, TransferOutcome, TrashedItems,
+    UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, ChosenItems, TransferResult};
+use ox_core::transfer::{Cancellation, ChosenItems, FailedItem, FailureAnswer, TransferMode, TransferResult};
 
 use super::delete::named_items;
 use super::unfinished::mark_folders_of;
+use super::worker_question::worker_question;
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
@@ -79,6 +81,23 @@ fn changed_since_text(changed: &[DeleteItem], record: &UndoRecord) -> String {
         );
     }
     ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
+}
+
+/// The question before Undo of `record` permanently deletes `changed`, which
+/// may have changed. When Delete's own question `was_asked` about them right
+/// before, the same words again would look like that one, so it says what is
+/// new.
+fn permanent_words(
+    changed: &[DeleteItem],
+    record: &UndoRecord,
+    was_asked: bool,
+    subject: DeleteSubject,
+) -> DeleteConfirmation {
+    let mut confirmation = permanent_delete_confirmation(subject);
+    if was_asked {
+        confirmation.body = changed_since_text(changed, record);
+    }
+    confirmation
 }
 
 /// One step for what a cancelled Undo of a delete left in both of its
@@ -197,7 +216,7 @@ impl BrowserWindow {
             // The permanent delete was just confirmed, but not that there is
             // somebody's later work in what goes.
             if !self
-                .confirm_undoing_changed_copies(&step, &without_recycle_bin)
+                .confirm_undoing_changed_copies(&step, &without_recycle_bin, &chosen)
                 .await
             {
                 self.context().put_back_journal_step(direction, step);
@@ -211,7 +230,7 @@ impl BrowserWindow {
             return;
         };
         context.chosen = chosen;
-        let context = step.items.guarding(context);
+        let context = step.items.guarding(self.asking_again(context, &step));
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;
@@ -489,30 +508,103 @@ impl BrowserWindow {
     /// True when Undo may move the copies of `step` to the Trash, and
     /// permanently delete those in `deleted`: none was modified after the
     /// copy, or the user confirmed in Delete's dialog, which shows what is
-    /// there now (OPS-030).
-    async fn confirm_undoing_changed_copies(&self, step: &JournalEntry, deleted: &[String]) -> bool {
-        let record = &step.record;
+    /// there now (OPS-030). `chosen` notes what they agreed to.
+    async fn confirm_undoing_changed_copies(
+        &self,
+        step: &JournalEntry,
+        deleted: &[String],
+        chosen: &ChosenItems,
+    ) -> bool {
         if !deleted.is_empty() {
-            let mut kept = removed_by_undo(record);
+            let mut kept = removed_by_undo(&step.record);
             kept.retain(|uri| !deleted.contains(uri));
-            let changed = named_items(changed_copies_except(record, step.recorded_at, &kept).await);
-            // Delete's own question was just answered for these, unless the
-            // settings turn it off. In the same words again it would look
-            // like that one, so it says what is new: they may have changed.
-            let was_asked = self.context().settings_data().preferences.confirm_delete;
-            let confirmation = |subject| {
-                let mut confirmation = permanent_delete_confirmation(subject);
-                if was_asked {
-                    confirmation.body = changed_since_text(&changed, record);
-                }
-                confirmation
-            };
-            if !changed.is_empty() && !self.confirm_deletion(&changed, confirmation).await {
+            let was_asked = self.asks_before_deleting();
+            let words =
+                |changed: &[DeleteItem], subject| permanent_words(changed, &step.record, was_asked, subject);
+            if !self.confirm_changed_copies(step, &kept, chosen, words).await {
                 return false;
             }
         }
-        let changed = named_items(changed_copies_except(record, step.recorded_at, deleted).await);
-        changed.is_empty() || self.confirm_deletion(&changed, recycle_confirmation).await
+        let words = |_: &[DeleteItem], subject| recycle_confirmation(subject);
+        self.confirm_changed_copies(step, deleted, chosen, words).await
+    }
+
+    /// Asks, in `words`, about the copies of `step` that may have changed,
+    /// but not those in `skip`. What changed while the question was open is
+    /// asked about again: Yes covers only what the user saw.
+    async fn confirm_changed_copies(
+        &self,
+        step: &JournalEntry,
+        skip: &[String],
+        chosen: &ChosenItems,
+        words: impl Fn(&[DeleteItem], DeleteSubject) -> DeleteConfirmation,
+    ) -> bool {
+        let mut asked: Vec<String> = Vec::new();
+        loop {
+            let mut changed = changed_copies_except(&step.record, step.recorded_at, skip).await;
+            // Another one in the place of one of these may be older.
+            asked.retain(|uri| !changed.contains(uri));
+            changed.append(&mut asked);
+            let unanswered = not_agreed(chosen, changed.clone()).await;
+            if unanswered.is_empty() {
+                return true;
+            }
+            asked = changed;
+            let shown = note_shown_items(unanswered.clone()).await;
+            let items = named_items(unanswered);
+            if !self
+                .confirm_deletion(&items, |subject| words(&items, subject))
+                .await
+            {
+                return false;
+            }
+            chosen.agree(shown);
+        }
+    }
+
+    /// `context`, in which an item that changed after the user agreed that it
+    /// goes with `step` is asked about again, as it is now, in place of the
+    /// question about a failed item. No stops the Undo there.
+    fn asking_again(&self, context: OperationContext, step: &JournalEntry) -> OperationContext {
+        let Some(about_failure) = context.item_failure.clone() else {
+            return context;
+        };
+        let (chosen, record) = (context.chosen.clone(), step.record.clone());
+        let again = worker_question(self, FailureAnswer::Cancel, move |window, item: FailedItem| {
+            let (chosen, record) = (chosen.clone(), record.clone());
+            async move {
+                let shown = note_shown_items(vec![item.uri.clone()]).await;
+                let items = named_items(vec![item.uri]);
+                let was_asked = window.asks_before_deleting();
+                let words = |subject| match item.mode {
+                    TransferMode::Delete => permanent_words(&items, &record, was_asked, subject),
+                    _ => recycle_confirmation(subject),
+                };
+                if window.confirm_deletion(&items, words).await {
+                    chosen.agree(shown);
+                    FailureAnswer::Retry
+                } else {
+                    FailureAnswer::Cancel
+                }
+            }
+        });
+        let chosen = context.chosen.clone();
+        let asker = FailureAsker::new(move |item: &FailedItem| {
+            if chosen.take_outdated(&item.uri) {
+                again(item)
+            } else {
+                about_failure.ask(item)
+            }
+        });
+        OperationContext {
+            item_failure: Some(asker),
+            ..context
+        }
+    }
+
+    /// Whether the settings have a permanent delete asked about first.
+    fn asks_before_deleting(&self) -> bool {
+        self.context().settings_data().preferences.confirm_delete
     }
 
     /// The label of the Undo or Redo command now, such as "Undo Rename",

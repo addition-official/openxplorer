@@ -15,7 +15,7 @@ use super::resolved_transfer::canonical_item;
 use super::undo::UndoRecord;
 use super::undo_apply::changed_on_undo;
 use crate::gio_node::GioNode;
-use crate::transfer::{ItemMark, Node};
+use crate::transfer::{AgreedItem, ItemMark, Node};
 
 /// The local items of a step, as they were when it was recorded.
 #[derive(Debug, Clone, Default)]
@@ -55,12 +55,15 @@ impl StepItems {
     /// `context`, in which another item in the place of one of these is left
     /// alone, and the user is told. Each is looked at right before it is
     /// touched, and no longer once it has gone: its place is free then for
-    /// what a later part of the step puts back there.
+    /// what a later part of the step puts back there. One the user was shown
+    /// and agreed to ([`OperationContext::chosen`]) counts in place of the
+    /// step's.
     pub fn guarding(&self, context: OperationContext) -> OperationContext {
         if self.0.is_empty() {
             return context;
         }
         let protection = context.protection.clone();
+        let chosen = context.chosen.clone();
         let waiting = Mutex::new(self.0.clone());
         let guard = move |uri: &str| {
             protection.check_item(uri)?;
@@ -70,7 +73,11 @@ impl StepItems {
                 return Ok(());
             };
             let node = GioNode::new(&place);
-            if mark.is_at(&node) {
+            let is_expected = match chosen.agreed_item(&place, &node) {
+                Some(agreed) => agreed == AgreedItem::Same,
+                None => mark.is_at(&node),
+            };
+            if is_expected {
                 return Ok(());
             }
             if node.info(None).is_err_and(|error| error.is_not_found()) {

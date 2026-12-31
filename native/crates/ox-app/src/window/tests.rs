@@ -168,6 +168,7 @@ mod typed_addresses;
 mod undo_cancelled;
 mod undo_in_archives;
 mod undo_without_recycle_bin;
+mod undo_yes_counts;
 pub(super) mod view_styles;
 mod views;
 mod wheel;
