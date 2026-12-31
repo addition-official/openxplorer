@@ -1,0 +1,96 @@
+DONE 08571bcd
+
+Branch open-icon-folders, two new commits, pushed:
+  715123da  Open keeps the colored folder with a chosen icons folder
+  08571bcd  the classic menus' text is level with the icons (head)
+
+QUESTION
+Should the classic menu's check mark move up? It is the one thing not within
+1 px: its middle is 1.5 px below the capitals' at 100 % and 1.5 to 2 px at 125 %.
+I left it, because the skin's own notes say it was measured on Windows 11 on
+2026-11-25: 6 px high and resting on the text's baseline, which gives those 1.5
+px. A newer capture with a checked row would settle it.
+
+1. OPEN WITH A CHOSEN ICONS FOLDER
+Open on everything the app opens itself always shows the app's colored folder.
+"windows.openfolder" is no longer used on Open, and picture_before_art is gone.
+A picture for folders from the user's own icon files is drawn there too, as Open
+uses the same folder picture as the file list (from the code, not tried).
+One use of "windows.openfolder" is left: rows that name a folder in the address
+bar's list of hidden folders and in the Places button's menu. They are not Open
+rows, so I did not change them.
+
+Checked in the running program, with a chosen icons folder of made-up SVGs
+(magenta squares; Cut and Copy turned magenta, so the folder was in use):
+- colored folder: a folder in the file list (light and dark), a ZIP that opens
+  like a folder, a share in the navigation pane, a drive's card and a saved
+  share's card on This PC, the Quick access tiles on Home
+- program's own icon: a text file
+- text alone: the classic menu of a folder and of a pin
+Has no Open row: a drive in the navigation pane (Expand), a pin's compact menu, a
+volume not mounted yet (Mount volume), the folder tree's menu.
+Only in tests or by reading the code: a removable drive, a server on the Network
+page (it uses the same menu as a share).
+Unchanged: Recycle Bin, Recent files, Recent locations, saved searches, and a
+Favorites row on Home, which still shows a general glyph.
+
+2. ICONS 2 PX TOO HIGH IN THE CLASSIC MENU
+The text was off, not the icon. In Windows' 24 px row the capitals' middle and
+the icon's are both 12 px down. On the user's PC the icon is at 11.5, but the text
+at 13.5. The app moved the text down by a fixed 1 px, whatever the font. That
+suits Noto Sans, but Segoe UI's capitals already stand low in their line.
+Now the text moves by what its own font needs. Row heights and the icon's place
+are unchanged. The text moves up 1 px where the font is like Segoe UI at 100 %.
+Your message also asked to keep the text where it is; that and moving the part
+that is off exclude each other here, so I followed the second.
+
+Measured on GTK 4.22.2 (Ubuntu 26.04; the user has 4.22.4), icon's middle against
+the capital's, minus = icon higher. "Segoe-like" is a test font with Segoe UI's
+line proportions, as I do not have Segoe UI. It showed the user's 2 px.
+  dark, light the same           before          after
+  Segoe-like 100 %  terminal     -2.0            -1.0
+                    application  -1.5            -0.5
+                    Share        -1.5            -0.5
+  Segoe-like 125 %  terminal     -2.5            -0.5
+                    application  -2.0             0.0
+                    Share        -2.0             0.0
+  Noto Sans  100 %  terminal     -1.0            -1.0
+                    application  -0.5            -0.5
+                    Share        -0.5            -0.5
+  Noto Sans  125 %  terminal     -1.5            -0.5
+                    application  -1.0             0.0
+                    Share        -1.0             0.0
+125 % was measured in dark only. The terminal picture has an empty row at its
+bottom, which is half of its 1 px. With all three fonts tried the capitals now
+start 12 px below the menu's edge, as in Windows.
+Windows 10 look: checked with Noto Sans, its text did not move. With the
+Segoe-like font it could not be measured from the picture.
+
+Compact menu: not changed. At 100 % it is within 0.5 px with every font. At 125 %
+it depends on the font: up to -1.5 Segoe-like, +1.0 Noto Sans, +2.0 Liberation
+Sans. I have no Windows numbers for it at 125 %.
+
+NEW TEXTS: none.
+
+TESTS
+- tests/menu_icons.rs: the icon test now expects the colored folder with a chosen
+  icons folder. New: the text's place for each font, and icons level with the
+  capitals in four fonts, three sizes and both looks. The second fails without
+  the fix.
+- Touched parts: 490 selected, 489 passed. The one failure is
+  address_bar::a_plugged_in_drive_leaves_the_keyboard_on_its_crumb, which fails
+  the same way on test-combined-81 without this branch.
+- native/parity/check.py passes, also fmt, i18n and sync-docs.
+- native/tools/check.py does NOT pass here. It was run on the first commit only.
+  Its clippy step stops on warnings in other files, because this machine has Rust
+  1.100 and the project uses 1.95; no finding is on a line of this branch. Run
+  without that step: 6270 tests passed, 27 failed. See below.
+- The 27 failures, all in parts this branch does not touch:
+  * 2 in ox-app (the address bar test above and
+    picker::the_progress_of_a_copy_in_a_dialog_belongs_to_the_dialog) and 22 in
+    ox-core (folders owned by root, which this sandbox shows as another user's)
+    fail the same way on test-combined-81.
+  * 3 integration tests (compact_view_rows_keep_their_spacing_at_twice_the_scale,
+    python_fixture_matches_desktop_core_py, fuse_export_paths_match_native_opening_py)
+    fail on test-combined-81 too.
+Not tested: Segoe UI itself, GTK 4.22.4, 200 % scale.
