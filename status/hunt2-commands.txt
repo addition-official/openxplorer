@@ -1,0 +1,2 @@
+STATUS: IN WORK
+Second night of the hunt for lost files, part 3: commands that write or delete and are not plain copy, move or delete. Base: test-combined-83 (7ffee6b3).
