@@ -1,3 +1,78 @@
+DONE
+
+CODEX ON #759 AND #760. All three findings are real and fixed, one commit
+each. Ordinary pushes, nothing on GitHub upstream.
+
+  PR   branch               new head                                   was
+  759  pr-links-on-shares   020a618c267a70e672070d3f7d82cf0a6ec2626d   8400699b
+  760  pr-dialog-answers    197f121c4e524eecfec22280094b009e3b4970a1   c00bab3f
+
+A) #759, abandoned threads: REAL. Commit a28f9922
+A question about links that timed out, was cancelled or hung while signing off
+is now registered as a stalled exchange, like the lookup of previous versions.
+While one still runs, the next operation does not ask that server. It then
+asks the user, or leaves the folder alone.
+Test: a_server_that_stopped_answering_is_not_asked_by_the_next_operation. A
+server that never answers, four operations: one thread left. Without the
+registration four.
+
+B) #759, one listing for each selected folder: REAL. Commit 39aa369b
+The listing of the folder they are in is kept for the operation.
+How it stays safe: right before each folder is emptied, that folder is asked
+about itself again. The kept listing counts only if it still shows this very
+folder: same name, same number and same time of creation. Otherwise it is read
+again. So these are found:
+  - a folder that became a link to a neighbor (it has the neighbor's number),
+  - a link to a new folder that got the old one's number (another time of
+    creation),
+  - a link to anywhere else (its ".." is another folder, asked anew too).
+A listing is also read again after 2 seconds, or 20 times as long as reading
+it took, whichever is longer. A listing that breaks off no longer counts as "no
+link here": then nobody can tell, and the user is asked.
+What is left: somebody renames the selected folder itself on the server and
+puts a link to it under its old name, within that short while. Then the same
+folder that was selected is emptied, never another one.
+Test: many_folders_share_one_listing_and_a_new_link_among_them_is_found: 100
+folders, one listing. It fails when the listing is read each time, and also
+when the listing is trusted without asking again. A second new test covers a
+listing that fails.
+
+C) #760, hidden extension: REAL. Commit 197f121c
+A name that is still as shown stays whole; only typed spaces are dropped.
+Test: a_space_before_a_hidden_extension_stays_in_the_name, suggested and
+selected. Fails without the fix.
+Seen, not changed, as on main it is wrong too: selecting an existing file
+whose name ends in a space ("a.txt ") does not save under that very name.
+
+LOCAL SAMBA (4.19.5, saved password, the app's own engine through GVfs)
+  A link beside its folder, the folder beside its link, a link elsewhere, a
+  folder with a link in it: each refused with the right message.
+  300 folders deleted at once, one of them swapped for a link halfway: 299
+  gone, that one refused, all files behind links kept. 46.5 s, about 0.15 s
+  for each folder.
+  Not tried by hand in the window this time. Server that hangs: only in the
+  unit test. No server on Windows.
+
+MY MISTAKE, CORRECTED
+My script always printed "clippy 0", whatever Clippy said. On #759 Clippy found
+two unused imports in worker_questions.rs, which came with 8400699b. Without
+the extra commit 020a618c the check of #759 would fail. The script is fixed.
+Clippy 1.95.0 is now really clean on both heads, and on main 4288ae46, so the
+merged pull requests are fine.
+
+Tests: #759: transfer 180, unit tests of operations, transfers and network 433
+(was 430), ops_transfer 14, window 85. The other numbers of #759 were not run
+again. #760: window 179 (was 178). fmt, i18n and parity clean on both. No
+conflict with main or with each other.
+Texts: pr-group-1-texts.txt, numbers 1 and 6. In #759 two points and the Samba
+line are new; in #760 one word and the test line.
+
+Group 2: the first eight branches are cut on main 4288ae46 and in test, not
+ready yet.
+
+----------------------------------------------------------------------
+THE LAST TWO BRANCHES
+
 STATUS: DONE
 
 THE LAST TWO BRANCHES OF GROUP 1 are on the fork, with the user's OK. They

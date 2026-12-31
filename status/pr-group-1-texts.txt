@@ -8,7 +8,7 @@ BEFORE YOU PASTE ONE
 - 2 to 5, 7 and 8 are merged (745 to 750). 1 and 6 were brought up to main 4288ae46 on 2026-12-31 and are ready to open as normal pull requests.
 
 ================================================================
-1. pr-links-on-shares   (8400699b)
+1. pr-links-on-shares   (020a618c, opened as #759)
 ================================================================
 Title: fix(transfer): Never empty another folder through a link on a share
 
@@ -24,6 +24,8 @@ What happens now:
 - Before a folder on a share is permanently deleted, or emptied by a move, the app asks the server where each folder in it really is, with the password saved for that server. If one is a link, the whole item stays as it is, and a message names the link and says what to do.
 - Where the server cannot be asked, for example as a guest, one question comes first, and Cancel is its default. After "Delete anyway" or "Move anyway" the files in a linked folder are gone, as the question says. An empty folder or a single file needs no question.
 - A file that meets itself is left alone.
+- For many selected folders of one place, the listing that shows links beside them is read once and kept for a short while. Each folder is still asked about itself right before it is emptied, so one that became a link meanwhile is found.
+- A server that stopped answering is not asked again by the next delete or move until the earlier question has ended. The question to the user comes instead.
 
 There is no setting for it: the only thing one could turn on is the loss of those files. ui-spec 1.2, rule 2, records that.
 
@@ -31,9 +33,9 @@ Known limits: permanently deleting on a share takes about 0.15 s more for each s
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 180, the unit tests of transfers, network and operations 430, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, ops_undo_cancel 13, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
+- `cargo test -p ox-core`: transfer 180, the unit tests of transfers, network and operations 433, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, ops_undo_cancel 13, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
 - `cargo test -p ox-app --lib`, the tests of questions from a running job, file operations, delete and taken names: 85 pass.
-- The new tests stand for a server that follows links with a local stand-in. An earlier version of this change, on an older main, was tried by hand in the app against a local Samba server: delete, move, merge and Undo of a copy, with a saved password, without one and as a guest.
+- The new tests stand for a server that follows links with a local stand-in. The delete was also run with the app's own engine against a local Samba 4.19 server: a link beside its folder, a link elsewhere, a folder that holds one, and 300 folders of which one was swapped for a link halfway. Nothing behind a link was lost. An earlier version of this change was tried by hand in the app against such a server: delete, move, merge and Undo of a copy, with a saved password, without one and as a guest.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a real NAS or a server on Windows, shares mounted by the kernel (cifs), Kerberos.
 - Real desktop session: <what was tried there, or not run>
@@ -156,7 +158,7 @@ Known limits: .tar.zst still extracts without its checksum being looked at, whic
 The safety limit for the ratio is looser below 1 GiB; please check that you agree. The kept listing of #709 is unchanged. No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-6. pr-dialog-answers   (c00bab3f)
+6. pr-dialog-answers   (197f121c, opened as #760)
 ================================================================
 Title: fix(dialogs): Give programs only the file or folder the user chose
 
@@ -169,13 +171,13 @@ Five faults of the Open and Save windows that other programs show through the de
 
 - When the folder shown was deleted or renamed outside, the window moved to the nearest folder that exists, and Save or Select folder answered with that one. The window now stays, says that the folder is gone, and waits until another place is opened.
 - A name that is too long to save under was reported as a missing folder. The message now says that the name is too long.
-- "a.txt " with a space at the end was saved as "a.txt .txt". Spaces after a known file type are dropped now.
+- "a.txt " with a space at the end was saved as "a.txt .txt". Spaces typed after a known file type are dropped now.
 - Typing a file's name as the list shows it, without its hidden extension, was "not found". It is opened now if only one listed file shows that name.
 - A program's own list was labeled "Character Encoding::". There is one colon now.
 
 ## Validation
 
-- `cargo test -p ox-app --lib`, the Open and Save window, listing and removed folder tests: 178 pass. New tests: two for the folder that is gone and one for each other point. One older check used a name of 300 letters as its example of an unknown error and expects "too long" now.
+- `cargo test -p ox-app --lib`, the Open and Save window, listing and removed folder tests: 179 pass. New tests: two for the folder that is gone, two for the spaces and one for each other point. One older check used a name of 300 letters as its example of an unknown error and expects "too long" now.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, KDE and GNOME sessions, Flatpak or Snap programs.
 - Real desktop session: <what was tried there, or not run>
