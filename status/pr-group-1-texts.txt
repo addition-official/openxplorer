@@ -5,10 +5,10 @@ BEFORE YOU PASTE ONE
 - "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
 - "Real desktop session" is yours to fill in.
 - "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn.
-- Hold back pr-links-on-shares and pr-dialog-answers until the private question in pr-group-1.txt is answered.
+- 2 to 5, 7 and 8 are merged (745 to 750). 1 and 6 were brought up to main 4288ae46 on 2026-12-31 and are ready to open as normal pull requests.
 
 ================================================================
-1. pr-links-on-shares   (eec86986)
+1. pr-links-on-shares   (8400699b)
 ================================================================
 Title: fix(transfer): Never empty another folder through a link on a share
 
@@ -31,9 +31,9 @@ Known limits: permanently deleting on a share takes about 0.15 s more for each s
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 178, the unit tests of transfers, network and operations 439, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, ops_undo 15, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
-- `cargo test -p ox-app --lib`, the tests of questions from a running job, file operations, delete and taken names: 91 pass.
-- The new tests stand for a server that follows links with a local stand-in. The earlier version of this change, on the main before this one, was tried by hand in the app against a local Samba server: delete, move, merge and Undo of a copy, with a saved password, without one and as a guest.
+- `cargo test -p ox-core`: transfer 180, the unit tests of transfers, network and operations 430, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 21, ops_undo 15, ops_undo_cancel 13, gio_node 27, ops_recycle_bin 23 (one test at a time: run at once it crashes in GVfs, on main too): pass.
+- `cargo test -p ox-app --lib`, the tests of questions from a running job, file operations, delete and taken names: 85 pass.
+- The new tests stand for a server that follows links with a local stand-in. An earlier version of this change, on an older main, was tried by hand in the app against a local Samba server: delete, move, merge and Undo of a copy, with a saved password, without one and as a guest.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a real NAS or a server on Windows, shares mounted by the kernel (cifs), Kerberos.
 - Real desktop session: <what was tried there, or not run>
@@ -156,7 +156,7 @@ Known limits: .tar.zst still extracts without its checksum being looked at, whic
 The safety limit for the ratio is looser below 1 GiB; please check that you agree. The kept listing of #709 is unchanged. No new text. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-6. pr-dialog-answers   (4144c8ca)
+6. pr-dialog-answers   (c00bab3f)
 ================================================================
 Title: fix(dialogs): Give programs only the file or folder the user chose
 
@@ -175,7 +175,7 @@ Five faults of the Open and Save windows that other programs show through the de
 
 ## Validation
 
-- `cargo test -p ox-app --lib`, the Open and Save window and listing tests: 187 pass. New tests: two for the folder that is gone and one for each other point. One older check used a name of 300 letters as its example of an unknown error and expects "too long" now.
+- `cargo test -p ox-app --lib`, the Open and Save window, listing and removed folder tests: 178 pass. New tests: two for the folder that is gone and one for each other point. One older check used a name of 300 letters as its example of an unknown error and expects "too long" now.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, KDE and GNOME sessions, Flatpak or Snap programs.
 - Real desktop session: <what was tried there, or not run>
