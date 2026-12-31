@@ -61,6 +61,7 @@
 //! | `worker` | Running operations on a worker thread | `winspace.py` |
 //! | `error` | [`ArchiveError`] with the app's messages | all of them |
 
+mod access_list;
 mod browse;
 mod copies;
 mod create;

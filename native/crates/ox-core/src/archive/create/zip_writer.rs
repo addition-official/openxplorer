@@ -13,6 +13,10 @@
 //! directory's ZIP64 extra field, and an archive with 65,535 entries or
 //! more, or a directory past 4 GiB, ends with the ZIP64 end records.
 //!
+//! Every item is recorded as made on Unix, with its Unix permissions in the
+//! upper half of the external attributes, as Info-ZIP writes them, and the
+//! DOS folder and read-only bits in the lower half, which Windows reads.
+//!
 //! With a password, every file is encrypted with `WinZip` AES (AE-2,
 //! AES-256), as 7-Zip writes a password-protected ZIP: method 99, the AES
 //! extra field in both headers, flag bit 0, and no CRC-32. Folders hold no
@@ -26,7 +30,8 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 
 use super::chunks::{deflate, read_part, Packing, Parts, DEFLATE_PART};
-use crate::archive::zip::aes::{AesMethod, Encrypting, AES_METHOD, AES_VERSION_NEEDED};
+use crate::archive::pool::OrderedPool;
+use crate::archive::zip::aes::{AesMethod, Encrypting, Keys, AES_METHOD, AES_VERSION_NEEDED};
 use crate::archive::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
@@ -65,12 +70,39 @@ const ENCRYPTED_FLAG: u16 = 0x0001;
 const STORED: u16 = 0;
 /// Compression method 8: deflated.
 const DEFLATED: u16 = 8;
-/// A folder's external attributes: `drwxr-xr-x` and the DOS folder bit.
-const FOLDER_ATTRIBUTES: u32 = (0o040_755 << 16) | 0x10;
-/// A file's external attributes: `-rw-r--r--`, never executable.
-const FILE_ATTRIBUTES: u32 = 0o100_644 << 16;
+/// The Unix type of a folder, and of a file.
+const FOLDER_TYPE: u32 = 0o040_000;
+const FILE_TYPE: u32 = 0o100_000;
+/// The DOS attributes of a folder, and of a file nobody may change.
+const DOS_FOLDER: u32 = 0x10;
+const DOS_READ_ONLY: u32 = 0x01;
 /// The chunk size for reading a file.
 const CHUNK_BYTES: usize = 64 * 1024;
+
+/// A folder's external attributes: its Unix type and permissions, and the
+/// DOS folder bit.
+fn folder_attributes(mode: u32) -> u32 {
+    ((FOLDER_TYPE | recorded_mode(mode)) << 16) | DOS_FOLDER
+}
+
+/// A file's external attributes: its Unix type and permissions, and for
+/// Windows the read-only bit of one its owner may not change.
+fn file_attributes(mode: u32) -> u32 {
+    let read_only = if mode & 0o200 == 0 { DOS_READ_ONLY } else { 0 };
+    ((FILE_TYPE | recorded_mode(mode)) << 16) | read_only
+}
+
+/// The permissions recorded for an item of `mode`. An item nobody may read
+/// is recorded as one only its owner may: a recorded 0 means that nothing
+/// is known of an item, which would open it to others when extracted.
+fn recorded_mode(mode: u32) -> u32 {
+    let rights = mode & 0o777;
+    if rights == 0 {
+        0o400
+    } else {
+        mode & 0o7777
+    }
+}
 
 /// An MS-DOS date and time, as ZIP headers store them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +195,41 @@ pub(in crate::archive) struct RawMember {
     pub(in crate::archive) version_made_by: u16,
 }
 
+/// The keys of the files to come, each its own, made side by side ahead of
+/// them: one takes 1,000 rounds, longer than packing a small file.
+struct KeysAhead {
+    password: ArchivePassword,
+    pool: OrderedPool<io::Result<Keys>>,
+    files: usize,
+}
+
+impl KeysAhead {
+    fn new(password: ArchivePassword) -> Self {
+        Self {
+            password,
+            pool: OrderedPool::new(usize::MAX),
+            files: 0,
+        }
+    }
+
+    /// The next file's keys. No more are made ahead than there were files,
+    /// so an archive of one file makes only its own.
+    ///
+    /// # Errors
+    ///
+    /// When the kernel's random source cannot be read.
+    fn next(&mut self) -> Result<Keys, ArchiveError> {
+        self.files += 1;
+        while self.pool.len() < self.files && !self.pool.is_full() {
+            let password = self.password.clone();
+            self.pool
+                .submit(move || Keys::of_new_member(password.bytes(), AesMethod::written(DEFLATED)));
+        }
+        let keys = self.pool.next().ok_or(ArchiveError::IncompleteWrite)?;
+        Ok(keys??)
+    }
+}
+
 /// Writes one ZIP archive to `W`, entry by entry.
 pub(in crate::archive) struct ZipWriter<W: Write> {
     output: CountingWriter<W>,
@@ -173,7 +240,7 @@ pub(in crate::archive) struct ZipWriter<W: Write> {
     /// `0xFFFF_FFFF`, the largest 32-bit field being the ZIP64 marker.
     zip64_threshold: u64,
     /// Encrypts every file with `WinZip` AES when set.
-    password: Option<ArchivePassword>,
+    keys: Option<Box<KeysAhead>>,
     /// The archive's own comment, as stored.
     comment: Vec<u8>,
 }
@@ -189,7 +256,7 @@ impl<W: Write> ZipWriter<W> {
             central: Vec::new(),
             level: Compression::default(),
             zip64_threshold: u64::from(MARKER_32),
-            password: None,
+            keys: None,
             comment: Vec::new(),
         }
     }
@@ -204,7 +271,7 @@ impl<W: Write> ZipWriter<W> {
     /// The same writer, encrypting every file with `WinZip` AES-256 under
     /// `password`.
     pub(in crate::archive) fn with_password(mut self, password: ArchivePassword) -> Self {
-        self.password = Some(password);
+        self.keys = Some(Box::new(KeysAhead::new(password)));
         self
     }
 
@@ -227,7 +294,8 @@ impl<W: Write> ZipWriter<W> {
         self
     }
 
-    /// Adds the empty folder `name`, which ends with `/`.
+    /// Adds the empty folder `name`, which ends with `/`, with the Unix
+    /// permissions `mode`.
     ///
     /// # Errors
     ///
@@ -237,6 +305,7 @@ impl<W: Write> ZipWriter<W> {
         &mut self,
         name: &str,
         modified: DosTime,
+        mode: u32,
     ) -> Result<(), ArchiveError> {
         let record = CentralRecord {
             name: name.to_owned(),
@@ -248,7 +317,7 @@ impl<W: Write> ZipWriter<W> {
             crc: 0,
             compressed_size: 0,
             size: 0,
-            external_attributes: FOLDER_ATTRIBUTES,
+            external_attributes: folder_attributes(mode),
             local_header_offset: self.output.written,
             aes: None,
         };
@@ -257,8 +326,9 @@ impl<W: Write> ZipWriter<W> {
         Ok(())
     }
 
-    /// Adds the file `name`, deflating what `content` yields; `expected_size`
-    /// is its size when planned, which decides whether its local header
+    /// Adds the file `name` with the Unix permissions `mode`, deflating what
+    /// `content` yields; `expected_size` is its size when planned, which
+    /// decides whether its local header
     /// announces ZIP64 sizes. `progress` hears the bytes read after each
     /// chunk.
     ///
@@ -271,12 +341,13 @@ impl<W: Write> ZipWriter<W> {
     pub(in crate::archive) fn add_file(
         &mut self,
         name: &str,
-        (modified, expected_size): (DosTime, u64),
+        (modified, mode): (DosTime, u32),
+        expected_size: u64,
         content: &mut dyn Read,
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64),
     ) -> Result<(), ArchiveError> {
-        let mut file = self.begin_file(name, (modified, expected_size))?;
+        let mut file = self.begin_file(name, (modified, mode), expected_size)?;
         let deflated = self.deflate(&mut file, content, cancel, progress)?;
         file.record.crc = deflated.crc;
         file.record.size = deflated.size;
@@ -289,9 +360,10 @@ impl<W: Write> ZipWriter<W> {
     fn begin_file(
         &mut self,
         name: &str,
-        (modified, expected_size): (DosTime, u64),
+        (modified, mode): (DosTime, u32),
+        expected_size: u64,
     ) -> Result<OpenFile, ArchiveError> {
-        let aes = self.password.is_some().then(|| AesMethod::written(DEFLATED));
+        let aes = self.keys.is_some().then(|| AesMethod::written(DEFLATED));
         let (version_needed, flags, method) = match aes {
             Some(_) => (AES_VERSION_NEEDED, FILE_FLAGS | ENCRYPTED_FLAG, AES_METHOD),
             None => (VERSION_NEEDED, FILE_FLAGS, DEFLATED),
@@ -306,7 +378,7 @@ impl<W: Write> ZipWriter<W> {
             crc: 0,
             compressed_size: 0,
             size: 0,
-            external_attributes: FILE_ATTRIBUTES,
+            external_attributes: file_attributes(mode),
             local_header_offset: self.output.written,
             aes,
         };
@@ -316,9 +388,9 @@ impl<W: Write> ZipWriter<W> {
         let is_zip64 = self.needs_zip64(expected_size.saturating_add(expected_size / 64 + overhead));
         self.write_local_header(&record, is_zip64)?;
         let data_start = self.output.written;
-        let encrypting = match (&self.password, aes) {
-            (Some(password), Some(aes)) => Some(Encrypting::start(&mut self.output, password.bytes(), aes)?),
-            _ => None,
+        let encrypting = match &mut self.keys {
+            Some(keys) => Some(Encrypting::start(&mut self.output, &keys.next()?)?),
+            None => None,
         };
         Ok(OpenFile {
             record,
@@ -726,9 +798,9 @@ pub(in crate::archive) struct ParallelZipWriter<W: Write> {
 
 /// A piece of the archive in the order it is written.
 enum Entry {
-    Folder(String, DosTime),
+    Folder(String, (DosTime, u32)),
     /// The start of a file of the planned size.
-    File(String, DosTime, u64),
+    File(String, (DosTime, u32), u64),
     /// The file's next part, the pool's next; the last ends the file.
     Part {
         last: bool,
@@ -751,8 +823,10 @@ impl<W: Write> ParallelZipWriter<W> {
         &mut self,
         name: &str,
         modified: DosTime,
+        mode: u32,
     ) -> Result<(), ArchiveError> {
-        self.waiting.push_back(Entry::Folder(name.to_owned(), modified));
+        self.waiting
+            .push_back(Entry::Folder(name.to_owned(), (modified, mode)));
         self.write_ready()
     }
 
@@ -762,13 +836,14 @@ impl<W: Write> ParallelZipWriter<W> {
     pub(in crate::archive) fn add_file(
         &mut self,
         name: &str,
-        (modified, expected_size): (DosTime, u64),
+        (modified, mode): (DosTime, u32),
+        expected_size: u64,
         content: &mut dyn Read,
         cancel: &Cancellation,
         waiting: &mut dyn FnMut(),
     ) -> Result<(), ArchiveError> {
         self.waiting
-            .push_back(Entry::File(name.to_owned(), modified, expected_size));
+            .push_back(Entry::File(name.to_owned(), (modified, mode), expected_size));
         let level = self.writer.level;
         loop {
             let data = read_part(content, DEFLATE_PART, cancel, waiting)?;
@@ -800,9 +875,11 @@ impl<W: Write> ParallelZipWriter<W> {
         loop {
             match self.waiting.front() {
                 None | Some(Entry::Part { .. }) => return Ok(()),
-                Some(Entry::Folder(name, modified)) => self.writer.add_folder(name, *modified)?,
-                Some(Entry::File(name, modified, size)) => {
-                    let file = self.writer.begin_file(name, (*modified, *size))?;
+                Some(Entry::Folder(name, (modified, mode))) => {
+                    self.writer.add_folder(name, *modified, *mode)?;
+                }
+                Some(Entry::File(name, recorded, size)) => {
+                    let file = self.writer.begin_file(name, *recorded, *size)?;
                     self.open = Some((file, crc32fast::Hasher::new()));
                 }
             }
@@ -898,6 +975,18 @@ mod tests {
     use super::*;
     use crate::archive::zip::ZipArchive;
 
+    /// Every recorded permission leaves a record: 0 would mean none.
+    ///
+    /// parity: ARC-018, ARC-023
+    #[test]
+    fn an_item_nobody_may_read_is_recorded_as_private() {
+        assert_eq!(file_attributes(0), (0o100_400 << 16) | DOS_READ_ONLY);
+        assert_eq!(folder_attributes(0), (0o040_400 << 16) | DOS_FOLDER);
+        assert_eq!(file_attributes(0o644), 0o100_644 << 16);
+        assert_eq!(folder_attributes(0o755), (0o040_755 << 16) | 0x10);
+        assert_eq!(folder_attributes(0o500), (0o040_500 << 16) | DOS_FOLDER);
+    }
+
     /// parity: ARC-023
     #[test]
     fn a_written_archive_reads_back_with_its_names_sizes_and_data() {
@@ -905,11 +994,12 @@ mod tests {
         let cancel = Cancellation::new();
         let data = b"Synthetic test data\n".repeat(100);
 
-        writer.add_folder("Docs/", DosTime::EARLIEST).unwrap();
+        writer.add_folder("Docs/", DosTime::EARLIEST, 0o755).unwrap();
         writer
             .add_file(
                 "Docs/notes é.txt",
-                (DosTime::EARLIEST, data.len() as u64),
+                (DosTime::EARLIEST, 0o644),
+                data.len() as u64,
                 &mut data.as_slice(),
                 &cancel,
                 &mut |_| {},
@@ -936,6 +1026,107 @@ mod tests {
             read_back.extend_from_slice(&chunk[..count]);
         }
         assert_eq!(read_back, data);
+    }
+
+    /// An archive of `files` files, those from `other_from` on encrypted with
+    /// another password than the rest.
+    fn encrypted(files: usize, other_from: usize) -> Vec<u8> {
+        let cancel = Cancellation::new();
+        let mut writer =
+            ZipWriter::new(Cursor::new(Vec::new())).with_password(ArchivePassword::from("tidewater"));
+        for index in 0..files {
+            if index == other_from {
+                writer = writer.with_password(ArchivePassword::from("lighthouse"));
+            }
+            let data = format!("the tide at {index}");
+            writer
+                .add_file(
+                    &format!("{index}.txt"),
+                    (DosTime::EARLIEST, 0o644),
+                    data.len() as u64,
+                    &mut data.as_bytes(),
+                    &cancel,
+                    &mut |_| {},
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// The data of the member at `index`, or why it cannot be read.
+    fn read(
+        archive: &mut ZipArchive<Cursor<Vec<u8>>>,
+        index: usize,
+        password: &str,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let mut member = archive.open_member(index, Some(&ArchivePassword::from(password)))?;
+        let mut data = vec![0u8; 100];
+        let count = member.read_chunk(&mut data)?;
+        data.truncate(count);
+        Ok(data)
+    }
+
+    /// Keys derived ahead are kept for the files their password opens and
+    /// for nothing else: a file with another password or a changed salt is
+    /// refused as it always was, and another password uses none of them.
+    ///
+    /// parity: ARC-023
+    #[test]
+    fn keys_derived_ahead_open_what_their_password_opens_and_nothing_else() {
+        let mut bytes = encrypted(40, 30);
+        let cancel = Cancellation::new();
+        let start = {
+            // A salt is the first thing after the local header and name.
+            let archive = ZipArchive::open(Cursor::new(bytes.clone()), &cancel).unwrap();
+            usize::try_from(archive.members()[5].header_offset).unwrap() + 30 + "5.txt".len() + 11
+        };
+        bytes[start] ^= 1;
+        let mut archive = ZipArchive::open(Cursor::new(bytes), &cancel).unwrap();
+        let all: Vec<usize> = (0..40).collect();
+        let password = ArchivePassword::from("tidewater");
+
+        archive
+            .derive_keys(&all, &password, &mut OrderedPool::new(4))
+            .unwrap();
+
+        for index in 0..40 {
+            let is_right = index < 30 && index != 5;
+            assert_eq!(archive.has_keys(index), is_right, "{index}");
+            let expected = if is_right {
+                Ok(format!("the tide at {index}").into_bytes())
+            } else {
+                Err(ArchiveError::WrongPassword)
+            };
+            assert_eq!(read(&mut archive, index, "tidewater"), expected, "{index}");
+        }
+        assert_eq!(
+            read(&mut archive, 0, "lighthouse"),
+            Err(ArchiveError::WrongPassword)
+        );
+        assert_eq!(
+            read(&mut archive, 35, "lighthouse"),
+            Ok(b"the tide at 35".to_vec())
+        );
+
+        cancel.cancel();
+        let cancelled = archive.derive_keys(&all, &password, &mut OrderedPool::new(4));
+        assert_eq!(cancelled, Err(ArchiveError::Cancelled));
+    }
+
+    /// No two files share a salt, and so a key, though keys are made ahead.
+    #[test]
+    fn keys_made_ahead_are_each_used_once() {
+        let mut keys = KeysAhead::new(ArchivePassword::from("tidewater"));
+        let mut verifiers = std::collections::HashSet::new();
+        for _ in 0..50 {
+            let next = keys.next().unwrap();
+            let mut start = Vec::new();
+            Encrypting::start(&mut start, &next).unwrap();
+            assert!(verifiers.insert(start[..16].to_vec()), "a new salt");
+        }
+        let mut one = KeysAhead::new(ArchivePassword::from("tidewater"));
+        one.next().unwrap();
+        assert_eq!(one.pool.len(), 0, "one file makes only its own");
     }
 
     /// Reads back every member of `bytes` with the app's reader and
@@ -975,12 +1166,13 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new())).with_zip64_threshold(16);
         let cancel = Cancellation::new();
         let data = b"Tidewater soundings\n".repeat(50);
-        writer.add_folder("Charts/", DosTime::EARLIEST).unwrap();
+        writer.add_folder("Charts/", DosTime::EARLIEST, 0o755).unwrap();
         for name in ["Charts/north.txt", "Charts/south.txt", "east.txt"] {
             writer
                 .add_file(
                     name,
-                    (DosTime::EARLIEST, data.len() as u64),
+                    (DosTime::EARLIEST, 0o644),
+                    data.len() as u64,
                     &mut data.as_slice(),
                     &cancel,
                     &mut |_| {},

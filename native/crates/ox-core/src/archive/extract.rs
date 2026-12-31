@@ -17,7 +17,9 @@
 //!   damaged data or cancellation removes the staging folder (see
 //!   `staging`).
 //! - ARC-018: files are created new and owner-only through an
-//!   [`ExtractionOutput`]; archive permissions are never applied.
+//!   [`ExtractionOutput`]. The permissions the archive records only take
+//!   rights of group and others away from an item, so what is private in the
+//!   archive stays private; they never give any.
 //!
 //! | Module | Responsibility |
 //! |---|---|
@@ -39,6 +41,7 @@ mod unpack;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use lift::{lift_same_named_folder, lift_single_folder, private_extraction_name};
@@ -46,6 +49,8 @@ pub use limits::ExtractionLimits;
 pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::ExtractionSummary;
 
+use super::copies;
+use super::pool::OrderedPool;
 use super::progress::JobProgress;
 use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
@@ -58,6 +63,10 @@ use plan::{check_spelling, plan, plan_selected, ExtractionPlan, PathKind};
 pub(super) use staging::is_staging_name;
 use staging::{ExtractionStaging, Output};
 use unpack::Unpacking;
+
+/// How many files of a ZIP have their keys made at once while the password
+/// is checked.
+const KEYS_AT_ONCE: usize = 64;
 
 /// Receives progress on the worker thread the extraction runs on.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -325,6 +334,9 @@ impl ZipExtractor {
         {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
+        if self.selection.is_some() {
+            remember_copied(&archive, &plan, destination.new_folder.as_ref());
+        }
         let files = plan.summary.file_count;
         let finished = JobProgress {
             files_total: unpack::count(files),
@@ -396,17 +408,31 @@ impl ZipExtractor {
     /// file's CRC-32 then stops the extraction, which removes everything.
     /// Files of a 7z encrypted with the same key are checked by the first
     /// of them: checking each would decode a whole solid block here, or
-    /// make the slow key once more for every block.
+    /// make the slow key once more for every block. Every file of a ZIP has
+    /// a key of its own: those are made side by side, and kept for the
+    /// extraction, a few at a time, so a wrong password is told at once.
     fn check_password(&self, archive: &mut OpenedArchive, plan: &ExtractionPlan) -> Result<(), ArchiveError> {
+        let encrypted: Vec<usize> = plan
+            .members
+            .iter()
+            .filter(|member| member.kind == PathKind::File && archive.members()[member.index].is_encrypted())
+            .map(|member| member.index)
+            .collect();
         let mut checked_key = None;
-        for member in &plan.members {
-            let is_encrypted = archive.members()[member.index].is_encrypted();
-            if member.kind != PathKind::File || !is_encrypted {
-                continue;
+        let mut pool = OrderedPool::new(usize::MAX);
+        for (place, &index) in encrypted.iter().enumerate() {
+            if let (OpenedArchive::Zip(zip), Some(password)) = (&mut *archive, &self.password) {
+                if place.is_multiple_of(KEYS_AT_ONCE) {
+                    let next = &encrypted[place..encrypted.len().min(place + KEYS_AT_ONCE)];
+                    zip.derive_keys(next, password, &mut pool)?;
+                }
+                if zip.has_keys(index) {
+                    continue;
+                }
             }
-            let key = archive.key_source_of(member.index);
+            let key = archive.key_source_of(index);
             if key.is_none() || key != checked_key {
-                archive.open_member(member.index, self.password.as_ref())?;
+                archive.open_member(index, self.password.as_ref())?;
                 checked_key = key;
             }
         }
@@ -462,6 +488,24 @@ impl ZipExtractor {
             name: None,
         });
     }
+}
+
+/// Remembers the permissions `archive` records for the members of `plan`,
+/// when they were taken out into a `folder` of copies.
+fn remember_copied(archive: &OpenedArchive, plan: &ExtractionPlan, folder: &dyn Node) {
+    let is_copies = |path: &PathBuf| path.starts_with(copies::copies_root());
+    let Some(folder) = folder.path().filter(is_copies) else {
+        return;
+    };
+    let recorded = plan.members.iter().map(|member| {
+        let path = member
+            .segments
+            .iter()
+            .fold(folder.clone(), |path, name| path.join(name));
+        (path, archive.recorded_permissions(member.index))
+    });
+    let recorded = recorded.collect();
+    copies::remember_permissions(folder, recorded);
 }
 
 /// The URIs of `folder`'s descendants along `segments`: `folder/a`,

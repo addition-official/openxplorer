@@ -554,9 +554,13 @@ fn copy_small_file(
     cancel.wait_while_paused();
     cancel.check()?;
     // A share's dates have fine steps, and each question to it takes time.
-    if job.is_moved && !job.source.is_on_share() {
-        wait_until_changes_show(&job.source.info(Some(cancel))?, cancel)?;
-    }
+    let before = if job.is_moved && !job.source.is_on_share() {
+        let before = job.source.info(Some(cancel))?;
+        wait_until_changes_show(&before, cancel)?;
+        Some(before)
+    } else {
+        None
+    };
     if !copying.options.streams() {
         let copied = job
             .source
@@ -564,7 +568,7 @@ fn copy_small_file(
                 cancel.wait_while_paused();
             })?;
         if let Some(info) = copied {
-            return Ok(Handled::Copied(info));
+            return Ok(Handled::Copied(before.unwrap_or(info)));
         }
     }
     // XFER-017: inspected without following a symbolic link.
@@ -575,6 +579,11 @@ fn copy_small_file(
     let copied = super::endless::unless_endless(job.source.as_ref(), info.size, cancel, |own, count| {
         let mut report = |step: FileStep| {
             cancel.wait_while_paused();
+<<<<<<< HEAD
+        })
+    };
+    copied.map(|()| Handled::Copied(before.unwrap_or(info)))
+=======
             if let FileStep::Writing { written, .. } = step {
                 count(written);
             }
@@ -589,6 +598,7 @@ fn copy_small_file(
         }
     });
     copied.map(|()| Handled::Copied(info))
+>>>>>>> aadb77e5b7e29db3417eb09d1ce1c620134639ff
 }
 
 /// The error of a copy whose worker stopped unexpectedly (a panic).
