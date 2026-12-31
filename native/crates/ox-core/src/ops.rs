@@ -108,6 +108,7 @@ mod results;
 mod run_transfer;
 mod shortcut_destination;
 mod shortcuts;
+mod step_items;
 mod tab_transfer;
 mod templates;
 mod undo;
@@ -132,8 +133,8 @@ pub use create::{
     CreatedFolderWithItems, CreatedItem,
 };
 pub use delete_plan::{
-    items_still_there, permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem,
-    DeletePlan, DeleteSubject,
+    items_still_there, note_chosen_items, permanent_delete_confirmation, plan_delete, DeleteConfirmation,
+    DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;
@@ -173,6 +174,7 @@ pub use shortcuts::{
     create_named_shortcuts, create_shortcut, create_shortcut_named, create_shortcuts, shortcut_name,
     NamedShortcuts, ShortcutNames, ShortcutTarget, NO_LINKS_HERE,
 };
+pub use step_items::StepItems;
 pub use tab_transfer::{
     Acceptance, Delivery, KeptReason, TabMessage, TabMoveOutcome, TabTransferError, TabTransferToken,
     TabTransfers, WindowId, MAX_PENDING_TAB_TRANSFERS, TAB_TRANSFER_LIFETIME,
