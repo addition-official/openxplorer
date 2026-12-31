@@ -17,6 +17,7 @@
 //! The app then shows its own icon.
 
 mod cache;
+pub mod collect;
 mod pe;
 mod picture;
 mod roles;

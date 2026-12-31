@@ -579,6 +579,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Column header style",
             "Show a line under column titles",
             "Name column starts at Windows' width (256 px)",
+            "Icons from your own Windows",
             "Use system icons",
             "Keep original icons in the sidebar",
             "Folder icon",

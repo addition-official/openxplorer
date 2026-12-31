@@ -257,6 +257,7 @@ mod tests {
             size: 16_000_000_000,
             label: "old stick".into(),
             file_system: Some(FileSystem::Fat32),
+            id_type: "vfat".into(),
             read_only: false,
             has_file_system: true,
         }
@@ -391,6 +392,7 @@ mod tests {
         let parent = gtk::Window::new();
         let facts = DriveFacts {
             file_system: None,
+            id_type: String::new(),
             label: String::new(),
             size: 64_000_000_000,
             ..usb_stick()

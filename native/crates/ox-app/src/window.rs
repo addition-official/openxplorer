@@ -265,6 +265,7 @@ pub(crate) use disk_usage::{
     popup_item_menu as popup_disk_usage_menu, ITEM_MENU_ACTIONS as DISK_USAGE_MENU_ACTIONS,
 };
 pub(crate) use file_ops::{allow_linux_name_characters, refuse_forbidden_characters, trim_typed_name};
+pub(crate) use first_start::choice as choice_button;
 pub(crate) use folder_pane::FolderView;
 pub(crate) use item_dialogs::change_hidden_lists;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;
