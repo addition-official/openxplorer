@@ -46,7 +46,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::archive::{
     archive_holds, copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies,
-    ArchiveStep, ExtractionRequest, OutsideItem, COPY_LIFETIME,
+    ArchiveState, ArchiveStep, ExtractionRequest, OutsideItem, COPY_LIFETIME,
 };
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::gio_node::GioNode;
@@ -76,30 +76,14 @@ struct CutFromArchive {
     token: String,
     archive_uri: String,
     /// The archive as it was when the items were read.
-    stamp: ArchiveStamp,
+    state: ArchiveState,
     /// Each copy's address and the member it is of.
     members: Vec<(String, String)>,
 }
 
-/// What tells that an archive changed: its device, inode, size and time.
-type ArchiveStamp = (u64, u64, u64, i64, i64);
-
 thread_local! {
     /// The last Cut in an archive, in any window.
     static CUT: std::cell::RefCell<Option<CutFromArchive>> = const { std::cell::RefCell::new(None) };
-}
-
-/// The stamp of the archive at `uri`; `None` for one that cannot be read.
-fn archive_stamp(uri: &str) -> Option<ArchiveStamp> {
-    use std::os::unix::fs::MetadataExt;
-    let file = std::fs::metadata(gio::File::for_uri(uri).path()?).ok()?;
-    Some((
-        file.dev(),
-        file.ino(),
-        file.len(),
-        file.mtime(),
-        file.mtime_nsec(),
-    ))
 }
 
 /// Whether the copy at `source` is whole at `target`: a file of its size,
@@ -252,11 +236,11 @@ impl BrowserWindow {
     /// not change.
     pub(super) fn copy_zip_selection(&self, mode: ClipboardMode, locations: Vec<ArchiveLocation>) {
         let archive_uri = locations.first().map(|first| first.archive_uri.clone());
-        let stamp = archive_uri
+        let state = archive_uri
             .as_deref()
             .filter(|uri| mode == ClipboardMode::Cut && ox_core::archive::can_edit_archive(uri))
-            .and_then(archive_stamp);
-        if mode == ClipboardMode::Cut && stamp.is_none() {
+            .and_then(ArchiveState::of);
+        if mode == ClipboardMode::Cut && state.is_none() {
             self.show_message(ox_core::i18n::gettext_static(NO_CUT));
             return;
         }
@@ -282,7 +266,7 @@ impl BrowserWindow {
                 }
                 let locations = window.imp().locations.borrow();
                 // What the copies leave out would be lost with the items.
-                let cut = stamp.zip(archive_uri).filter(|_| note.is_none());
+                let cut = state.zip(archive_uri).filter(|_| note.is_none());
                 let mode = if cut.is_some() {
                     ClipboardMode::Cut
                 } else {
@@ -291,10 +275,10 @@ impl BrowserWindow {
                 let validated = ClipboardFiles::new(mode, &copies, &locations);
                 match validated {
                     Ok(files) => {
-                        CUT.replace(cut.map(|(stamp, archive_uri)| CutFromArchive {
+                        CUT.replace(cut.map(|(state, archive_uri)| CutFromArchive {
                             token: files.token().to_owned(),
                             archive_uri,
-                            stamp,
+                            state,
                             members: copies.iter().cloned().zip(members).collect(),
                         }));
                         window.put_files_on_clipboard_noting(files, note.as_deref());
@@ -427,12 +411,14 @@ impl BrowserWindow {
                 (Remember::PartOfAnother, Some(step))
             }
         };
-        let is_removed = self.delete_cut_members(&cut.archive_uri, members, remember).await;
+        let is_removed = self
+            .delete_cut_members(&cut.archive_uri, members, remember, cut.state)
+            .await;
         if is_removed {
             // The rest of the cut can still be pasted.
-            let stamp = archive_stamp(&cut.archive_uri);
-            CUT.with_borrow_mut(|cut| match (cut.as_mut(), stamp) {
-                (Some(cut), Some(stamp)) if cut.token == token => cut.stamp = stamp,
+            let state = ArchiveState::of(&cut.archive_uri);
+            CUT.with_borrow_mut(|cut| match (cut.as_mut(), state) {
+                (Some(cut), Some(state)) if cut.token == token => cut.state = state,
                 _ => {}
             });
         } else {
@@ -462,7 +448,10 @@ impl BrowserWindow {
         let target = ArchiveLocation::from_uri(folder);
         if let Some(target) = target.filter(|target| target.archive_uri == cut.archive_uri) {
             if cut.archive_is_unchanged().await {
-                if self.move_cut_members(&target, cut.members_of(&uris)).await {
+                if self
+                    .move_cut_members(&target, cut.members_of(&uris), cut.state)
+                    .await
+                {
                     self.consume_cut(files, &uris).await;
                 }
                 return;
@@ -509,8 +498,8 @@ impl CutFromArchive {
 
     /// Whether the archive is still the file it was at the cut.
     async fn archive_is_unchanged(&self) -> bool {
-        let (uri, stamp) = (self.archive_uri.clone(), self.stamp);
-        let look = gio::spawn_blocking(move || archive_stamp(&uri) == Some(stamp));
+        let (uri, state) = (self.archive_uri.clone(), self.state);
+        let look = gio::spawn_blocking(move || ArchiveState::of(&uri) == Some(state));
         look.await.unwrap_or_default()
     }
 }
