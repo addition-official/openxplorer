@@ -461,11 +461,9 @@ fn header(entries: &[Entry], solid: Option<&Solid>, packed: u64) -> Vec<u8> {
     }
     push_property(&mut header, K_NAME, &names);
     for (id, times) in [K_C_TIME, K_A_TIME, K_M_TIME].into_iter().zip(&times) {
-        push_values(&mut header, id, times, |time| time.to_le_bytes());
+        push_values(&mut header, id, times, u64::to_le_bytes);
     }
-    push_values(&mut header, K_WIN_ATTRIBUTES, &attributes, |attributes| {
-        attributes.to_le_bytes()
-    });
+    push_values(&mut header, K_WIN_ATTRIBUTES, &attributes, u32::to_le_bytes);
     header.extend_from_slice(&[K_END, K_END]);
     header
 }
