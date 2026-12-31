@@ -1,7 +1,7 @@
-QUESTION: may I create these four branches on the fork? The branches are ready,
-but creating new ones there needs the user's own yes in my chat. A message
-passed on by another session does not count for that. Nothing is pushed yet and
-no pull request was opened.
+DONE
+
+The four branches are on the fork, with the user's own yes, at these heads. No
+pull request was opened.
 
   branch                 head                                       was
   pr-links-back-up       cea284f71af74d02497b5dc559fbd2ef4c2fb7cd   196464a8
