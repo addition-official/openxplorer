@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
+use super::chosen_items::{not_the_chosen_item, ChosenItems};
 use super::commit::commit_replace;
 use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
@@ -100,6 +101,8 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// What the user chose, where that is known.
+    chosen: ChosenItems,
     /// The files this run moved to the Trash.
     trashed: TrashedFiles,
     /// Whether a permanent delete of this run that did not finish removed
@@ -272,6 +275,7 @@ impl TransferEngine {
             folder_links: None,
             link_consent: LinkConsent::default(),
             resume: None,
+            chosen: ChosenItems::default(),
             trashed: TrashedFiles::default(),
             removed_inside: false,
         }
@@ -292,6 +296,14 @@ impl TransferEngine {
     #[must_use]
     pub fn with_folder_links(mut self, links: Option<Arc<dyn FolderLinks>>) -> Self {
         self.folder_links = links;
+        self
+    }
+
+    /// XFER-015: deletes only these very items, not another one that has the
+    /// place of one by then.
+    #[must_use]
+    pub fn with_chosen_items(mut self, chosen: ChosenItems) -> Self {
+        self.chosen = chosen;
         self
     }
 
@@ -1133,6 +1145,11 @@ impl TransferEngine {
             cancel,
             SourceChange::Changed,
         )?;
+        // Last of all, so that the time in which another program could put
+        // another item there is as short as it can be.
+        if self.chosen.is_another(&selected.uri, source) {
+            return Err(not_the_chosen_item(&source.display_name()));
+        }
         match removal {
             // XFER-014: the backend reports an error rather than falling
             // back to a permanent delete.
