@@ -6,6 +6,7 @@
 use std::fs;
 
 use gtk::prelude::*;
+use ox_core::archive::ArchiveState;
 use ox_core::clipboard::ClipboardMode;
 use ox_core::location::ArchiveLocation;
 use ox_core::settings::{Column, PreferencesUpdate};
@@ -307,6 +308,42 @@ fn a_zip_changed_after_the_cut_keeps_its_items() {
                 .shown_message()
                 .contains("Some also stay in the archive")
     });
+    assert_eq!(fs::read(&zip).expect("the ZIP"), before);
+}
+
+/// The archive is looked at once more only after everything arrived. Another
+/// program that changes it in the moment between that and the change itself
+/// loses nothing either: only the archive looked at is changed.
+///
+/// parity: ARC-030
+#[gtk::test]
+fn a_zip_changed_at_the_last_moment_keeps_its_items() {
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let zip = fixture.path("Bundle.zip");
+    let uri = fixture.uri_of("Bundle.zip");
+    let looked_at = ArchiveState::of(&uri).expect("the ZIP");
+    let file = fs::File::options().append(true).open(&zip).expect("the ZIP");
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .expect("another time");
+    let before = fs::read(&zip).expect("the ZIP");
+
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (window, results) = (test.window.clone(), std::rc::Rc::clone(&done));
+    gtk::glib::spawn_future_local(async move {
+        let docs = ArchiveLocation::root(&uri).member("Docs/");
+        let members = || vec!["readme.txt".to_owned()];
+        let is_moved = window.move_cut_members(&docs, members(), looked_at).await;
+        results.borrow_mut().push(is_moved);
+        let remember = crate::window::archive_edit::Remember::PartOfAnother;
+        let is_removed = window
+            .delete_cut_members(&uri, members(), remember, looked_at)
+            .await;
+        results.borrow_mut().push(is_removed);
+    });
+    wait_until("both to be refused", || done.borrow().len() == 2);
+
+    assert_eq!(*done.borrow(), [false, false]);
     assert_eq!(fs::read(&zip).expect("the ZIP"), before);
 }
 

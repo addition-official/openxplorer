@@ -521,7 +521,7 @@ impl ArchiveEditor {
 
     /// Changes the archive only while its file is `state`.
     #[must_use]
-    pub(super) fn expecting(mut self, state: ArchiveState) -> Self {
+    pub fn expecting(mut self, state: ArchiveState) -> Self {
         self.expected.state = Some(state);
         self
     }
