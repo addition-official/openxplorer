@@ -322,6 +322,7 @@ impl AppContext {
         context.follow_recent_privacy();
         context.follow_icon_files();
         context.follow_moved_places();
+        crate::wheel_glide::follow(&context);
         context
     }
 

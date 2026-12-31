@@ -4401,7 +4401,7 @@ msgid "Lists Recent files in the navigation pane while it shows more items. Off,
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Lists glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
+msgid "Lists and pages glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

@@ -32,12 +32,16 @@ use gtk::prelude::*;
 use gtk::{gdk, glib, graphene};
 
 use super::grid::GridLayout;
+pub(crate) use glide::Pace;
 use glide::{Glide, GlideWatch};
 
 /// The rows a notch moves, as Windows' default; Extra large icons move
 /// [`EXTRA_LARGE_ROWS_PER_NOTCH`], List one column.
 pub(crate) const ROWS_PER_NOTCH: u32 = 3;
 pub(crate) const EXTRA_LARGE_ROWS_PER_NOTCH: u32 = 2;
+
+/// The name of the wheel controller of a list that scrolls by rows.
+pub(crate) const ROW_WHEEL: &str = "ox-row-wheel";
 
 /// How long after a part of a notch a whole one still belongs to a wheel
 /// that turns in fine steps, in milliseconds: quick turns add up to whole
@@ -106,7 +110,7 @@ pub(crate) struct Shows {
 
 /// What a wheel event asks for.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Turn {
+pub(crate) enum Turn {
     /// So many whole notches of a mouse wheel.
     Notches(f64),
     /// A part of a notch, of a wheel that turns in fine steps.
@@ -120,7 +124,7 @@ enum Turn {
 /// [`gdk::ScrollDirection::Smooth`] for touchpads, on X11 and Wayland.
 /// `since_fine` is how long ago the wheel last turned by a part of a notch,
 /// in milliseconds.
-fn turn_of(direction: gdk::ScrollDirection, delta: f64, since_fine: Option<u32>) -> Turn {
+pub(crate) fn turn_of(direction: gdk::ScrollDirection, delta: f64, since_fine: Option<u32>) -> Turn {
     if direction == gdk::ScrollDirection::Smooth {
         Turn::Fingers
     } else if (delta - delta.round()).abs() > 1e-6 || since_fine.is_some_and(|ago| ago < FINE_WHEEL_MEMORY) {
@@ -393,6 +397,7 @@ pub(crate) fn scroll_by_rows(scroller: &gtk::ScrolledWindow, view: impl WheelVie
     // Added after the scroller's own controller, it hears of the wheel
     // first, and what it leaves alone goes on to GTK's.
     let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    wheel.set_name(Some(ROW_WHEEL));
     wheel.connect_scroll(move |wheel, _, delta| {
         let keys = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
         let event = wheel

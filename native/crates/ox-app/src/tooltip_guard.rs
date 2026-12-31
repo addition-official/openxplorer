@@ -93,7 +93,10 @@ fn let_the_pointer_through_tooltips_of(native: &impl IsA<gtk::Widget>) {
 }
 
 /// Runs `on_item` for the items of `list`, now and as they are added.
-fn follow_items<T: IsA<gtk::glib::Object>>(list: &impl IsA<gio::ListModel>, on_item: impl Fn(&T) + 'static) {
+pub(crate) fn follow_items<T: IsA<gtk::glib::Object>>(
+    list: &impl IsA<gio::ListModel>,
+    on_item: impl Fn(&T) + 'static,
+) {
     let added = move |list: &gio::ListModel, position: u32, count: u32| {
         for item in (position..position + count).filter_map(|at| list.item(at)) {
             if let Some(item) = item.downcast_ref::<T>() {

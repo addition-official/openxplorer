@@ -974,6 +974,9 @@ impl MenuPopover {
         else {
             return;
         };
+        if crate::wheel_glide::turn(&rows, scroll) {
+            return;
+        }
         let adjustment = rows.vadjustment();
         let notch = adjustment.page_size().powf(2.0 / 3.0);
         let delta = match scroll.direction() {

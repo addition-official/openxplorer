@@ -39,39 +39,36 @@ enum Goal {
     Near(f64),
 }
 
-/// A view on its way.
+/// How much of a glide's way is gone by when.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Glide {
-    goal: Goal,
-    /// The lines a notch moves here.
-    per_notch: i64,
+pub(crate) struct Pace {
     /// When it started, by the frame clock.
     started: i64,
-    /// How much of the way was gone at the last frame, from 0 to 1, and how
-    /// many pixels were left.
+    /// How much of the way was gone at the last frame, from 0 to 1.
     gone: f64,
-    left: f64,
 }
 
-impl Glide {
-    fn new(goal: Goal, per_notch: i64, started: i64) -> Self {
-        Self {
-            goal,
-            per_notch,
-            started,
-            gone: 0.0,
-            left: 0.0,
-        }
+impl Pace {
+    fn new(started: i64) -> Self {
+        Self { started, gone: 0.0 }
+    }
+
+    /// A glide that sets off in the frame `clock` is at: as if from the
+    /// frame before, so the view moves in this one already.
+    pub(crate) fn from_now(clock: &gdk::FrameClock) -> Self {
+        let now = clock.frame_time();
+        let (frame, _) = clock.refresh_info(now);
+        Self::new(now - if frame > 0 { frame } else { USUAL_FRAME })
     }
 
     /// Whether its time is over at `now`.
-    fn is_over(&self, now: i64) -> bool {
+    pub(crate) fn is_over(&self, now: i64) -> bool {
         now - self.started >= DURATION
     }
 
     /// The part of the way still left to go in the frame at `now`: fast at
     /// first, then slower.
-    fn step(&mut self, now: i64) -> f64 {
+    pub(crate) fn step(&mut self, now: i64) -> f64 {
         #[expect(clippy::cast_precision_loss, reason = "a glide is a fraction of a second")]
         let time = ((now - self.started) as f64 / DURATION as f64).clamp(0.0, 1.0);
         let gone = 1.0 - (1.0 - time).powi(3);
@@ -83,6 +80,28 @@ impl Glide {
         };
         self.gone = self.gone.max(gone);
         part
+    }
+}
+
+/// A view on its way.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Glide {
+    goal: Goal,
+    /// The lines a notch moves here.
+    per_notch: i64,
+    pace: Pace,
+    /// How many pixels were left at the last frame.
+    left: f64,
+}
+
+impl Glide {
+    fn new(goal: Goal, per_notch: i64, pace: Pace) -> Self {
+        Self {
+            goal,
+            per_notch,
+            pace,
+            left: 0.0,
+        }
     }
 
     /// The goal after `notches` more, on or back: `way_to` says how far a
@@ -296,12 +315,9 @@ impl<V: WheelView> RowWheel<V> {
         let glide = if notches == 0.0 {
             glide
         } else {
-            // As if from the frame before, so the view sets off in this one.
-            let (frame, _) = clock.refresh_info(now);
-            let started = now - if frame > 0 { frame } else { USUAL_FRAME };
             let on = glide.and_then(|glide| Some((glide.moved_on(notches, way_to)?, glide.per_notch)));
             let (goal, per_notch) = on.unwrap_or_else(|| self.goal_from_here(&seen, before, notches));
-            Some(Glide::new(goal, per_notch, started))
+            Some(Glide::new(goal, per_notch, Pace::from_now(clock)))
         };
         let Some(mut glide) = glide else {
             self.end_glide();
@@ -311,11 +327,11 @@ impl<V: WheelView> RowWheel<V> {
         self.moves.set(true);
         self.lays_out.set(true);
         self.glided_at.set(glib::monotonic_time());
-        let goes_on = if glide.is_over(now) || way.abs() <= SLACK || !self.view.glides() {
+        let goes_on = if glide.pace.is_over(now) || way.abs() <= SLACK || !self.view.glides() {
             self.arrive(area, &seen, glide.goal, before);
             false
         } else {
-            let go = (way * glide.step(now)).round();
+            let go = (way * glide.pace.step(now)).round();
             self.go_a_part(area, &seen, go);
             glide.left = way - go;
             if let Goal::By(way) | Goal::Near(way) = &mut glide.goal {
@@ -404,7 +420,7 @@ mod tests {
 
     /// Glides `way` pixels and returns where the view is after each frame.
     fn frames(way: f64) -> Vec<f64> {
-        let mut glide = Glide::new(Goal::Line(3), 3, 0);
+        let mut glide = Pace::new(0);
         let mut at = 0.0;
         (1..=9)
             .map(|frame| {
@@ -449,7 +465,7 @@ mod tests {
         let mut furthest: f64 = 0.0;
         for frame in 0..200 {
             goal += 96.0;
-            let mut glide = Glide::new(Goal::Line(3), 3, frame * FRAME);
+            let mut glide = Pace::new(frame * FRAME);
             at += (goal - at) * glide.step((frame + 1) * FRAME);
             furthest = furthest.max(goal - at);
         }
@@ -462,7 +478,7 @@ mod tests {
     /// parity: VIEW-078
     #[test]
     fn a_notch_back_turns_the_view_round_at_once() {
-        let glide = Glide::new(Goal::Line(9), 3, 0);
+        let glide = Glide::new(Goal::Line(9), 3, Pace::new(0));
         // The view is at line 4.
         let left = |goal: Goal| match goal {
             #[expect(clippy::cast_precision_loss, reason = "a few lines")]
