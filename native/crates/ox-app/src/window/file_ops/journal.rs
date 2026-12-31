@@ -181,6 +181,7 @@ impl BrowserWindow {
             self.context().put_back_journal_step(direction, step);
             return;
         };
+        let context = step.items.guarding(context);
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;

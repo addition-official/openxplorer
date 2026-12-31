@@ -863,7 +863,7 @@ fn move_back_asking(
 
 /// Why Undo left the item at `uri` where it is: it is not, or not for
 /// certain, the one the operation put there.
-fn changed_on_undo(uri: &str) -> TransferError {
+pub(super) fn changed_on_undo(uri: &str) -> TransferError {
     let node = GioNode::new(uri);
     let folder = node.parent().map(|parent| parent.display_name());
     TransferError::failed(crate::i18n::format_message(

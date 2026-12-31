@@ -11,7 +11,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
+use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, StepItems, UndoRecord};
 
 use super::{AppContext, JOURNAL_CHANGED};
 
@@ -25,7 +25,8 @@ impl AppContext {
     /// Remembers a finished operation for Undo.
     pub(crate) fn record_operation(&self, record: UndoRecord) {
         crate::thumbnails::follow_moves(record.moved_items());
-        self.imp().undo_journal.borrow_mut().record(record);
+        self.imp().undo_journal.borrow_mut().record(record.clone());
+        self.note_step_items(record);
         self.notify_journal_changed();
     }
 
@@ -83,9 +84,25 @@ impl AppContext {
             crate::thumbnails::follow_moves(inverse.moved_items());
         }
         let mut journal = self.imp().undo_journal.borrow_mut();
-        journal.record_reversal(direction, operation, inverse);
+        journal.record_reversal(direction, operation, inverse.clone());
         drop(journal);
+        if let Some(inverse) = inverse {
+            self.note_step_items(inverse);
+        }
         self.notify_journal_changed();
+    }
+
+    /// Notes which items the step just recorded, `record`, is about, so
+    /// that taking it back never touches another one in the place of one.
+    fn note_step_items(&self, record: UndoRecord) {
+        let order = self.imp().undo_journal.borrow().latest_order();
+        let context = self.downgrade();
+        glib::spawn_future_local(async move {
+            let items = StepItems::of(&record).await;
+            if let Some(context) = context.upgrade() {
+                context.imp().undo_journal.borrow_mut().note_items(order, items);
+            }
+        });
     }
 
     fn notify_journal_changed(&self) {
