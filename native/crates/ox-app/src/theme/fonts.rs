@@ -378,8 +378,9 @@ fn archive_question_lines(scale: f64) -> String {
         let height = text_size::ceil_pixels(height * scale);
         format!(".archive-question-choice .{class} {{ line-height: {height}px; }}")
     };
-    // The arrow, 24 pixels high, stands at the middle of the name's line.
-    let arrow = (text_size::ceil_pixels(20.0 * scale) - 24) / 2;
+    // The middle of the arrow, 24 pixels high, is 4 pixels under that of the
+    // name's line, as in Windows.
+    let arrow = (text_size::ceil_pixels(20.0 * scale) - 24) / 2 + text_size::ceil_pixels(4.0 * scale);
     [
         format!(".archive-question-choice .archive-question-arrow {{ margin-top: {arrow}px; }}"),
         line("archive-question-name", 20.0),

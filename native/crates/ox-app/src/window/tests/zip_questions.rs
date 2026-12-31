@@ -168,7 +168,7 @@ fn do_not_copy_the_check_box_and_cancel() {
     drop_on(&test, &fixture, &names, "Bundle.zip");
     let first = question(&test);
     assert!(
-        texts(&first).contains(&"Do this for the next 2 items too".to_owned()),
+        texts(&first).contains(&"Do this for the next 2 conflicts".to_owned()),
         "{:?}",
         texts(&first)
     );

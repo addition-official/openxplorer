@@ -7819,10 +7819,9 @@ msgstr ""
 msgid "Date modified: {date} (newer)"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_question.rs
-msgid "Do this for the next {count} item too"
-msgid_plural "Do this for the next {count} items too"
+msgid "Do this for the next conflict"
+msgid_plural "Do this for the next {count} conflicts"
 msgstr[0] ""
 msgstr[1] ""
 

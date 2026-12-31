@@ -11,10 +11,11 @@
 //! theme's, as Windows leaves this window white in dark mode too.
 //!
 //! With more than one such item a check box answers for the rest too, as the
-//! app's question for a folder does for several files. A folder goes into
-//! the one of its name without a question, and its files are asked about. A
-//! file and a folder of one name cannot take each other's place: the dialog
-//! says so and offers "Don't copy" alone.
+//! app's question for a folder does for several files, in the words Windows
+//! Vista and 7 had in this window; Windows 11 showed no such box. A folder
+//! goes into the one of its name without a question, and its files are asked
+//! about. A file and a folder of one name cannot take each other's place: the
+//! dialog says so and offers "Don't copy" alone.
 //!
 //! Every question is asked before the archive is written, so Cancel leaves
 //! it as it was, and Undo brings replaced items back
@@ -275,8 +276,8 @@ impl BrowserWindow {
         let for_the_rest = (rest > 0).then(|| {
             let count = u64::try_from(rest).unwrap_or(u64::MAX);
             let label = ngettext(
-                "Do this for the next {count} item too",
-                "Do this for the next {count} items too",
+                "Do this for the next conflict",
+                "Do this for the next {count} conflicts",
                 count,
             );
             let shown = ox_core::format::group_digits(count);

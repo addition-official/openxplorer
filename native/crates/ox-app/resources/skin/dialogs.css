@@ -150,7 +150,7 @@ window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.message
    a flat footer. Its font sizes, line heights and button follow the text
    size (theme/fonts.rs). */
 window.ox.ox-dialog.archive-question ox-dialog-frame { min-width: 448px; }
-window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 15px 15px 19px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 15px 15px 24px 15px; }
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title {
   color: @ox_instruction;
   font-weight: 400;
@@ -158,15 +158,17 @@ window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title {
 }
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-height: 0; margin: 2px 0 0 0; }
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-body { margin: 0; }
-window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 10px; margin-top: 8px; }
+window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 8px; margin-top: 3px; }
 window.ox.ox-dialog.archive-question button.archive-question-choice {
-  padding: 4px 4px 16px 2px;
+  padding: 9px 4px 12px 2px;
   border: none;
   border-radius: 2px;
   background: none;
   color: @ox_text;
   box-shadow: none;
 }
+/* The second one is lit a pixel further up, as in Windows. */
+window.ox.ox-dialog.archive-question button.archive-question-choice:last-child { padding-top: 10px; padding-bottom: 11px; }
 window.ox.ox-dialog.archive-question button.archive-question-choice:hover { background-color: @ox_instruction_hover; }
 window.ox.ox-dialog.archive-question button.archive-question-choice:active { background-color: @ox_instruction_hover; color: @ox_text; }
 .archive-question-choice .archive-question-arrow { color: @ox_command_blue; margin-right: -2px; }
