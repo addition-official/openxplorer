@@ -1,0 +1,138 @@
+QUESTION e23bf3119
+
+Branch network-menu-and-zip-question, one commit, e23bf3119, on test-combined-85
+(7e7b8c17). Not pushed yet: the owner has to say yes to the new branch.
+
+WHAT THE USER NOTICES
+1. Right-click on a drive or a network drive in the navigation pane: the same
+   order and lines as Windows, compact and classic.
+   Pictures, dark and light: status/network-menu-and-zip-question-menus.png
+   (left: Local Disk; right: a saved share that is not connected).
+2. A file dropped on or pasted into a ZIP that already has its name is no longer
+   refused. The app asks, as Windows does.
+   Picture: status/network-menu-and-zip-question-question.png
+3. The long bullet in the Help text is split in two.
+
+1. THE MENUS NOW ("|" is a line, entries only where they can run)
+Compact: icons Copy, Paste, Rename; Expand | Open in new tab, Open in new window,
+  Format... and Eject, or Disconnect, Pin to Quick access, New, Properties |
+  Show more options
+Classic, network drive: Expand (bold) | Pin to Quick access, Restore previous
+  versions, Open in new tab, Open in new window, Disconnect | Open in Terminal |
+  Copy, Paste | Rename | New | Properties
+Classic, local drive: Expand (bold) | Pin to Quick access | Open in new tab, Open
+  in new window, Restore previous versions, Format..., Eject | Open in Terminal |
+  Copy, Paste | Rename | New | Properties
+Saved share, not connected: Expand | Open in new tab, Open in new window, Remove
+  saved location, Pin to Quick access | Show more options. The classic menu adds
+  Open in Terminal.
+The app's own commands (cache for search, Open in Disks, Sign out of server...,
+Keep in Network) have a group of their own after Open in Terminal, in the classic
+menu only, and are off in Pure Windows mode. For a network drive some of them were
+in the compact menu before; they are now behind "Show more options".
+Analyze disk usage... keeps its own setting and is in both.
+
+STILL DIFFERENT, AND WHY
+- Turn on BitLocker, Scan with Microsoft Defender, Give access to, Pin to Start:
+  left out, nothing here stands behind them.
+- Local Disk has no Format..., as before: only removable drives can be formatted.
+  Its protections are untouched.
+- Local Disk: Rename is gray and says why; no New and no Paste, as only an
+  administrator can add to its root.
+- Paste is there only while there is something to paste, as in all our menus.
+- A share (smb) has no Copy and no Rename: the app cannot do either to a share.
+- A mounted network folder has Copy, but no Rename.
+- A saved share that is not connected has no Disconnect, New, Paste, Restore
+  previous versions or Properties. All of them need the connection.
+- "Remove saved location" is ours and also shows in Pure Windows mode, as before:
+  it is the only way there to take a saved share out of the pane. When the share
+  is connected it comes after Disconnect.
+- Eject on removable drives: not in the measured C: menu, kept.
+- What Windows shows for a disconnected network drive was not measured.
+
+2. THE QUESTION
+- For every kind of archive the app can add to: ZIP, 7z, TAR (plain, gz, bz2, xz).
+  For drop, paste, and paste of items cut in another archive.
+- All questions come BEFORE the archive is written. Cancel therefore changes
+  nothing at all, also when earlier files were already answered. "Cancel stops the
+  rest" would have left a half-done change; this is the safer reading.
+- "Don't copy" skips only that item. The check box answers for the remaining ones.
+- The new archive is written beside the old one and takes its place in one step
+  when complete. If another program changes the archive while the question is open,
+  nothing is replaced.
+- Undo takes the new items out and brings the old ones back with their dates and
+  permissions. Redo replaces again. For this the replaced items are kept in a
+  private folder in the user's cache (~/.cache/winspace/zip-replaced) until the
+  undo step is gone; leftovers of a crash are removed after 24 hours.
+- Names that differ only in case count as the same name.
+- A folder with the name of a folder goes into it without a question, as in the
+  app's ordinary folders; its files are asked about.
+- File against folder: cannot be replaced. One sentence says so, and only "Don't
+  copy" and Cancel are offered.
+- "Don't copy" has the keyboard, so Enter never replaces by accident.
+- Not changed: moving an item inside the SAME archive onto a taken name is still
+  refused with the old message. Renaming onto a taken name also.
+
+NEW TEXTS, WORD FOR WORD
+  "Copy File"
+  "There is already a file with the same name in this location."
+  "There is already a folder with the same name in this location."
+  "Click the file you want to keep"
+  "Copy and Replace"
+  "Replace the file in the destination folder with the file you are copying:"
+  "Don't copy"
+  "No files will be changed. Leave this file in the destination folder:"
+  "No files will be changed. Leave this folder in the destination folder:"
+  "Size: {size} (larger)"
+  "Date modified: {date} (newer)"
+  "A folder cannot take the place of a file, so {name} cannot be copied here."
+  "A file cannot take the place of a folder, so {name} cannot be copied here."
+  "Do this for the next {count} item too" / "Do this for the next {count} items too"
+Help text, the bullet now ends after "the menus.", then a paragraph of its own:
+  "The right images folder has a folder named contrast-standard in it."
+  (was "The right one has ..."; standing alone it needs to say which one)
+The two sentences with "folder" and the two about file against folder are ours, not
+measured in Windows.
+
+NOTES CHANGED
+- features.toml: ARC-032 is new. ARC-030 said "Nothing is replaced inside the
+  archive" and "the app refuses the change instead"; both now point to ARC-032.
+  SIDE-033 has the new order.
+- ui-spec.md: the row "Navigation pane's menus", and a new row for the question.
+
+TESTS
+- ox-app 516 of 516: archives, ZIP menus, navigation pane, This PC, right-click
+  menus, clipboard, drops, Undo, manual, first start. After the last small change
+  (no Paste on a share that is not connected) the 120 of the navigation pane, drive
+  menus and ZIP questions again: 120 of 120.
+- ox-core 217 of 217: archives and Undo.
+- Two older window tests expected the refusal; they now expect the question.
+- clippy with Rust 1.95.0 on the whole workspace, fmt, parity, i18n, sync-docs and
+  the public-data audit pass. No .po file was edited.
+Not tested: a real network share or USB drive (the menus of a connected one are
+tested as lists of entries, not pictured), an archive of several GB, the full suite.
+A folder merged into an archive and names that differ in case are tested in ox-core,
+not through the window.
+
+DRAFT PULL REQUEST
+feat(archives): Ask before replacing in a ZIP, and give drives' rows Windows' menu order
+
+Model: <to be filled in by the submitter>
+CLA: I agree
+
+## Problem and resulting behavior
+Adding a file to an archive that holds its name was refused. The app now asks, as
+Windows 11 does for a ZIP: Copy and Replace, Don't copy or Cancel, with a check box
+for the rest. All answers come before the archive is written, the old archive stays
+whole until the new one is complete, and Undo brings replaced items back. The menus
+of a local and a network drive's row in the navigation pane follow Windows 11's
+order and lines, compact and classic.
+
+## Validation
+Tests of the touched parts in ox-core (217) and ox-app (516), clippy, fmt, parity,
+i18n, sync-docs and the public-data audit. No real share or USB drive was used.
+
+## Compatibility and release impact
+No setting changes. Replaced items are kept in the user's cache while Undo can bring
+them back. In the navigation pane the app's own commands on a network drive moved to
+"Show more options". New texts need translations.
