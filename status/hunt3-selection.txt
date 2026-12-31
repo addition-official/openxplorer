@@ -1,2 +1,53 @@
-STATUS: IN WORK
-The selection after an archive job and other jobs. Base: test-combined-84 (9bd95c66).
+DONE
+What is selected when an archive job, or any other job, ends. Base: test-combined-84 (9bd95c66).
+Branch: hunt3-selection-after-archive-job, one commit, 23e3a962, pushed. No pull request, no new texts, no .po files.
+
+IN SHORT
+- The gap was real. After a change inside an archive the app selected its result over what the user had selected since. The next Delete then took those members, for good.
+- All archive jobs follow the same rule now as copies and moves: what you selected since the job began, an open menu and a name being typed are left alone.
+- Seven other places had a gap too and are fixed in the same commit.
+- 15 new tests. With the matching part of the fix switched off they fail, see TESTS for how far that goes.
+
+THE RULE
+A job notes the tab, the folder and what was selected when the user asked for it. When it ends:
+- Nothing done since: its result is selected, as before.
+- Something else selected, another tab or folder in front, a menu open, or the keyboard in a text field: the list is only read again, and the selection stays.
+- A job inside an archive that leaves nothing behind, such as a delete, never changes the selection.
+
+ARCHIVE JOBS, all fixed
+  add (paste and drop), delete, rename, move, new folder, Undo, Redo.
+  ZIP, 7z and TAR go through the same code. The tests use ZIP only.
+  New folder: the new folder is not renamed in place either when you moved on.
+  Extract all: when you moved on, the folder opens in a tab behind and no longer takes you away. This is new behaviour.
+  Extract here and Compress: were right already, not changed.
+
+OTHER JOBS THAT CHANGE THE SELECTION
+Had a gap, fixed:
+  1. Every job, when a second tab shows the same folder: the job's result, or nothing, was selected in that other tab.
+  2. Every job: a menu opened on a selected item while the list is read again. The result was then selected under the open menu.
+  3. Rename dialog and new items: a click while the list was read again was lost.
+  4. Items that first come out of an archive or the clipboard: what you selected during that first part did not count.
+  5. Pasted picture.
+  6. New folder on a slow drive or share.
+  7. New name given in Properties, while you go on in the list. Also Tab from one name to the next, when you clicked elsewhere meanwhile.
+Were right since hunt2, now also with point 1 and 2:
+  organizer, Bulk rename, numbered F2, Duplicate, Create shortcut, Send to, Restore from the Recycle Bin, Undo and Redo in folders, resumed copies.
+A job of another window: never touched the selection here. Now there is a test for it.
+
+TESTS
+- New file tests/selection_after_jobs.rs. Each job is held before it ends, the test selects something else, then lets it go.
+- I switched off eleven parts of the fix one by one. Each time at least one new test failed.
+- Two of the 15 are not such proofs: "result is selected when nothing was done since" and "a job of another window" guard what was right before.
+- For organizer, Bulk rename, Duplicate, Create shortcut, Undo, Restore and Send to the rule itself is from hunt2. Their tests fail when the rule is off, but should pass on 84 as it is.
+- No test of their own: a resumed copy and numbered F2 (they end in the same code as a copy and Bulk rename), Tab from name to name, 7z and TAR.
+- Test groups of the touched parts run: archive, zip, undo, rename, new items, clipboard, paste, Recycle Bin, name conflicts, selection, drag, drop, Send to, two windows, organizer, duplicate, split view, properties, tabs and others. No full suite.
+- Two failures there also happen on 84 without this commit: one test in "drag" (a name is not listed) and one in "properties_width" (tabs that scroll).
+- One test in "jobs" (file_ops/jobs.rs line 346) failed once and then passed three times in a row. It starts a new job as soon as the renamed folder is there, maybe before the rename has ended. I did not prove that.
+- Parity, rustfmt, i18n: clean. Clippy 1.95.0 on ox-app and ox-core: no warnings.
+- Not tried by hand in the running app. The tests use real windows.
+
+WHAT UPSTREAM MAIN COULD TAKE ALONE (looked at 09a229cf, not built there)
+- Not this commit as it is. It builds on hunt2-selection-after-job (b7f9c515), so that one has to go first; it has one conflict on main, in journal.rs.
+- After that main could use: the change jobs inside archives (add, delete, rename, move, new folder), points 1 to 7 above, and Extract all in a tab behind.
+- Not for main: Undo and Redo inside archives. Main has no such Undo, the file archive_step.rs does not exist there.
+- The commit does not apply cleanly there. It conflicts in archive_edit.rs, extract_into.rs, new_items.rs, rename.rs, transfer.rs, loading.rs, zip_copies.rs and tests/zip_menus.rs. It needs a version of its own for main; I did not make one.
