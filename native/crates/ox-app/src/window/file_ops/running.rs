@@ -31,6 +31,7 @@ use super::unfinished::mark_unfinished;
 use crate::dialog;
 use crate::search::changed_folders;
 use crate::window::loading::LoadMode;
+use crate::window::session::TabId;
 use crate::window::transfer_panel::{TransferKind, TransferPanel};
 use crate::window::BrowserWindow;
 
@@ -61,12 +62,14 @@ pub(super) struct FinishedOperation {
 }
 
 /// What the window showed when an operation started.
-#[derive(Debug, Clone)]
-pub(super) struct OperationStart {
+#[derive(Debug, Clone, Default)]
+pub(in crate::window) struct OperationStart {
+    /// The tab in front.
+    tab: Option<TabId>,
     /// The folder shown.
     folder: Option<String>,
     /// How often the user had chosen items ([`BrowserWindow::show_result`]).
-    pub(super) choices: u64,
+    choices: u64,
 }
 
 impl FinishedOperation {
@@ -233,9 +236,7 @@ impl BrowserWindow {
             return None;
         }
         self.imp().file_operations.borrow_mut().running = Some(context.cancel.clone());
-        self.imp()
-            .choices_at_start
-            .set(self.imp().selection_choices.get());
+        self.imp().operation_start.replace(self.operation_start());
         self.update_file_commands();
         Some(context)
     }
@@ -478,19 +479,57 @@ impl BrowserWindow {
     /// Windows Explorer, except "Operation stopped" for a request refused
     /// before it started.
     pub(super) async fn conclude_operation(&self, outcome: Result<FinishedOperation, OpsError>) {
-        let start = OperationStart {
-            folder: self.current_uri(),
-            choices: self.imp().choices_at_start.get(),
-        };
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
+        let start = self.running_operation_start();
+        if self.current_uri() != start.folder {
+            self.refresh_active_folder();
+        }
         self.conclude_operation_in(outcome, &start).await;
     }
 
     /// What the window shows now, as an operation starts.
-    pub(super) fn operation_start(&self) -> OperationStart {
+    pub(in crate::window) fn operation_start(&self) -> OperationStart {
         OperationStart {
+            tab: self.imp().session.borrow().active_id(),
             folder: self.current_uri(),
             choices: self.imp().selection_choices.get(),
         }
+    }
+
+    /// What the window showed when the operation that runs alone, or just
+    /// ended, began.
+    pub(super) fn running_operation_start(&self) -> OperationStart {
+        self.imp().operation_start.borrow().clone()
+    }
+
+    /// Notes that the operation on `items`, which begins once they were
+    /// read or taken out of an archive, was asked for at `start`.
+    pub(in crate::window) fn await_items(&self, items: &[String], start: OperationStart) {
+        let items = items.iter().cloned().collect();
+        self.imp().awaited_items.replace(Some((items, start)));
+    }
+
+    /// When the operation on `items`, which begins now, was asked for:
+    /// earlier than now for those [`Self::await_items`] noted.
+    pub(in crate::window) fn start_of(&self, items: &[String]) -> OperationStart {
+        let awaited = self.imp().awaited_items.take();
+        awaited
+            .filter(|(awaited, _)| !items.is_empty() && items.iter().all(|item| awaited.contains(item)))
+            .map_or_else(|| self.operation_start(), |(_, start)| start)
+    }
+
+    /// Whether the user chose other items since `start`, or shows another
+    /// tab or folder.
+    pub(in crate::window) fn has_moved_on(&self, start: &OperationStart) -> bool {
+        let now = self.operation_start();
+        now.choices != start.choices || now.tab != start.tab || now.folder != start.folder
+    }
+
+    /// Whether what is selected is left alone as an operation of `start`
+    /// ends: the user moved on, has a menu open, or types a name.
+    pub(in crate::window) fn is_in_use_since(&self, start: &OperationStart) -> bool {
+        self.has_moved_on(start) || self.has_open_menu() || self.focus_is_in_text_field()
     }
 
     /// Completion must not replace a selection made while browsing another
@@ -500,6 +539,8 @@ impl BrowserWindow {
         outcome: Result<FinishedOperation, OpsError>,
         start: &OperationStart,
     ) {
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
         let still_here = self.current_uri() == start.folder;
         match outcome {
             Ok(finished) => {
@@ -507,12 +548,12 @@ impl BrowserWindow {
                     self.context().record_operation(record);
                 }
                 if still_here {
-                    self.show_result(finished.select_after, start.choices);
+                    self.show_result(finished.select_after, start);
                 }
             }
             Err(error) => {
                 if still_here {
-                    self.show_result(Vec::new(), start.choices);
+                    self.show_result(Vec::new(), start);
                 }
                 // Cancelled before any item ran, as during the free-space
                 // check: nothing to say.
@@ -530,30 +571,39 @@ impl BrowserWindow {
     }
 
     /// Lists the active folder again once an operation ended, and selects
-    /// `uris`, what it left, unless the user chose items since `choices`,
-    /// has a menu open on them, or types a name. The next key or menu item
-    /// is meant for those: Delete must not take what was just pasted.
-    pub(in crate::window) fn show_result(&self, uris: Vec<String>, choices: u64) {
-        let is_in_use = self.imp().selection_choices.get() != choices
-            || self.has_open_menu()
-            || self.focus_is_in_text_field();
-        if !is_in_use {
-            self.reload_selecting(uris);
-            // A click while the folder is listed again still wins.
-            if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
-                tab.yields_to_new_selection = true;
-            }
-            return;
-        }
+    /// `uris`, what it left, unless the user moved on since `start`, has a
+    /// menu open, or types a name ([`Self::is_in_use_since`]). The next key
+    /// or menu item is meant for what is selected then: Delete must not take
+    /// what was just pasted.
+    pub(in crate::window) fn show_result(&self, uris: Vec<String>, start: &OperationStart) {
         let folder = self.current_uri();
         let changed = changed_folders(folder.as_deref(), uris.iter().map(String::as_str));
         self.context().search_cache().folders_written(changed);
-        self.save_selection();
+        self.list_again_selecting(uris, start);
+    }
+
+    /// [`Self::show_result`] without telling the search cache, for the
+    /// inside of an archive, which it does not cover.
+    pub(in crate::window) fn list_again_selecting(&self, uris: Vec<String>, start: &OperationStart) {
+        if self.is_in_use_since(start) {
+            self.list_again_as_it_is(start);
+        } else {
+            self.select_once_listed(uris);
+        }
+    }
+
+    /// Lists the active folder again after an operation of `start`, with
+    /// what is selected in it.
+    pub(in crate::window) fn list_again_as_it_is(&self, start: &OperationStart) {
+        // A folder just opened has a selection of its own to come.
+        if self.current_uri() == start.folder {
+            self.save_selection();
+        }
         self.refresh_active_folder();
     }
 
     /// Whether a menu of the window is open.
-    fn has_open_menu(&self) -> bool {
+    pub(in crate::window) fn has_open_menu(&self) -> bool {
         let focus = GtkWindowExt::focus(self);
         let menu = focus.and_then(|focus| focus.ancestor(gtk::Popover::static_type()));
         menu.is_some_and(|menu| menu.is_mapped())
@@ -573,15 +623,22 @@ impl BrowserWindow {
     /// every operation). The search cache reads the folder and the items'
     /// folders again (SRCH-033).
     pub(super) fn reload_selecting(&self, uris: Vec<String>) {
-        let Some(id) = self.imp().session.borrow().active_id() else {
-            return;
-        };
         let folder = self.current_uri();
         let changed = changed_folders(folder.as_deref(), uris.iter().map(String::as_str));
         self.context().search_cache().folders_written(changed);
+        self.select_once_listed(uris);
+    }
+
+    /// Lists the active folder again and selects `uris` in it. A click, or a
+    /// menu opened, while it is listed still wins.
+    pub(super) fn select_once_listed(&self, uris: Vec<String>) {
+        let Some(id) = self.imp().session.borrow().active_id() else {
+            return;
+        };
         if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
             tab.reveals_selection = !uris.is_empty();
             tab.selected = uris;
+            tab.yields_to_new_selection = true;
         }
         self.load_tab(id, LoadMode::Reload);
     }

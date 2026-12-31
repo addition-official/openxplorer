@@ -116,6 +116,7 @@ impl BrowserWindow {
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
             if std::mem::take(&mut tab.yields_to_new_selection) {
                 tab.reveals_selection = false;
+                tab.renames_selection = false;
             }
         }
         self.save_selection();

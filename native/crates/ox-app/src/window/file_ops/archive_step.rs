@@ -22,6 +22,7 @@ use ox_core::ops::{
 use ox_core::transfer::{ConflictPolicy, TransferMode};
 
 use super::mark_unfinished;
+use super::running::OperationStart;
 use crate::window::BrowserWindow;
 
 thread_local! {
@@ -87,7 +88,10 @@ impl BrowserWindow {
             self.context().put_back_journal_step(direction, entry);
             return;
         };
+        let start = self.running_operation_start();
         let _players = crate::media_player::hold_players_within(&step.locations()).await;
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
         let mark = mark_unfinished(parent_location(step.archive_uri()).as_deref());
         let editor = ArchiveEditor::new()
             .with_write_guard(self.context().write_guard())
@@ -111,11 +115,11 @@ impl BrowserWindow {
                 });
                 self.context()
                     .record_reversal(direction, entry.operation, inverse);
-                self.show_archive_step(&step, &taken);
+                self.show_archive_step(&step, &taken, &start);
             }
             Err(StepError::Failed(error)) => {
                 self.context().put_back_journal_step(direction, entry);
-                self.reload_archive_everywhere(step.archive_uri(), Vec::new());
+                self.reload_archive_everywhere(step.archive_uri(), Vec::new(), &start);
                 if !error.is_cancelled() {
                     self.show_result_dialog(
                         ox_core::i18n::gettext_static(crate::window::archive_edit::NOT_CHANGED),
@@ -129,7 +133,7 @@ impl BrowserWindow {
                 if refusal != StepRefusal::ArchiveChanged {
                     self.context().archive_rewritten(step.before(), step.now());
                 }
-                self.reload_archive_everywhere(step.archive_uri(), Vec::new());
+                self.reload_archive_everywhere(step.archive_uri(), Vec::new(), &start);
                 let archive_uri = step.archive_uri().to_owned();
                 let now = gio::spawn_blocking(move || ArchiveState::of(&archive_uri)).await;
                 let is_own_change = refusal == StepRefusal::ContentsChanged
@@ -166,7 +170,7 @@ impl BrowserWindow {
     }
 
     /// Shows the archive as `taken` left it, and says what is left to know.
-    fn show_archive_step(&self, step: &ArchiveStep, taken: &StepTaken) {
+    fn show_archive_step(&self, step: &ArchiveStep, taken: &StepTaken, start: &OperationStart) {
         let name = self.archive_name(step.archive_uri());
         if let Some(previous) = &taken.edited.previous_left_at {
             self.show_message(&ox_core::i18n::format_message(
@@ -183,7 +187,7 @@ impl BrowserWindow {
         for window in self.browser_windows() {
             window.leave_archive_folders(step);
         }
-        self.reload_archive_everywhere(step.archive_uri(), taken.edited.changed.clone());
+        self.reload_archive_everywhere(step.archive_uri(), taken.edited.changed.clone(), start);
     }
 
     /// Moves each tab of this window that shows a folder `step` took away
@@ -211,8 +215,9 @@ impl BrowserWindow {
 
     /// Lists the archive at `archive_uri` again in every tab that shows it,
     /// selecting its `members` where the active tab shows their folder. A
-    /// tab in a folder that is gone goes to the one it was in.
-    fn reload_archive_everywhere(&self, archive_uri: &str, members: Vec<String>) {
+    /// tab in a folder that is gone goes to the one it was in. What the user
+    /// chose since `start` stays selected.
+    fn reload_archive_everywhere(&self, archive_uri: &str, members: Vec<String>, start: &OperationStart) {
         let shown = self.current_uri();
         let shown = shown.as_deref().and_then(ArchiveLocation::from_uri);
         if let Some(shown) = shown.filter(|shown| same_location(&shown.archive_uri, archive_uri)) {
@@ -223,9 +228,9 @@ impl BrowserWindow {
                     .is_some_and(|rest| !rest.trim_end_matches('/').contains('/'))
             });
             let selected = here.map(|member| shown.member(&member).uri()).collect();
-            self.reload_archive_selecting(selected);
+            self.show_archive_result(selected, start);
         } else {
-            self.reload_selecting(Vec::new());
+            self.list_again_as_it_is(start);
         }
         self.reload_tabs_showing_archive(archive_uri);
     }

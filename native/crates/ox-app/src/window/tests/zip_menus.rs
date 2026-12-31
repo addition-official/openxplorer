@@ -333,7 +333,8 @@ fn a_zip_changed_at_the_last_moment_keeps_its_items() {
     gtk::glib::spawn_future_local(async move {
         let docs = ArchiveLocation::root(&uri).member("Docs/");
         let members = || vec!["readme.txt".to_owned()];
-        let is_moved = window.move_cut_members(&docs, members(), looked_at).await;
+        let start = window.operation_start();
+        let is_moved = window.move_cut_members(&docs, members(), looked_at, &start).await;
         results.borrow_mut().push(is_moved);
         let remember = crate::window::archive_edit::Remember::PartOfAnother;
         let is_removed = window

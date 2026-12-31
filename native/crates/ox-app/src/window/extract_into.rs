@@ -35,8 +35,8 @@ use crate::app_context::Uses;
 use crate::archive_view::{extraction_failure_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED};
 
 use super::archive_actions::OPERATION_RUNNING;
-use super::file_ops::{mark_unfinished, IncomingItems};
-use super::session::TabId;
+use super::file_ops::{mark_unfinished, IncomingItems, OperationStart};
+use super::session::{TabId, TabPlacement};
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
 
@@ -123,6 +123,7 @@ impl BrowserWindow {
         // the private folder removed after: no drive is formatted until
         // all of it is done (DEV-012).
         let writing = self.context().hold_write();
+        let start = self.operation_start();
         let archive = archive.clone();
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
@@ -131,12 +132,16 @@ impl BrowserWindow {
                 let _writing = writing;
                 let result = match target_of(&choice.target_uri).await {
                     Ok(Target::Missing) => window.extract_into_new_folder(&archive, &choice).await,
-                    Ok(Target::Folder) => window.extract_into_existing_folder(&archive, &choice).await,
+                    Ok(Target::Folder) => {
+                        window
+                            .extract_into_existing_folder(&archive, &choice, &start)
+                            .await
+                    }
                     Ok(Target::Other) => Err(ox_core::i18n::gettext_static(NOT_A_FOLDER).to_owned()),
                     Err(message) => Err(message),
                 };
                 match result {
-                    Ok(Some(shown)) => window.conclude_extraction(&shown, &choice, origin),
+                    Ok(Some(shown)) => window.conclude_extraction(&shown, &choice, origin, &start),
                     // Windows Explorer says nothing after Cancel.
                     Ok(None) => {}
                     Err(text) => {
@@ -190,6 +195,7 @@ impl BrowserWindow {
         &self,
         archive: &ArchiveTarget,
         choice: &ExtractionChoice,
+        start: &OperationStart,
     ) -> Result<Option<String>, String> {
         let target = choice.target_uri.clone();
         let private = private_extraction_name().map_err(|error| error.to_string())?;
@@ -220,6 +226,7 @@ impl BrowserWindow {
                 return Err(ox_core::system_error::message_of(&error));
             }
         };
+        self.await_items(&uris, start.clone());
         let moved = uris.is_empty()
             || self
                 .move_extracted_items(
@@ -307,6 +314,8 @@ impl BrowserWindow {
                         extractor = extractor.with_password(password);
                     }
                     self.describe_extraction(&cancel, &request);
+                    #[cfg(test)]
+                    crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
                     let extracted = extractor.extract_in_background(request, cancel).await;
                     self.finish_archive_operation();
                     extracted
@@ -321,14 +330,23 @@ impl BrowserWindow {
 
     /// Shows `shown` (the extracted folder), or lists the chosen folder's
     /// parent again (ARC-011). Success is not mentioned, as in Windows
-    /// Explorer.
-    fn conclude_extraction(&self, shown: &str, choice: &ExtractionChoice, origin: Option<TabId>) {
+    /// Explorer. The folder opens in a tab behind the one in front when the
+    /// user moved on since `start`, or has a menu open or types a name.
+    fn conclude_extraction(
+        &self,
+        shown: &str,
+        choice: &ExtractionChoice,
+        origin: Option<TabId>,
+        start: &OperationStart,
+    ) {
         if choice.show_result && self.current_uri().as_deref() == Some(shown) {
             // Already in front: listing it again shows the new items.
             self.reload_tabs_showing(shown);
         } else if choice.show_result {
             let active = self.imp().session.borrow().active_id();
-            let opened = if origin.is_some() && origin == active {
+            let opened = if self.is_in_use_since(start) {
+                self.open_tab(shown, TabPlacement::Background)
+            } else if origin.is_some() && origin == active {
                 self.navigate(shown)
             } else {
                 self.add_tab(shown)

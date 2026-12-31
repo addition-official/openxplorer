@@ -9,7 +9,6 @@
 use std::fs;
 
 use gtk::prelude::*;
-use gtk::subclass::prelude::*;
 
 use super::file_ops_support::{answer_conflicts, dialog_over, is_enabled, select_names, ConflictAnswer};
 use crate::resize_edges::ResizeHandle;
@@ -840,10 +839,10 @@ fn a_paste_that_ends_leaves_a_newer_selection_alone() {
 fn a_click_as_the_folder_is_listed_again_after_a_paste_wins() {
     let fixture = Fixture::standard();
     let test = copy_namesakes(&fixture, &["Notes 2.txt"]);
-    let choices = test.window.imp().selection_choices.get();
+    let start = test.window.operation_start();
 
     test.window
-        .show_result(vec![fixture.uri_of("Notes 2.txt")], choices);
+        .show_result(vec![fixture.uri_of("Notes 2.txt")], &start);
     select_names(&test, &["Documents"]);
     wait_until("the list", || !test.window.is_loading());
     crate::test_support::harness::wait_for(std::time::Duration::from_millis(300));

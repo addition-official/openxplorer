@@ -303,6 +303,7 @@ impl BrowserWindow {
                         ox_core::i18n::gettext_static("The window closed.").to_owned(),
                     ));
                 };
+                let start = window.operation_start();
                 let (copies, note) = window
                     .copy_out_of_zip(locations)
                     .await
@@ -311,6 +312,7 @@ impl BrowserWindow {
                 if let Some(note) = note {
                     window.show_message(&note);
                 }
+                window.await_items(&copies, start);
                 Ok(copies)
             })
         });
@@ -445,11 +447,12 @@ impl BrowserWindow {
         };
         let _writing = self.context().hold_write();
         let uris = files.uris().to_vec();
+        let start = self.start_of(&uris);
         let target = ArchiveLocation::from_uri(folder);
         if let Some(target) = target.filter(|target| target.archive_uri == cut.archive_uri) {
             if cut.archive_is_unchanged().await {
                 if self
-                    .move_cut_members(&target, cut.members_of(&uris), cut.state)
+                    .move_cut_members(&target, cut.members_of(&uris), cut.state, &start)
                     .await
                 {
                     self.consume_cut(files, &uris).await;
@@ -457,6 +460,7 @@ impl BrowserWindow {
                 return;
             }
         }
+        self.await_items(&uris, start);
         let Some((target, added)) = self.added_to_archive(uris.clone(), folder).await else {
             return;
         };
