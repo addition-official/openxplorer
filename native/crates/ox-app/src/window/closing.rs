@@ -28,7 +28,6 @@ use gtk::subclass::prelude::*;
 use super::actions::plain_action;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
-use super::ButtonStyle;
 use crate::dialog::{DefaultAnswer, Dialog};
 
 /// The caption's refusal while an update installs (`askClose`).

@@ -191,15 +191,15 @@ window.ox.ox-popup.ox-dialog ox-dialog-frame.delete-question .dialog-actions but
    a flat footer. Its font sizes, line heights and button follow the text
    size (theme/fonts.rs). */
 window.ox.ox-dialog.archive-question ox-dialog-frame { min-width: 448px; }
-window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 15px 15px 24px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 17px 15px 24px 15px; }
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title {
   color: @ox_instruction;
   font-weight: 400;
   margin: 0;
 }
-window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-height: 0; margin: 2px 0 0 0; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-height: 0; margin: 2px 0 0 0; line-height: 1.5em; }
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-body { margin: 0; }
-window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 8px; margin-top: 3px; }
+window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 8px; margin-top: 4px; }
 window.ox.ox-dialog.archive-question button.archive-question-choice {
   padding: 9px 4px 12px 2px;
   border: none;
