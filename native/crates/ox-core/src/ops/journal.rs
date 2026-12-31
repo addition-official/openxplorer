@@ -19,6 +19,7 @@ use super::run_transfer::unix_seconds_now;
 use crate::archive::{ArchiveState, ArchiveStep};
 use crate::network::Places;
 
+use super::step_items::StepItems;
 use super::undo::{FinalChange, Operation, UndoRecord};
 
 /// How many operations the journal remembers; older ones are dropped.
@@ -66,6 +67,8 @@ pub struct JournalEntry {
     /// Its place among all the journal ever recorded: a later one is higher,
     /// also within one second.
     pub order: u64,
+    /// The items it is about, once they are noted.
+    pub items: StepItems,
 }
 
 impl JournalEntry {
@@ -76,6 +79,7 @@ impl JournalEntry {
             record,
             recorded_at: unix_seconds_now(),
             order,
+            items: StepItems::default(),
         }
     }
 
@@ -149,6 +153,20 @@ impl UndoJournal {
     /// program.
     pub fn has_written(&self, state: ArchiveState) -> bool {
         self.written.contains(&state)
+    }
+
+    /// The order of the step recorded last, to note its items by.
+    pub fn latest_order(&self) -> u64 {
+        self.latest
+    }
+
+    /// Notes `items` as those of the step recorded as `order`, unless it was
+    /// taken or forgotten by now.
+    pub fn note_items(&mut self, order: u64, items: StepItems) {
+        let mut steps = self.undo.iter_mut().chain(&mut self.redo);
+        if let Some(step) = steps.find(|step| step.order == order) {
+            step.items = items;
+        }
     }
 
     /// The operation Undo would reverse next.
@@ -343,6 +361,7 @@ impl UndoJournal {
             record,
             recorded_at: unix_seconds_now(),
             order: self.next_order(),
+            items: StepItems::default(),
         };
         push_bounded(self.stack_mut(direction.opposite()), entry);
     }

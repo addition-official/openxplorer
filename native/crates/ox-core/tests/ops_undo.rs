@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 use ox_core::location::ItemKind;
 use ox_core::ops::{
     changed_copies, create_item, create_links, duplicate_items, list_recycle_bin, removed_by_undo,
-    rename_batch, rename_numbered_items, reverse, reverse_deleting, run_transfer, undo, BatchItem,
-    BatchRename, FailureAsker, LinkRequest, NumberedRename, OperationContext, TransferRequest, UndoJournal,
-    UndoRecord,
+    rename_batch, rename_item, rename_numbered_items, reverse, reverse_deleting, run_resolved_transfer,
+    run_transfer, scan_name_conflicts, undo, BatchItem, BatchRename, FailureAsker, LinkRequest,
+    NumberedRename, OperationContext, Resolution, StepItems, TransferRequest, UndoJournal, UndoRecord,
 };
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode, TrashedFiles,
@@ -657,4 +657,132 @@ fn undoing_links_moves_only_the_links_to_the_trash() {
         "the link is gone"
     );
     assert_eq!(fs::read(items.join("a.txt")).unwrap(), b"a", "its item stays");
+}
+
+/// Undo of a copy, a move and a rename leaves an item alone that took the
+/// place of the one the step put there: a new file of the name, another
+/// folder, and what a link above leads to now. The others are taken back, a
+/// file edited in place among them.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_never_touches_an_item_the_step_did_not_make() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        let put = |name: &str, text: &str| {
+            fs::create_dir_all(place(name).parent().unwrap()).unwrap();
+            fs::write(place(name), text).unwrap();
+        };
+        fs::create_dir(place("to")).unwrap();
+        for name in ["from/a.txt", "from/b.txt", "from/album/one.jpg"] {
+            put(name, "the step's");
+        }
+        let items = [place("from/a.txt"), place("from/b.txt"), place("from/album")];
+        let items: Vec<&Path> = items.iter().map(std::path::PathBuf::as_path).collect();
+        let record = undo_record_of(&request(mode, &items, Some(&place("to"))));
+        let noted = block_on(StepItems::of(&record));
+        let undone = |record: &UndoRecord| {
+            let context = noted.guarding(OperationContext::default());
+            block_on(undo(record, &context, |_| {})).expect("an undo")
+        };
+
+        put("a.new", "somebody's");
+        fs::rename(place("a.new"), place("to/a.txt")).unwrap();
+        put("to/b.txt", "the step's, edited");
+        fs::rename(place("to/album"), place("album, moved")).unwrap();
+        put("to/album/two.jpg", "somebody's");
+        let result = undone(&record);
+
+        assert_eq!(result.done.len(), 1, "{mode:?}: {result:?}");
+        let left = |name: &str| {
+            format!("{name}: Undo left “{name}” in “to”, because it was changed or replaced since.")
+        };
+        let mut errors = result.errors.clone();
+        errors.sort();
+        assert_eq!(errors, [left("a.txt"), left("album")], "{mode:?}");
+        assert_eq!(fs::read_to_string(place("to/a.txt")).unwrap(), "somebody's");
+        assert_eq!(
+            fs::read_to_string(place("to/album/two.jpg")).unwrap(),
+            "somebody's"
+        );
+        assert!(!place("to/b.txt").exists(), "{mode:?}");
+    }
+}
+
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_of_a_rename_does_not_follow_a_link_that_leads_elsewhere_now() {
+    let temp = tempfile::tempdir().unwrap();
+    let place = |name: &str| temp.path().join(name);
+    for release in ["release-1", "release-2"] {
+        fs::create_dir(place(release)).unwrap();
+        fs::write(place(release).join("new.txt"), release).unwrap();
+    }
+    fs::rename(place("release-1/new.txt"), place("release-1/old.txt")).unwrap();
+    std::os::unix::fs::symlink("release-1", place("current")).unwrap();
+    let uri = file_uri(&place("current/old.txt"));
+    let renamed = block_on(rename_item(&uri, "new.txt", &OperationContext::default())).expect("renamed");
+    let record = renamed.undo_record().expect("undoable");
+    let noted = block_on(StepItems::of(&record));
+
+    fs::remove_file(place("current")).unwrap();
+    std::os::unix::fs::symlink("release-2", place("current")).unwrap();
+    let context = noted.guarding(OperationContext::default());
+    let result = block_on(undo(&record, &context, |_| {})).expect("an undo");
+
+    assert!(result.done.is_empty() && result.errors.len() == 1, "{result:?}");
+    assert_eq!(
+        fs::read_to_string(place("release-2/new.txt")).unwrap(),
+        "release-2"
+    );
+    assert_eq!(
+        fs::read_to_string(place("release-1/new.txt")).unwrap(),
+        "release-1"
+    );
+}
+
+/// Undo, Redo and Undo again of a Replace, whose places hold the old and the
+/// new file in turn, are never taken for somebody else's change.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_and_redo_of_a_replace_know_their_own_items() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        for (folder, names) in [
+            ("from", ["f.txt", "D/a.txt", "D/S/b.txt"]),
+            ("to", ["f.txt", "D/a.txt", "D/x.txt"]),
+        ] {
+            for name in names {
+                let path = place(folder).join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, folder).unwrap();
+            }
+        }
+        let uris = vec![file_uri(&place("from/f.txt")), file_uri(&place("from/D"))];
+        let context = OperationContext::default();
+        let folder = file_uri(&place("to"));
+        let scan = block_on(scan_name_conflicts(mode, &uris, &folder, &context.cancel)).expect("a plan");
+        let answers = vec![Resolution::Replace; scan.conflicts.len()];
+        let done = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {})).expect("replaced");
+        let mut record = done.undo.expect("undoable");
+
+        for there in ["to", "from", "to"] {
+            let context = block_on(StepItems::of(&record)).guarding(OperationContext::default());
+            let reversal = block_on(reverse(&record, &context, |_| {})).expect("reversed");
+            assert!(
+                reversal.result.errors.is_empty(),
+                "{mode:?}: {:?}",
+                reversal.result
+            );
+            for name in ["to/f.txt", "to/D/a.txt"] {
+                assert_eq!(fs::read_to_string(place(name)).unwrap(), there, "{mode:?}");
+            }
+            record = reversal.inverse.expect("the other way");
+        }
+    }
 }
