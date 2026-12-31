@@ -7,7 +7,7 @@ use ox_core::settings::{Preferences, Settings};
 use ox_core::windows_icons::synthetic::SyntheticIconFile;
 
 use super::*;
-use crate::icons::user_icons;
+use crate::icons::{user_icons, Art, ArtImage, Icon};
 use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
 
 /// A window with Settings in front, and the open dialog.
@@ -19,7 +19,7 @@ fn open_dialog() -> (TestWindow, Fixture, Rc<GetIcons>) {
     wait_until("the Settings page", || page().is_some());
     let page = page().expect("the Settings page");
     page.build_every_page();
-    let steps = open(&page).expect("the dialog");
+    let steps = open(test.window.upcast_ref(), page.context()).expect("the dialog");
     (test, fixture, steps)
 }
 
@@ -137,6 +137,32 @@ fn clicking_the_windows_drive_turns_its_icons_on() {
     });
     steps.close.emit_clicked();
     wait_until("the dialog to close", || !steps.dialog.is_visible());
+}
+
+/// Without Settings open, as after the question of the first start, the
+/// icons change in the open window at once.
+///
+/// parity: LOOK-030, SET-023
+#[gtk::test]
+fn the_open_window_takes_the_icons_without_settings() {
+    let place = tempfile::tempdir().expect("a temporary folder");
+    windows_on(place.path());
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    assert!(descendants::<SettingsPage>(&test.window)
+        .iter()
+        .all(|page| !page.is_mapped()));
+    let drive_icon = descendants::<ArtImage>(&test.window)
+        .into_iter()
+        .find(|image| image.art() == Some(Art::Glyph(Icon::HardDrive)))
+        .expect("the navigation pane shows Local Disk");
+    assert!(!drive_icon.shows_user_icon());
+
+    let steps = open(test.window.upcast_ref(), &test.context).expect("the dialog");
+    steps.get_from(place.path().to_owned(), Source::WindowsDrive);
+    wait_until("the icons", || says(&steps, DONE));
+    wait_until("Local Disk to show its new icon", || drive_icon.shows_user_icon());
+    steps.close.emit_clicked();
 }
 
 /// The USB stick way: short steps, then what is missing on the stick in
