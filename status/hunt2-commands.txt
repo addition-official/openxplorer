@@ -1,2 +1,144 @@
-STATUS: IN WORK
-Second night of the hunt for lost files, part 3: commands that write or delete and are not plain copy, move or delete. Base: test-combined-83 (7ffee6b3).
+DONE
+Second night of the hunt for lost files, part 3: every command that writes or deletes and is not plain copy, move or delete.
+Base looked at and attacked: test-combined-83 (7ffee6b3).
+
+IN SHORT
+- 14 faults fixed, one branch and one commit each, pushed to the fork, no pull request. Each has a test that fails without the fix.
+- All 14 branches start from upstream main f7225625, the newest main that is inside 83, and each new test fails there without its fix. So upstream main has all 14. The still newer main 09a229cf was not tested, only looked at for merge conflicts.
+- The worst: when a copy or move ended, the app changed the selection the user had made meanwhile. The next Delete then took the files just pasted.
+- Nothing was found where rename, bulk rename, duplicate, shortcuts, new folder with selection or the organizer overwrites or loses a file's content in about 7,300 random runs.
+- 11 smaller things are only listed, two of them need a decision.
+
+THE COMMANDS THAT WRITE (from the code)
+  Names: Rename in the list and in the dialog, F2 on several items (numbered), names with "#", Bulk rename, rename a drive, Undo and Redo of each.
+  New: folder, folder with selection, text, bitmap, rich text, OpenDocument, ZIP, from a template, link, Duplicate, Create shortcut, Send to (desktop, Bluetooth, phone), paste of a picture or text as a file.
+  Order: file organizer (its run and its rules file), colour tags, Hidden (the .hidden list), folder icon (.directory).
+  Pictures: rotate left and right. Set as background only reads the picture.
+  Properties: attributes, permissions and owner, "apply to all inside", launchers and links, the place of Documents and so on.
+  Old versions: Restore a copy, Restore over the original.
+  Recycle Bin: restore, empty.
+  Archives: compress, extract, change inside.
+  Interrupted copies: resume, discard, forget.
+  Drives: format, rename a drive. Mounting an image only reads it.
+  Own files: settings with import, export and reset, pins, tabs and sessions, saved searches, recent lists, snapshot folders.
+  System: default apps, Brave, updates, copy and delete as administrator.
+  Not there: nothing writes picture or audio tags, and there is no burn command and no writing of an ISO to a drive.
+
+================ FOUND AND FIXED, worst and most likely first ================
+
+1. The wrong files are selected when a copy, move, delete or Undo ends.   hunt2-selection-after-job   b7f9c515
+   Steps: Paste something big. While it runs click another file in that folder. The job ends. Press Delete.
+   Lost: The app had selected the pasted files instead. They go to the Recycle Bin, with Shift+Delete for good. After a cut they are the only copies.
+   Seen in the real app on 83: the 1.5 GB file just pasted was in the bin, not the file that was clicked. With the fix the clicked file goes.
+   Now: What you selected yourself since, a menu that is open or a name being typed is left alone.
+
+2. Delete in the navigation pane deletes the files selected in the list.   hunt2-keys-in-navigation-pane   83bda3b8
+   Steps: Select files, go to the navigation pane with the keyboard, press Delete on a folder there.
+   Lost: The files in the list, which nobody was looking at. The same for Shift+Delete, Ctrl+X, F2, Bulk rename and New folder with selection.
+   Now: These keys do nothing there.
+
+3. Undo takes away a new file with work in it.   hunt2-undo-asks-for-changed   de6836ee
+   Steps: New > Text Document, write in it for an hour, save, press Ctrl+Z in the folder.
+   Lost: The file goes to the Recycle Bin without a word. The same for copies made by an organizer run that also moved files.
+   Now: The app asks first, as it already did for copies. New texts.
+
+4. Changing permissions for everything inside a folder also changes the old versions and backups in it.   hunt2-permissions-inside   f7cdf5a0
+   Steps: Properties, Security, change access and tick "apply to all inside" on a folder with snapshots, a backup or another drive in it.
+   Damaged: Rights and owner of every old version, with no way back. Read-only already left them alone.
+   Also: a program that got another group lost its special run rights.
+
+5. Restore over the original does nothing for a whole folder.   hunt2-restore-folder-version   a45f12f2
+   Steps: Turn on "Restore over the original", open the old versions of the folder the snapshots are made of, press Restore.
+   What happened: A new folder "daily.0" or "snapshot" appeared beside it, the folder itself stayed as it was. A second restore could mix two dates.
+   Now: The content goes back into the folder, and files with the same name are asked about.
+
+6. Damaged own files are emptied.   hunt2-damaged-side-files   bd09a1b5
+   Steps: The file with the organizer rules or the snapshot folders is damaged. Change one rule.
+   Lost: All other rules. And: an export while settings.json cannot be read wrote default values over a good older export.
+   Now: The damaged file is put aside, and such an export is refused.
+
+7. After a crash nothing is said about files on a drive that is not there.   hunt2-leftovers-on-absent-drives   3146bda1
+   Steps: The app or the PC stops while files are replaced on a stick or share. Start again without the stick.
+   Lost: The old file sits on the stick under a hidden name, and the note about it was thrown away. An interrupted move from a stick that is not plugged in counted as finished.
+   Now: The note stays until the drive is back, for 60 days at most.
+
+8. A file is left under a hidden name after Cancel or a failed Undo.   hunt2-rename-under-hidden-name   74abed41
+   Steps: Change only the case of a name on a share or FAT stick and cancel, or undo a swap of two names when one step fails.
+   Lost: The file is still there but cannot be seen, and nothing said so.
+   Now: It gets its name back, or the app says where it is. New text.
+
+9. The same after a crash or power cut in the middle of a rename.   hunt2-rename-crash-is-told   522fb821
+   Now: The next start names the file, as after a copy.
+
+10. The answer to a delete question hits another file.   hunt2-delete-the-item-asked-about   aa86602d
+   Steps: Shift+Delete, the question is open, another program puts a new file under that name, press Yes.
+   Lost: The new file. Now: It is left alone, with a message. New text.
+
+11. Paste goes into the wrong folder.   hunt2-paste-folder   bb8611a9
+   Steps: Ctrl+V while the other program is slow to give its data, then go to another folder.
+   What happened: The files went into the folder you had gone to.
+
+12. Format could hit another drive.   hunt2-format-swapped-drive   f2a63301
+   Steps: Press Start. While the PC waits for the password or for data to be written, pull the stick and put in another one that gets the same place.
+   Lost: Everything on the other stick. Rare. The app compared the drive before unmounting, but not again before formatting.
+   Tested with a made-up drive service only, never with a real drive.
+
+13. Letters that cannot be read are replaced for good.   hunt2-names-not-in-utf8   afc495c8
+   Steps: Bulk rename a file with a name from an old system, or give a colour to a file with such tags.
+   Damaged: The letter in the name, or the other tags. Now: Refused with the reason. New texts.
+
+14. A .hidden list that is a link becomes a plain file.   hunt2-hidden-list-link   51fb4b78
+   Damaged: The link, and a private list became readable for others.
+
+MERGING
+  Without conflict on 83: hunt2-format-swapped-drive, hunt2-paste-folder, hunt2-restore-folder-version.
+  Conflicts on 83 in these files:
+    selection-after-job: journal.rs                    delete-the-item-asked-about: file_ops/delete.rs, ops.rs
+    keys-in-navigation-pane: tests/sidebar.rs only     damaged-side-files: settings.rs
+    permissions-inside: permissions_editor.rs, security_tab.rs, permissions.rs
+    leftovers-on-absent-drives: unfinished.rs          names-not-in-utf8: tags.rs
+    rename-under-hidden-name: undo_apply.rs            hidden-list-link: hidden_list.rs
+    rename-crash-is-told: inline_rename.rs, journal.rs, rename.rs
+    undo-asks-for-changed: only the .pot, make it again with i18n.py extract
+  In those I looked at, both sides added something at the same place: keep both. In permissions, the call has to go through the version that leaves old versions out AND report whether something changed.
+  The 14 were not built together, and they may also conflict with each other (journal.rs, undo_apply.rs). After merging, run the new tests again.
+  Only tests of the touched parts were run, no full suite.
+
+================ FOUND, NOT FIXED ================
+
+Needs a decision:
+ a. Holding Delete down deletes one file after the other: 4 files in 2 seconds, with the question turned off. They are in the Recycle Bin. Should a held key count only once?
+ b. "Apply to all inside" writes every right shown, not only the one that was changed. A private file inside can become readable for the group. The code says this is meant so. It also stops at the first error, half done.
+
+Small or rare, from reading the code unless it says otherwise:
+ c. Files in a closed group stay selected and are deleted with the rest. The code says this is meant so.
+ d. Undo of a rename does not check that it is still the same file. If another program put a new file under the name, that one is renamed. Nothing is overwritten.
+ e. A web shortcut made on a full disk can be left empty.
+ f. If Dolphin changes the same folder icon file at the same moment, one of the two changes is lost.
+ g. An older version of the app drops settings, sessions and rules it does not know yet.
+ h. Two running copies of the app can overwrite each other's saved searches, sessions and rules. Settings are safe.
+ i. An export onto a link is not written in one step.
+ j. A damaged list of recent files is replaced by a new one.
+ k. F2 on several files turns "x.tar.gz" into "Name (1).gz".
+
+================ TRIED AND FINE (build 83, listing and content compared before and after) ================
+
+- Rename, by script on the app's own code: 4,500 random runs on a Linux drive, 500 on an NTFS image, 400 on an exFAT image. Many items, patterns that give one name twice, swaps, case only, very long names, unreadable names, another program taking the name in between, Cancel, Skip. No content lost. Every Undo and Redo was exact.
+- Duplicate, New folder with selection, links, shortcuts, organizer: 1,900 random runs, a third with another program creating files at the same time. Nothing lost or overwritten. Undo was exact except in 13 runs where the other program had taken the old name: there both files stay and the app reports it.
+- The right file is deleted, in the real app: after sorting twice, sorting right before Delete, 60 new files coming in, the selected file removed or renamed by another program, a second window on the same folder, Ctrl+A and then a new file (it stays), search results.
+- Numbered F2 on 40 files and its Undo.
+- Cut, then the file is replaced by another program, then paste twice: moved once, nothing lost.
+- A picture pasted twice into a folder with other pictures: two new names, nothing overwritten.
+- App killed in the middle of a copy and of a move to another drive, then Resume: all 60 files there with the right content, no hidden rest. A file edited after the crash is kept.
+- Settings folder full: the old settings stay whole, pins are still there.
+
+Only read in the code and found right: rotate a picture, launchers, templates, Restore a copy, Verify, parallel copies, the place of Documents, dragging, Recycle Bin commands, renaming a drive.
+
+================ NOT TRIED ================
+
+- A real drive for format; burning does not exist.
+- Speed limit, Verify and parallel copies while something fails, in the running app.
+- Delete while a search is still running: my search was finished before the key came.
+- Commands from a menu that was open while the folder changed: my key press started nothing, so this says nothing.
+- Group headings, the filter and hidden extensions in the running app beyond reading and the app's own tests.
+- Import and reset of settings, send to phone or Bluetooth, administrator copy and delete, real network shares, folders that ignore case on a Linux drive.
