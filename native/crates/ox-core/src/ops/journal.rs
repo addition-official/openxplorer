@@ -744,4 +744,20 @@ mod tests {
         journal.forget(&told);
         assert_eq!(journal.take_last(), Some(rename(1)));
     }
+
+    /// parity: OPS-030
+    #[test]
+    fn a_step_is_the_same_once_its_items_are_noted() {
+        let temp = tempfile::tempdir().expect("a folder");
+        let uri = crate::location::file_uri(temp.path());
+        let record = UndoRecord::Copy { copies: vec![uri] };
+        let mut journal = UndoJournal::new();
+        journal.record(record.clone());
+        let before = journal.next(JournalDirection::Undo).cloned().expect("a step");
+
+        let items = glib::MainContext::new().block_on(StepItems::of(&record));
+        journal.note_items(journal.latest_order(), items);
+
+        assert_eq!(journal.next(JournalDirection::Undo), Some(&before));
+    }
 }

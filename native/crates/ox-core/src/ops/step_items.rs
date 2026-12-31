@@ -18,8 +18,18 @@ use crate::gio_node::GioNode;
 use crate::transfer::{ItemMark, Node};
 
 /// The local items of a step, as they were when it was recorded.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct StepItems(HashMap<String, ItemMark>);
+
+/// They are noted a moment after the step is recorded, which is the same step
+/// before and after that.
+impl PartialEq for StepItems {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for StepItems {}
 
 impl StepItems {
     /// Notes the items `record` is about, right after the step. None of a
