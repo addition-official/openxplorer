@@ -1,7 +1,7 @@
-QUESTION d05817505
+DONE d05817505
 
-Branch device-icons, one commit, d05817505, on test-combined-86 (f3a382fa).
-Not pushed yet: the owner has to say yes to the new branch.
+Branch device-icons, one commit, d05817505, on test-combined-86 (f3a382fa),
+pushed.
 This replaces the earlier 2144d19cd, which used imageres 47 and was never pushed.
 
 WHAT THE USER NOTICES
