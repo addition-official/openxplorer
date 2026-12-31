@@ -1,0 +1,132 @@
+DONE 13659a48
+
+Branch zip-question-like-windows from f3a382fa, pushed, two commits:
+81b2d895 the look and the date fault, 13659a48 how the window behaves.
+
+WHAT THE USER NOTICES
+1. The question looks like Windows' "Copy File" window, in the app's dark or light
+   colors: small heading, two links without boxes, a low footer.
+   Pictures at 1x, dark and light: zip-question-like-windows-1x-*-one-file.png,
+   -several-files.png, -long-name.png (156 characters), -pointer-over.png. The
+   thick frame in them is the test screen's; with KDE it is one pixel.
+2. It can be dragged anywhere, and the folder window stays usable: select, go to
+   another folder, copy other files.
+3. A file's own copy in the ZIP is no longer called "(newer)".
+
+MEASURED (Windows / ours, from the window's top left, ink of the letters)
+  Window                  450 x 390        450 x 390 (also under real KWin)
+  Title bar               30, text x 9     32, text x 13 (that of Delete File)
+  Heading                 x 16, y 51-66    x 16, y 51-67
+  "Click the file ..."    y 73             y 73
+  Copy and Replace        y 104            y 104
+    arrow, name           x 21, x 41       x 21, x 41
+    sentence              y 123            y 123
+    picture               x 51, y 142      x 51, y 143
+    name, lines           x 110, 15 apart  x 110, 15 apart
+  Don't copy              y 233            y 233
+    sentence              y 251            y 252
+    file                  x 50, y 271      x 50, y 272
+  Footer                  y 348            y 348
+  Cancel                  x 342-432, 24    x 342-432, 24
+  Lit up by the pointer   418 x 120, 105   418 x 119, 104
+The test machine has another font than the user's; line distances are fixed, the
+width of the words is not.
+
+COLORS
+Heading, arrows, names, sentences: #003399 light, #60cdff dark. Under the pointer:
+#e5f3ff light, #26333f dark. High contrast: text color, with an outline.
+
+DECIDED HERE
+- The place reads the folder's name, then its whole path: "Photos (/home/.../Photos)".
+- The heading stays on one line: with a wide font, larger text or a longer
+  translation the window grows.
+- "Don't copy" still has the keyboard. Its ring is hidden after a drop with the
+  mouse, as it looked like a box, and shows with the first key. After Ctrl+V it
+  is meant to show at once.
+- Dates in a ZIP: up to one step (two seconds) apart is equal, also when another
+  program rounded up. TAR and 7z: the same whole second.
+
+HOW IT BEHAVES, X11 AND WAYLAND
+Tried with openbox on X11 (a real drag and clicks) and KWin 5.27 on Wayland (moved
+and activated by a KWin script, no real pointer), GTK 4.14:
+  Copy File    X11: drags over the folder window's edge; the folder window takes
+               clicks; the question stays in front of it.
+               Wayland: movable, not modal, stays in front when the folder window
+               is activated.
+  Delete File  X11: drags the same way; the folder window takes no clicks; in front.
+               Wayland: movable, in front. GTK itself refuses the clicks, KWin
+               does not see it as modal.
+So of the two, both systems keep the question IN FRONT without blocking. Windows
+puts it behind. Taskbar: KWin does not mark either window as left out of it; I did
+not see a Plasma taskbar.
+Delete File is unchanged and still blocks, though Windows' does not.
+
+THE SAFETY LIST, ALL SOLVED, SO BLOCKING IS OFF
+- Another drop on the same ZIP, from any window: refused with "Wait for the
+  operation using these files or folders to finish." No second question.
+- Renaming the ZIP in the app: refused with the same words. Moving and deleting
+  go through the same check; that was read in the code, not tested.
+- Renamed, deleted or changed by another program: nothing is written, "The archive
+  was not changed". Moved elsewhere is the same case as renamed.
+- Folder window elsewhere, or the tab closed: the answer goes to the ZIP it was
+  asked about.
+- The file being copied changed meanwhile: asked again with its new size and date.
+  Gone: nothing is changed, and the app says so.
+- Another copy runs in that window when the user answers: the question stays and
+  says "Another file operation is running. Choose again when it has finished."
+- Folder window closed: counts as Cancel, nothing changed, never asked later. Not
+  kept open as in Windows: the command belongs to that window, and with the last
+  window the app ends.
+- Cut in one archive, paste in another, and something else cut while the question
+  is open: the items are copied and stay in the first archive too, and the app
+  says so. Not tested.
+Switch: BLOCKS_THE_FOLDER_WINDOW in archive_question.rs; true blocks again.
+
+SHARED CODE TOUCHED (for popups-like-windows)
+- dialog/frame.rs: new add_caption (title bar of a message box, with heading and
+  body); make_message_box now uses it; message_box_caption takes the title.
+- dialog/window.rs: new Dialog::captioned and Dialog::wrap_heading_at.
+- window/closing.rs: has_open_dialog leaves out a Dialog that is not modal; new
+  cancel_open_questions, called in imp.rs when a window closes.
+- theme/fonts.rs, dialogs.css, high-contrast.css, light.css, dark.css: rules and
+  two colors only for this question.
+
+NEW TEXT
+  "Another file operation is running. Choose again when it has finished."
+openxplorer.pot is regenerated, no .po file edited.
+
+TESTS, all passing on the final code unless noted
+- ox-app: the 11 of this question; 187 of theme, dialogs, closing, drag and drop,
+  ZIP menus and Undo.
+- ox-app: 160, 145 and 218 of the touched parts (some of them the same tests), run
+  before a last small change in ox-core of how an answer is stored.
+- ox-core: 193 of archives and Undo.
+- clippy with Rust 1.95.0 on the whole workspace, fmt, parity, i18n, public-data
+  audit.
+Not tested: the user's GTK 4.22.4 and Plasma, GNOME, a real pointer on Wayland, a
+screen reader (the machine has no accessibility bus; the names and descriptions in
+the code are unchanged), the full suite.
+
+PLEASE TRY IN THE TEST BUILD
+Drop a file on a ZIP that has it, drag the question off the folder window, click in
+the folder window, go to another folder, then answer.
+
+DRAFT PULL REQUEST
+feat(archives): Lay out the question about a taken name as Windows' Copy File window
+
+Model: <to be filled in by the submitter>
+CLA: I agree
+
+## Problem and resulting behavior
+The question for a name an archive holds looked like the app's first-start dialog
+and blocked its folder window. It is now laid out as Windows 11's "Copy File"
+window, can be moved anywhere and leaves the folder window usable. The answer
+applies only to the archive and files asked about. A file's own copy in a ZIP is
+no longer called newer.
+
+## Validation
+Tests of the touched parts in ox-app and ox-core, clippy, fmt, parity, i18n and the
+public-data audit; the window under openbox (X11) and KWin 5.27 (Wayland).
+
+## Compatibility and release impact
+No setting changes. One new text needs translation.
