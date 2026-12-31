@@ -1,3 +1,6 @@
 IN WORK
 Local files, second night. Base test-combined-83 7ffee6b3, compared with upstream main 09a229cf.
-Nothing found yet.
+
+FOUND
+1. Shift+Delete (and Delete where there is no Recycle Bin) can delete a file nobody was asked about, for good. The app remembers only the address. If, while the question is open or a long delete runs, another program saves a new version of the file, swaps a folder, or a link above starts to lead elsewhere, what is there now is deleted. Upstream main has it too. Fixed: hunt2-delete-only-chosen.
+2. Replace can overwrite a version nobody saw, for good. If the file in the target folder is saved again while the "Replace or Skip Files" question is open, the new version is overwritten without a word. Only where replaced files do not go to the Recycle Bin: Pure Windows mode, or places without one. Upstream main has it too. Fixed: hunt2-replace-asked-file.
