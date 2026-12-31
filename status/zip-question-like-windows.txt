@@ -1,7 +1,17 @@
-DONE 13659a48
+DONE b7780aca
 
-Branch zip-question-like-windows from f3a382fa, pushed, two commits:
-81b2d895 the look and the date fault, 13659a48 how the window behaves.
+Branch zip-question-like-windows from f3a382fa, pushed, three commits:
+81b2d895 the look and the date fault, 13659a48 how the window behaves,
+b7780aca the two details from the comparison:
+- The folder line under the file's name has the blue of the sentences.
+- The arrows are 18 px wide with a line of 2, #0078d4 light and #60cdff dark. They
+  start at x 21 as measured, so they end about 2 px before the names at x 41.
+  The shape is arrow_right_24_filled of Fluent UI System Icons 1.1.343 (MIT), the
+  open set all the app's icons come from; it is Microsoft's published set, nothing
+  taken from Windows. Recorded in SOURCES.md, awaiting the owner's review like the
+  others added since the first set.
+  Tests for this commit: ox-app 145 of 145 (this question, icons, theme), clippy,
+  fmt, parity, i18n, public-data audit. The pictures are new.
 
 WHAT THE USER NOTICES
 1. The question looks like Windows' "Copy File" window, in the app's dark or light
@@ -33,7 +43,7 @@ The test machine has another font than the user's; line distances are fixed, the
 width of the words is not.
 
 COLORS
-Heading, arrows, names, sentences: #003399 light, #60cdff dark. Under the pointer:
+Heading, names, sentences, folder line: #003399 light, #60cdff dark. Under the pointer:
 #e5f3ff light, #26333f dark. High contrast: text color, with an outline.
 
 DECIDED HERE
