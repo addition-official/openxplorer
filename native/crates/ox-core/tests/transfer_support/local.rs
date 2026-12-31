@@ -337,6 +337,10 @@ impl Node for LocalNode {
         self.provider.may_hide_links()
     }
 
+    fn is_remembered(&self) -> bool {
+        self.provider.is_remembered()
+    }
+
     fn is_on_share(&self) -> bool {
         self.provider.is_on_share()
     }

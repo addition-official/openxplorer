@@ -3,11 +3,12 @@
 //! removal of the copied source items (XFER-013). The Python app refused
 //! these moves; Dolphin (KIO) copies and then deletes what it copied.
 
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use ox_core::transfer::{
@@ -666,4 +667,101 @@ fn an_item_moved_onto_itself_under_another_address_stays() {
         ["Plans", "only.txt"],
         "no staging stays"
     );
+}
+
+/// An FTP server as `GVfs` shows it: what an item is comes from the last
+/// listing of its folder. Another program saves over each file as soon as
+/// it is copied.
+#[derive(Default)]
+struct Remembering {
+    listings: Mutex<HashMap<PathBuf, NodeInfo>>,
+}
+
+impl Provider for Remembering {
+    fn is_remembered(&self) -> bool {
+        true
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        let mut listings = self.listings.lock().unwrap();
+        if let Some(remembered) = listings.get(node.local_path()) {
+            return Ok(remembered.clone());
+        }
+        let info = NodeInfo {
+            identity: None,
+            ..node.local_info(cancel)?
+        };
+        listings.insert(node.local_path().to_path_buf(), info.clone());
+        Ok(info)
+    }
+
+    fn refresh_listing(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> Result<(), TransferError> {
+        let mut listings = self.listings.lock().unwrap();
+        listings.retain(|path, _| path.parent() != Some(node.local_path()));
+        Ok(())
+    }
+
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        node.local_copy_file(target, cancel, progress)?;
+        write(node.local_path(), "a newer and longer version");
+        Ok(())
+    }
+
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if node.uri().contains(".winspace-transfer-") {
+            node.local_move_native(target, cancel)
+        } else {
+            Err(TransferError::NotSupported("Another server.".into()))
+        }
+    }
+
+    fn flush(&self, _node: &LocalNode, _published: &[ItemIdentity]) -> Result<(), TransferError> {
+        Ok(())
+    }
+}
+
+/// A file somebody else saves while it is moved off an FTP server stays,
+/// alone and in a folder, though the old listing still tells what it was. A
+/// change from before the move is no reason to keep it.
+///
+/// parity: XFER-013
+#[test]
+fn a_file_saved_during_a_move_off_ftp_stays() {
+    for item in ["plan.txt", "Plans"] {
+        let fixture = Fixture::new();
+        let source = fixture.source_folder.join(item);
+        let file = if item == "Plans" {
+            source.join("roof.txt")
+        } else {
+            source.clone()
+        };
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        write(&file, "v1");
+        let mut engine = fixture
+            .engine(Arc::new(Remembering::default()))
+            .with_move_by_copying_question(|_| true);
+
+        let result = fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Skip));
+
+        assert_eq!(read(&file), "a newer and longer version", "{result:?}");
+        let copy = fixture.destination_folder.join(item);
+        let copy = if item == "Plans" {
+            copy.join("roof.txt")
+        } else {
+            copy
+        };
+        assert_eq!(read(&copy), "v1");
+        assert!(result.errors[0].contains("changed during the move"), "{result:?}");
+    }
 }

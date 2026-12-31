@@ -503,6 +503,12 @@ impl Node for GioNode {
             .any(|scheme| self.file.has_uri_scheme(scheme))
     }
 
+    fn is_remembered(&self) -> bool {
+        ["ftp", "ftps", "ftpis"]
+            .iter()
+            .any(|scheme| self.file.has_uri_scheme(scheme))
+    }
+
     fn is_on_share(&self) -> bool {
         self.file.has_uri_scheme("smb")
     }
@@ -518,7 +524,7 @@ impl Node for GioNode {
     }
 
     fn refresh_listing(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
-        if self.is_mtp() {
+        if self.is_mtp() || self.is_remembered() {
             self.list_children(cancel)?;
         }
         Ok(())
