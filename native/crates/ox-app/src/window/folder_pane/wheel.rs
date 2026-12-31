@@ -17,6 +17,7 @@ use crate::folder_view::grid::{GridLayout, IconSize, IconView};
 use crate::folder_view::row_wheel::{
     scroll_by_rows, Line, Shows, WheelView, EXTRA_LARGE_ROWS_PER_NOTCH, ROWS_PER_NOTCH,
 };
+use crate::wheel_glide::glides_in;
 use crate::window::widget_tree::{children, descendants};
 
 use super::rows_of;
@@ -55,24 +56,6 @@ pub(super) fn scroll_views_by_rows(
         scrolls: Rc::clone(scrolls),
     };
     scroll_by_rows(landing_scroll, page);
-}
-
-/// Whether lists in `area`'s window glide with the wheel: the Settings
-/// choice "Smooth scrolling with the mouse wheel" (off by default and in
-/// Pure Windows mode, as Windows 11 File Explorer jumps), and the desktop's
-/// animations setting, which turns it off whatever Settings says.
-fn glides_in(area: &gtk::Widget) -> bool {
-    area.settings().is_gtk_enable_animations()
-        && area
-            .root()
-            .and_downcast::<crate::window::BrowserWindow>()
-            .is_some_and(|window| {
-                window
-                    .context()
-                    .settings_data()
-                    .preferences
-                    .smooth_wheel_scrolling
-            })
 }
 
 /// The place in its list of the first of `lines` of `items` each, worked

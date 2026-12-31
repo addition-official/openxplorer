@@ -194,8 +194,8 @@ const ANIMATE_MENUS: RowText = RowText {
 
 const SMOOTH_WHEEL_SCROLLING: RowText = RowText {
     title: "Smooth scrolling with the mouse wheel",
-    description: "Lists glide to their new place with each notch. Off, they jump there at once, as in \
-                  Windows 11 File Explorer. The desktop's animations setting can also turn it off.",
+    description: "Lists and pages glide to their new place with each notch. Off, they jump there at \
+                  once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off.",
     keywords: "smooth scrolling scroll wheel mouse glide animation motion rows jump windows",
 };
 
@@ -1140,7 +1140,8 @@ fn animate_menus_row(page: &SettingsPage) -> SettingRow {
     page.switch_row(ANIMATE_MENUS, binding)
 }
 
-/// "Smooth scrolling with the mouse wheel": whether lists glide.
+/// "Smooth scrolling with the mouse wheel": whether what the wheel
+/// scrolls glides.
 fn smooth_wheel_scrolling_row(page: &SettingsPage) -> SettingRow {
     let binding = PreferenceBinding {
         read: |preferences| preferences.smooth_wheel_scrolling,
