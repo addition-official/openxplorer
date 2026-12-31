@@ -34,7 +34,7 @@ The app now renames the old file aside first, puts the new one in its place and 
 No new text. Replacing on a server takes one more rename and one delete. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-2. pr-fat-dates   (2298bfd5)
+2. pr-fat-dates   (174645f3)
 ================================================================
 Title: fix(transfer): Keep a change made while a file with a coarse date is moved
 
@@ -45,11 +45,11 @@ CLA: I agree
 
 **What could be lost.** A move to another drive keeps the original if its size or date changed since it was read. FAT stores dates in steps of two seconds. A file on a USB stick that was saved a moment ago, and saved again with the same size while it was moved, looked unchanged, so the original went with the new work in it.
 
-A file with a date of whole seconds that is less than two seconds old is now read once those two seconds are over. A later change then shows, and the original stays. All other files are moved at once as before, and copies never wait.
+A file with a date of whole seconds that is less than two seconds old is now read once those two seconds are over. A later change then shows, and the original stays. That holds for a change during the wait too: the original is compared with the date it had before the wait. All other files are moved at once as before, and copies never wait.
 
 ## Validation
 
-- `cargo test -p ox-core`: transfer 173, unit tests of operations, transfers and gio_node 294: pass. The new test of a drive with coarse dates fails without the change.
+- `cargo test -p ox-core`: transfer 174, unit tests of operations, transfers and gio_node 294, ops_transfer 14, ops_name_conflicts 42: pass. The new tests of a drive with coarse dates, with a change after the copy and with one right after the wait as well, fail without the change.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a real FAT stick.
 - Real desktop session: <what was tried there, or not run>
@@ -59,7 +59,7 @@ A file with a date of whole seconds that is less than two seconds old is now rea
 No new text. The move of such a file starts up to two seconds later. Known limit: servers whose clock is more than two seconds off, or that give dates in minutes. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
-3. pr-whole-launchers   (8b9d9b35)
+3. pr-whole-launchers   (e0ae2518)
 ================================================================
 Title: fix(properties): Keep the old launcher whole while a changed one is saved
 
@@ -70,13 +70,13 @@ CLA: I agree
 
 **What could be lost.** Properties, Shortcut tab, rewrote a launcher (.desktop file) in place. On a full disk it was cut short and its command was gone.
 
-The changed launcher is now written beside the old one and takes its place in one step, with its permissions, owner and extended attributes. If anything fails, the old one stays as it was. If another program changed the launcher at the same moment, nothing is saved and the message says so.
+The changed launcher is now written beside the old one and takes its place in one step, with its permissions, owner, access list and extended attributes. It takes no access list from its folder that the old one did not have. If anything fails, the old one stays as it was. If another program changed the launcher at the same moment, nothing is saved and the message says so.
 
 A changed link was also put over whatever had its name by then. A file that took the name while Properties was open now stays.
 
 ## Validation
 
-- `cargo test -p ox-app --lib`, the Shortcut tab, Properties and item dialog tests: 166 pass. `cargo test -p ox-core --lib`, the test of the new module: pass. The tests of the whole old launcher and of the file in the place of a link fail without the change.
+- `cargo test -p ox-app --lib`, the Shortcut tab, Properties and item dialog tests: 166 pass. `cargo test -p ox-core --lib`, the two tests of the new module: pass, one of them in a folder with a default access list. The tests of the whole old launcher and of the file in the place of a link fail without the change.
 - An earlier version of this change was tried in the app on a full disk: the old launcher stayed whole.
 - `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check`: clean.
 - Not run: the full `native/tools/check.py`, Wayland, a full disk with this version.
@@ -84,7 +84,7 @@ A changed link was also put over whatever had its name by then. A file that took
 
 ## Compatibility and release impact
 
-No new text. A launcher in a folder one may not write to can no longer be changed, as the new one is made there. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
+No new text. A launcher in a folder one may not write to can no longer be changed, as the new one is made there. Nor can one of another user or of a group one is not in, as the new one could not keep them. No change to saved data, desktop integration, dependencies or license notices. Test files have made-up names.
 
 ================================================================
 4. pr-ftp-taken-name   (0f9ca812)

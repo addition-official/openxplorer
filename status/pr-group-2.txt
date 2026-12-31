@@ -1,11 +1,53 @@
+DONE
+QUESTION: needs the manager (private). See the chat, about #763.
+
+CODEX ON #762 AND #763. Both findings are real and fixed, one commit each.
+Ordinary pushes, nothing on GitHub upstream.
+
+  PR   branch               new head                                   was
+  762  pr-fat-dates         174645f3cda980a65c0fc51c0762363b843e7ab2   2298bfd5
+  763  pr-whole-launchers   e0ae251827ddf9dae193bee36cf56180ef0526f4   8b9d9b35
+
+#762: REAL. Commit 174645f3
+After the wait the file was asked about again, and that answer was compared
+before the original went. Now the answer from before the wait counts, for
+files copied one by one and several at once. So a file changed during or after
+the wait is always kept. This needs no second wait, so no bound either: a file
+that is written all the time is waited for once, copied, and its original
+stays, with the message that it changed.
+Found on the way: the system dates a change by a clock tick up to 10 ms old.
+A change just after the step could still get the old date. The wait is 20 ms
+longer now.
+Test: a_change_after_the_wait_for_a_date_hides_no_other, one by one and
+several at once. Each of the two ways fails with its old line. The 20 ms are
+only in the unit test of the calculation. 30 of 30 runs pass.
+
+#763: REAL. Commit e0ae2518
+The new launcher now gets the old one's access list, or none where that had
+none. One that cannot be read refuses the change; before, that was passed
+over. The group was right already: it is kept, or the change is refused.
+Test: a_replaced_file_lets_in_nobody_new, in a folder with a default access
+list, for a launcher without a list and one with its own. Without the fix the
+made-up user could write to the launcher.
+
+Tests again: #762 transfer 174, unit 294, ops_transfer 14,
+ops_name_conflicts 42. #763 window 166, new module 2. Clippy 1.95.0, fmt, i18n
+and parity are clean on both. Both apply cleanly to main 09a229cf and to the
+two branches that are not on the fork.
+Texts: numbers 2 and 3 in pr-group-2-texts.txt are corrected.
+
+Group 3 is under way: open-icon-folders is cut and its 186 tests pass; the two
+archive branches are being cut.
+
+----------------------------------------------------------------------
 STATUS: DONE
 
 ON THE FORK since 2026-12-31, with the user's OK, at the heads in the list
 below. All six apply cleanly to main 4288ae46, which has not moved. No pull
 request was opened.
   pr-replace-on-servers   4101de93
-  pr-fat-dates            2298bfd5
-  pr-whole-launchers      8b9d9b35
+  pr-fat-dates            174645f3
+  pr-whole-launchers      e0ae2518
   pr-ftp-taken-name       0f9ca812
   pr-endless-files        aadb77e5
   pr-share-name-case      ed1e9922
@@ -30,16 +72,16 @@ LIST, in the order for opening
    Tests: transfer 173, unit 470, ops_transfer 14, ops_tab_transfer 19, ops_name_conflicts 42, gio_node 27
    Open points: No conflict with the rest. A break in the connection was not repeated with this version.
 2. pr-fat-dates
-   Head: 2298bfd5034f87a1ea39e32299200b47082acd61
-   Base: 4288ae46, 1 commit
+   Head: 174645f3cda980a65c0fc51c0762363b843e7ab2
+   Base: 4288ae46, 2 commits
    From: loss-fat-date-step a38aafe0
-   Tests: transfer 173, unit 294
+   Tests: transfer 174, unit 294, ops_transfer 14, ops_name_conflicts 42
    Open points: Copies never wait, moves up to 2 seconds. No real FAT stick.
 3. pr-whole-launchers
-   Head: 8b9d9b351190f384dbb8f8a55aa29f3c5469ced8
-   Base: 4288ae46, 1 commit
+   Head: e0ae251827ddf9dae193bee36cf56180ef0526f4
+   Base: 4288ae46, 2 commits
    From: loss-shortcut-properties a6fb4f22
-   Tests: window 166, new module 1
+   Tests: window 166, new module 2
    Open points: Shrunk: it stood on the picture code of the photos branch. Only the part that replaces a file safely is here, as whole_file.rs; photos can use it later. Joined with what #745 brought to the same tab.
 4. pr-ftp-taken-name
    Head: 0f9ca812a48e4fe0918ae9591efb6e959f40dc4e
