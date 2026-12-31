@@ -1435,7 +1435,6 @@ impl TransferEngine {
         let before = info_now(selected, cancel)?;
         wait_until_changes_show(&before, cancel)?;
         let mut copied = Vec::new();
-        wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
             placement,
             selected,
