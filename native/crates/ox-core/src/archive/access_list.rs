@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The access list (POSIX ACL) of an archive that is written anew: beside
-//! its mode it says what single users and groups may do with it.
+//! The group and the access list (POSIX ACL) of an archive that is written
+//! anew. Its mode speaks of the group, so a new file with the same mode but
+//! the user's main group would let that one in instead. The list says what
+//! single users and groups may do with it.
 //!
 //! With such a list the group part of the mode is not what the owning group
 //! may do but the most anybody but the owner may. A new file with the mode
@@ -47,10 +49,11 @@ impl AccessList {
         }
     }
 
-    /// The list for a file of the mode `mode`: the same but for the entries
-    /// the mode shows. Without `keeps_group` the file belongs to another
-    /// group, which gets nothing as the owning one.
-    fn with_mode(&self, mode: u32, keeps_group: bool) -> Result<Vec<u8>> {
+    /// The list for a file of the mode `mode`, and that mode: the same but
+    /// for the entries the mode shows. Without `keeps_group` the file
+    /// belongs to another group, which gets nothing as the owning one, and
+    /// the members of the old one now count among all others.
+    fn with_mode(&self, mut mode: u32, keeps_group: bool) -> Result<(Vec<u8>, u32)> {
         let mut list = self.0.clone();
         let entries = list.strip_prefix(&VERSION).unwrap_or_default();
         let (entries, rest) = entries.as_chunks::<ENTRY_BYTES>();
@@ -63,6 +66,14 @@ impl AccessList {
             .map(|entry| (u16::from_le_bytes([entry[0], entry[1]]), &mut entry[2..4]))
             .collect();
         let has_mask = entries.iter().any(|(whom, _)| *whom == MASK);
+        if !keeps_group {
+            let group = entries.iter().find(|(whom, _)| *whom == OWNING_GROUP);
+            let group = group.map_or(0, |(_, rights)| u32::from(rights[0]));
+            mode &= !0o7 | (group & (mode >> 3));
+            if !has_mask {
+                mode &= !0o70;
+            }
+        }
         for (whom, rights) in &mut entries {
             let shown = match *whom {
                 OWNER => mode >> 6,
@@ -75,32 +86,52 @@ impl AccessList {
             // Three bits.
             rights.copy_from_slice(&[(shown & 0o7) as u8, 0]);
         }
-        Ok(list)
+        Ok((list, mode))
     }
 }
 
-/// Gives `file`, which only the user can access so far, the access list
-/// `list` of the file `previous` whose place it takes, and with it the mode
-/// `mode` in one step, so it never allows more in between. A file that takes
-/// the place of one without a list gets none either: a new file has one
-/// where its folder says so.
+/// Gives `file`, which only the user can access so far, the group and the
+/// access list `list` of the file `previous` whose place it takes, and
+/// returns the mode it gets instead of `mode`, the same where the group is.
+/// A list is set together with that mode, so it never allows more in
+/// between. A file that takes the place of one without a list gets none
+/// either: a new file has one where its folder says so.
 ///
 /// # Errors
 ///
 /// When the list cannot be set; the file then allows no more than before.
-pub(super) fn carry_over(list: Option<&AccessList>, previous: &File, file: &File, mode: u32) -> Result<()> {
+/// A group the system does not allow is no error.
+pub(super) fn carry_over(list: Option<&AccessList>, previous: &File, file: &File, mode: u32) -> Result<u32> {
+    let keeps_group = keep_group(previous, file)?;
     let Some(list) = list else {
         if AccessList::of(file)?.is_some() {
             file.remove_xattr(ATTRIBUTE)?;
         }
-        return Ok(());
+        return Ok(if keeps_group { mode } else { without_group(mode) });
     };
-    // The list speaks of the owning group, so that has to be the same one.
-    // Only its members can give a file to a group.
+    let (list, mode) = list.with_mode(mode, keeps_group)?;
+    file.set_xattr(ATTRIBUTE, &list)?;
+    Ok(mode)
+}
+
+/// Gives `file` the group of `previous`; false when it has another one all
+/// the same. Only its members can give a file to a group, and a file system
+/// without owners may refuse it or ignore it.
+fn keep_group(previous: &File, file: &File) -> Result<bool> {
     let group = previous.metadata()?.gid();
-    let keeps_group =
-        file.metadata()?.gid() == group || rustix::fs::fchown(file, None, Some(Gid::from_raw(group))).is_ok();
-    file.set_xattr(ATTRIBUTE, &list.with_mode(mode, keeps_group)?)
+    if file.metadata()?.gid() == group {
+        return Ok(true);
+    }
+    let _ = rustix::fs::fchown(file, None, Some(Gid::from_raw(group)));
+    Ok(file.metadata()?.gid() == group)
+}
+
+/// `mode` for a file that now belongs to another group. That one had what
+/// all others have, and the old one's members count among these now: both
+/// get only what both had.
+fn without_group(mode: u32) -> u32 {
+    let both = (mode >> 3) & mode & 0o7;
+    (mode & !0o77) | (both << 3) | both
 }
 
 /// Whether `error` says that the file system has no access lists.

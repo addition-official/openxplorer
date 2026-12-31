@@ -305,12 +305,111 @@ fn a_file_of_another_group_gives_that_group_nothing() {
         entries.find(|entry| entry[..2] == whom.to_le_bytes()).unwrap()[2]
     };
     let kept = AccessList(names_users());
-    let other = kept.with_mode(0o664, false).unwrap();
+    let (other, mode) = kept.with_mode(0o664, false).unwrap();
     assert_eq!(rights(&other, OWNING_GROUP), 0);
-    assert_eq!(rights(&other, GROUP), 6);
-    assert_eq!(kept.with_mode(0o664, true).unwrap(), kept.0);
+    assert_eq!(
+        (rights(&other, GROUP), rights(&other, OTHERS), mode),
+        (6, 4, 0o664)
+    );
+    assert_eq!(kept.with_mode(0o664, true).unwrap(), (kept.0.clone(), 0o664));
+    // The old group may not read it, so all others may not either: its
+    // members are among them now.
+    let mut shut = names_users();
+    shut[4 + 2 * ENTRY_BYTES + 2] = 0;
+    let (other, mode) = AccessList(shut).with_mode(0o664, false).unwrap();
+    assert_eq!((rights(&other, OTHERS), mode), (0, 0o660));
     // Nothing is guessed of a form not known.
     for damaged in [vec![], VERSION.to_vec(), vec![3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0]] {
         assert!(AccessList(damaged).with_mode(0o600, true).is_err());
+    }
+}
+
+/// A group the user is in besides the main one, if there is any.
+fn second_group(main: u32) -> Option<u32> {
+    let groups = rustix::process::getgroups().unwrap();
+    groups.into_iter().map(Gid::as_raw).find(|group| *group != main)
+}
+
+/// The archive stays with its group through a change, Undo and Redo, with
+/// the mode it had, in a folder that gives new files a group of its own too.
+///
+/// parity: ARC-018, ARC-030, OPS-029, OPS-031
+#[test]
+fn an_archive_keeps_its_group() {
+    let place = Place::new("box.zip");
+    let main = fs::metadata(&place.archive).unwrap().gid();
+    let Some(second) = second_group(main) else {
+        return;
+    };
+    let chgrp = |path: &Path, group| std::os::unix::fs::chown(path, None, Some(group)).unwrap();
+    for (of_archive, of_folder, folder_mode) in [
+        (second, main, 0o755),
+        (second, second, 0o2775),
+        (main, second, 0o2775),
+    ] {
+        chgrp(place.root.path(), of_folder);
+        fs::set_permissions(place.root.path(), Permissions::from_mode(folder_mode)).unwrap();
+        chgrp(&place.archive, of_archive);
+        fs::set_permissions(&place.archive, Permissions::from_mode(0o660)).unwrap();
+        let state = || (fs::metadata(&place.archive).unwrap().gid(), mode(&place.archive));
+
+        let add = place.add("own.txt");
+        let edited = place.edit(&add);
+        assert_eq!(state(), (of_archive, 0o600));
+        let undo = ArchiveStep::taking_back(&add, &edited).unwrap();
+        let take = |step: &ArchiveStep| step.take(ArchiveEditor::new(), &[], &Cancellation::new());
+        let redo = take(&undo).unwrap().inverse.unwrap();
+        assert_eq!(state(), (of_archive, 0o660), "Undo");
+        let again = take(&redo).unwrap().inverse.unwrap();
+        assert_eq!(state(), (of_archive, 0o600), "Redo");
+
+        // Given to another group meanwhile, that one gets nothing by Undo.
+        let other = if of_archive == main { second } else { main };
+        chgrp(&place.archive, other);
+        take(&again).unwrap();
+        assert_eq!(state(), (other, 0o600), "Undo after a change of the group");
+    }
+}
+
+/// Where the user may not give the new file the group of the old one, both
+/// the group it has and all others get only what both had. The same where a
+/// file system knows no owners, as procfs, which refuses them; there and
+/// everywhere it is no error.
+///
+/// parity: ARC-018, ARC-030
+#[test]
+fn a_group_that_is_not_allowed_gives_nobody_more() {
+    let root = tempfile::tempdir().unwrap();
+    let file = File::create(root.path().join("new.zip")).unwrap();
+    // It belongs to root's group.
+    let theirs = File::open("/etc/passwd").unwrap();
+    let group = theirs.metadata().unwrap().gid();
+    let is_root = rustix::process::geteuid().is_root();
+    let is_member = file.metadata().unwrap().gid() == group
+        || rustix::process::getgroups()
+            .unwrap()
+            .contains(&Gid::from_raw(group));
+    if is_root || is_member {
+        return;
+    }
+    for (before, after) in [
+        (0o660, 0o600),
+        (0o640, 0o600),
+        (0o664, 0o644),
+        (0o644, 0o644),
+        (0o604, 0o600),
+        (0o600, 0o600),
+        (0o666, 0o666),
+    ] {
+        assert_eq!(
+            carry_over(None, &theirs, &file, before).unwrap(),
+            after,
+            "{before:o}"
+        );
+        assert_eq!(carry_over(None, &file, &file, before).unwrap(), before);
+    }
+    let without = File::open("/proc/self/status").unwrap();
+    if without.metadata().unwrap().gid() != group {
+        assert_eq!(carry_over(None, &theirs, &without, 0o660).unwrap(), 0o600);
     }
 }
