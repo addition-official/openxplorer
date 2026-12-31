@@ -11555,6 +11555,11 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/archive/extract/staging.rs crates/ox-core/src/transfer/modes.rs
+msgid "{path} was replaced while it was being extracted."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/archive/extract/unpack.rs
 msgid "Extracting {name} · {number}/{count} file"
 msgid_plural "Extracting {name} · {number}/{count} files"
@@ -14253,6 +14258,10 @@ msgstr ""
 msgid "A file and folder have the same name. Rename or remove one of them, then try again."
 msgstr ""
 
+#: crates/ox-core/src/transfer/commit.rs crates/ox-core/src/transfer/conflicts.rs
+msgid "An item cannot replace itself."
+msgstr ""
+
 #: crates/ox-core/src/transfer/commit.rs
 msgid "Could not reserve a temporary replacement name."
 msgstr ""
@@ -14295,10 +14304,6 @@ msgid "“{name}” and the file it would replace are the same file, so nothing 
 msgstr ""
 
 #: crates/ox-core/src/transfer/conflicts.rs
-msgid "An item cannot replace itself."
-msgstr ""
-
-#: crates/ox-core/src/transfer/conflicts.rs
 msgid "The new name is taken too. Choose another name."
 msgstr ""
 
@@ -14320,6 +14325,16 @@ msgstr ""
 
 #: crates/ox-core/src/transfer/copy.rs
 msgid "The destination resolves inside the source through an alias. Copy stopped."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/copy.rs
+msgid "“{name}” is a link on the server that leads back to a folder it is in. Copying it would never end."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/transfer/endless.rs
+msgid "“{name}” has no end: the server keeps sending data. It was not copied."
 msgstr ""
 
 #: crates/ox-core/src/transfer/engine.rs
@@ -14443,11 +14458,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/transfer/limits.rs
 msgid "{name} is too large for the destination file system, which only supports files up to 4 GiB."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/transfer/modes.rs
-msgid "{path} was replaced while it was being extracted."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

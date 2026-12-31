@@ -444,6 +444,35 @@ impl BrowserWindow {
             && self.folder_pane().model().first_selected().is_none()
     }
 
+    /// Whether a `key` that comes too early
+    /// ([`Self::comes_before_the_returned_item`]) is let go, once what may
+    /// belong to typed text had it:
+    ///
+    /// - a Space in a typed prefix is not let go, but goes the usual way;
+    /// - every other key is given to the input method first, by `offer`: Enter
+    ///   and Space end a composition, and arrows, Page keys, Home and End
+    ///   choose in its list, which some show without a composition too;
+    /// - only a Space with no prefix and no composition (`is_composing`) is
+    ///   not given to it: it would come back as text and start a prefix.
+    pub(super) fn lets_early_key_go(
+        &self,
+        key: gdk::Key,
+        modifiers: gdk::ModifierType,
+        is_composing: bool,
+        offer: impl FnOnce() -> bool,
+    ) -> bool {
+        if !self.comes_before_the_returned_item(key, modifiers) {
+            return false;
+        }
+        if matches!(key, gdk::Key::space | gdk::Key::KP_Space) && !is_composing {
+            let is_plain = !modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+            return !(is_plain && self.imp().typeahead.borrow().is_active(monotonic_now()));
+        }
+        // Taken or not, the list never sees it.
+        let _ = offer();
+        true
+    }
+
     /// A plain Up or Down, the first key after a folder opened from
     /// outside or typed into the address bar rang its first item without
     /// selecting it: the Details list moves on from that item and selects
@@ -620,7 +649,12 @@ impl BrowserWindow {
             return glib::Propagation::Proceed;
         }
         self.imp().view_modifiers.set(Some(modifiers));
-        if self.comes_before_the_returned_item(key, modifiers) {
+        let is_composing = !input.preedit_string().0.is_empty();
+        let offer = || {
+            let event = controller.current_event();
+            event.is_some_and(|event| input.filter_keypress(&event))
+        };
+        if self.lets_early_key_go(key, modifiers, is_composing, offer) {
             return glib::Propagation::Stop;
         }
         if let Some(handled) = self.step_from_ringed_item(key, modifiers) {

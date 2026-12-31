@@ -36,10 +36,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::cancellation::Cancellation;
+use super::date_step::wait_until_changes_show;
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind};
 use super::options::Copying;
-use super::stream_copy::copy_checked;
+use super::stream_copy::{copy_checked, FileStep};
 
 /// The most files copied at once. More gains little on a fast SSD and
 /// would crowd a slower one.
@@ -286,6 +287,8 @@ pub(crate) struct FileJob {
     pub(crate) source: Box<dyn Node>,
     /// Its new name in staging, which the write guard allowed.
     pub(crate) target: Box<dyn Node>,
+    /// Whether the original goes once it is copied.
+    pub(crate) is_moved: bool,
 }
 
 /// A file a worker has copied, or failed to.
@@ -550,6 +553,10 @@ fn copy_small_file(
 ) -> Result<Handled, TransferError> {
     cancel.wait_while_paused();
     cancel.check()?;
+    // A share's dates have fine steps, and each question to it takes time.
+    if job.is_moved && !job.source.is_on_share() {
+        wait_until_changes_show(&job.source.info(Some(cancel))?, cancel)?;
+    }
     if !copying.options.streams() {
         let copied = job
             .source
@@ -565,22 +572,22 @@ fn copy_small_file(
     if info.kind != NodeKind::File || info.size > SMALL_FILE {
         return Ok(Handled::Serial);
     }
-    let copied = if copying.options.streams() {
-        copy_checked(
-            job.source.as_ref(),
-            &info,
-            job.target.as_ref(),
-            copying,
-            cancel,
-            &mut |_| {
-                cancel.wait_while_paused();
-            },
-        )
-    } else {
-        job.source.copy_file(job.target.as_ref(), cancel, &mut |_, _| {
+    let copied = super::endless::unless_endless(job.source.as_ref(), info.size, cancel, |own, count| {
+        let mut report = |step: FileStep| {
             cancel.wait_while_paused();
-        })
-    };
+            if let FileStep::Writing { written, .. } = step {
+                count(written);
+            }
+        };
+        let (source, target) = (job.source.as_ref(), job.target.as_ref());
+        if copying.options.streams() {
+            copy_checked(source, &info, target, copying, own, &mut report)
+        } else {
+            source.copy_file(target, own, &mut |written, total| {
+                report(FileStep::Writing { written, total });
+            })
+        }
+    });
     copied.map(|()| Handled::Copied(info))
 }
 

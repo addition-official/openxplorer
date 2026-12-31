@@ -17,6 +17,7 @@ use super::cancellation::Cancellation;
 use super::commit::commit_replace;
 use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
+use super::date_step::wait_until_changes_show;
 use super::deletion_progress::delete_counting;
 use super::error::TransferError;
 use super::folder_links::{
@@ -1138,10 +1139,8 @@ impl TransferEngine {
         // taken back once the deletion, and the guard with it, is over.
         let emit = Arc::new(Mutex::new(std::mem::replace(&mut self.emit, Box::new(|_| {}))));
         let lent = Arc::clone(&emit);
-        let has_removed = Arc::new(AtomicBool::new(false));
-        let removing = Arc::clone(&has_removed);
+        let has_removed = AtomicBool::new(false);
         let report = Box::new(move |removed: u64, below: u64| {
-            removing.fetch_or(removed > 0, Ordering::Relaxed);
             let total = total_before + below;
             let done = (done_before + removed).min(total);
             let mut emit = lent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1155,7 +1154,8 @@ impl TransferEngine {
             });
         });
         let guard = self.write_guard.clone();
-        let (below, result) = delete_counting(source, &selected.info, batch.cancel, guard, report);
+        let (below, result) =
+            delete_counting(source, &selected.info, batch.cancel, guard, &has_removed, report);
         if let Ok(emit) = Arc::try_unwrap(emit) {
             self.emit = emit
                 .into_inner()
@@ -1363,6 +1363,7 @@ impl TransferEngine {
     ) -> Result<(Option<String>, bool), TransferError> {
         self.refuse_linked_folders(selected.node.as_ref(), selected.kind, Blocked::Move, cancel)?;
         let mut copied = Vec::new();
+        wait_until_changes_show(&selected.info, cancel)?;
         let replaced = self.copy_item(
             placement,
             selected,

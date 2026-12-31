@@ -50,6 +50,7 @@ pub(crate) use local_tree::{check_tree, measure_tree};
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
 
 use gio::prelude::*;
@@ -353,6 +354,12 @@ impl Node for GioNode {
         self.move_item(target, cancel, move_item::Overwrite::Replace)
     }
 
+    /// What `GVfs` does on SMB and SFTP, whose servers may refuse to rename
+    /// over a file.
+    fn replaces_by_deleting(&self) -> bool {
+        self.file.has_uri_scheme("smb") || self.file.has_uri_scheme("sftp")
+    }
+
     fn delete(&self) -> Result<(), TransferError> {
         if self.local_path().is_some_and(|path| local::remove(&path)) {
             return Ok(());
@@ -382,7 +389,7 @@ impl Node for GioNode {
     }
 
     fn delete_tree(&self, cancel: &Cancellation, guard: Option<&WriteGuard>) -> Result<(), TransferError> {
-        self.delete_item_tree(None, None, cancel, guard)
+        self.delete_item_tree(None, None, cancel, guard, None)
     }
 
     fn delete_tree_of_kind(
@@ -391,7 +398,7 @@ impl Node for GioNode {
         cancel: &Cancellation,
         guard: Option<&WriteGuard>,
     ) -> Result<(), TransferError> {
-        self.delete_item_tree(Some(kind), None, cancel, guard)
+        self.delete_item_tree(Some(kind), None, cancel, guard, None)
     }
 
     fn delete_selected_tree(
@@ -399,8 +406,15 @@ impl Node for GioNode {
         selected: &NodeInfo,
         cancel: &Cancellation,
         guard: Option<&WriteGuard>,
+        removed: &AtomicBool,
     ) -> Result<(), TransferError> {
-        self.delete_item_tree(Some(selected.kind), selected.identity, cancel, guard)
+        self.delete_item_tree(
+            Some(selected.kind),
+            selected.identity,
+            cancel,
+            guard,
+            Some(removed),
+        )
     }
 
     fn count_tree(&self, cancel: &Cancellation) -> Option<u64> {
