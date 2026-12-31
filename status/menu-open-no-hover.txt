@@ -1,1 +1,45 @@
-IN WORK
+QUESTION commit 80b3273bc40bf6a8f06f8b1e2f40cc650a4ed2ad
+May I push the new branch menu-open-no-hover to the fork? The work is finished; my standing instructions let me create a new branch there only with the user's own yes. Until then it is committed on this machine only.
+Branch: menu-open-no-hover, one commit on upstream main 09a229cfa (the code is there). Author and committer addition-official, no trailers.
+
+WHAT YOU NOTICE
+While a right-click menu or a submenu is open, nothing in the navigation pane or the folder tree lights up any more, wherever the pointer goes beside the menu: no row, no arrow box, no eject button. When the menu closes, the row under the pointer lights up at once.
+
+MEASURED in the real app as the user has it (KWin 6.6.4 on Wayland, GTK 4.22.2, dark, Compact view; debug build; real pointer; color read from the pictures at the left end of the row; pane background #191919; on this main the hover is #2d2d2d, in deb 83 #4d4d4d)
+                                                     before     now
+  pointer on Documents                               #2d2d2d    #2d2d2d
+  right-click, menu open                             #191919    #191919   (Windows 11 picture: #191919)
+  pointer a little to the left, same row             #2d2d2d    #191919
+  pointer on another row, menu still open            #2d2d2d    #191919
+  Escape, pointer not moved                          #2d2d2d    #2d2d2d
+  right press on another row beside the menu         #2d2d2d    #2d2d2d   (closes the menu; the row lights up at once)
+Pure Windows mode was not turned on for these pictures; the code does not depend on it.
+
+HOW IT WORKS
+The window counts its open menus and marks the pane while there is one; the stylesheet then draws hovered rows and buttons as plain ones. The pointer itself is still followed, so a press outside the menu goes where it went before. It counts every menu of the window, also those of the command bar. Tooltips were already off while a menu is open (quiet_tooltips.rs); nothing changed there. The arrow's hover box itself is not changed.
+
+THE FILE LIST AND THE COMMAND BAR DO THE SAME THING (not changed: I found no Windows picture for them in our spec or in compare-windows-vm.txt)
+- File list: with a file's menu open another file still lights up under the pointer (#2d2d2d). The right-clicked file itself is selected and keeps that look (#3d3d3d).
+- Command bar: with a file's menu open the View button still lights up (#343434 on #282828).
+To settle these: film Windows with a file's menu open while the pointer moves over another file and over the command bar.
+
+TEXTS: none new or changed; .pot unchanged. ui-spec (States row of the navigation pane) and features.toml (SIDE-037; 036 is taken in the combined branches) updated.
+
+TESTS
+- New, window/tests/menu_hover.rs, 4 with a real pointer and a menu held open: the row, another row, the arrow, the eject button, a submenu if the menu has one, Escape; a press outside; the place shown keeps its look; the folder tree. Three fail on the unchanged behavior, the first with exactly the report's step; the fourth guards what must stay.
+- 274 tests of the touched parts (navigation pane, folder tree, arrows, menus, submenus, command bar, tooltips, focus, theme): all pass in the end, but not in one go:
+  * a_folder_without_write_permission... fails when run as root and passes as an ordinary user; a_pinned_folder_menu... failed only right after it and passes alone.
+  * One group was cut short by GTK's message "gdk_surface_get_device_position ... GDK_IS_SURFACE failed", which ends a test run. The same happened once with unchanged code, so it is not from this change. I ran the tests it had skipped afterwards.
+- fmt, Clippy 1.95.0, parity, i18n: pass.
+NOT TESTED: light theme and the folder tree by eye in the real app (only in the tests); the arrow and eject button on KWin (tests on X11); a full Plasma session (KWin ran alone inside a virtual display); touch.
+
+MERGING WITH test-combined-83 (7ffee6b30): this commit adds four conflicts, all because both sides added something in the same place; keep both: window/menu_popover.rs (one line in constructed), window/tests.rs (mod menu_hover next to mod menu_icons), ui-spec.md and features.toml. The other conflicts git shows come from upstream main itself. I looked at them only; I did not build the merge.
+
+DRAFT PULL REQUEST
+Title: fix(navigation-pane): Light up no row while a menu is open
+## Problem and resulting behavior
+Right-clicking a row of the navigation pane opened its menu and took the row's hover highlight away, but the highlight came back as soon as the pointer moved over the row beside the menu. In Windows 11 the row under an open menu has none. Now no row of the navigation pane or the folder tree, nor a chevron or eject button on it, lights up while a menu or submenu of the window is open. The place shown keeps its look, and the row under the pointer lights up as soon as the menu closes, without a movement.
+## Validation
+New tests with a real pointer and a menu held open; they fail without the change. 274 tests of the touched parts were run; one fails only when run as root. fmt, Clippy, parity and i18n pass. Checked in the running app on KWin 6.6.4 with GTK 4.22.2, dark, in Compact view. Not checked: SMB, a full Plasma session, the full suite.
+## Compatibility and release impact
+No change to stored data, settings, texts, dependencies or licenses. Test files have made-up names.
