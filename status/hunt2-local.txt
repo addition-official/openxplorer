@@ -1,6 +1,31 @@
 IN WORK
 Local files, second night. Base test-combined-83 7ffee6b3, compared with upstream main 09a229cf.
 
-FOUND
-1. Shift+Delete (and Delete where there is no Recycle Bin) can delete a file nobody was asked about, for good. The app remembers only the address. If, while the question is open or a long delete runs, another program saves a new version of the file, swaps a folder, or a link above starts to lead elsewhere, what is there now is deleted. Upstream main has it too. Fixed: hunt2-delete-only-chosen.
-2. Replace can overwrite a version nobody saw, for good. If the file in the target folder is saved again while the "Replace or Skip Files" question is open, the new version is overwritten without a word. Only where replaced files do not go to the Recycle Bin: Pure Windows mode, or places without one. Upstream main has it too. Fixed: hunt2-replace-asked-file.
+FOUND, worst and most likely first. All three are in upstream main too, and all three are fixed.
+1. Shift+Delete deletes a file nobody was asked about, for good. (Also Delete where there is no Recycle Bin.)
+   Steps: select a file, press Shift+Delete. While "Are you sure you want to permanently delete this file?" is open, another program saves a new version of it. Press Yes. The new version is gone. The same with a folder that was swapped for another one of the same name, and in the middle of a long delete.
+   Lost in the real app with main and with the base: a new letter, somebody else's photo.
+   How likely: rare, but ordinary: many programs save this way, and the question can stay open for long.
+   Security side: see chat.
+   Fixed: hunt2-delete-chosen-items b4a23c54. The app remembers which very items were chosen and compares each right before it goes. Another one stays.
+   (hunt2-delete-only-chosen 5da71612 is an earlier version of this fix with a mistake: do not use it.)
+2. Replace overwrites a version nobody saw, for good.
+   Steps: paste a file onto one of the same name. While "Replace or Skip Files" is open, or while a big file is still being copied, the file in the target folder is saved again. Choose Replace. The new version is gone. The same when restoring from the Recycle Bin onto a taken name.
+   Only where replaced files do not go to the Recycle Bin: Pure Windows mode, or a place without one. With the normal setting nothing is lost: the new version is in the Recycle Bin.
+   How likely: rare.
+   Fixed: hunt2-replace-asked-file 070bc293. A file that changed since the question stays, and the app says so; Try Again replaces it.
+3. Undo and Redo move or recycle somebody else's file. Nothing is lost for good, but it goes to the Recycle Bin or into another folder.
+   Steps: copy, move or rename something. Another program puts another file or folder of that name there. Press Ctrl+Z: Undo takes the other one.
+   How likely: rare.
+   Fixed: hunt2-undo-own-items 770d0fe9. The other item stays, with the message the app already has for this.
+
+NOT FIXED
+4. A move or a rename that has begun acts on what has the name at that moment. If the item or a folder above it is swapped in between, the other item is moved or renamed instead. Nothing is lost, and Undo puts it back.
+5. Between the last look at a file and its removal or replacement there is still a moment (one to four steps of the system, far below a thousandth of a second) in which a swap goes unseen. This cannot be closed completely.
+6. Moving to another drive with Replace, with "overwrite" on: the old file has a hidden name for a moment. Killed exactly then, it stays under that name, .winspace-replaced-(letters).backup; its content is there.
+7. After a crash of the app in a strange moment an empty hidden folder .winspace-transfer-(letters).part can stay, as before.
+
+BRANCHES: one commit each on upstream main 09a229cf. For convenience hunt2-local-on-83 3ff2dd65: the same three commits on 7ffee6b3, with the conflicts solved (journal.rs, commit.rs, engine.rs, file_operations.rs).
+New texts:
+  “{name}” was not deleted, because another item has taken its place since you chose it.
+  “{name}” was not replaced, because it has changed since you were asked. Look at it, then try again.
