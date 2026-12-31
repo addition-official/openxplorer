@@ -24,6 +24,7 @@ use super::error::TransferError;
 use super::folder_links::{
     refuse_linked_folders, Blocked, Emptied, FolderLinks, LinkConsent, UncertainLinks,
 };
+use super::folders_above::OperationMarks;
 use super::gone_drive::DestinationDrive;
 use super::guard::{check_write_tree, check_write_tree_reading, SourceChange, Unreadable};
 use super::held_staging::StagingNow;
@@ -494,6 +495,7 @@ impl TransferEngine {
         uris: &[String],
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
+        let _marks = OperationMarks::begin();
         let uris = distinct_items(uris)?;
         let result = match operation {
             Operation::Copy {
@@ -575,6 +577,7 @@ impl TransferEngine {
         name: (&OsStr, bool),
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
+        let _marks = OperationMarks::begin();
         if !matches!(mode, TransferMode::Copy | TransferMode::Move) {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "Only copies and moves can rename an item.",
