@@ -1,4 +1,4 @@
-IN WORK
+DONE
 Local files, second night. Base test-combined-83 7ffee6b3, compared with upstream main 09a229cf.
 
 FOUND, worst and most likely first. All three are in upstream main too, and all three are fixed.
@@ -17,7 +17,8 @@ FOUND, worst and most likely first. All three are in upstream main too, and all 
 3. Undo and Redo move or recycle somebody else's file. Nothing is lost for good, but it goes to the Recycle Bin or into another folder.
    Steps: copy, move or rename something. Another program puts another file or folder of that name there. Press Ctrl+Z: Undo takes the other one.
    How likely: rare.
-   Fixed: hunt2-undo-own-items 770d0fe9. The other item stays, with the message the app already has for this.
+   Fixed: hunt2-undo-only-own-items b1a94881. The other item stays, with the message the app already has for this.
+   (hunt2-undo-own-items 770d0fe9 is an earlier version. On our builds it breaks cutting files out of a ZIP: do not use it.)
 
 NOT FIXED
 4. A move or a rename that has begun acts on what has the name at that moment. If the item or a folder above it is swapped in between, the other item is moved or renamed instead. Nothing is lost, and Undo puts it back.
@@ -25,7 +26,49 @@ NOT FIXED
 6. Moving to another drive with Replace, with "overwrite" on: the old file has a hidden name for a moment. Killed exactly then, it stays under that name, .winspace-replaced-(letters).backup; its content is there.
 7. After a crash of the app in a strange moment an empty hidden folder .winspace-transfer-(letters).part can stay, as before.
 
-BRANCHES: one commit each on upstream main 09a229cf. For convenience hunt2-local-on-83 3ff2dd65: the same three commits on 7ffee6b3, with the conflicts solved (journal.rs, commit.rs, engine.rs, file_operations.rs).
+BRANCHES: one commit each on upstream main 09a229cf. For convenience hunt2-local-on-83 f8c481a7: the same three fixes on 7ffee6b3, with the conflicts solved (journal.rs, commit.rs, engine.rs, file_operations.rs), plus one small commit with the later correction of fix 3.
 New texts:
   “{name}” was not deleted, because another item has taken its place since you chose it.
   “{name}” was not replaced, because it has changed since you were asked. Look at it, then try again.
+
+TRIED AND FINE (nothing lost except by faults 1 to 3)
+How: every name, content and date of a throwaway area and its Recycle Bins compared before and after, by script. Core = the app's own engine in a test program.
+- Swaps at every step: the engine was stopped after each of its steps on the files, and a file, a folder, a folder above or the target was swapped for another one or for a link. About 6,000 runs: delete, Recycle Bin, rename, batch rename, move and copy with Replace, also to another drive. This found faults 1, 2 and 4. With the normal setting (replaced files to the Recycle Bin) nothing was lost at any step. After the fixes: delete 2 of 336 left, Replace only in the moment named in 5.
+- Killed or failing at every step: about 2,050 runs with SIGKILL, access denied, disk full, quota exceeded, read error and others at each changing step. No file lost, no half file under its name, no failure reported as success.
+- Undo, Redo, Undo after 11 kinds of steps and 12 kinds of swaps, on the home drive and ext4, on FAT (the look-alike of last night) only a part. Found fault 3. After the fix 264 cases on home and ext4 are right, also the plain ones.
+- Recycle Bins of other drives, 25 cases on ext4, 19 of them shown on btrfs with "overwrite" on: bin is a link, a file, somebody else's, inner folders are links, shared bin with and without the sticky bit, same names, names of 255 bytes, full drive, old folder is now a file, a link or gone, old name is a folder or a link, item in the bin turned into a link, changed description files. A bin that is a link or somebody else's is never used or emptied.
+- btrfs: subvolumes, one inside another, snapshots, read-only snapshots: delete, Recycle Bin, move, copy, rename, Undo. A read-only snapshot is refused.
+- Overlay, with and without redirect_dir: delete, move, copy, rename, Undo. Replaced files are gone there, as there is no Recycle Bin.
+- Copy and move of the 30 odd items of last night again on this base, with Undo: home, ext4, btrfs, exFAT, NTFS, FAT look-alike. Single actions with drives, second mounts and mounted files inside: exFAT, NTFS (also ignoring case), ext4, FAT look-alike, btrfs.
+- Random chains through links, second mounts and drives mounted twice: 3,595 chains, 39,931 steps.
+- New copying of files with holes (main's change): 864 files with random holes on ext4, xfs, btrfs, tmpfs, home, exFAT and NTFS, 320 of them left alone for a minute so that the app trusts the holes: every copy equal.
+- App killed in the middle of a copy or move, something swapped, started again (real app, 12 cases): Resume and Discard staging, with the original changed or replaced, the name taken, the target folder or the hidden folder replaced by a link or another folder. Discard refuses a hidden folder that is not its own.
+- Real app: Shift+Delete with the swap while the question is open, on main, on the base and with the fix.
+
+PLACES THAT DELETE, REPLACE OR EMPTY (what changed since last night's list in loss-hunt.txt)
+- Delete (local_delete.rs): works on the opened folder, never enters a link or another drive. Took whatever had the name: fault 1.
+- Replace (commit.rs, resolved_transfer.rs, restore_conflicts.rs): fault 2.
+- Undo and Redo (undo_apply.rs, rename.rs): fault 3.
+- Empty Recycle Bin and deleting in it (recycle_bin.rs, recycle_bin_storage.rs): only the item listed, told by its number, age and description. Safe.
+- Undo of a delete (item_mark.rs, main's #745): the very file, on drives that tell files apart; on FAT, exFAT, NTFS and shares the newest item from that place. That can be the wrong one of two, never a loss.
+- Discard staging after a crash (journal.rs): only a folder with the app's own name and number. Safe.
+- Copying holes (holes.rs, streams.rs, stream_copy.rs): lengthens only the new, hidden copy. Safe.
+- Trying out names while extracting (extract/staging.rs), folder lists of archives (kept_index.rs): only the app's own new files, or nothing on disk. Safe.
+- .hidden list (hidden_list.rs): removed only when it is empty. Safe.
+- All others: unchanged, see loss-hunt.txt.
+
+NOT TRIED
+- ext4 folders that ignore case: the kernel here cannot make them. NTFS ignoring case and the FAT look-alike stand in.
+- Real quotas: the kernel here has none; the error was simulated.
+- Swaps at every step for Undo, Redo, Restore, compress and extract (only swaps before them).
+- A real FAT stick, FUSE drives pulled out, two windows (last night's runs, not repeated), two running copies on this base.
+- A Recycle Bin item whose drive is gone: only read. It is not listed then.
+- Faults 2 and 3 clicked through in the real app: only core and tests.
+
+TESTS
+- hunt2-delete-chosen-items: ops_transfer 15 of 15, item_mark and local_delete 18 of 18, app tests for delete, Recycle Bin, shortcuts, Undo 139 of 139.
+- hunt2-replace-asked-file: ops_name_conflicts 43 of 43, ops_restore_conflicts 21 of 21, transfer 183 of 183. Its app tests ran only on hunt2-local-on-83.
+- hunt2-undo-only-own-items: ops_undo 18 of 18, journal and Undo 34 of 34, app tests for Undo, rename, shortcuts, Recycle Bin 188 of 188.
+- hunt2-local-on-83: the same four core files 97 of 97 and transfer 200 of 200 (before the small correction), journal and marks 21 of 21; app tests for delete, Undo, cut, ZIP, Recycle Bin, rename, shortcuts 365 of 365; for conflicts, Replace, paste, Properties 232 of 234.
+  The two: mount_assistant, which fails on main here too (see test-combined-83.txt); and restore_conflicts replace_restores_no_other_item_than_the_one_restore_was_chosen_for, which passes alone, 3 of 3. The base without the fixes fails the same two in the same run.
+- The new tests of each fix fail without it. Formatting, clippy, parity and text check clean.
