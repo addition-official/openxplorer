@@ -37,30 +37,34 @@ pub async fn changed_copies(record: &UndoRecord, since: u64) -> Vec<String> {
 /// As [`changed_copies`], leaving out the copies in `skip`: those Undo
 /// deletes permanently, which their own question has already named.
 pub async fn changed_copies_except(record: &UndoRecord, since: u64, skip: &[String]) -> Vec<String> {
-    let copies = match record {
-        UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies,
+    changed_among(without(made_by(record), skip), since).await
+}
+
+/// The items `record` made, which its Undo moves to the Trash: the copies,
+/// or the new file or folder. A run that moved other items, as the
+/// organizer's may, has its copies in its Copy steps.
+fn made_by(record: &UndoRecord) -> Vec<String> {
+    match record {
+        UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies.clone(),
+        UndoRecord::Create { uri, .. } => vec![uri.clone()],
         // A copy that replaced files: its copies are in its Copy step, or,
         // once undone and redone, in the step that moves them to the Trash
         // again.
-        UndoRecord::Replace {
-            operation: Operation::Copy,
-            steps,
-            ..
-        } => {
-            let copies: Vec<String> = steps
-                .iter()
-                .flat_map(|step| match step {
-                    UndoRecord::Copy { copies } => copies.as_slice(),
-                    UndoRecord::Restore { restored } => restored.as_slice(),
-                    _ => &[],
-                })
-                .cloned()
-                .collect();
-            return changed_among(without(copies, skip), since).await;
+        UndoRecord::Replace { operation, steps, .. } => {
+            let mut made = Vec::new();
+            for step in steps {
+                match step {
+                    UndoRecord::Copy { copies } => made.extend(copies.iter().cloned()),
+                    UndoRecord::Restore { restored } if *operation == Operation::Copy => {
+                        made.extend(restored.iter().cloned());
+                    }
+                    _ => {}
+                }
+            }
+            made
         }
-        _ => return Vec::new(),
-    };
-    changed_among(without(copies.clone(), skip), since).await
+        _ => Vec::new(),
+    }
 }
 
 /// `copies` without those in `skip`.

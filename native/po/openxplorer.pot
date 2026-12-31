@@ -9300,6 +9300,10 @@ msgid "Undo doesn't work for rotated pictures, because the files were saved agai
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
+msgid "Undo new item?"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo the rest anyway?"
 msgstr ""
 
@@ -9343,6 +9347,16 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/journal.rs
 msgid "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "“{first}” may have changed after it was made. Undo moves it to the Recycle Bin anyway?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "“{first}” may have changed after it was made. Undo permanently deletes it anyway?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

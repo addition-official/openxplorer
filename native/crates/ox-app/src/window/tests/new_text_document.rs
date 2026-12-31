@@ -1210,3 +1210,31 @@ fn undo_after_new_and_rename_gives_back_the_name_then_the_file_goes_without_a_qu
         "the other file stays"
     );
 }
+
+/// Ctrl+Z right after New > Text Document takes the empty file away; once
+/// something was written in it, Undo asks first.
+///
+/// parity: OPS-029
+#[gtk::test]
+fn undo_asks_before_it_takes_a_new_file_that_was_written_in() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let path = fixture.path("Draft.txt");
+    std::fs::write(&path, b"an hour of work").expect("the file, written in");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    std::fs::File::open(&path)
+        .and_then(|file| file.set_modified(later))
+        .expect("a later date");
+    test.context.record_operation(ox_core::ops::UndoRecord::Create {
+        uri: fixture.uri_of("Draft.txt"),
+        kind: ox_core::location::ItemKind::File,
+    });
+
+    test.activate("undo", None);
+    let question = super::file_ops_support::open_dialog(&test);
+    assert_eq!(question.title_text(), "Undo new item?");
+    question.press("Cancel");
+    super::file_ops_support::wait_for_no_dialog(&test);
+
+    assert!(path.exists());
+}

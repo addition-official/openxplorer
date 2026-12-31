@@ -45,6 +45,8 @@ use crate::window::ButtonStyle;
 /// The title of the question before Undo moves changed copies to the
 /// Trash (Dolphin's "Undo File Copy Confirmation").
 const UNDO_COPY_TITLE: &str = crate::i18n::message_id("Undo copy?");
+/// The title of the question before Undo takes a changed new item away.
+const UNDO_NEW_ITEM_TITLE: &str = crate::i18n::message_id("Undo new item?");
 
 /// What the user said when Undo named the files a Replace overwrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -466,32 +468,49 @@ impl BrowserWindow {
     /// permanently delete those in `deleted`: none was modified after the
     /// copy, or the user confirmed (OPS-030).
     async fn confirm_undoing_changed_copies(&self, step: &JournalEntry, deleted: &[String]) -> bool {
+        let is_new_item = matches!(step.record, UndoRecord::Create { .. });
         if !deleted.is_empty() {
             let mut kept = removed_by_undo(&step.record);
             kept.retain(|uri| !deleted.contains(uri));
             let changed = changed_copies_except(&step.record, step.recorded_at, &kept).await;
-            if !self.confirm_losing_changes(&changed, true).await {
+            if !self.confirm_losing_changes(&changed, true, is_new_item).await {
                 return false;
             }
         }
         let changed = changed_copies_except(&step.record, step.recorded_at, deleted).await;
-        self.confirm_losing_changes(&changed, false).await
+        self.confirm_losing_changes(&changed, false, is_new_item).await
     }
 
     /// Asks whether Undo may take the copies called `changed`, which may
     /// have changed since, away: for good when `is_permanent`, else to the
-    /// Recycle Bin. True without a question when there are none.
-    async fn confirm_losing_changes(&self, changed: &[String], is_permanent: bool) -> bool {
+    /// Recycle Bin; `is_new_item` when it is an item made new, not a copy.
+    /// True without a question when there are none.
+    async fn confirm_losing_changes(
+        &self,
+        changed: &[String],
+        is_permanent: bool,
+        is_new_item: bool,
+    ) -> bool {
         let Some(first) = changed.first() else {
             return true;
         };
-        let message = if is_permanent && changed.len() == 1 {
+        let message = if is_new_item && is_permanent {
+            ox_core::i18n::format_message(
+                "“{first}” may have changed after it was made. Undo permanently deletes it anyway?",
+                &[("first", first)],
+            )
+        } else if is_permanent && changed.len() == 1 {
             ox_core::i18n::format_message(
                 "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?",
                 &[("first", first)],
             )
         } else if is_permanent {
             ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
+        } else if is_new_item {
+            ox_core::i18n::format_message(
+                "“{first}” may have changed after it was made. Undo moves it to the Recycle Bin anyway?",
+                &[("first", first)],
+            )
         } else if changed.len() == 1 {
             ox_core::i18n::format_message(
                 "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?",
@@ -500,9 +519,14 @@ impl BrowserWindow {
         } else {
             ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo moves them to the Recycle Bin anyway?", &[("len", &changed.len().to_string()), ("first", first)])
         };
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(UNDO_COPY_TITLE), &message);
+        let (title, undo) = if is_new_item {
+            (UNDO_NEW_ITEM_TITLE, crate::i18n::message_id("Undo"))
+        } else {
+            (UNDO_COPY_TITLE, crate::i18n::message_id("Undo copy"))
+        };
+        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(title), &message);
         dialog.add_cancel_button();
-        dialog.add_button(ox_core::i18n::gettext_static("Undo copy"), ButtonStyle::Accent);
+        dialog.add_button(ox_core::i18n::gettext_static(undo), ButtonStyle::Accent);
         dialog.open();
         let confirmed = dialog.next_response().await.is_some();
         if confirmed {

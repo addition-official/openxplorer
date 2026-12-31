@@ -658,3 +658,34 @@ fn undoing_links_moves_only_the_links_to_the_trash() {
     );
     assert_eq!(fs::read(items.join("a.txt")).unwrap(), b"a", "its item stays");
 }
+
+/// A new file the user has written in since, and the edited copy of a run
+/// that also moved items, are asked about before Undo takes them away, as
+/// any edited copy is.
+///
+/// parity: OPS-029
+#[test]
+fn undo_asks_about_a_new_file_and_a_mixed_runs_copy_that_changed() {
+    let temp = tempfile::tempdir().unwrap();
+    let notes = temp.path().join("Notes.txt");
+    fs::write(&notes, b"an hour of work").unwrap();
+    let created = UndoRecord::Create {
+        uri: file_uri(&notes),
+        kind: ItemKind::File,
+    };
+    let organized = UndoRecord::Replace {
+        operation: ox_core::ops::Operation::Move,
+        steps: vec![
+            UndoRecord::Move { items: Vec::new() },
+            UndoRecord::Copy {
+                copies: vec![file_uri(&notes)],
+            },
+        ],
+        replaced: Vec::new(),
+        replaced_since: 0,
+        overwritten: Vec::new(),
+    };
+    for record in [created, organized] {
+        assert_eq!(block_on(changed_copies(&record, 0)), ["Notes.txt"], "{record:?}");
+    }
+}
