@@ -1,0 +1,216 @@
+QUESTION 1f07aef0
+
+The work is finished, but the branch windows-icons-easy is NOT pushed: the owner
+has not yet approved this new branch and has been asked. One commit, 1f07aef0, on
+test-combined-84 (9bd95c66).
+
+WHAT THE USER NOTICES
+Settings > Appearance > Icons starts with "Get icons from Windows…". Click it,
+click "On this computer", click the drive: the icons are on. From another
+computer, two whole folders go onto a USB stick, with no file to look for.
+Pictures: status/windows-icons-easy-dialog.png (made-up drive names).
+
+HOW IT WORKS
+- On this computer: after that click the app looks for a Windows folder on all
+  connected drives at once, for at most 12 seconds. It also lists drives not
+  connected yet that hold Windows' file system, are locked by BitLocker, or do
+  not say what they hold. A click connects one as This PC does.
+- On another computer: the user copies the folders SystemResources and SystemApps
+  onto the stick and chooses the stick or any folder. The files are found in the
+  original folders, loose, or up to nine folders deep, in upper or lower case.
+- imageres.dll.mun and shell32.dll.mun are needed. wpdshext.dll.mun is taken when
+  it is there. Without the pictures of the menus the icons are still turned on,
+  and the last line says so.
+- Only .svg pictures of the four looks are copied from the images folder.
+- The copies go to winspace/windows-icons in the user's data folder, each time
+  into a new folder. Sizes and free space are checked first, each copied icon
+  file is opened and checked, and only then do the settings name the new copies.
+  A failed or cancelled copy is removed and the old icons stay.
+- The place is only read, and no link in it is followed.
+- A drive that gives nothing for 30 seconds is given up. Cancel and Back work at
+  any time. Settings stays usable, as everything is read in the background.
+- "Use system icons" is turned off at the end; it would hide the new icons.
+
+ANSWERS TO THE REQUEST
+- Clear: it only makes the settings forget the files. It deletes nothing, neither
+  the user's files nor the app's copies. A set of copies that new ones replace is
+  deleted, and one left unused goes the next time icons are fetched.
+- Pure Windows mode: the button stays there, like the other icon rows. The app
+  ships no Windows icons, so this is how a user gets the Windows look. The reason
+  is written in ui-spec.md 1.2 and in the test that asks for one. It needs no
+  setting, as it changes nothing until it is clicked.
+- The rows for choosing files by hand are unchanged.
+
+NOT DONE OR NOT CERTAIN
+- Connecting a drive has no time limit of its own, because the desktop may be
+  waiting for a password. Cancel ends it.
+- "Not fully shut down" is a guess: the app says it when a drive with Windows'
+  file system does not open. The sentence says "probably".
+- If the copy of a drive stalls inside the system, the app moves on, but that one
+  read ends only when the drive answers or is unplugged.
+- How big SystemResources and SystemApps are, and whether Windows lets the user
+  copy all of SystemApps, was not measured. The steps say to choose Skip.
+
+NEW TEXTS IN THE APP, WORD FOR WORD
+(The last line holds search words for Settings. Each text is one line in the app.)
+  "1. Plug a USB stick into the Windows computer."
+  "2. There, hold the Windows key and press R. Type C:\Windows and press Enter."
+  "3. Click the folder SystemResources and press Ctrl+C. Open the USB stick and
+   press Ctrl+V."
+  "4. Go back to the Windows folder and do the same with the folder SystemApps.
+   If Windows cannot copy a file, choose Skip."
+  "5. Plug the USB stick into this computer and click the button below."
+  "A Windows icon file is damaged or was not copied to its end. Copy it again."
+  "Choose the USB stick or a folder"
+  "Choose the USB stick…"
+  "Click the drive with Windows. OpenXplorer only reads it."
+  "Connecting the drive…"
+  "Copying the icons…"
+  "Done, but the small pictures of the command bar and the menus were not there.
+   Everything else shows the icons of your Windows."
+  "Done. OpenXplorer now shows the icons of your Windows."
+  "Finding the icons…"
+  "Finds the icons in your own copy of Windows 11, on this computer or on a USB
+   stick, copies them for OpenXplorer and turns them on. The Windows drive is
+   only read. The icons belong to Microsoft, and OpenXplorer includes none of
+   them."
+  "Get icons from Windows"
+  "Get icons from Windows…"
+  "Icons from your own Windows"
+  "Locked by BitLocker. You need its password or recovery key."
+  "Looking for Windows on your drives…"
+  "No drive with Windows was found. If Windows is on another computer, click
+   Back and choose that."
+  "Not connected yet. Click to connect it."
+  "On another computer"
+  "On this computer"
+  "The Windows icons were not found there. Copy the folder SystemResources onto
+   the USB stick, then choose the stick again."
+  "The drive did not open, probably because Windows was not fully shut down.
+   Start Windows, choose Restart instead of Shut down, start Linux and try
+   again."
+  "The drive did not open: {reason}"
+  "The drive does not answer. Unplug it and plug it in again, or restart the
+   computer, then try again."
+  "The icons could not be read: {reason}"
+  "The icons could not be saved: {reason}"
+  "These files have no icons in them. Copy the folder SystemResources onto the
+   USB stick, not files from System32."
+  "This drive has no Windows 11 icons. Click Back and choose another drive."
+  "This drive is locked by BitLocker. Choose it again and type its password or
+   recovery key."
+  "Use only your own copy of Windows. The icons belong to Microsoft, and
+   OpenXplorer includes none of them."
+  "Where is your Windows 11?"
+  "Windows is installed beside Linux, or on a drive connected to this computer."
+  "Windows is on this drive."
+  "You bring the icons here on a USB stick."
+  "Your home folder is too full. Free at least {size}, then try again."
+  "windows icons get import find copy usb stick drive easy imageres shell32
+   original look"
+
+TESTS
+- ox-app 184 of 184 (Settings, Help, first start, drives, icon files); ox-core 55
+  of 55 (icon files, drives, texts, Pure Windows mode).
+- New: 6 tests of finding and copying, 4 of the dialog. They cover the whole way
+  from the click to the icons, a stick, links, damaged, wrong and missing files,
+  too little room, a replaced set, and a drive that does not answer. Only made-up
+  icon files.
+- clippy with Rust 1.95.0 on the whole workspace, fmt, parity, i18n, sync-docs,
+  test_sync_docs and the public-data audit pass.
+- Real app: the row in Settings. The pictures of the dialog come from the tests.
+Not tested: a real Windows drive or stick, BitLocker, connecting any real drive,
+the file chooser, the steps on a Windows computer, the Flatpak, a picture of the
+Help window, the full suite, the website.
+
+THE GUIDE, WORD FOR WORD (docs/interface.md)
+The Help topic "Icons from Windows" has the same words with slightly different
+headings.
+----------------------------------------------------------------------------
+## Use the icons of your own Windows
+
+OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only your own copy of Windows: the icons belong to Microsoft, and OpenXplorer includes none of them.
+
+1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it.
+
+2. Click Get icons from Windows…, then On this computer.
+
+3. Click the drive with Windows. Wait until it says Done.
+
+OpenXplorer finds the icons, copies them and turns them on. It only reads the Windows drive and changes nothing on it.
+
+## Windows is on another computer
+
+1. Plug a USB stick into the Windows computer.
+
+2. There, hold the Windows key and press R. Type C:\Windows and press Enter.
+
+3. Click the folder SystemResources and press Ctrl+C. Open the USB stick and press Ctrl+V.
+
+4. Go back to the Windows folder and do the same with the folder SystemApps. If Windows cannot copy a file, choose Skip.
+
+5. Plug the USB stick into this computer. In Settings, click Get icons from Windows…, then On another computer. Click Choose the USB stick… and choose it.
+
+## The Windows drive does not open
+
+If the drive is locked by BitLocker, click it again and type its password or recovery key.
+
+If Windows was not fully shut down, start Windows, choose Restart instead of Shut down, and then start Linux.
+
+If neither helps, bring the icons on a USB stick.
+
+## Go back to OpenXplorer's own icons
+
+1. In Settings, choose Appearance and click Icons.
+
+2. Turn off Icons from Windows icon files.
+
+To use the icons again, turn the switch on again. Clear makes OpenXplorer forget the files, and never deletes files of your own.
+
+## Choose the Windows icon files by hand
+
+Get icons from Windows… does all this for you. To choose the files yourself, these are the ones you need, and where Windows keeps them:
+
+- C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
+- C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
+- C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it.
+
+> The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
+
+## Choose them in Settings
+
+1. Copy these files and the whole images folder into a folder of your own.
+
+2. In Settings, choose Appearance and click Icons.
+
+3. In the row Windows icon files, click Choose files… and choose the .dll.mun files together, holding Ctrl.
+
+4. In the row Windows Explorer icons folder, click Choose folder… and choose the folder images.
+
+5. Turn on Icons from Windows icon files. The row then says how many icons were found.
+
+Keep the files where they are: OpenXplorer remembers only the place.
+----------------------------------------------------------------------------
+
+DRAFT PULL REQUEST
+feat(settings): Get the icons from the user's own Windows with one button
+
+Model: <to be filled in by the submitter>
+CLA: I agree
+
+## Problem and resulting behavior
+Using the icons of one's own Windows took long paths and choosing files by hand.
+The Icons settings now start with "Get icons from Windows…": the user clicks the
+Windows drive or chooses a USB stick, and the app finds the files, copies them
+into its own folder, checks them and turns them on.
+
+## Validation
+Isolated native tests of the touched parts (ox-app 184, ox-core 55, all passed),
+clippy with Rust 1.95.0, fmt, parity, i18n, sync-docs and the public-data audit.
+Not run: the full suite, a real Windows drive, BitLocker, the website's tests.
+
+## Compatibility and release impact
+No new setting or dependency; the existing icon settings name the copies. The
+copies are kept in the user's data folder. The guide and the manual changed
+together. No Microsoft files, icons or screenshots are included.
