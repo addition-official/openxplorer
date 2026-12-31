@@ -268,18 +268,16 @@ fn for_one_item(item: MenuItem, facts: &ItemFacts, needs_writable: bool) -> Menu
 
 /// Open, the command Enter and a double-click run, with the icon of the
 /// program it starts for a file, and the app's own for a folder and an
-/// archive the app opens as one. Only a folder's draws Windows Explorer's
-/// open folder picture.
+/// archive the app opens as one.
 fn open_item(facts: &ItemFacts) -> MenuEntry {
     let open = item(
         ox_core::i18n::gettext_static("Open"),
         Icon::Folder,
         WindowAction::Open,
     );
-    let open = if facts.shape == ItemShape::Folder {
+    let is_archive_folder = facts.archive_folder.is_some() && facts.opened_with.is_none();
+    let open = if facts.shape == ItemShape::Folder || is_archive_folder {
         open.opening_in_the_app()
-    } else if facts.archive_folder.is_some() && facts.opened_with.is_none() {
-        open.without_action_picture().opening_in_the_app()
     } else {
         open.without_action_picture()
             .with_application_icon(facts.opened_with.as_deref())

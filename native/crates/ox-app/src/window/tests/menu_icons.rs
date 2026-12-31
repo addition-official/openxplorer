@@ -106,12 +106,13 @@ fn text_starts(menu: &MenuPopover) -> BTreeMap<i32, Vec<String>> {
 }
 
 /// A folder, a drive and a share open in the app, so their Open shows the
-/// app's colored folder, or the picture of the icons folder the user chose;
+/// app's colored folder, also with a folder of Windows Explorer's pictures
+/// chosen, whose open folder is an outline Windows does not draw there;
 /// the classic menu's Open is text alone.
 ///
 /// parity: CMD-010, LOOK-034
 #[gtk::test]
-fn a_places_open_shows_the_apps_folder_or_the_chosen_folders_picture() {
+fn a_places_open_shows_the_apps_folder_with_and_without_an_icons_folder() {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -170,7 +171,12 @@ fn a_places_open_shows_the_apps_folder_or_the_chosen_folders_picture() {
         explorer_icons::draws(Icon::Folder, spot)
     });
     for (name, place) in &places() {
-        assert_eq!(shown(place, MenuStyle::Compact), (Vec::new(), 1), "{name}");
+        assert_eq!(
+            shown(place, MenuStyle::Compact),
+            (vec![Some(Art::Folder)], 0),
+            "{name} with an icons folder"
+        );
+        assert_eq!(shown(place, MenuStyle::Classic), (Vec::new(), 0), "{name}");
     }
 }
 
