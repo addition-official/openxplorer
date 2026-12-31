@@ -1,5 +1,5 @@
-QUESTION commit 176d3da7cdc2ee94ea841be0441e07d10306a758
-May I push the new branch sidebar-hover-and-pins to the fork? The work is finished; creating a new branch there needs the user's own yes. Until then it is committed on this machine only.
+DONE commit 176d3da7cdc2ee94ea841be0441e07d10306a758
+Pushed to the fork as the new branch sidebar-hover-and-pins with the user's yes. No pull request.
 Branch: sidebar-hover-and-pins, one commit on test-combined-85 (7e7b8c17). Author and committer addition-official, no trailers.
 
 1. HOVER WHILE A MENU IS OPEN
