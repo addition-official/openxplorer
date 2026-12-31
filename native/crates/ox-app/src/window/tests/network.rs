@@ -866,7 +866,7 @@ fn signing_out_forgets_the_server_and_its_tabs() {
 
     test.activate("sign-out", Some("smb://nas/share"));
     let dialog = open_form_dialog();
-    assert!(shows(&dialog, "Sign out of nas?"));
+    assert!(shows(&dialog, "Are you sure you want to sign out of nas?"));
     descendants::<gtk::CheckButton>(&dialog)[0].set_active(false);
     dialog.press("Sign out");
     wait_until("the Network page", || {
@@ -1103,9 +1103,9 @@ fn disconnect_asks_first_and_reports_a_location_without_a_mount() {
 
     test.activate("disconnect", Some("file:///media/demo/USB"));
     let dialog = open_form_dialog();
-    let question = "Disconnect this mount?\n/media/demo/USB\n\nClose files using this mount first. This disconnects the session mount for other \
-                    applications too.";
-    assert!(shows(&dialog, "Disconnect this mount?"));
+    let question =
+        "Are you sure you want to disconnect /media/demo/USB?\n\nClose any open files there first. It is \
+                    disconnected for other apps too.";
     assert!(shows(&dialog, question), "{:?}", dialog.texts());
     dialog.press_primary();
 
@@ -1260,7 +1260,7 @@ fn the_network_surfaces_are_captured() {
                 dialog.upcast_ref::<gtk::Window>(),
                 &format!("native-{name}-{theme}.png"),
             );
-            dialog.press("Cancel");
+            dialog.close();
         }
     }
 }

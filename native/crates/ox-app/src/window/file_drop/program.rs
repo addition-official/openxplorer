@@ -371,10 +371,13 @@ impl BrowserWindow {
         needs_run_confirmation(&program.uri, place)
     }
 
-    /// A box that asks "Run this program?" and says `about` it, titled as
+    /// A box that asks "Do you want to run this file?" and says `about` it, titled as
     /// Windows titles the question about a program from elsewhere.
     fn run_question(&self, about: &str) -> Dialog {
-        let text = format!("{}\n\n{about}", ox_core::i18n::gettext("Run this program?"));
+        let text = format!(
+            "{}\n\n{about}",
+            ox_core::i18n::gettext("Do you want to run this file?")
+        );
         Dialog::message_box(self, ox_core::i18n::gettext_static(RUN_TITLE), &text)
     }
 

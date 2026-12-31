@@ -39,7 +39,7 @@ const DELETE_ICON: i32 = 38;
 
 /// The close glyph of a dialog's title bar: its cross is 10 pixels of it,
 /// as Windows'.
-const CLOSE_GLYPH: i32 = 14;
+const CLOSE_GLYPH: i32 = 16;
 
 /// The characters a message box's line holds before it wraps: Windows'
 /// Rename question keeps "If you change a file name extension, the file
@@ -386,8 +386,7 @@ impl DialogFrame {
         if self.width() == DialogWidth::MessageBox && imp.mnemonics.borrow().is_some() {
             return;
         }
-        self.add_css_class("message-box");
-        self.set_width(DialogWidth::MessageBox);
+        self.fit_to_content();
         imp.scroller.set_visible(false);
         crate::icons::set_icon(&imp.message_icon, icon, MESSAGE_ICON);
         imp.message_icon.set_visible(true);
@@ -395,6 +394,15 @@ impl DialogFrame {
         let mnemonics = gtk::ShortcutController::new();
         self.add_controller(mnemonics.clone());
         imp.mnemonics.replace(Some(mnemonics));
+    }
+
+    /// Makes the dialog as wide as its words need, with a message box's
+    /// spacing, while it keeps its heading and its body: Windows' larger
+    /// questions, such as the one about a name an archive holds already
+    /// (ARC-032).
+    pub(crate) fn fit_to_content(&self) {
+        self.add_css_class("message-box");
+        self.set_width(DialogWidth::MessageBox);
     }
 
     /// Lays a message box out as Windows' "Delete File": a larger picture,

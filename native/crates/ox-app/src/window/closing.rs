@@ -11,8 +11,7 @@
 //! "A file operation is running" dialog and a toast for window-manager
 //! closes), so the user had to find Cancel and try again. Here closing a
 //! window asks instead (Quit is still refused with its toast while any
-//! window writes): "Keep open" leaves everything running, and "Cancel and
-//! close" cancels the operation, as its Cancel button does, and closes the
+//! window writes): No leaves everything running, and Yes cancels the operation, as its Cancel button does, and closes the
 //! window once it has stopped and its result has been read. Data safety is
 //! unchanged: the window never goes away while a write runs, and what was
 //! finished stays finished (OPS-022). The Python app's third refusal, "A
@@ -47,18 +46,12 @@ pub(crate) const QUIT_WHILE_WRITING: &str =
     crate::i18n::message_id("Finish or cancel active file operations before quitting OpenXplorer.");
 
 /// The question's title (`A file operation is running` in app.js).
-const RUNNING_TITLE: &str = crate::i18n::message_id("A file operation is running");
+const RUNNING_TITLE: &str = crate::i18n::message_id("A file operation is still running.");
 
 /// The question.
 const RUNNING_QUESTION: &str = crate::i18n::message_id(
-    "Cancel it and close this window once it has stopped? Items already finished stay where they are.",
+    "Do you want to cancel it and close this window? Items already finished stay where they are.",
 );
-
-/// The answer that keeps the window and the operation.
-const KEEP_OPEN: &str = crate::i18n::message_id("Keep open");
-
-/// The answer that cancels the operation, then closes the window.
-const CANCEL_AND_CLOSE: &str = crate::i18n::message_id("Cancel and close");
 
 /// The title of the questions before a window closes: the app's name, as
 /// Windows titles what a program asks about itself. The window with
@@ -196,12 +189,12 @@ impl BrowserWindow {
         let tabs: usize = windows.iter().map(BrowserWindow::tab_count).sum();
         let question = if windows.len() == 1 {
             ox_core::i18n::format_message(
-                "This window has {tabs} tabs open. Close them all and quit?",
+                "Do you want to close all {tabs} tabs and quit OpenXplorer?",
                 &[("tabs", &tabs.to_string())],
             )
         } else {
             ox_core::i18n::format_message(
-                "{len} windows have {tabs} tabs open. Close them all and quit?",
+                "Do you want to close {len} windows with {tabs} tabs and quit OpenXplorer?",
                 &[("len", &windows.len().to_string()), ("tabs", &tabs.to_string())],
             )
         };
@@ -222,7 +215,7 @@ impl BrowserWindow {
     async fn ask_to_close_tabs(&self) {
         let count = self.tab_count();
         let question = ox_core::i18n::format_message(
-            "This window has {count} tabs open. Close them all?",
+            "Do you want to close all {count} tabs?",
             &[("count", &count.to_string())],
         );
         let title = ox_core::i18n::gettext_static(APP_TITLE);
@@ -242,16 +235,8 @@ impl BrowserWindow {
             .map(ox_core::i18n::gettext_static)
             .join("\n\n");
         let dialog = Dialog::message_box(self, ox_core::i18n::gettext_static(APP_TITLE), &text);
-        // First, so it has the focus and Enter never cancels by accident.
-        dialog.add_button(ox_core::i18n::gettext_static(KEEP_OPEN), ButtonStyle::Bordered);
-        let close = dialog.add_button(
-            ox_core::i18n::gettext_static(CANCEL_AND_CLOSE),
-            ButtonStyle::Bordered,
-        );
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
-        if answer != Some(close) {
+        // No has the keyboard, so Enter never cancels by accident.
+        if !dialog.asks_yes_or_no(DefaultAnswer::No).await {
             self.imp().closing.set(ClosingState::Open);
             self.imp().closing_tabs_confirmed.set(false);
             return;
@@ -308,16 +293,31 @@ impl BrowserWindow {
         self.cancel_operation();
     }
 
+    /// Cancels the questions that leave this window usable, as it closes:
+    /// the command that asks holds the window, so they would stay without it.
+    pub(super) fn cancel_open_questions(&self) {
+        for dialog in gtk::Window::list_toplevels() {
+            let Ok(dialog) = dialog.downcast::<Dialog>() else {
+                continue;
+            };
+            if !dialog.is_modal() && dialog.transient_for().as_ref() == Some(self.upcast_ref()) {
+                dialog.close();
+            }
+        }
+    }
+
     /// Whether a dialog shows over this window. The Properties and progress
     /// windows a file dialog owns are no dialogs over it: they are
-    /// modeless, as everywhere ([`Self::own_in_dialog`]).
+    /// modeless, as everywhere ([`Self::own_in_dialog`]), and so is a
+    /// question that leaves the window usable ([`super::archive_question`]).
     pub(super) fn has_open_dialog(&self) -> bool {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|window| window.downcast::<gtk::Window>().ok())
             .any(|window| {
                 let modeless = window.is::<crate::properties::PropertiesWindow>()
-                    || window.is::<super::progress_window::ProgressWindow>();
+                    || window.is::<super::progress_window::ProgressWindow>()
+                    || (window.is::<Dialog>() && !window.is_modal());
                 window.is_visible()
                     && !modeless
                     && window.transient_for().as_ref() == Some(self.upcast_ref::<gtk::Window>())

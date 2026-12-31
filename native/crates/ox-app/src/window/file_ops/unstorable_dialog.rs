@@ -68,8 +68,10 @@ impl BrowserWindow {
     async fn ask_about_unstorable(&self, item: &UnstorableItem) -> UnstorableAnswer {
         let (title, message) = question_text(item);
         let dialog = Dialog::message_box(self, title, &message);
-        let for_all =
-            dialog.add_check_button(ox_core::i18n::gettext_static("Do this for all such items"), false);
+        let for_all = dialog.add_check_button(
+            ox_core::i18n::gettext_static("Do this for all current items"),
+            false,
+        );
         dialog.add_cancel_button();
         let replace = match item.reason {
             UnstorableReason::InvalidCharacters => {

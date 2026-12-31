@@ -53,7 +53,7 @@ impl BrowserWindow {
             return RunChoice::Open;
         }
         let message = ox_core::i18n::format_message(
-            "“{name}” is a program or script. Run it, or open it in its application?",
+            "“{name}” is a program or script. Do you want to run it or open it in its app?",
             &[("name", &program.name)],
         );
         let dialog = Dialog::message_box(

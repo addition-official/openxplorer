@@ -369,13 +369,8 @@
                   <class name="dialog-actions"/>
                 </style>
                 <child>
-                  <object class="GtkButton" id="cancel_button">
-                    <property name="label" translatable="yes">Cancel</property>
+                  <object class="GtkBox">
                     <property name="hexpand">true</property>
-                    <property name="halign">end</property>
-                    <style>
-                      <class name="bordered"/>
-                    </style>
                   </object>
                 </child>
                 <child>
@@ -383,6 +378,14 @@
                     <property name="label" translatable="yes">OK</property>
                     <style>
                       <class name="accent"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="cancel_button">
+                    <property name="label" translatable="yes">Cancel</property>
+                    <style>
+                      <class name="bordered"/>
                     </style>
                   </object>
                 </child>

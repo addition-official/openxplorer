@@ -1567,7 +1567,16 @@ msgid "The user name or password is incorrect."
 msgstr ""
 
 #: crates/ox-app/src/dialogs/network_sign_out.rs
+msgid "All network folders of this server are disconnected, for other apps too. Close any open files there first."
+msgstr ""
+
+#: crates/ox-app/src/dialogs/network_sign_out.rs
 msgid "Also clear cached filenames for this server"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/dialogs/network_sign_out.rs
+msgid "Are you sure you want to sign out of {host}?"
 msgstr ""
 
 #: crates/ox-app/src/dialogs/network_sign_out.rs
@@ -1580,15 +1589,6 @@ msgstr ""
 
 #: crates/ox-app/src/dialogs/network_sign_out.rs
 msgid "Sign out"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/dialogs/network_sign_out.rs
-msgid "Sign out of {host}?"
-msgstr ""
-
-#: crates/ox-app/src/dialogs/network_sign_out.rs
-msgid "This disconnects all SMB mounts for this server in your desktop session, including other applications. Close files on this server first."
 msgstr ""
 
 #: crates/ox-app/src/disk_usage.rs
@@ -4858,6 +4858,11 @@ msgstr ""
 msgid "Could not import settings from {name}: {error}"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/backup.rs
+msgid "Do you want to replace your OpenXplorer settings with the ones in {name}?"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/backup.rs
 msgid "Export settings"
 msgstr ""
@@ -4872,11 +4877,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/backup.rs
 msgid "Import settings…"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/settings_page/backup.rs
-msgid "Replace your OpenXplorer settings with the ones in {name}?"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/backup.rs
@@ -7791,6 +7791,10 @@ msgid "A folder cannot take the place of a file, so {name} cannot be copied here
 msgstr ""
 
 #: crates/ox-app/src/window/archive_question.rs
+msgid "Another file operation is running. Choose again when it has finished."
+msgstr ""
+
+#: crates/ox-app/src/window/archive_question.rs
 msgid "Click the file you want to keep"
 msgstr ""
 
@@ -7807,10 +7811,9 @@ msgstr ""
 msgid "Date modified: {date} (newer)"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_question.rs
-msgid "Do this for the next {count} item too"
-msgid_plural "Do this for the next {count} items too"
+msgid "Do this for the next conflict"
+msgid_plural "Do this for the next {count} conflicts"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -7888,37 +7891,34 @@ msgid "Width of selected column (in pixels):"
 msgstr ""
 
 #: crates/ox-app/src/window/closing.rs
-msgid "A file operation is running"
+msgid "A file operation is still running."
 msgstr ""
 
 #: crates/ox-app/src/window/closing.rs
-msgid "Cancel and close"
+msgid "Do you want to cancel it and close this window? Items already finished stay where they are."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/closing.rs
-msgid "Cancel it and close this window once it has stopped? Items already finished stay where they are."
+msgid "Do you want to close all {count} tabs?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/closing.rs
+msgid "Do you want to close all {tabs} tabs and quit OpenXplorer?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/closing.rs
+msgid "Do you want to close {len} windows with {tabs} tabs and quit OpenXplorer?"
 msgstr ""
 
 #: crates/ox-app/src/window/closing.rs
 msgid "Finish or cancel active file operations before quitting OpenXplorer."
 msgstr ""
 
-#: crates/ox-app/src/window/closing.rs
-msgid "Keep open"
-msgstr ""
-
 #: crates/ox-app/src/window/closing.rs crates/ox-core/src/ops/progress.rs
 msgid "Preparing copy…"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/closing.rs
-msgid "This window has {count} tabs open. Close them all?"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/closing.rs
-msgid "This window has {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
 #: crates/ox-app/src/window/closing.rs
@@ -7927,11 +7927,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/closing.rs
 msgid "Wait until the drive is formatted before closing OpenXplorer."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/closing.rs
-msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9012,6 +9007,10 @@ msgid "Move here"
 msgstr ""
 
 #: crates/ox-app/src/window/file_drop/program.rs
+msgid "Do you want to run this file?"
+msgstr ""
+
+#: crates/ox-app/src/window/file_drop/program.rs
 msgid "Open File - Security Warning"
 msgstr ""
 
@@ -9022,10 +9021,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_drop/program.rs crates/ox-app/src/window/run_on_open.rs
 msgid "Run"
-msgstr ""
-
-#: crates/ox-app/src/window/file_drop/program.rs
-msgid "Run this program?"
 msgstr ""
 
 #: crates/ox-app/src/window/file_drop/program.rs
@@ -9479,11 +9474,7 @@ msgid "{size} is needed to move this item."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/hide_confirm.rs
-msgid "Adding a dot to the beginning of this file's name will hide it from view."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/hide_confirm.rs
-msgid "Rename and Hide"
+msgid "If you add a dot to the start of a name, the item is hidden.\n\nAre you sure you want to change it?"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/jobs.rs
@@ -9807,8 +9798,8 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
-#: crates/ox-app/src/window/file_ops/unstorable_dialog.rs
-msgid "Do this for all such items"
+#: crates/ox-app/src/window/file_ops/unstorable_dialog.rs crates/ox-app/src/window/transfer_panel/failure.rs
+msgid "Do this for all current items"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/unstorable_dialog.rs
@@ -10346,16 +10337,17 @@ msgstr ""
 msgid "Windows 11 style menu"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/mounting.rs
-msgid "Close files using this mount first. This disconnects the session mount for other applications too."
+msgid "Are you sure you want to disconnect {place}?"
+msgstr ""
+
+#: crates/ox-app/src/window/mounting.rs
+msgid "Close any open files there first. It is disconnected for other apps too."
 msgstr ""
 
 #: crates/ox-app/src/window/mounting.rs
 msgid "Could not mount device"
-msgstr ""
-
-#: crates/ox-app/src/window/mounting.rs
-msgid "Disconnect this mount?"
 msgstr ""
 
 #: crates/ox-app/src/window/mounting.rs
@@ -10981,7 +10973,7 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/run_on_open.rs
-msgid "“{name}” is a program or script. Run it, or open it in its application?"
+msgid "“{name}” is a program or script. Do you want to run it or open it in its app?"
 msgstr ""
 
 #: crates/ox-app/src/window/saved_search.rs
@@ -12001,10 +11993,6 @@ msgid_plural "Recycling {count} items from {source}"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/ox-app/src/window/transfer_panel/failure.rs
-msgid "Do this for all current items"
-msgstr ""
-
 #: crates/ox-app/src/window/transfer_panel/question.rs
 msgid "Compare info for both files"
 msgstr ""
@@ -12118,6 +12106,11 @@ msgstr ""
 msgid "Apps for this type"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/type_applications.rs
+msgid "Are you sure you want to reset the apps for {description} files to the system defaults? Your default app and the apps you added are removed from the list."
+msgstr ""
+
 #: crates/ox-app/src/window/type_applications.rs
 msgid "Associated apps"
 msgstr ""
@@ -12128,11 +12121,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/type_applications.rs
 msgid "Reset apps"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/type_applications.rs
-msgid "Reset the apps for {description} files to the system defaults? Your default app and the apps you added are forgotten."
 msgstr ""
 
 #: crates/ox-app/src/window/type_applications.rs

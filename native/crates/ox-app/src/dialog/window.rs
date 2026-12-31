@@ -311,6 +311,30 @@ impl Dialog {
         dialog
     }
 
+    /// A dialog over `parent` with a message box's title bar, which says
+    /// `caption`, over `heading`, `message` and the fields added next
+    /// ([`DialogFrame::fit_to_content`]); as large as its content needs.
+    pub(crate) fn captioned(
+        parent: &impl IsA<gtk::Window>,
+        caption: &str,
+        heading: &str,
+        message: &str,
+    ) -> Self {
+        let dialog = Self::new(parent, heading, message);
+        dialog.set_title(Some(caption));
+        dialog.set_default_size(-1, -1);
+        dialog.imp().frame.fit_to_content();
+        dialog
+    }
+
+    /// Lets the heading and the message be `characters` wide before they
+    /// wrap.
+    pub(crate) fn wrap_heading_at(&self, characters: i32) {
+        let frame = &self.imp().frame;
+        frame.title_label().set_max_width_chars(characters);
+        frame.message_label().set_max_width_chars(characters);
+    }
+
     /// The box the fields, notes and check boxes go in, in the order added.
     fn fields(&self) -> gtk::Box {
         self.imp().frame.body()
@@ -523,14 +547,22 @@ impl Dialog {
         if self.imp().frame.width() != crate::dialog::DialogWidth::MessageBox {
             return;
         }
-        let buttons = self.imp().buttons.borrow();
+        // The footer's: a choice among the fields is no push button.
+        let buttons: Vec<gtk::Button> = self
+            .imp()
+            .buttons
+            .borrow()
+            .iter()
+            .filter(|button| button.has_css_class("footer-button"))
+            .cloned()
+            .collect();
         let Some(default) = buttons
             .iter()
             .find(|button| Some(button.upcast_ref::<gtk::Widget>()) == focused)
         else {
             return;
         };
-        for button in buttons.iter() {
+        for button in &buttons {
             button.remove_css_class(ButtonStyle::Accent.css_class());
             button.add_css_class(ButtonStyle::Bordered.css_class());
         }

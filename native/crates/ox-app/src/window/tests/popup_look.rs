@@ -75,6 +75,37 @@ fn check(test: &TestWindow, name: &str, title: &str) {
     wait_until("the popup to close", || !window.is_visible());
 }
 
+/// "Delete File" and the Rename question, whose places are Windows' own
+/// (dialogs.css); their pictures are measured against Windows by script.
+#[gtk::test]
+fn the_measured_questions_are_captured() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.wait_for_listing("the folder");
+    test.select_named("Notes 2.txt");
+    test.activate("delete-permanently", None);
+    let window = popup(&test, "delete-file");
+    let frame = descendants::<crate::dialog::DialogFrame>(&window).remove(0);
+    let size = (WidgetExt::width(&frame), frame.height());
+    check(&test, "delete-file", "Delete File");
+    test.select_named("Documents");
+    test.activate("delete-permanently", None);
+    check(&test, "delete-folder", "Delete Folder");
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        confirm_trash: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    test.select_named("Notes 2.txt");
+    test.activate("trash", None);
+    check(&test, "recycle-file", "Delete File");
+    let window = test.window.clone();
+    glib::spawn_future_local(async move { window.confirm_extension_change("a.txt", "a.md", false).await });
+    let rename = popup(&test, "rename-question");
+    capture_in_both_themes(&rename, "popup-rename-question");
+    rename.close();
+    assert_eq!(size, (480, 180), "482 by 182 with the edge");
+}
+
 #[gtk::test]
 fn questions_about_files_look_like_windows() {
     let fixture = Fixture::with_files(16);

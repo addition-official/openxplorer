@@ -437,7 +437,7 @@ fn items_dropped_on_a_trusted_launcher_start_its_application() {
     assert_eq!(question.title_text(), "Open File - Security Warning");
     assert_eq!(
         question.message_text(),
-        "Run this program?\n\n“Copier” is a launcher that has not been marked as trusted. Launching it runs the command it \
+        "Do you want to run this file?\n\n“Copier” is a launcher that has not been marked as trusted. Launching it runs the command it \
          holds. Launch it only if you trust where it came from."
     );
     assert_eq!(question.button_labels(), ["Cancel", "Trust and Launch"]);

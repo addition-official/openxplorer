@@ -224,7 +224,7 @@ fn ask_to_replace(page: &SettingsPage, name: &str, text: String) {
         return;
     };
     let question = ox_core::i18n::format_message(
-        "Replace your OpenXplorer settings with the ones in {name}?",
+        "Do you want to replace your OpenXplorer settings with the ones in {name}?",
         &[("name", name)],
     );
     let dialog = Dialog::message_box(&window, &ox_core::i18n::gettext("Import settings"), &question);

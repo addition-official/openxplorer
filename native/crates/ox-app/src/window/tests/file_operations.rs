@@ -563,10 +563,7 @@ fn the_confirmation_settings_decide_what_asks() {
     test.window.close();
     test.window.close();
     let dialog = open_dialog(&test);
-    assert_eq!(
-        dialog.message_text(),
-        "This window has 2 tabs open. Close them all?"
-    );
+    assert_eq!(dialog.message_text(), "Do you want to close all 2 tabs?");
     let over_window = Some(test.window.upcast_ref::<gtk::Window>());
     let questions = gtk::Window::list_toplevels()
         .into_iter()
@@ -837,18 +834,18 @@ fn closing_during_an_operation_asks_and_closes_only_once_it_stopped() {
     let question = open_dialog(&test);
     let title = question.title_text();
     let buttons = question.button_labels();
-    question.press("Keep open");
+    question.press("No");
     wait_for_no_dialog(&test);
     let kept = test.window.is_visible() && !context.cancel.is_cancelled();
     test.window.close();
-    open_dialog(&test).press("Cancel and close");
+    open_dialog(&test).press("Yes");
     wait_until("the operation to be cancelled", || context.cancel.is_cancelled());
     let open_while_running = test.window.is_visible();
     test.window.end_operation();
 
     assert_eq!(title, "OpenXplorer");
-    assert_eq!(buttons, ["Keep open", "Cancel and close"]);
-    assert!(kept, "Keep open changes nothing");
+    assert_eq!(buttons, ["Yes", "No"]);
+    assert!(kept, "No changes nothing");
     assert!(open_while_running, "the window waits for the operation to stop");
     wait_until("the window to close", || !test.window.is_visible());
 }

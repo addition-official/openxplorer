@@ -911,6 +911,44 @@ fn letter_case_and_the_kind_of_item_are_looked_at() {
     assert_eq!(test.contents(), before);
 }
 
+/// A copy of a file in the archive is not newer than that file: a ZIP keeps
+/// dates in steps of two seconds, which some programs go up to and others
+/// down, and the other kinds keep whole seconds. A later date is newer.
+///
+/// parity: ARC-032
+#[test]
+fn a_date_the_archive_cannot_tell_apart_is_not_newer() {
+    let odd = 1_700_000_001;
+    let nearly = Duration::from_millis(900);
+    for name in FORMATS {
+        let mut test = TestBox::new(name);
+        let path = test.root.path().join("copied.txt");
+        let dated = |seconds: u64, more: Duration| {
+            fs::write(&path, "text").unwrap();
+            let date = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds) + more;
+            fs::File::open(&path).unwrap().set_modified(date).unwrap();
+        };
+        dated(odd, nearly);
+        add_answering(&mut test, &["copied.txt"], &NameAnswers::default()).expect(name);
+        let mut newer = |seconds: u64, more: Duration| {
+            dated(seconds, more);
+            match add_answering(&mut test, &["copied.txt"], &NameAnswers::default()) {
+                Err(ArchiveError::NamesTaken { taken, .. }) => {
+                    (taken[0].added.is_newer, taken[0].present.is_newer)
+                }
+                other => panic!("{name}: a question, not {other:?}"),
+            }
+        };
+        assert_eq!(newer(odd, nearly), (false, false), "{name}: its own copy");
+        assert_eq!(newer(odd + 1, Duration::ZERO), (true, false), "{name}: later");
+        assert_eq!(newer(odd - 4, Duration::ZERO), (false, true), "{name}: earlier");
+        // A ZIP says one second before `odd`, which a program that goes up
+        // to the next step writes for a date up to two seconds earlier.
+        let is_zip = name == "box.zip";
+        assert_eq!(newer(odd - 3, nearly), (false, !is_zip), "{name}: rounded up");
+    }
+}
+
 /// The replaced items are kept in private, and only while Undo can bring
 /// them back.
 ///

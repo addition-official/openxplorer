@@ -364,7 +364,7 @@ fn installed_launchers_run_on_open_only_when_chosen() {
 
     test.window.activate_item(test.position_of("Free Game.desktop"));
     let question = open_dialog(&test);
-    assert_eq!(question.title_text(), "Run this program?");
+    assert_eq!(question.title_text(), "Open File - Security Warning");
     assert_eq!(question.button_labels(), ["Cancel", "Trust and Launch"]);
     question.press("Cancel");
     wait_for(std::time::Duration::from_millis(300));

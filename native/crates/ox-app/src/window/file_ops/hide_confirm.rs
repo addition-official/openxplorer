@@ -10,16 +10,16 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use crate::dialog::Dialog;
+use crate::dialog::{DefaultAnswer, Dialog};
 use crate::window::BrowserWindow;
-use crate::window::ButtonStyle;
 
 /// The question's title.
 const TITLE: &str = crate::i18n::message_id("Rename");
 
-/// The question, in Dolphin's words.
-const MESSAGE: &str =
-    crate::i18n::message_id("Adding a dot to the beginning of this file's name will hide it from view.");
+/// The question, as Windows words the one about an extension.
+const MESSAGE: &str = crate::i18n::message_id(
+    "If you add a dot to the start of a name, the item is hidden.\n\nAre you sure you want to change it?",
+);
 
 /// True when renaming `old_name` to `new_name` hides a visible item while
 /// hidden files are not shown (`hidden_shown` false).
@@ -29,7 +29,7 @@ fn would_hide(old_name: &str, new_name: &str, hidden_shown: bool) -> bool {
 
 impl BrowserWindow {
     /// True when the rename of `old_name` to `new_name` may go ahead:
-    /// it hides nothing, or the user confirmed "Rename and Hide".
+    /// it hides nothing, or the user answered Yes.
     pub(super) async fn confirm_hiding_rename(&self, old_name: &str, new_name: &str) -> bool {
         let asks = !self.imp().file_operations.borrow().hiding_confirmed;
         if !asks || !would_hide(old_name, new_name, self.hidden_files_shown()) {
@@ -41,19 +41,12 @@ impl BrowserWindow {
             ox_core::i18n::gettext_static(MESSAGE),
         );
         let dont_ask = dialog.add_check_button(ox_core::i18n::gettext_static("Don't ask again"), false);
-        dialog.add_cancel_button();
-        dialog.add_button(
-            ox_core::i18n::gettext_static("Rename and Hide"),
-            ButtonStyle::Accent,
-        );
-        dialog.open();
-        if dialog.next_response().await.is_none() {
+        if !dialog.asks_yes_or_no(DefaultAnswer::No).await {
             return false;
         }
         if dont_ask.is_active() {
             self.imp().file_operations.borrow_mut().hiding_confirmed = true;
         }
-        dialog.finish();
         true
     }
 }

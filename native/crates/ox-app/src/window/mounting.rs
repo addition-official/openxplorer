@@ -24,7 +24,7 @@ use ox_core::location::file_uri;
 use ox_core::network::{mount_volume, volume_id, KdePhoneAddress, NetworkError, WriteActivity};
 
 use crate::devices::Removal;
-use crate::dialog::DialogButton;
+use crate::dialog::{DefaultAnswer, DialogButton};
 use crate::history::HistoryMark;
 use crate::locations::Page;
 use crate::window::{ButtonStyle, Dialog};
@@ -50,10 +50,9 @@ pub(super) struct MovedTabs {
 /// monitor, which can take its time after a boot.
 const MONITOR_PATIENCE: Duration = Duration::from_secs(30);
 
-/// The note of "Disconnect this mount?", under the location.
-const DISCONNECT_NOTE: &str = crate::i18n::message_id(
-    "Close files using this mount first. This disconnects the session mount for other applications too.",
-);
+/// What the question before Disconnect adds.
+const DISCONNECT_NOTE: &str =
+    crate::i18n::message_id("Close any open files there first. It is disconnected for other apps too.");
 
 /// True when `uri` is the mount root `root` or a location inside it, as
 /// GIO compares files.
@@ -217,28 +216,26 @@ impl BrowserWindow {
         }
     }
 
-    /// "Disconnect this mount?" with the location, then Disconnect, which
-    /// Enter presses, as Windows' Disconnect goes ahead.
+    /// Asks whether to disconnect the location, with Yes, which Enter
+    /// presses, as Windows' Disconnect goes ahead.
     fn confirm_disconnect(&self, uri: &str) {
         let address = self.imp().locations.borrow().display_location(uri);
-        let message = format!(
-            "{}\n{address}\n\n{}",
-            ox_core::i18n::gettext("Disconnect this mount?"),
-            ox_core::i18n::gettext_static(DISCONNECT_NOTE),
+        let question = ox_core::i18n::format_message(
+            "Are you sure you want to disconnect {place}?",
+            &[("place", &address)],
         );
+        let message = format!("{question}\n\n{}", ox_core::i18n::gettext_static(DISCONNECT_NOTE));
         let dialog = Dialog::message_box(self, &ox_core::i18n::gettext("Disconnect"), &message);
-        dialog.add_cancel_button();
-        dialog.add_button(&ox_core::i18n::gettext("Disconnect"), ButtonStyle::Accent);
         let uri = uri.to_owned();
-        dialog.connect_confirmed(glib::clone!(
+        glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |dialog| {
-                dialog.finish();
-                window.run_removal(&uri, Removal::Disconnect);
+            async move {
+                if dialog.asks_yes_or_no(DefaultAnswer::Yes).await {
+                    window.run_removal(&uri, Removal::Disconnect);
+                }
             }
         ));
-        dialog.open_on_primary_button();
     }
 
     /// The mount operation of a removal of the drive `label`: GTK's, for

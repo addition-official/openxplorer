@@ -43,6 +43,11 @@
    blue parts of the custom icons. In the dark theme Windows
    draws them in its lighter accent fill, #60cdff (CMD-007). */
 @define-color ox_command_blue #60cdff;
+/* The heading and the links of "Copy File" (ARC-032): Windows' dark blue
+   for them cannot be read on a dark window. */
+@define-color ox_instruction #60cdff;
+/* Such a link under the pointer: a quiet blue-gray. */
+@define-color ox_instruction_hover #26333f;
 /* The accent part of the command glyphs: Windows 11
    File Explorer's #4cc2ff in the dark theme, measured on its command bar. */
 @define-color ox_glyph_accent #4cc2ff;
@@ -203,7 +208,6 @@
 
 /* Dialogs, the snapshot banner and tab marker (skin/in-window-dialogs.css) */
 @define-color ox_smoke alpha(black, .3);           /* C36 modal scrim */
-@define-color ox_dialog_stroke alpha(#757575, .4); /* C43 */
 @define-color ox_error #ff9b96;                    /* --error: dialog errors */
 @define-color ox_caution_bg #302a20;               /* C35 snapshot banner */
 @define-color ox_caution_text #ecc993;

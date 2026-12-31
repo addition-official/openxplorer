@@ -32,10 +32,10 @@ fn the_close_button_asks_while_a_file_operation_runs() {
     assert_eq!(dialog.title_text(), "OpenXplorer");
     assert_eq!(
         dialog.message_text(),
-        "A file operation is running\n\nCancel it and close this window once it has stopped? Items already finished stay where they are."
+        "A file operation is still running.\n\nDo you want to cancel it and close this window? Items already finished stay where they are."
     );
     assert!(test.window.is_visible(), "the window stays open");
-    dialog.press("Keep open");
+    dialog.press("No");
     wait_for_no_dialog(&test);
     test.window.end_operation();
 }
@@ -56,7 +56,7 @@ fn a_window_manager_close_asks_while_a_file_operation_runs() {
     assert!(operation.is_some());
     assert_eq!(dialog.title_text(), "OpenXplorer");
     assert!(test.window.is_visible(), "the window stays open");
-    dialog.press("Keep open");
+    dialog.press("No");
     wait_for_no_dialog(&test);
     test.window.end_operation();
     test.window.close();
@@ -77,7 +77,7 @@ fn closing_the_only_tab_closes_the_window_through_the_same_question() {
     let dialog = open_dialog(&test);
     assert_eq!(dialog.title_text(), "OpenXplorer");
     assert_eq!(test.window.tab_count(), 1);
-    dialog.press("Keep open");
+    dialog.press("No");
     wait_for_no_dialog(&test);
     test.window.end_operation();
     test.activate("close-tab", None);

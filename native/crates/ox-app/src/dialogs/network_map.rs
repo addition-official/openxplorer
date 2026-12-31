@@ -281,6 +281,8 @@ fn folder_field(dialog: &Dialog) -> gtk::Entry {
         .input_hints(gtk::InputHints::NO_SPELLCHECK)
         .build();
     let browse = gtk::Button::with_label(&ox_core::i18n::gettext("Browse..."));
+    browse.add_css_class(ButtonStyle::Bordered.css_class());
+    browse.add_css_class("dialog-button");
     browse.connect_clicked(glib::clone!(
         #[weak]
         entry,

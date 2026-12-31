@@ -194,7 +194,7 @@ pub enum Provenance {
 
 impl IconRole {
     /// Every role, in the order of [`IconRole`].
-    pub const ALL: [IconRole; 37] = [
+    pub const ALL: [IconRole; 38] = [
         IconRole::Folder,
         IconRole::Desktop,
         IconRole::Downloads,

@@ -361,7 +361,7 @@ fn closing_during_a_slow_create_asks_and_cancels_it() {
     test.window.close();
     let question = open_dialog(&test);
     let title = question.title_text();
-    question.press("Cancel and close");
+    question.press("Yes");
     wait_for(Duration::from_millis(200));
     let open_while_running = test.window.is_visible();
     drop(release);

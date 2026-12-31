@@ -23,7 +23,7 @@ window.ox.ox-dialog.solid-csd {
    cross 11 px from the other (measured on "Delete File", build 26200, with
    the 1 px edge counted). The content starts under it. */
 window.ox .dialog-titlebar {
-  padding-left: 9px;
+  padding-left: 8px;
   background-color: @ox_popup_bar;
   color: @ox_popup_text;
   border-radius: 7px 7px 0 0;
@@ -140,6 +140,11 @@ window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button {
   min-width: 71px;
   padding: 0 7px;
 }
+/* The dialogs with a template of their own keep their buttons in a box. */
+window.ox.ox-dialog:not(.app-chooser):not(.sign-in-dialog) .dialog-actions > box > button.dialog-button {
+  min-width: 63px;
+  padding: 1px 11px;
+}
 /* A Windows message box (DialogFrame::make_message_box), in a window of
    its own (the Rename question about an extension) or inside an Open or
    Save dialog (Confirm Save As), after Windows' "Rename" (build 26200,
@@ -165,7 +170,7 @@ window.ox ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.footer-
    61, 45, the item's picture at 71, 71 and its lines at 132, 15 apart;
    buttons 87 by 24, 14 apart, 17 from the right and 14 from the bottom. */
 window.ox ox-dialog-frame.delete-question { min-width: 480px; }
-window.ox ox-dialog-frame.message-box.delete-question .dialog-content { padding: 11px 24px 0 13px; min-height: 102px; }
+window.ox ox-dialog-frame.message-box.delete-question .dialog-content { padding: 11px 24px 0 13px; min-height: 86px; }
 window.ox ox-dialog-frame.message-box.delete-question .dialog-content:dir(rtl) { padding: 11px 13px 0 24px; }
 window.ox ox-dialog-frame.message-box.delete-question .dialog-message { margin: 0 0 0 47px; min-height: 15px; }
 window.ox ox-dialog-frame.message-box.delete-question .dialog-message:dir(rtl) { margin: 0 47px 0 0; }
@@ -179,7 +184,50 @@ window.ox ox-dialog-frame.ox-dialog.delete-question .dialog-actions {
   padding: 16px 16px 13px 16px;
 }
 window.ox ox-dialog-frame.message-box.delete-question.ox-dialog .dialog-actions > button.footer-button { min-width: 71px; }
-window.ox ox-dialog-frame.delete-question button.footer-button.accent { border-color: @ox_popup_text; }
+window.ox.ox-popup.ox-dialog ox-dialog-frame.delete-question .dialog-actions button.footer-button.accent { border-color: @ox_popup_text; }
+/* "Copy File", the question about a name an archive holds already
+   (src/window/archive_question.rs), at the places measured in Windows 11
+   (ui-spec.md §4.11): 450 wide with its border, two links without boxes,
+   a flat footer. Its font sizes, line heights and button follow the text
+   size (theme/fonts.rs). */
+window.ox.ox-dialog.archive-question ox-dialog-frame { min-width: 448px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-content { padding: 15px 15px 24px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title {
+  color: @ox_instruction;
+  font-weight: 400;
+  margin: 0;
+}
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-message { min-height: 0; margin: 2px 0 0 0; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-body { margin: 0; }
+window.ox.ox-dialog.archive-question .archive-question-choices { border-spacing: 8px; margin-top: 3px; }
+window.ox.ox-dialog.archive-question button.archive-question-choice {
+  padding: 9px 4px 12px 2px;
+  border: none;
+  border-radius: 2px;
+  background: none;
+  color: @ox_text;
+  box-shadow: none;
+}
+/* The second one is lit a pixel further up, as in Windows. */
+window.ox.ox-dialog.archive-question button.archive-question-choice:last-child { padding-top: 10px; padding-bottom: 11px; }
+window.ox.ox-dialog.archive-question button.archive-question-choice:hover { background-color: @ox_instruction_hover; }
+window.ox.ox-dialog.archive-question button.archive-question-choice:active { background-color: @ox_instruction_hover; color: @ox_text; }
+.archive-question-choice .archive-question-arrow { color: @ox_command_blue; margin-right: -2px; }
+.archive-question-choice .archive-question-name,
+.archive-question-choice .archive-question-about,
+.archive-question-choice .archive-question-place { color: @ox_instruction; }
+.archive-question-choice .archive-question-name { font-weight: 400; }
+.archive-question-choice .archive-question-item { border-spacing: 10px; margin: 3px 9px 0 9px; }
+.archive-question-choice .archive-question-item.with-picture { border-spacing: 14px; margin: 3px 4px 0 2px; }
+.archive-question-choice .archive-question-file { font-weight: 700; }
+window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-actions { padding: 8px 17px 8px 15px; }
+window.ox.ox-dialog.archive-question ox-dialog-frame.message-box.ox-dialog .dialog-actions > button.footer-button {
+  min-width: 66px;
+  padding: 0 11px;
+  /* Windows' default button there. */
+  border-color: @ox_accent;
+}
+
 /* ---- Progress window: every running write of the application, each an
    action with Pause and Cancel, as Windows Explorer shows them
    (§4.17 "Progress window"; src/window/progress_window.rs,

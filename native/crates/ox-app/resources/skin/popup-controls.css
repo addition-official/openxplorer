@@ -127,6 +127,12 @@ window.ox-popup scale:focus-visible > trough > slider {
 }
 
 /* ---- Drop-down lists and expanders: the app's chevrons ---- */
+window.ox-popup dropdown > button {
+  border: 1px solid @ox_push_stroke;
+  background-color: @ox_push_fill;
+  background-image: none;
+  box-shadow: none;
+}
 window.ox-popup dropdown > button arrow { -gtk-icon-source: -gtk-icontheme("ox-chevron-down-16-symbolic"); }
 window.ox-popup expander-widget > box > title > expander {
   -gtk-icon-source: -gtk-icontheme("ox-chevron-right-16-symbolic");

@@ -163,15 +163,15 @@ fn item_details(item: &DeleteItem, entry: Option<&Entry>) -> gtk::Box {
     }
     let lines = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let details = entry.map(detail_lines).unwrap_or_default();
-    for (index, text) in std::iter::once(&item.name).chain(&details).enumerate() {
-        // A short name keeps its own line, also with no detail beside it
+    for text in std::iter::once(&item.name).chain(&details) {
+        // A short line, such as a name, keeps its own line, also with no detail beside it
         // to widen the dialog (a new folder on a share), so it never
         // breaks inside a word; a long one wraps.
-        let is_short_name = index == 0 && text.chars().count() <= SHORT_NAME_CHARS;
+        let is_short = text.chars().count() <= SHORT_NAME_CHARS;
         let line = gtk::Label::builder()
             .label(text)
             .xalign(0.0)
-            .wrap(!is_short_name)
+            .wrap(!is_short)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
             .max_width_chars(50)
             .build();
