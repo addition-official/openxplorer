@@ -1,4 +1,100 @@
 WORKING
+HEAD: none yet (branch popups-like-windows, cut from f3a382fa)
+PART 1, THE LIST, is below. The code is not changed yet.
 
-Task: every popup like Windows 11 (branch popups-like-windows, cut from f3a382fa).
-The list comes here first, then the changes.
+HOW TO READ IT
+Look today:
+  BOX     = like Windows' message box: title bar, icon beside 12 px text, footer. Already right.
+  TITLED  = a form with a title bar, but a larger footer and gray text.
+  PLAIN   = OpenXplorer's own look: large heading, no title bar.
+  LAYER   = PLAIN, and drawn inside the window: dimmed, stuck to it, cannot be moved.
+  GTK     = drawn by the GTK toolkit, looks like neither.
+Mark:
+  A = Windows has this popup.  B = Windows has none, the app needs it.  C = Windows shows nothing, could go.
+Source: "documents" = the repository's notes say how Windows looks or words it (measured or quoted there).
+        "memory" = nobody measured it here; I only remember it. Not measured.
+Files are under native/crates/ox-app/src/. Sorted by how often an ordinary user meets it.
+
+---- DAILY ----
+ 1 Delete File / Delete Folder / Delete Multiple Items. window/file_ops/delete.rs, window/archive_edit.rs. Shift+Delete, Delete where there is no Recycle Bin, emptying the bin, Delete inside an archive. BOX. A, documents. Nothing to do; this is the model.
+ 2 Rename (extension changes): "If you change a file name extension, the file might become unusable." window/file_ops/extension_confirm.rs. BOX. A, documents (build 26200).
+ 3 Rename File (name taken): "Do you want to rename "x" to "x (2)"?" window/file_ops/rename_conflict.rs. BOX. A, documents.
+ 4 Confirm Folder Replace (folder renamed to a taken name). window/file_ops/rename_conflict.rs. BOX. A, documents (build 26200).
+ 5 Replace or Skip Files, not enough space, File Access Denied, File In Use, Item Not Found during a copy. window/transfer_panel/*. Inside the progress window, as Windows. A, documents. Not touched.
+ 6 Copy File (a ZIP already holds the name). window/archive_question.rs. PLAIN. A, documents. NOT MINE, the other session does it.
+ 7 Extract <name>: folder, Browse, "Show extracted files when complete". archive_view/extract_dialog.rs. Extract all. LAYER. A ("Extract Compressed (Zipped) Folders"), look from memory.
+ 8 "Select a destination and create archive". window/compress_dialog.rs. Compress to > Additional options. LAYER. A ("Create archive"), words in the documents, look from memory.
+ 9 Undo ...: a replaced file cannot come back; a step that cannot be undone. window/file_ops/journal.rs. BOX. B.
+10 Undo of a new or copied item that has changed since. window/file_ops/journal.rs. BOX. B (off in Pure Windows mode).
+11 Rename items: one name and a first number for several items. window/file_ops/batch_rename.rs. PLAIN. C: Windows types the name in the list and numbers the rest "(1)". Without it: the same names, but no choice of the first number.
+12 Bulk rename: pattern, preview. window/file_ops/bulk_rename.rs. LAYER. B, an extra. Hidden with the app's own commands in Pure Windows mode.
+13 Item Not Found: "This is no longer located in ...". window/activation/outcome.rs. A Recent file that is gone. PLAIN. A, words in the documents, look with OK alone from memory.
+14 Could not open the item: <reason>. window/activation/outcome.rs. PLAIN. A (a box named after the item), memory.
+15 "Location is not available": a folder one may not read. window/loading/denied_folder.rs. BOX. A, documents.
+16 "OpenXplorer can't find ..." after a mistyped address. window/activation.rs. BOX. A, documents.
+17 Operation stopped / Could not check destination: a copy, move, delete or Undo failed as a whole. window/file_ops/running.rs, journal.rs, transfer.rs. PLAIN. A (error box), memory.
+18 Extraction stopped, Compression stopped, The archive was not changed, some items were left out, These pictures could not be rotated, Set as background, Share. window/item_dialogs.rs show_result_dialog, 11 callers. LAYER. A for ZIP errors (memory), B for the rest: without it the user would think it worked.
+19 Password needed: an encrypted archive. window/archive_password.rs. PLAIN. A, look from memory.
+20 Protect with a password: a new ZIP or 7z. window/archive_password.rs. PLAIN. C: Windows makes no encrypted archives. Off in Pure Windows mode. Without it: no password when compressing.
+21 Make OpenXplorer your default file explorer? window/default_prompt.rs. Once per start until answered. PLAIN. C, off in Pure Windows mode. Without it: only Settings > Default apps offers it.
+22 How should OpenXplorer look and work? window/first_start.rs. Once, at the first start. PLAIN. B.
+23 Do you want the icons of your Windows too? window/first_start.rs. Once, after choosing Pure Windows. PLAIN. B.
+24 Open: "Are you sure you want to open 16 items?" window/open_several.rs. More than 15 items at once. PLAIN. A, look and wording from memory.
+25 Run this program? window/run_on_open.rs, window/file_drop/program.rs (3 questions: program or script; from a share or USB drive; an untrusted launcher). PLAIN. A for "Open File - Security Warning", memory; protects the user.
+
+---- NOW AND THEN ----
+26 Problem with Shortcut. window/activation/broken_shortcut.rs. BOX. A, documents.
+27 Shortcut: "can't create a shortcut here ... on the desktop instead?" window/send_to.rs. BOX. A, documents.
+28 Create Shortcut, two pages. window/file_ops/links.rs. TITLED. A, documents for the words.
+29 Rename (a form, when the item cannot be renamed in place). window/file_ops/name_dialog.rs. PLAIN. B: Windows always renames in place.
+30 File Access Denied, File In Use and the like after a rename. window/file_ops/failure_dialog.rs ask_to_rename_again. PLAIN. A, words in the documents, look from memory.
+31 Location is not available during a copy (the drive went away). window/file_ops/failure_dialog.rs. BOX. A, documents (VM, 2026-11-22).
+32 Rename and hide? (a name that starts with a dot). window/file_ops/hide_confirm.rs. PLAIN. C: comes from Dolphin. Without it: the file vanishes from view without a word when hidden files are off; Undo brings it back.
+33 A file operation is running: close the window? window/closing.rs. PLAIN. B, protects a running copy.
+34 Close all tabs? / Quit OpenXplorer? window/closing.rs. PLAIN. C, off in Pure Windows mode. Without it: the window closes with its tabs.
+35 '<drive>' is currently in use. window/mounting.rs. BOX. A, documents (VM, 2026-11-22).
+36 Could not mount device, could not eject, sign-out did not finish. window/network_sign_out.rs show_failure. GTK. B, says that something failed.
+37 Disconnect this mount? window/mounting.rs. PLAIN. A for a network drive, memory.
+38 Network Error. window/loading/network_error.rs. TITLED, with a blue heading. A, documents (VM).
+39 Map network drive; Add a network location. dialogs/network_map.rs. TITLED. A, documents for the words.
+40 Enter network credentials; Network connection. dialogs/network_sign_in. Its own caption bar, drawn after Windows Security. A, documents. Right in kind.
+41 Sign out of <server>? dialogs/network_sign_out.rs. PLAIN. B, passwords.
+42 Format <drive>; Rename <drive>. dialogs/format_drive.rs. TITLED. Format: A, words in the documents. Rename: B (Windows renames in place).
+43 Format this drive? "ALL data on this disk ..." dialogs/format_drive.rs. PLAIN, a red button. A, wording known, look from memory. Protects files.
+44 Select an app to open this file. integration/open_with_dialog.rs. No title bar, large heading. A, documents: Windows 11's own chooser has a large heading and no title bar. Stays.
+45 Choose Details. window/choose_details.rs. TITLED. A, documents.
+46 Folder Views (Apply to Folders, Reset Folders). window/folder_options.rs. PLAIN. A, wording in the documents, look from memory.
+47 Folder Options, Properties and their windows (Security, Advanced, Change Icon, Share Folder). Windows' own classic look. A, documents. Not touched.
+48 Confirm Attribute Changes. properties/attribute_confirm.rs. TITLED. A, documents for the words.
+49 A change in Properties failed. properties/window.rs show_error. PLAIN. A (error box), memory.
+50 Gallery Locations. window/gallery_locations.rs. LAYER. A, documents (build 26200).
+51 Restore a copy (Previous Versions). properties/restore.rs. LAYER. B; with "Restore over the original" on, as in Pure Windows mode, it does not come.
+52 Move files: "... from the old location to the new location?" window/relocated_files.rs. PLAIN. A ("Move Folder"), wording in the documents, look from memory.
+53 Confirm Save As, in the Save dialog. window/picker.rs. BOX, but on a dimmed layer: a separate window once locked the Save dialog behind it, so it must stay inside. A, documents.
+54 <name> - Compressed folder: an archive's contents in a small window. archive_view/browser.rs. Only with "Open archives as folders" off. LAYER. C: Windows opens an archive as a folder, as the app does by default. Without it: archives would open only in the desktop's archive manager when the switch is off.
+55 Software updates. update/dialog.rs. PLAIN. B.
+56 Restart OpenXplorer to finish updating. update/launch_guard.rs. After an update while the old version still runs. GTK. B.
+
+---- RARE ----
+57 Move by copying? window/file_ops/move_by_copying_dialog.rs. A move to another drive that cannot be done directly. PLAIN. C: Windows copies and deletes without a word. Without it: the same, unasked.
+58 Links to other folders? window/file_ops/uncertain_links_dialog.rs. PLAIN. B, protects files behind links.
+59 Name not supported / Name Windows cannot use / Link not supported. window/file_ops/unstorable_dialog.rs. PLAIN. B, Linux names on Windows drives.
+60 Unfinished file operation; leftovers after a crash. window/file_ops/unfinished.rs. PLAIN. B, protects files.
+61 Open as administrator? / Administrator access unavailable. window/administrator.rs. PLAIN. B.
+62 Open Terminal Here: "... open 6 terminals?" window/integration_actions.rs. PLAIN. C: from Dolphin. Without it: six terminals open.
+63 Select items matching. window/select_matching.rs. PLAIN. C, an extra command, only on request.
+64 Add entry / Edit entry of Quick access. window/place_editor.rs. PLAIN. C, an extra command, only on request.
+65 Tab sessions: manager TITLED; update and delete BOX; save and rename PLAIN. window/tab_sessions.rs. C, an extra, only on request.
+66 Organize folder and its rule editor. window/organizer_dialog.rs. TITLED. C, an extra, only on request.
+67 Service actions, Add action, Service action failed. window/service_actions.rs. PLAIN. C, an extra, only on request.
+68 Apps for this type / Reset apps. window/type_applications.rs. PLAIN. B.
+69 About; License & source. window/about.rs. PLAIN. A ("About Windows"), memory.
+70 Keyboard shortcuts. window/shortcuts_window.rs. PLAIN. B.
+71 From the Settings page: Get icons from Windows, Import settings, a new shortcut key, a key already taken. settings_page/*. PLAIN. B.
+72 Use this Downloads folder in Brave. integration/brave_dialog.rs. PLAIN. B.
+73 GTK's own password prompts while a drive is mounted (an encrypted stick, a phone). GTK. A ("BitLocker"), memory. Drawn by GTK from the desktop's request.
+
+NOT POPUPS, FOR THE RECORD
+- The short message line at the bottom (toast) carries many refusals for which Windows shows a box. A question of taste, not touched.
+- Two cards at the top right, the update notice and "Star on GitHub" (window/update_notice.rs, star_prompt.rs): not modal, both off in Pure Windows mode. C. Without them: updates are found only in Settings; nobody is asked for a star.
+- Choosing a file or folder (Browse...) opens the desktop's own file dialog.
