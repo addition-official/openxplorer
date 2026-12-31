@@ -71,6 +71,7 @@
 
 mod batch;
 mod cancellation;
+mod chosen_items;
 mod commit;
 mod conflicts;
 mod containment;
@@ -107,6 +108,8 @@ mod unstorable;
 
 pub(crate) use cancellation::check_cancelled;
 pub use cancellation::Cancellation;
+pub(crate) use chosen_items::not_the_chosen_item;
+pub use chosen_items::ChosenItems;
 pub(crate) use commit::is_same_file;
 pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
