@@ -118,9 +118,7 @@ impl BrowserWindow {
                 return;
             }
         };
-        let Some(origin) = self.imp().session.borrow().active_id() else {
-            return;
-        };
+        let start = self.operation_start();
         let name = ox_core::i18n::gettext_static(NEW_FOLDER_NAME);
         let label = ox_core::i18n::gettext_static("Creating a new folder…");
         let sign = self.begin_slow_sign(label, &context.cancel);
@@ -133,8 +131,9 @@ impl BrowserWindow {
         self.end_slow_sign(sign, &context.cancel);
         match created {
             Err(error) if error.is_cancelled() => {}
-            // The user went to another folder: what is shown is left alone.
-            Ok(created) if !self.shows_in_front(origin, &folder) => {
+            // The user went to another folder or chose something else: what
+            // is shown and selected is left alone.
+            Ok(created) if self.is_in_use_since(&start) => {
                 self.context().record_operation(created.undo_record());
                 self.mark_changed(&folder);
             }
@@ -178,6 +177,7 @@ impl BrowserWindow {
         let outcome = create_folder_with_items(&folder, base_name, &uris, &context, progress).await;
         drop(mark);
         self.end_operation();
+        let start = self.running_operation_start();
 
         let changed = changed_folders([folder.as_str()], uris.iter().map(String::as_str));
         self.context().search_cache().folders_written(changed);
@@ -189,7 +189,7 @@ impl BrowserWindow {
                 }
                 if created.folder_removed {
                     if self.shows_in_front(origin, &folder) {
-                        self.reload_selecting(Vec::new());
+                        self.show_result(Vec::new(), &start);
                     } else {
                         self.mark_changed(&folder);
                     }
@@ -215,7 +215,7 @@ impl BrowserWindow {
             }
             Err(error) => {
                 if self.shows_in_front(origin, &folder) {
-                    self.reload_selecting(Vec::new());
+                    self.show_result(Vec::new(), &start);
                 }
                 if !error.is_cancelled() {
                     self.show_message(&error.to_string());
