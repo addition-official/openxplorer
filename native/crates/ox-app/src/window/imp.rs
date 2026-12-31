@@ -453,6 +453,9 @@ pub(crate) struct BrowserWindow {
     /// The menu or other popover with the keyboard, whose closing lets
     /// tooltips back (VIEW-073).
     pub(super) watched_popover: glib::WeakRef<gtk::Popover>,
+    /// How many of the window's menus are open, submenus too
+    /// (`menu_hover.rs`).
+    pub(super) open_menus: Cell<i32>,
     /// The tab a file drag hovers over, and the timer that shows it.
     pub(super) tab_hover: RefCell<Option<(TabId, glib::SourceId)>>,
     /// The scroll of a zone a file drag hovers near the edge of.
