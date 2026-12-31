@@ -939,3 +939,36 @@ fn the_write_guard_keeps_cloud_drives_read_only() {
     assert!(guard("onedrive://alice@example.com/Documents/Q3%20report.xlsx").is_err());
     assert!(guard(&fixture.uri()).is_ok());
 }
+
+/// Yes to a permanent delete, or to Delete, is about the item the question
+/// showed: another file that took its name while the question was open is
+/// left alone, and the message line says so.
+///
+/// parity: OPS-016
+#[gtk::test]
+fn yes_does_not_delete_another_file_that_took_the_name() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::file_ops_support::ask_before_recycling(&test);
+    let path = fixture.path("Notes 2.txt");
+    for command in ["delete-permanently", "trash"] {
+        select_names(&test, &["Notes 2.txt"]);
+        test.activate(command, None);
+        let question = open_dialog(&test);
+        let newer = fixture.path("newer");
+        fs::write(&newer, b"written while the question was open").expect("another file");
+        fs::rename(&newer, &path).expect("it takes the name");
+
+        question.press("Yes");
+        wait_for_no_dialog(&test);
+        crate::test_support::harness::wait_for(std::time::Duration::from_millis(500));
+
+        assert_eq!(
+            fs::read(&path).expect("the other file is there"),
+            b"written while the question was open",
+            "{command}"
+        );
+        assert!(test.window.shown_message().contains("another item"), "{command}");
+        wait_until("the list", || !test.window.is_loading());
+    }
+}
