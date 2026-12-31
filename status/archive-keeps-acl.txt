@@ -1,4 +1,4 @@
-DONE f2ef2f92
+STATUS: IN WORK (the group of archives without a list)
 
 archive-keeps-acl, two commits on private-stays-private (48d44bde), pushed. No pull request. 2026-12-31.
 Base: private-stays-private, because both change the same place, where the new file gets its mode (Staging::finish in archive/edit.rs).
