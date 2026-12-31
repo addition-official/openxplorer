@@ -329,6 +329,7 @@ fn the_search_finds_settings_by_the_words_people_use() {
                 "Delete files on removable drives permanently (like Windows)",
                 "Moving items to the Recycle Bin",
                 "Emptying the Recycle Bin",
+                "Undoing a new or copied item that has changed",
             ],
         ),
         ("monitor", &["Watch folders for changes"]),

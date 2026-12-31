@@ -698,10 +698,11 @@ fn undo_asks_about_a_new_file_and_a_mixed_runs_copy_that_changed() {
     }
 }
 
-/// Undo of a copy, a move and a rename leaves an item alone that took the
-/// place of the one the step put there: a new file of the name, another
-/// folder, and what a link above leads to now. The others are taken back, a
-/// file edited in place among them.
+/// Undo of a copy leaves an item alone that took the place of the one the
+/// step put there: a new file of the name, and another folder. Undo of a move
+/// leaves the other folder, but takes the new file back to where the old one
+/// was, as a program makes it that saves by replacing the file. A file edited
+/// in place is always taken back.
 ///
 /// parity: OPS-029, OPS-030
 #[test]
@@ -734,14 +735,21 @@ fn undo_never_touches_an_item_the_step_did_not_make() {
         put("to/album/two.jpg", "somebody's");
         let result = undone(&record);
 
-        assert_eq!(result.done.len(), 1, "{mode:?}: {result:?}");
+        let goes_back = mode == TransferMode::Move;
+        let done = if goes_back { 2 } else { 1 };
+        assert_eq!(result.done.len(), done, "{mode:?}: {result:?}");
         let left = |name: &str| {
             format!("{name}: Undo left “{name}” in “to”, because it was changed or replaced since.")
         };
         let mut errors = result.errors.clone();
         errors.sort();
-        assert_eq!(errors, [left("a.txt"), left("album")], "{mode:?}");
-        assert_eq!(fs::read_to_string(place("to/a.txt")).unwrap(), "somebody's");
+        if goes_back {
+            assert_eq!(errors, [left("album")]);
+        } else {
+            assert_eq!(errors, [left("a.txt"), left("album")]);
+        }
+        let new_file = if goes_back { "from/a.txt" } else { "to/a.txt" };
+        assert_eq!(fs::read_to_string(place(new_file)).unwrap(), "somebody's");
         assert_eq!(
             fs::read_to_string(place("to/album/two.jpg")).unwrap(),
             "somebody's"
@@ -823,5 +831,87 @@ fn undo_and_redo_of_a_replace_know_their_own_items() {
             }
             record = reversal.inverse.expect("the other way");
         }
+    }
+}
+
+/// With "ask before" off, whatever file is at the place of a copy goes to the
+/// Recycle Bin, but not a folder or a link there, nor what a link above leads
+/// to since.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_without_a_question_takes_only_a_like_item_in_the_same_folder() {
+    require_private_trash();
+    for case in ["a new file", "a folder", "a link", "another folder above"] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        fs::create_dir(place("one")).unwrap();
+        fs::create_dir(place("two")).unwrap();
+        std::os::unix::fs::symlink("one", place("current")).unwrap();
+        fs::write(place("plan.txt"), "copied").unwrap();
+        let record = undo_record_of(&request(
+            TransferMode::Copy,
+            &[&place("plan.txt")],
+            Some(&place("current")),
+        ));
+        let noted = block_on(StepItems::of(&record));
+        let copy = place("current/plan.txt");
+        match case {
+            "a new file" => {
+                fs::write(place("new"), "saved").unwrap();
+                fs::rename(place("new"), &copy).unwrap();
+            }
+            "a folder" => {
+                fs::remove_file(&copy).unwrap();
+                fs::create_dir(&copy).unwrap();
+            }
+            "a link" => {
+                fs::remove_file(&copy).unwrap();
+                std::os::unix::fs::symlink("../plan.txt", &copy).unwrap();
+            }
+            _ => {
+                fs::write(place("two/plan.txt"), "somebody's").unwrap();
+                fs::remove_file(place("current")).unwrap();
+                std::os::unix::fs::symlink("two", place("current")).unwrap();
+            }
+        }
+
+        let context = OperationContext::default();
+        noted.take_as_they_are(&context.chosen, &[file_uri(&copy)]);
+        let result = block_on(undo(&record, &noted.guarding(context), |_| {})).expect("an undo");
+
+        let goes = case == "a new file";
+        assert_eq!(copy.symlink_metadata().is_err(), goes, "{case}: {result:?}");
+        assert_eq!(result.errors.is_empty(), goes, "{case}: {result:?}");
+    }
+}
+
+/// Undo of a rename renames the file back that has the name now, saved by
+/// replacing it, but never over another one.
+///
+/// parity: OPS-029, OPS-031
+#[test]
+fn undo_of_a_rename_takes_a_file_saved_since() {
+    for is_taken in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        fs::write(place("old.txt"), "first").unwrap();
+        let uri = file_uri(&place("old.txt"));
+        let renamed = block_on(rename_item(&uri, "new.txt", &OperationContext::default())).expect("renamed");
+        let record = renamed.undo_record().expect("undoable");
+        let noted = block_on(StepItems::of(&record));
+        fs::write(place("saving"), "saved since").unwrap();
+        fs::rename(place("saving"), place("new.txt")).unwrap();
+        if is_taken {
+            fs::write(place("old.txt"), "somebody's").unwrap();
+        }
+
+        let context = noted.guarding(OperationContext::default());
+        let result = block_on(undo(&record, &context, |_| {})).expect("an undo");
+
+        assert_eq!(result.errors.is_empty(), !is_taken, "{result:?}");
+        let old = if is_taken { "somebody's" } else { "saved since" };
+        assert_eq!(fs::read_to_string(place("old.txt")).unwrap(), old);
+        assert_eq!(place("new.txt").exists(), is_taken);
     }
 }

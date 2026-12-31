@@ -2,7 +2,8 @@
 //! Undo asks before it takes away a new item or a copy that may have
 //! changed. Yes covers what the question showed, also when another program
 //! saved by putting a new file in the place of the old one, and nothing else
-//! (OPS-029, OPS-030, OPS-016).
+//! (OPS-029, OPS-030, OPS-016). With the question off, what is there goes to
+//! the Recycle Bin at once.
 
 use std::fs;
 use std::time::{Duration, SystemTime};
@@ -10,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use gtk::prelude::*;
 use ox_core::location::ItemKind;
 use ox_core::ops::{JournalDirection, UndoRecord};
+use ox_core::settings::PreferencesUpdate;
 
 use super::file_ops_support::{
     dialog_over, failure_question, open_dialog, require_private_trash, wait_for_no_dialog,
@@ -294,5 +296,160 @@ fn a_file_that_changes_after_yes_is_asked_about_again() {
             let is_next = test.window.journal_label(JournalDirection::Undo) == "Undo New";
             assert_eq!(is_next, keeps, "{case}: the step");
         }
+    }
+}
+
+/// Turns "Undoing a new or copied item that has changed" off.
+fn stop_asking(test: &TestWindow) {
+    let off = PreferencesUpdate {
+        confirm_undo_changed: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    test.context
+        .update_preferences(off, |result| result.expect("saved"));
+    wait_until("the preference", || {
+        !test.context.settings_data().preferences.confirm_undo_changed
+    });
+}
+
+/// Takes the next step in `direction`, which asks nothing, until `is_done`.
+fn walk_quietly(test: &TestWindow, action: &str, case: &str, is_done: impl Fn() -> bool) {
+    test.activate(action, None);
+    wait_until("the step", || {
+        assert!(dialog_over(test).is_none(), "{case}: {action} asks nothing");
+        is_done()
+    });
+    ends_quietly(test, case);
+    // The items of the step are noted a moment later.
+    wait_for(Duration::from_millis(300));
+}
+
+/// With the question off, a changed new file goes at once, and Redo brings it
+/// back with the text, also when it is saved once more after that.
+///
+/// parity: OPS-029, OPS-030, OPS-031, SET-010
+#[gtk::test]
+fn without_the_question_a_changed_file_goes_at_once_and_comes_back_whole() {
+    require_private_trash();
+    for how in SAVES {
+        let case = format!("{how:?}");
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        stop_asking(&test);
+        new_file(&test, &fixture, "Draft.txt");
+        let path = fixture.path("Draft.txt");
+        for saved in ["an hour of work", "two hours of work"] {
+            save(&fixture, "Draft.txt", saved, how, 1);
+            walk_quietly(&test, "undo", &case, || !path.exists());
+            walk_quietly(&test, "redo", &case, || path.exists());
+            assert_eq!(text(&fixture, "Draft.txt").as_deref(), Some(saved), "{case}");
+        }
+    }
+}
+
+/// So do changed copies, and another folder with the name of the new one. A
+/// folder in the place of a file stays, and Undo says so.
+///
+/// parity: OPS-029, OPS-030
+#[gtk::test]
+fn without_the_question_only_an_item_of_the_same_kind_goes() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    stop_asking(&test);
+    let names = ["One.txt", "Two.txt", "Three.txt"];
+    copies(&test, &fixture, &names);
+    for (name, how) in names.iter().zip([Save::Over, Save::Into, Save::Over]) {
+        save(&fixture, name, "later work", how, 1);
+    }
+    walk_quietly(&test, "undo", "copies", || {
+        names.iter().all(|name| !fixture.path(name).exists())
+    });
+    walk_quietly(&test, "redo", "copies", || {
+        names.iter().all(|name| fixture.path(name).exists())
+    });
+    for name in names {
+        assert_eq!(text(&fixture, name).as_deref(), Some("later work"));
+    }
+
+    fs::create_dir(fixture.path("Garden")).expect("the new folder");
+    let (uri, kind) = (fixture.uri_of("Garden"), ItemKind::Folder);
+    record(&test, UndoRecord::Create { uri, kind });
+    fs::create_dir(fixture.path("Other")).expect("another folder");
+    fs::rename(fixture.path("Garden"), fixture.path("Moved")).expect("the new folder goes");
+    fs::rename(fixture.path("Other"), fixture.path("Garden")).expect("the other takes its name");
+    walk_quietly(&test, "undo", "a folder", || !fixture.path("Garden").exists());
+
+    new_file(&test, &fixture, "Draft.txt");
+    fs::remove_file(fixture.path("Draft.txt")).expect("the file goes");
+    fs::create_dir(fixture.path("Draft.txt")).expect("a folder takes its name");
+    test.activate("undo", None);
+    failure_question(&test).press_failure("Cancel");
+    wait_until("the end", || !test.window.is_writing_files());
+    assert!(fixture.path("Draft.txt").is_dir());
+}
+
+/// A file that would be gone for good is asked about whatever the setting
+/// says.
+///
+/// parity: OPS-016, OPS-030
+#[gtk::test]
+fn without_the_question_undo_still_asks_where_there_is_no_recycle_bin() {
+    require_private_trash();
+    for how in SAVES {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        stop_asking(&test);
+        new_file(&test, &fixture, "Draft.txt");
+        crate::window::file_ops::report_no_recycle_bin(&fixture.uri_of("Draft.txt"));
+        save(&fixture, "Draft.txt", "an hour of work", how, 1);
+
+        answer(&undo(&test), "Yes");
+        let question = open_dialog(&test);
+        assert!(question.message_text().contains("permanently deletes"));
+        answer(&question, "No");
+        wait_for_no_dialog(&test);
+        assert!(fixture.path("Draft.txt").exists(), "{how:?}: No keeps it");
+
+        answer(&undo(&test), "Yes");
+        answer(&open_dialog(&test), "Yes");
+        wait_until("the file to go", || !fixture.path("Draft.txt").exists());
+        ends_quietly(&test, &format!("{how:?}"));
+    }
+}
+
+/// Undo after a Redo is the first Undo again: it asks about a file that
+/// changed since it was made, and about nothing else.
+///
+/// parity: OPS-030, OPS-031
+#[gtk::test]
+fn undo_after_a_redo_asks_as_the_first_undo_did() {
+    require_private_trash();
+    for how in SAVES {
+        let case = format!("{how:?}");
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        fs::create_dir(fixture.path("Album")).expect("a copied folder");
+        copies(&test, &fixture, &["Album/One.txt", "Two.txt"]);
+        let there = || fixture.path("Two.txt").exists() && fixture.path("Album/One.txt").exists();
+        for _ in 0..2 {
+            walk_quietly(&test, "undo", &case, || !fixture.path("Two.txt").exists());
+            walk_quietly(&test, "redo", &case, there);
+        }
+
+        save(&fixture, "Two.txt", "an hour of work", how, 1);
+        let question = undo(&test);
+        assert_eq!(question.title_text(), "Delete File", "{case}: only one changed");
+        assert!(shows(&question, "Size: 15 bytes"), "{case}");
+        answer(&question, "Yes");
+        wait_until("the copies to go", || !fixture.path("Two.txt").exists());
+        ends_quietly(&test, &case);
+        test.activate("redo", None);
+        wait_until("the copies to come back", there);
+        ends_quietly(&test, &case);
+        // Its work is as old as before, and still the user's.
+        answer(&undo(&test), "No");
+        wait_for_no_dialog(&test);
+        assert_eq!(text(&fixture, "Two.txt").as_deref(), Some("an hour of work"));
     }
 }

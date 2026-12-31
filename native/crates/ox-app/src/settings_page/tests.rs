@@ -2288,6 +2288,12 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             default: true,
         },
         NewSwitch {
+            category: Category::Confirmations,
+            title: "Undoing a new or copied item that has changed",
+            key: "confirmUndoChanged",
+            default: true,
+        },
+        NewSwitch {
             category: Category::FilesAndFolders,
             title: "File organizer rules",
             key: "fileOrganizer",

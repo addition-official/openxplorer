@@ -5001,6 +5001,10 @@ msgid "Off: Delete moves the selection to the Recycle Bin at once; Undo brings i
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Off: Undo moves it to the Recycle Bin at once; Redo brings it back. Where there is no Recycle Bin, Undo always asks."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
 msgid "Off: opening a script shows it in its editor, and nothing runs. Programs and AppImages always ask."
 msgstr ""
 
@@ -5017,6 +5021,10 @@ msgid "Shift+Delete, and items on drives without a Recycle Bin."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Undoing a new or copied item that has changed"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
 msgid "ask before closing a window with several tabs confirm confirmation close window tabs quit question warning"
 msgstr ""
 
@@ -5030,6 +5038,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
 msgid "ask before moving items to the recycle bin confirm confirmation trash delete recycle bin question warning"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
+msgid "ask before undo removes a new or copied item file folder that changed confirm confirmation undo ctrl z recycle bin question warning"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs

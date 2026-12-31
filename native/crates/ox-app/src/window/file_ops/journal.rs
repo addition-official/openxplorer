@@ -29,11 +29,11 @@ use std::collections::HashSet;
 
 use gtk::subclass::prelude::ObjectSubclassIsExt as _;
 use ox_core::ops::{
-    changed_copies_except, items_still_there, merge_results, not_agreed, note_chosen_items, note_shown_items,
-    permanent_delete_confirmation, plan_delete, recycle_confirmation, removed_by_undo, reverse_deleting,
-    trashed_items_for_taken_names, DeleteConfirmation, DeleteItem, DeleteSubject, FailureAsker, FinalChange,
-    JournalDirection, JournalEntry, OperationContext, OpsError, Reversal, TransferOutcome, TrashedItems,
-    UndoRecord, STOPPED_TITLE,
+    changed_since_step, items_still_there, made_by_step, merge_results, not_agreed, note_chosen_items,
+    note_shown_items, permanent_delete_confirmation, plan_delete, recycle_confirmation, removed_by_undo,
+    reverse_deleting, trashed_items_for_taken_names, DeleteConfirmation, DeleteItem, DeleteSubject,
+    FailureAsker, FinalChange, JournalDirection, JournalEntry, Operation, OperationContext, OpsError,
+    Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
 };
 use ox_core::transfer::{Cancellation, ChosenItems, FailedItem, FailureAnswer, TransferMode, TransferResult};
 
@@ -64,11 +64,11 @@ struct Reversed {
     select: Vec<String>,
 }
 
-/// Says that `changed`, which Undo of `record` permanently deletes, may
+/// Says that `changed`, which Undo of `operation` permanently deletes, may
 /// have changed since it was made or copied.
-fn changed_since_text(changed: &[DeleteItem], record: &UndoRecord) -> String {
+fn changed_since_text(changed: &[DeleteItem], operation: Operation) -> String {
     let first = changed.first().map_or("", |item| item.name.as_str());
-    if matches!(record, UndoRecord::Create { .. }) {
+    if operation == Operation::New {
         return ox_core::i18n::format_message(
             "“{first}” may have changed after it was made. Undo permanently deletes it anyway?",
             &[("first", first)],
@@ -83,19 +83,19 @@ fn changed_since_text(changed: &[DeleteItem], record: &UndoRecord) -> String {
     ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
 }
 
-/// The question before Undo of `record` permanently deletes `changed`, which
+/// The question before Undo of `operation` permanently deletes `changed`, which
 /// may have changed. When Delete's own question `was_asked` about them right
 /// before, the same words again would look like that one, so it says what is
 /// new.
 fn permanent_words(
     changed: &[DeleteItem],
-    record: &UndoRecord,
+    operation: Operation,
     was_asked: bool,
     subject: DeleteSubject,
 ) -> DeleteConfirmation {
     let mut confirmation = permanent_delete_confirmation(subject);
     if was_asked {
-        confirmation.body = changed_since_text(changed, record);
+        confirmation.body = changed_since_text(changed, operation);
     }
     confirmation
 }
@@ -240,14 +240,18 @@ impl BrowserWindow {
         self.end_operation();
         match outcome {
             Ok(Reversed { reversal, select }) => {
-                let operation = step.operation;
+                let (operation, recorded_at) = (step.operation, step.recorded_at);
                 // Cancelled: what was not reversed stays the next step.
                 if let Some(record) = reversal.remaining {
                     self.context()
                         .put_back_journal_step(direction, JournalEntry { record, ..step });
                 }
-                self.context()
-                    .record_reversal(direction, operation, reversal.inverse);
+                self.context().record_reversal_since(
+                    direction,
+                    operation,
+                    Some(recorded_at),
+                    reversal.inverse,
+                );
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
                 self.show_result(select, &self.running_operation_start());
@@ -508,7 +512,8 @@ impl BrowserWindow {
     /// True when Undo may move the copies of `step` to the Trash, and
     /// permanently delete those in `deleted`: none was modified after the
     /// copy, or the user confirmed in Delete's dialog, which shows what is
-    /// there now (OPS-030). `chosen` notes what they agreed to.
+    /// there now (OPS-030). `chosen` notes what they agreed to. The settings
+    /// may say not to ask, but never about a permanent delete.
     async fn confirm_undoing_changed_copies(
         &self,
         step: &JournalEntry,
@@ -519,11 +524,20 @@ impl BrowserWindow {
             let mut kept = removed_by_undo(&step.record);
             kept.retain(|uri| !deleted.contains(uri));
             let was_asked = self.asks_before_deleting();
-            let words =
-                |changed: &[DeleteItem], subject| permanent_words(changed, &step.record, was_asked, subject);
+            let words = |changed: &[DeleteItem], subject| {
+                permanent_words(changed, step.operation, was_asked, subject)
+            };
             if !self.confirm_changed_copies(step, &kept, chosen, words).await {
                 return false;
             }
+        }
+        // As in Windows: what is there goes to the Recycle Bin at once, and
+        // Redo brings it back.
+        if !self.context().settings_data().preferences.confirm_undo_changed {
+            let mut made = made_by_step(step);
+            made.retain(|uri| !deleted.contains(uri));
+            step.items.take_as_they_are(chosen, &made);
+            return true;
         }
         let words = |_: &[DeleteItem], subject| recycle_confirmation(subject);
         self.confirm_changed_copies(step, deleted, chosen, words).await
@@ -541,7 +555,7 @@ impl BrowserWindow {
     ) -> bool {
         let mut asked: Vec<String> = Vec::new();
         loop {
-            let mut changed = changed_copies_except(&step.record, step.recorded_at, skip).await;
+            let mut changed = changed_since_step(step, skip).await;
             // Another one in the place of one of these may be older.
             asked.retain(|uri| !changed.contains(uri));
             changed.append(&mut asked);
@@ -569,15 +583,15 @@ impl BrowserWindow {
         let Some(about_failure) = context.item_failure.clone() else {
             return context;
         };
-        let (chosen, record) = (context.chosen.clone(), step.record.clone());
+        let (chosen, operation) = (context.chosen.clone(), step.operation);
         let again = worker_question(self, FailureAnswer::Cancel, move |window, item: FailedItem| {
-            let (chosen, record) = (chosen.clone(), record.clone());
+            let chosen = chosen.clone();
             async move {
                 let shown = note_shown_items(vec![item.uri.clone()]).await;
                 let items = named_items(vec![item.uri]);
                 let was_asked = window.asks_before_deleting();
                 let words = |subject| match item.mode {
-                    TransferMode::Delete => permanent_words(&items, &record, was_asked, subject),
+                    TransferMode::Delete => permanent_words(&items, operation, was_asked, subject),
                     _ => recycle_confirmation(subject),
                 };
                 if window.confirm_deletion(&items, words).await {

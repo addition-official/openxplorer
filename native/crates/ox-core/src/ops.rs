@@ -120,7 +120,7 @@ pub use bulk_rename::{
     folder_names, folder_of, rename_bulk, BulkConflict, BulkItem, BulkPreview, BulkPreviewRow, BulkRename,
     BulkRenamePlan, CaseChange, CompiledPlan, FolderNames, NamePart, DEFAULT_BULK_TEMPLATE,
 };
-pub use changed_copies::{changed_copies, changed_copies_except};
+pub use changed_copies::{changed_copies, changed_since_step, made_by_step};
 pub use conflicts::{
     scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind, PreparedCopy,
 };

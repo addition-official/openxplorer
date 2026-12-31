@@ -17,6 +17,7 @@
 use gio::prelude::*;
 
 use super::context::on_worker;
+use super::journal::JournalEntry;
 use super::undo::{Operation, UndoRecord};
 use crate::transfer::MAX_DEPTH;
 
@@ -31,13 +32,26 @@ const ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,t
 /// Unix epoch), or could not be checked completely, but not one that is gone.
 /// Empty for every other step.
 pub async fn changed_copies(record: &UndoRecord, since: u64) -> Vec<String> {
-    changed_copies_except(record, since, &[]).await
+    changed_among(made_by(record), since).await
 }
 
-/// As [`changed_copies`], leaving out the copies in `skip`: those Undo
-/// deletes permanently, which their own question has already named.
-pub async fn changed_copies_except(record: &UndoRecord, since: u64, skip: &[String]) -> Vec<String> {
-    changed_among(without(made_by(record), skip), since).await
+/// As [`changed_copies`], of the items `step` made, leaving out those in
+/// `skip`: the ones another question is about.
+pub async fn changed_since_step(step: &JournalEntry, skip: &[String]) -> Vec<String> {
+    changed_among(without(made_by_step(step), skip), step.recorded_at).await
+}
+
+/// The items `step` made, which its Undo moves to the Trash: the copies, or
+/// the new file or folder, also once Redo brought them back.
+pub fn made_by_step(step: &JournalEntry) -> Vec<String> {
+    let made = matches!(
+        step.operation,
+        Operation::New | Operation::Copy | Operation::Duplicate
+    );
+    match &step.record {
+        UndoRecord::Restore { restored } if made => restored.clone(),
+        record => made_by(record),
+    }
 }
 
 /// The items `record` made, which its Undo moves to the Trash: the copies,

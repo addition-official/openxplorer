@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::error::TransferError;
-use super::item_mark::ItemMark;
+use super::item_mark::{ItemMark, NamedPlace};
 use super::node::Node;
 use crate::item_state::{state_of, Reading};
 
@@ -41,6 +41,9 @@ struct Agreed {
     items: HashMap<String, Option<ShownItem>>,
     /// Those found to be others, which the user is asked about again.
     outdated: HashSet<String>,
+    /// The items that go without a question, whichever version of them is at
+    /// their place.
+    alike: HashMap<String, NamedPlace>,
 }
 
 /// What is read of an item a question shows. Which file it is, [`ItemMark`]
@@ -126,6 +129,19 @@ impl ChosenItems {
         }
     }
 
+    /// Lets whatever is at `place` go in place of the item at `uri`, while it
+    /// is of the same kind: the user does not want to be asked.
+    pub(crate) fn take_alike(&self, uri: String, place: NamedPlace) {
+        self.agreed().alike.insert(uri, place);
+    }
+
+    /// Whether what is at `node` may go in place of the item at `uri`; `None`
+    /// when only the item itself may.
+    fn has_alike(&self, uri: &str, node: &dyn Node) -> Option<bool> {
+        let place = self.agreed().alike.get(uri).cloned()?;
+        Some(place.has_alike(node))
+    }
+
     /// Whether the operation left the item at `uri` alone, since it is not
     /// as the user agreed to any more, so that they are asked again. Says so
     /// once.
@@ -140,10 +156,12 @@ impl ChosenItems {
     }
 
     /// Whether the item at `node` is the one the user agreed to at `uri`,
-    /// whatever changed inside it; `None` when they were not asked about it.
+    /// whatever changed inside it, or one that may go without a question;
+    /// `None` when neither is known.
     /// [`Self::is_another`] compares the rest right before the item goes.
     pub(crate) fn agreed_item(&self, uri: &str, node: &dyn Node) -> Option<AgreedItem> {
         self.compare(uri, node, |shown, node| shown.mark.is_at(node))
+            .or_else(|| (self.has_alike(uri, node)?).then_some(AgreedItem::Same))
     }
 
     fn compare(
@@ -175,7 +193,10 @@ impl ChosenItems {
     pub(super) fn is_another(&self, uri: &str, node: &dyn Node) -> bool {
         match self.compare(uri, node, ShownItem::is_at) {
             Some(agreed) => agreed == AgreedItem::Another,
-            None => self.marks.get(uri).is_some_and(|mark| !mark.is_at(node)),
+            None => match self.has_alike(uri, node) {
+                Some(is_alike) => !is_alike,
+                None => self.marks.get(uri).is_some_and(|mark| !mark.is_at(node)),
+            },
         }
     }
 }

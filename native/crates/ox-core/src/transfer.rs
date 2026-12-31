@@ -128,8 +128,8 @@ pub(crate) use guard::{
     check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
 };
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
-pub(crate) use item_mark::keeps_inodes;
 pub(crate) use item_mark::TrashedFile;
+pub(crate) use item_mark::{keeps_inodes, NamedPlace};
 pub use item_mark::{FileNumber, ItemMark, TrashedFiles};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,

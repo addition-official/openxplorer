@@ -138,10 +138,13 @@ and does not "improve" them away.
    - Undo stops at a change nothing can take back (a permanent delete, also
      inside an archive, formatting, properties, rotated pictures)
      and says so, in Pure Windows mode as well: going on to the step before
-     it would change files the user did not mean. The next Undo goes on.   - Undo stops at a change nothing can take back (a permanent delete, a
-     change inside an archive, formatting, properties, rotated pictures)
-     and says so, in Pure Windows mode as well: going on to the step before
      it would change files the user did not mean. The next Undo goes on.
+   - Undo asks before it takes away a new or copied item that has changed
+     (Settings > Confirmations; `preferences.confirmUndoChanged`, on by
+     default). Off in Pure Windows mode: Windows 11 moved a new text file that
+     was written in to the Recycle Bin without a question (build 26200.9974,
+     2026-12-31; a copy changed afterwards was not tried). Where there is no
+     Recycle Bin, Undo asks in Pure Windows mode as well.
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows
      forgets a copy or move that stopped with the app, but OpenXplorer keeps

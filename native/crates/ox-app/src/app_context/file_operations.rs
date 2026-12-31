@@ -143,12 +143,27 @@ impl AppContext {
         operation: Operation,
         inverse: Option<UndoRecord>,
     ) {
+        self.record_reversal_since(direction, operation, None, inverse);
+    }
+
+    /// [`Self::record_reversal`] of an operation that was recorded at
+    /// `recorded_at`, else now, which tells what changed since.
+    pub(crate) fn record_reversal_since(
+        &self,
+        direction: JournalDirection,
+        operation: Operation,
+        recorded_at: Option<u64>,
+        inverse: Option<UndoRecord>,
+    ) {
         // What the reversal did is what its inverse would undo.
         if let Some(inverse) = &inverse {
             self.notify_items_moved(inverse.moved_items());
         }
         let mut journal = self.imp().undo_journal.borrow_mut();
-        journal.record_reversal(direction, operation, inverse.clone());
+        match recorded_at {
+            Some(time) => journal.record_reversal_since(direction, operation, time, inverse.clone()),
+            None => journal.record_reversal(direction, operation, inverse.clone()),
+        }
         drop(journal);
         if let Some(inverse) = inverse {
             self.note_step_items(inverse);

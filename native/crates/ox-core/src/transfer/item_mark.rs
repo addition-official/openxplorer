@@ -256,6 +256,45 @@ impl ItemMark {
     }
 }
 
+/// The place an operation put an item in, and what kind it is: any other of
+/// that kind there is taken for a new version of it, as a program makes that
+/// saves by replacing the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NamedPlace {
+    kind: NodeKind,
+    /// The folder it is in, whatever links lead there.
+    folder: PathBuf,
+    number: FileNumber,
+}
+
+impl NamedPlace {
+    /// The place of the local item at `node`; `None` when it cannot be read.
+    pub(crate) fn of(node: &dyn Node) -> Option<Self> {
+        let path = local_path(&node.uri())?;
+        let folder = path.parent()?.canonicalize().ok()?;
+        Some(Self {
+            kind: node.info(None).ok()?.kind,
+            number: FileNumber::of(&folder)?,
+            folder,
+        })
+    }
+
+    /// Whether the item is a file: neither a folder nor a link.
+    pub(crate) fn is_file(&self) -> bool {
+        self.kind == NodeKind::File
+    }
+
+    /// Whether `node` is of the same kind and in the same folder, not in one
+    /// a link above leads to since, or that took the folder's name.
+    pub(crate) fn has_alike(&self, node: &dyn Node) -> bool {
+        Self::of(node).is_some_and(|now| {
+            self.kind == now.kind
+                && self.folder == now.folder
+                && keeps_inodes(&now.folder).is_some_and(|keeps| !keeps || self.number == now.number)
+        })
+    }
+}
+
 /// The path of a `file:` address.
 fn local_path(uri: &str) -> Option<std::path::PathBuf> {
     uri.starts_with("file:")

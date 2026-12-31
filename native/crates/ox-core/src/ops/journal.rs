@@ -61,8 +61,9 @@ pub struct JournalEntry {
     pub operation: Operation,
     /// What reverses the operation's current effect.
     pub record: UndoRecord,
-    /// When the step was recorded, in seconds since the Unix epoch, so
-    /// Undo can tell which copies changed since (OPS-030).
+    /// When the operation was recorded, in seconds since the Unix epoch, so
+    /// Undo can tell which copies changed since (OPS-030). Undo and Redo keep
+    /// it: they change no item.
     pub recorded_at: u64,
     /// Its place among all the journal ever recorded: a later one is higher,
     /// also within one second.
@@ -353,13 +354,25 @@ impl UndoJournal {
         operation: Operation,
         inverse: Option<UndoRecord>,
     ) {
+        self.record_reversal_since(direction, operation, unix_seconds_now(), inverse);
+    }
+
+    /// [`Self::record_reversal`] of an operation that was recorded at
+    /// `recorded_at` ([`JournalEntry::recorded_at`]).
+    pub fn record_reversal_since(
+        &mut self,
+        direction: JournalDirection,
+        operation: Operation,
+        recorded_at: u64,
+        inverse: Option<UndoRecord>,
+    ) {
         let Some(record) = inverse else {
             return;
         };
         let entry = JournalEntry {
             operation,
             record,
-            recorded_at: unix_seconds_now(),
+            recorded_at,
             order: self.next_order(),
             items: StepItems::default(),
         };
