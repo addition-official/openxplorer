@@ -34,7 +34,7 @@ pub(in crate::window) fn ask_before_recycling(test: &TestWindow) {
 /// The question Windows Explorer asks before a rename changes a file's
 /// extension.
 pub(in crate::window) const EXTENSION_QUESTION: &str =
-    "If you change a file name extension, the file might become unusable.\nAre you sure you want to change it?";
+    "If you change a file name extension, the file might become unusable.\n\nAre you sure you want to change it?";
 
 /// Whether `dialog` is the question asked before a rename changes a
 /// file's extension. Its title, "Rename", is also the Rename dialog's, so
@@ -68,17 +68,17 @@ pub(in crate::window) fn assert_windows_extension_question(dialog: &Dialog) {
     wait_until("the box to be drawn", || dialog.is_mapped() && dialog.width() > 0);
     let words = assert_sized_to_its_words(dialog);
     assert_eq!(
-        words.lines, 2,
-        "Windows' two lines, the first kept whole ({} pixels)",
+        words.lines, 3,
+        "Windows' two sentences with a line between them, the first kept whole ({} pixels)",
         words.widest_line
     );
     assert!(dialog.height() < 240, "no empty room: {}", dialog.height());
 }
 
 /// What a message box's icon and padding add to the width of its words:
-/// the 32-pixel icon and the 12 pixels after it (the message's 44-pixel
-/// margin) and the content's 16 and 24 pixels each side (dialogs.css).
-const MESSAGE_BOX_ROOM: i32 = 44 + 16 + 24;
+/// the 32-pixel icon and the 10 pixels after it (the message's 42-pixel
+/// margin) and the content's 9 and 24 pixels each side (dialogs.css).
+const MESSAGE_BOX_ROOM: i32 = 42 + 9 + 24;
 
 /// How a message box laid out its words, in pixels of the font that drew
 /// them: the lines they took, the widest line of the message as written,

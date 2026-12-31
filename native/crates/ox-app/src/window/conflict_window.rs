@@ -181,6 +181,7 @@ impl FileConflictWindow {
             .property("default-height", 520)
             .build();
         window.add_css_class("ox");
+        window.add_css_class("ox-popup");
         window.add_css_class("file-conflicts");
         window.set_transient_for(Some(progress));
         progress.group_for_questions().add_window(&window);

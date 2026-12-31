@@ -318,16 +318,22 @@ const SCALED_HEIGHTS: &[ScaledHeight] = &[
         -4.0,
     ),
     // Every dialog's footer buttons and title bar, in a window of its own
-    // and inside an Open or Save dialog alike: a 32-pixel button (30 and
-    // its border) and a 32-pixel title bar at 100%, as Windows' message
-    // box.
+    // and inside an Open or Save dialog alike: a 24-pixel button (22 and
+    // its border) and a 30-pixel title bar at 100%, as Windows' "Delete
+    // File"; a plain message box's buttons are 22 high.
     grows(
         "window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button",
-        30,
-        24.0,
-        6.0,
+        22,
+        20.0,
+        2.0,
     ),
-    grows("window.ox .dialog-titlebar", 32, 25.0, 2.0),
+    grows(
+        "window.ox ox-dialog-frame.message-box.ox-dialog:not(.delete-question) .dialog-actions > button.footer-button",
+        20,
+        20.0,
+        0.0,
+    ),
+    grows("window.ox .dialog-titlebar", 30, 25.0, 0.0),
 ];
 
 /// The padding of the solid window frame GTK draws without a compositor
@@ -874,10 +880,10 @@ mod tests {
             ),
             (
                 "window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button",
-                30,
-                54,
+                22,
+                42,
             ),
-            ("window.ox .dialog-titlebar", 32, 52),
+            ("window.ox .dialog-titlebar", 30, 50),
         ] {
             assert!(
                 normal.contains(&format!("{selector} {{ min-height: {at_100}px; }}")),

@@ -25,6 +25,7 @@
     <style>
       <class name="ox"/>
       <class name="ox-dialog"/>
+      <class name="ox-popup"/>
       <class name="app-chooser"/>
     </style>
     <property name="child">

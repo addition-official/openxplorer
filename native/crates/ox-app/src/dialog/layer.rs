@@ -225,6 +225,7 @@ fn host_window(frame: &DialogFrame, parent: &impl IsA<gtk::Window>) -> gtk::Wind
     // Added, not set: GTK marks the window's own frame with classes too.
     host.add_css_class("ox");
     host.add_css_class("ox-dialog");
+    host.add_css_class("ox-popup");
     host.update_relation(&[gtk::accessible::Relation::LabelledBy(&[frame
         .title_label()
         .upcast_ref()])]);

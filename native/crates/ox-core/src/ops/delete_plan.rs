@@ -145,6 +145,9 @@ pub struct DeleteConfirmation {
     pub title: &'static str,
     /// The question, saying what happens to the items.
     pub body: String,
+    /// Whether any item is deleted for good; false when all of them go to
+    /// the Recycle Bin, whose picture the question then shows.
+    pub is_permanent: bool,
 }
 
 /// Decides what Delete does with each of `items`, by `access::can-trash`
@@ -439,6 +442,7 @@ pub fn permanent_delete_confirmation(subject: DeleteSubject) -> DeleteConfirmati
     DeleteConfirmation {
         title: subject.title(),
         body,
+        is_permanent: true,
     }
 }
 
@@ -461,6 +465,7 @@ pub fn recycle_confirmation(subject: DeleteSubject) -> DeleteConfirmation {
     DeleteConfirmation {
         title: subject.title(),
         body,
+        is_permanent: false,
     }
 }
 
@@ -498,6 +503,7 @@ impl DeletePlan {
             return DeleteConfirmation {
                 title: subject.title(),
                 body: crate::i18n::format_message("Are you sure you want to delete these {count} items?\n\n{trash_count} item(s) go to the Recycle Bin and can be restored from there.\n{delete_count} item(s) are on a location without a Recycle Bin and are deleted permanently, without any way to recover them.", &[("count", &count), ("trash_count", &(trash_count).to_string()), ("delete_count", &(delete_count).to_string())]),
+                is_permanent: true,
             };
         }
         if delete_count > 0 {

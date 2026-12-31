@@ -6,7 +6,6 @@
    (src/theme/fonts.rs). */
 
 /* ---- The dialog (E02, R: 8px corners, §4.11 "Surface") ---- */
-window.ox.ox-dialog { background-color: @ox_bg; }
 /* Without a compositor a dialog keeps the frame of base.css, but not the
    title-coloured band a browser window paints behind its tab strip. */
 window.ox.ox-dialog.solid-csd { box-shadow: inset 0 0 0 3px @ox_border; }
@@ -27,7 +26,6 @@ window.ox.ox-dialog.solid-csd { box-shadow: inset 0 0 0 3px @ox_border; }
 }
 .ox-dialog entry:focus-within { border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent; }
 .ox-dialog checkbutton.checkbox-row { margin-top: 15px; }
-.ox-dialog checkbutton check:checked { background-color: @ox_accent; border-color: @ox_accent; color: @ox_on_accent; }
 /* .modal-note (R10: 4px corners). */
 .ox-dialog .dialog-note {
   color: @ox_muted;
@@ -40,11 +38,6 @@ window.ox.ox-dialog.solid-csd { box-shadow: inset 0 0 0 3px @ox_border; }
 .ox-dialog .dialog-error { color: @ox_critical_fill; margin-top: 15px; }
 /* The footer (§4.11 "Footer"): Cancel and the primary button on the
    chrome colour below a line. */
-.ox-dialog .dialog-actions {
-  padding: 12px;
-  border-top: 1px solid @ox_border;
-  background-color: @ox_chrome;
-}
 /* §4.11 "Buttons": 32 high, at least 92 wide. */
 window.ox.ox-dialog .dialog-actions button,
 window.ox.ox-dialog .sign-in-choices button {

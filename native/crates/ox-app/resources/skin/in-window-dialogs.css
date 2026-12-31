@@ -9,17 +9,16 @@
 /* Inside an Open or Save dialog, whose own question shows over it with
    nothing dimmed: the surface a dialog window has. */
 ox-dialog-layer > .ox-dialog {
-  background-color: @ox_bg;
-  color: @ox_text;
-  border: 1px solid @ox_dialog_stroke;
+  background-color: @ox_popup_bg;
+  color: @ox_popup_text;
+  border: 1px solid @ox_popup_edge;
   border-radius: 8px;
   box-shadow: 0 0 8px @ox_shadow_ambient, 0 32px 64px @ox_shadow_key;
 }
 ox-dialog-layer > .ox-dialog .dialog-actions {
-  background-color: @ox_chrome;
-  border-top: 1px solid @ox_border;
-  border-radius: 0 0 8px 8px;
-  padding: 12px;
+  background-color: @ox_popup_footer;
+  border-radius: 0 0 7px 7px;
+  padding: 8px;
   border-spacing: 8px;
 }
 

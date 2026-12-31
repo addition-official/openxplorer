@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The controls of every popup (window.ox-popup: the dialogs, the
+   Properties windows, the progress and File Conflict windows), flat as
+   Windows draws them, in place of the gradients and black outlines of
+   GTK's own theme (ui-spec.md §4.11, "Controls in popups").
+
+   Measured in Windows 11's Properties window at 100 %, light (2026-12-31):
+   a check box is 13 by 13 with corners of about 2 px, a 1 px line of about
+   #626262 and a fill of #f3f3f3. Dark, hover, pressed, disabled and the
+   round choices are not measured: the same shape and lines. */
+
+/* ---- Check boxes and choices ---- */
+window.ox-popup checkbutton > check,
+window.ox-popup checkbutton > radio {
+  min-width: 11px;
+  min-height: 11px;
+  padding: 0;
+  border: 1px solid @ox_check_stroke;
+  background-color: @ox_check_fill;
+  background-image: none;
+  box-shadow: none;
+  color: @ox_on_accent;
+  -gtk-icon-size: 11px;
+}
+window.ox-popup checkbutton > check { border-radius: 2px; }
+window.ox-popup checkbutton > radio { border-radius: 7px; -gtk-icon-source: none; }
+window.ox-popup checkbutton:hover > check,
+window.ox-popup checkbutton:hover > radio { border-color: @ox_accent; }
+window.ox-popup checkbutton:active > check,
+window.ox-popup checkbutton:active > radio { background-color: @ox_pressed; }
+window.ox-popup checkbutton > check:checked,
+window.ox-popup checkbutton > check:indeterminate {
+  border-color: @ox_accent;
+  background-color: @ox_accent;
+}
+window.ox-popup checkbutton > check:checked { -gtk-icon-source: -gtk-icontheme("ox-checkmark-20-symbolic"); }
+window.ox-popup checkbutton > check:indeterminate { -gtk-icon-source: -gtk-icontheme("ox-subtract-20-symbolic"); }
+/* A chosen round one: the accent around a dot. */
+window.ox-popup checkbutton > radio:checked {
+  min-width: 5px;
+  min-height: 5px;
+  border: 4px solid @ox_accent;
+  background-color: @ox_on_accent;
+  -gtk-icon-size: 5px;
+}
+window.ox-popup checkbutton:hover > check:checked,
+window.ox-popup checkbutton:hover > check:indeterminate { background-color: @ox_accent_hover; }
+window.ox-popup checkbutton:active > check:checked,
+window.ox-popup checkbutton:active > check:indeterminate { background-color: @ox_accent_pressed; }
+window.ox-popup checkbutton:disabled > check,
+window.ox-popup checkbutton:disabled > radio { border-color: alpha(@ox_check_stroke, .5); }
+window.ox-popup checkbutton:disabled > check:checked,
+window.ox-popup checkbutton:disabled > check:indeterminate {
+  border-color: @ox_text_tertiary;
+  background-color: @ox_text_tertiary;
+  color: @ox_bg;
+}
+window.ox-popup checkbutton:disabled > radio:checked { border-color: @ox_text_tertiary; }
+window.ox-popup checkbutton:focus-visible {
+  outline: 2px solid @ox_focus_outer;
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* ---- A number with its two buttons: a text field ---- */
+window.ox-popup spinbutton {
+  min-height: 33px;
+  border: 1px solid @ox_border;
+  border-bottom-color: @ox_input_bottom;
+  border-radius: 4px;
+  background-color: @ox_chrome;
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+window.ox-popup spinbutton:focus-within {
+  border-bottom-color: @ox_accent;
+  box-shadow: inset 0 -1px @ox_accent;
+}
+window.ox-popup spinbutton > button {
+  min-width: 26px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: @ox_muted;
+}
+window.ox-popup spinbutton > button:hover { background-color: @ox_hover; }
+window.ox-popup spinbutton > button:active { background-color: @ox_pressed; }
+
+/* ---- A slider: a thin line and a flat thumb ---- */
+window.ox-popup scale > trough {
+  min-height: 4px;
+  border: none;
+  border-radius: 2px;
+  background-color: @ox_input_bottom;
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+window.ox-popup scale > trough > highlight {
+  min-height: 4px;
+  border: none;
+  border-radius: 2px;
+  background-color: @ox_accent;
+  background-image: none;
+  box-shadow: none;
+}
+window.ox-popup scale > trough > slider {
+  min-width: 10px;
+  min-height: 20px;
+  margin: -8px 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background-color: @ox_accent;
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+window.ox-popup scale > trough > slider:hover { background-color: @ox_accent_hover; }
+window.ox-popup scale:disabled > trough > slider,
+window.ox-popup scale:disabled > trough > highlight { background-color: @ox_text_tertiary; }
+window.ox-popup scale:focus-visible > trough > slider {
+  outline: 2px solid @ox_focus_outer;
+  outline-offset: 2px;
+}
+
+/* ---- Drop-down lists and expanders: the app's chevrons ---- */
+window.ox-popup dropdown > button arrow { -gtk-icon-source: -gtk-icontheme("ox-chevron-down-16-symbolic"); }
+window.ox-popup expander-widget > box > title > expander {
+  -gtk-icon-source: -gtk-icontheme("ox-chevron-right-16-symbolic");
+  -gtk-icon-size: 12px;
+  color: @ox_muted;
+}
+window.ox-popup expander-widget > box > title > expander:dir(rtl) { -gtk-icon-source: -gtk-icontheme("ox-chevron-left-16-symbolic"); }
+window.ox-popup expander-widget > box > title > expander:checked { -gtk-icon-source: -gtk-icontheme("ox-chevron-down-16-symbolic"); }
+window.ox-popup dropdown > popover > contents {
+  padding: 2px;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+  background-color: @ox_flyout;
+  background-image: none;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+}
+window.ox-popup dropdown > popover listview { background: none; color: @ox_text; }
+window.ox-popup dropdown > popover listview > row {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 3px;
+}
+window.ox-popup dropdown > popover listview > row:hover { background-color: @ox_hover; }
+window.ox-popup dropdown > popover listview > row:selected { background-color: @ox_selected; color: @ox_text; }
+
+/* ---- A progress bar: flat, the accent on a thin line ---- */
+window.ox-popup progressbar > trough,
+window.ox-popup progressbar > trough > progress {
+  border: none;
+  background-image: none;
+  box-shadow: none;
+}
+window.ox-popup progressbar > trough { background-color: @ox_border; }
+window.ox-popup progressbar > trough > progress { background-color: @ox_accent; }

@@ -33,8 +33,13 @@ const CLOSED: &str = "closed";
 /// The edge of a message box's icon, as Windows draws it.
 const MESSAGE_ICON: i32 = 32;
 
-/// The close glyph of a dialog's title bar, as in the Properties window's.
-const CLOSE_GLYPH: i32 = 12;
+/// The edge of the picture in "Delete File" and its kind, whose ink is as
+/// large as Windows' there (32 by 36 pixels).
+const DELETE_ICON: i32 = 38;
+
+/// The close glyph of a dialog's title bar: its cross is 10 pixels of it,
+/// as Windows'.
+const CLOSE_GLYPH: i32 = 14;
 
 /// The characters a message box's line holds before it wraps: Windows'
 /// Rename question keeps "If you change a file name extension, the file
@@ -223,6 +228,24 @@ fn title_bar(title: &str, close: impl Fn() + 'static) -> (gtk::Box, gtk::Label, 
     (bar, label, button)
 }
 
+/// Underlines the first letter of `button`'s label, `character`, the key
+/// that presses it with Alt, as Windows draws it; OK and Cancel, which
+/// Escape and Enter press, have no underline there.
+fn underline_key(button: &gtk::Button, character: char) {
+    let plain = ["OK", "Cancel"].map(ox_core::i18n::gettext);
+    let text = button.label().unwrap_or_default();
+    let label = button.child().and_downcast::<gtk::Label>();
+    let Some(label) = label.filter(|_| !plain.iter().any(|plain| plain == text.as_str())) else {
+        return;
+    };
+    let mut line = gtk::pango::AttrInt::new_underline(gtk::pango::Underline::Single);
+    line.set_start_index(0);
+    line.set_end_index(u32::try_from(character.len_utf8()).unwrap_or(1));
+    let attributes = gtk::pango::AttrList::new();
+    attributes.insert(line);
+    label.set_attributes(Some(&attributes));
+}
+
 /// Gives `window`, a dialog with a template of its own, the title bar of
 /// every other dialog over `content`: the window's title and a close
 /// button, which closes the window as Escape does.
@@ -303,7 +326,7 @@ impl DialogFrame {
         role: ox_core::windows_icons::IconRole,
         fallback: crate::icons::Icon,
     ) {
-        crate::icons::user_icons::show_icon(&self.imp().message_icon, Some(role), fallback, MESSAGE_ICON);
+        crate::icons::user_icons::show_icon(&self.imp().message_icon, Some(role), fallback, self.icon_size());
     }
 
     /// Shows a folder with a red cross beside the message, as Windows 11
@@ -311,28 +334,42 @@ impl DialogFrame {
     /// cross, or `role`'s picture while the user's Windows icon files
     /// give it.
     pub(crate) fn show_folder_being_deleted(&self, role: ox_core::windows_icons::IconRole) {
-        let icon = self.imp().message_icon.get();
-        if crate::icons::user_icons::texture_of(role, MESSAGE_ICON, self.scale_factor()).is_some() {
-            return;
-        }
-        let Some(row) = icon.parent().and_downcast::<gtk::Overlay>() else {
-            return;
-        };
-        let cross = crate::icons::image(crate::icons::Icon::DismissCircleFilled, MESSAGE_ICON / 2);
+        let cross = crate::icons::image(crate::icons::Icon::DismissCircleFilled, self.icon_size() / 2);
         cross.add_css_class("delete-cross");
         cross.set_halign(gtk::Align::End);
         cross.set_valign(gtk::Align::End);
         let picture = gtk::Overlay::builder()
             .child(&crate::icons::ArtImage::new(
                 crate::icons::Art::Folder,
-                MESSAGE_ICON,
+                self.icon_size(),
             ))
-            .halign(icon.halign())
-            .valign(icon.valign())
-            .css_classes(["message-picture"])
             .build();
         picture.add_overlay(&cross);
-        row.add_overlay(&picture);
+        self.show_unless_given(role, &picture);
+    }
+
+    /// Shows a full Recycle Bin beside the message, for items that go
+    /// there: `role`'s picture while the user's Windows icon files give
+    /// it, else the app's own. Which picture Windows shows is not yet seen.
+    pub(crate) fn show_recycle_bin(&self, role: ox_core::windows_icons::IconRole) {
+        let bin = crate::icons::Art::TintedGlyph(crate::icons::Icon::Delete, crate::icons::Tint::Home);
+        self.show_unless_given(role, &crate::icons::ArtImage::new(bin, self.icon_size()));
+    }
+
+    /// Shows `picture` in place of the icon beside the message, unless the
+    /// user's Windows icon files give `role`'s.
+    fn show_unless_given(&self, role: ox_core::windows_icons::IconRole, picture: &impl IsA<gtk::Widget>) {
+        let icon = self.imp().message_icon.get();
+        if crate::icons::user_icons::texture_of(role, self.icon_size(), self.scale_factor()).is_some() {
+            return;
+        }
+        let Some(row) = icon.parent().and_downcast::<gtk::Overlay>() else {
+            return;
+        };
+        picture.set_halign(icon.halign());
+        picture.set_valign(icon.valign());
+        picture.add_css_class("message-picture");
+        row.add_overlay(picture);
         icon.set_visible(false);
     }
 
@@ -358,6 +395,22 @@ impl DialogFrame {
         let mnemonics = gtk::ShortcutController::new();
         self.add_controller(mnemonics.clone());
         imp.mnemonics.replace(Some(mnemonics));
+    }
+
+    /// Lays a message box out as Windows' "Delete File": a larger picture,
+    /// one colour under the title bar and no footer strip (dialogs.css).
+    /// Call it before its picture is shown.
+    pub(crate) fn make_delete_question(&self) {
+        self.add_css_class("delete-question");
+    }
+
+    /// The edge of the picture beside the message.
+    fn icon_size(&self) -> i32 {
+        if self.has_css_class("delete-question") {
+            DELETE_ICON
+        } else {
+            MESSAGE_ICON
+        }
     }
 
     /// Puts the title bar over the content.
@@ -407,6 +460,9 @@ impl DialogFrame {
         let first = button.label().and_then(|label| label.chars().next());
         if let Some(character) = first.filter(|character| character.is_alphanumeric()) {
             self.add_mnemonic_key(button, character);
+            if self.imp().mnemonics.borrow().is_some() {
+                underline_key(button, character);
+            }
         }
     }
 

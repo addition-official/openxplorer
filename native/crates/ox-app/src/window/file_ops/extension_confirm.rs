@@ -77,7 +77,8 @@ impl BrowserWindow {
         let dialog = Dialog::message_box(
             parent,
             ox_core::i18n::gettext_static(TITLE),
-            ox_core::i18n::gettext_static(MESSAGE),
+            // Windows leaves a line free between the two sentences.
+            &ox_core::i18n::gettext_static(MESSAGE).replacen('\n', "\n\n", 1),
         );
         dialog.hide_close_button();
         let yes = dialog.add_button(ox_core::i18n::gettext_static("Yes"), ButtonStyle::Accent);

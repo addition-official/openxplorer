@@ -253,17 +253,19 @@ impl Dialog {
         Self::message_box_with(parent, title, message, crate::icons::Icon::WarningColor32)
     }
 
-    /// [`Self::message_box`] whose icon is `role`'s picture from the
-    /// Windows icon files the user chose, while they give it, else the
-    /// warning: Windows' delete confirmation shows shell32's page with a
-    /// red cross.
-    pub(crate) fn message_box_showing(
+    /// The question before items are deleted, laid out as Windows' "Delete
+    /// File" ([`DialogFrame::make_delete_question`]): a message box whose
+    /// icon is `role`'s picture from the Windows icon files the user chose,
+    /// while they give it, else the warning: Windows shows shell32's page
+    /// with a red cross.
+    pub(crate) fn delete_question(
         parent: &impl IsA<gtk::Window>,
         title: &str,
         message: &str,
         role: ox_core::windows_icons::IconRole,
     ) -> Self {
         let dialog = Self::message_box(parent, title, message);
+        dialog.imp().frame.make_delete_question();
         dialog
             .imp()
             .frame
@@ -275,6 +277,12 @@ impl Dialog {
     /// message ([`DialogFrame::show_folder_being_deleted`]).
     pub(crate) fn show_folder_being_deleted(&self, role: ox_core::windows_icons::IconRole) {
         self.imp().frame.show_folder_being_deleted(role);
+    }
+
+    /// Shows a full Recycle Bin in place of the icon beside the message
+    /// ([`DialogFrame::show_recycle_bin`]).
+    pub(crate) fn show_recycle_bin(&self, role: ox_core::windows_icons::IconRole) {
+        self.imp().frame.show_recycle_bin(role);
     }
 
     /// [`Self::message_box`] with the error icon, Windows' red circle, as

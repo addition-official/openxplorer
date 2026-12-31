@@ -328,6 +328,7 @@ impl PropertiesWindow {
         self.set_default_width(WINDOW_WIDTH);
         self.set_hide_on_close(false);
         self.add_css_class("ox");
+        self.add_css_class("ox-popup");
         self.add_css_class("ox-properties");
         self.set_titlebar(Some(&self.title_bar()));
         crate::window::follow_text_size_keys(self);

@@ -174,6 +174,9 @@ pub enum IconRole {
     /// The icon of the delete confirmation's message box: a page with a
     /// red cross.
     DeleteConfirmation,
+    /// The icon of the question before items move to the Recycle Bin: a
+    /// full Recycle Bin.
+    RecycleConfirmation,
 }
 
 /// Where a role's group number comes from.
@@ -229,6 +232,7 @@ impl IconRole {
         IconRole::StatusBarDetails,
         IconRole::StatusBarLargeIcons,
         IconRole::DeleteConfirmation,
+        IconRole::RecycleConfirmation,
     ];
 
     /// The file and icon group that draw this role, and where the number
@@ -320,6 +324,9 @@ impl IconRole {
             IconRole::StatusBarDetails => (Shell32, 51681, BestMatch),
             IconRole::StatusBarLargeIcons => (Shell32, 51685, BestMatch),
             IconRole::DeleteConfirmation => (Shell32, 16777, BestMatch),
+            // The full bin beside the older delete warnings. Not yet seen
+            // in Windows' own question.
+            IconRole::RecycleConfirmation => (Shell32, 142, BestMatch),
         }
     }
 
@@ -363,6 +370,7 @@ impl IconRole {
             IconRole::StatusBarDetails => "status-bar-details",
             IconRole::StatusBarLargeIcons => "status-bar-large-icons",
             IconRole::DeleteConfirmation => "delete-confirmation",
+            IconRole::RecycleConfirmation => "recycle-confirmation",
         }
     }
 

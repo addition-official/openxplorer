@@ -283,7 +283,7 @@ impl BrowserWindow {
     /// Escape keep the items.
     async fn confirms_archive_delete(&self, subject: DeleteSubject) -> bool {
         let confirmation = permanent_delete_confirmation(subject);
-        let dialog = Dialog::message_box_showing(
+        let dialog = Dialog::delete_question(
             self,
             confirmation.title,
             &confirmation.body,
