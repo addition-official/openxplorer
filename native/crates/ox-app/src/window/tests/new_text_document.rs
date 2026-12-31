@@ -1221,7 +1221,7 @@ fn undo_asks_before_it_takes_a_new_file_that_was_written_in() {
     let test = TestWindow::open(&fixture.uri());
     let path = fixture.path("Draft.txt");
     std::fs::write(&path, b"an hour of work").expect("the file, written in");
-    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let later = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
     std::fs::File::open(&path)
         .and_then(|file| file.set_modified(later))
         .expect("a later date");
