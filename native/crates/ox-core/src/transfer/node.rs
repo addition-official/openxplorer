@@ -510,6 +510,13 @@ pub trait Node: Send + Sync {
         false
     }
 
+    /// True for an item on a server that may follow its own links and show
+    /// them as folders, with nobody to ask which they are: FTP and WebDAV
+    /// servers each do as they are set up.
+    fn may_hide_links(&self) -> bool {
+        false
+    }
+
     /// True for an item on an SMB share, where every question about a path
     /// takes round trips to the server and waits for the one before it: the
     /// engine then asks no more than it needs, and stages a single file
