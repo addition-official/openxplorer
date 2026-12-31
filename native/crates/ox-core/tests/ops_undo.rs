@@ -95,7 +95,7 @@ fn undoing_a_copy_moves_the_copies_to_the_trash_and_keeps_the_sources() {
     assert!(block_on(changed_copies(&record, an_hour_ahead)).is_empty());
     assert_eq!(
         block_on(changed_copies(&record, 0)),
-        ["a.txt"],
+        [file_uri(&destination.join("a.txt"))],
         "changed since 1970"
     );
     undo_fully(&record);
@@ -254,7 +254,10 @@ fn an_edit_inside_a_copied_folder_counts_as_a_change() {
         .unwrap();
 
     assert!(untouched.is_empty(), "{untouched:?}");
-    assert_eq!(block_on(changed_copies(&record, since)), ["project"]);
+    assert_eq!(
+        block_on(changed_copies(&record, since)),
+        [file_uri(&destination.join("project"))]
+    );
 }
 
 /// A context whose question about failed items gives `answers` in turn,
@@ -687,7 +690,11 @@ fn undo_asks_about_a_new_file_and_a_mixed_runs_copy_that_changed() {
         overwritten: Vec::new(),
     };
     for record in [created, organized] {
-        assert_eq!(block_on(changed_copies(&record, 0)), ["Notes.txt"], "{record:?}");
+        assert_eq!(
+            block_on(changed_copies(&record, 0)),
+            [file_uri(&notes)],
+            "{record:?}"
+        );
     }
 }
 

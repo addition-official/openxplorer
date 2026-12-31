@@ -828,7 +828,10 @@ fn a_redone_replacing_copy_still_reports_its_edited_copy() {
         .unwrap();
 
     assert_eq!(again.undo_label(), "Undo Copy");
-    assert_eq!(block_on(changed_copies(&again, since)), ["report.png"]);
+    assert_eq!(
+        block_on(changed_copies(&again, since)),
+        [file_uri(&dst.join("report.png"))]
+    );
 }
 
 /// The Recycle Bin items that came from `path`, as listed now.

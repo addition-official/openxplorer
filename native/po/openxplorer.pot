@@ -9312,19 +9312,7 @@ msgid "The old properties were not saved, so Undo can't bring them back. You can
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo copy"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo copy?"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead."
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo new item?"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
@@ -9355,27 +9343,12 @@ msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "{len} copies, such as “{first}”, may have changed after they were copied. Undo moves them to the Recycle Bin anyway?"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/file_ops/journal.rs
-msgid "“{first}” may have changed after it was made. Undo moves it to the Recycle Bin anyway?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
