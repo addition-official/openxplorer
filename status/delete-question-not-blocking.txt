@@ -108,7 +108,8 @@ TEXTS
 No new sentence. openxplorer.pot regenerated (places only), no .po edited.
 
 TESTS on the pushed code, as tester under Xvfb
-- ox-app, touched parts: 298 of 298. ox-core (transfer, ops, archives): 449 of 449,
+- ox-app, touched parts: 298 of 298. ox-core (transfer, ops, archives): 454 of 454
+  (run again on 2027-01-01 with a clean build),
   and its integration tests of deleting, Undo and the Recycle Bin: 299 of 299.
 - ox-app, neighbours (dialogs, theme, drag and drop, pickers, screen reader): 284 passed,
   1 ignored, 1 failed: picker::tests::the_progress_of_a_copy_in_a_dialog_belongs_to_the_dialog.
