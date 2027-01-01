@@ -15,7 +15,7 @@
 //! the safety rules of the operation that reverses it (see
 //! [`ox_core::ops::undo`]). The commands are labelled with the operation
 //! they reverse ("Undo Rename"). Before Undo moves copies to the Trash
-//! that were changed after the copy, it asks, as Dolphin does (OPS-030).
+//! that may have changed after the copy, it asks in Delete's dialog (OPS-030).
 //! A Replace that overwrote files, as Windows 11 does and as Replace does
 //! here with "When replacing a file, move the old one to the Recycle Bin"
 //! off, can't bring them back: Undo says so plainly first (OPS-028).
@@ -27,22 +27,24 @@
 use std::collections::HashSet;
 
 use ox_core::ops::{
-    changed_copies_except, items_still_there, merge_results, note_chosen_items, plan_delete, removed_by_undo,
-    reverse_deleting, trashed_items_for_taken_names, FinalChange, JournalDirection, JournalEntry,
-    OperationContext, OpsError, Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
+    changed_since_step, items_still_there, made_by_step, merge_results, not_agreed, note_chosen_items,
+    note_shown_items, permanent_delete_confirmation, plan_delete, recycle_confirmation, removed_by_undo,
+    reverse_deleting, trashed_items_for_taken_names, DeleteConfirmation, DeleteItem, DeleteSubject,
+    FailureAsker, FinalChange, JournalDirection, JournalEntry, Operation, OperationContext, OpsError,
+    Reversal, TransferOutcome, TrashedItems, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, ChosenItems, TransferResult};
+use ox_core::transfer::{
+    Cancellation, ChosenItems, FailedItem, FailureAnswer, ShownItems, TransferMode, TransferResult,
+};
 
 use gtk::subclass::prelude::*;
 
+use super::delete::named_items;
+use super::worker_question::worker_question;
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
-
-/// The title of the question before Undo moves changed copies to the
-/// Trash (Dolphin's "Undo File Copy Confirmation").
-const UNDO_COPY_TITLE: &str = crate::i18n::message_id("Undo copy?");
 
 /// What the user said when Undo named the files a Replace overwrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +63,42 @@ enum OverwrittenAnswer {
 struct Reversed {
     reversal: Reversal,
     select: Vec<String>,
+}
+
+/// Says that `changed`, which Undo of `operation` permanently deletes, may
+/// have changed since it was made or copied.
+fn changed_since_text(changed: &[DeleteItem], operation: Operation) -> String {
+    let first = changed.first().map_or("", |item| item.name.as_str());
+    if operation == Operation::New {
+        return ox_core::i18n::format_message(
+            "“{first}” may have changed after it was made. Undo permanently deletes it anyway?",
+            &[("first", first)],
+        );
+    }
+    if changed.len() == 1 {
+        return ox_core::i18n::format_message(
+            "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?",
+            &[("first", first)],
+        );
+    }
+    ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?", &[("len", &changed.len().to_string()), ("first", first)])
+}
+
+/// The question before Undo of `operation` permanently deletes `changed`, which
+/// may have changed. When Delete's own question `was_asked` about them right
+/// before, the same words again would look like that one, so it says what is
+/// new.
+fn permanent_words(
+    changed: &[DeleteItem],
+    operation: Operation,
+    was_asked: bool,
+    subject: DeleteSubject,
+) -> DeleteConfirmation {
+    let mut confirmation = permanent_delete_confirmation(subject);
+    if was_asked {
+        confirmation.body = changed_since_text(changed, operation);
+    }
+    confirmation
 }
 
 /// One step for what a cancelled Undo of a delete left in both of its
@@ -164,19 +202,24 @@ impl BrowserWindow {
             }
             // What Undo removes is what the user is asked about.
             chosen = note_chosen_items(removed_by_undo(&step.record)).await;
-            let Some(without_recycle_bin) = self.confirm_undo_without_recycle_bin(&step).await else {
+            let agreed = self.confirm_undo_without_recycle_bin(&step).await;
+            let Some((without_recycle_bin, as_shown)) = agreed else {
                 self.context().put_back_journal_step(direction, step);
                 return;
             };
-            // The permanent delete was just confirmed with the item's
-            // details; the Recycle Bin question is for the others.
+            // The permanent delete was just confirmed, but not that there is
+            // somebody's later work in what goes.
             if !self
-                .confirm_undoing_changed_copies(&step, &without_recycle_bin)
+                .confirm_undoing_changed_copies(&step, &without_recycle_bin, &chosen)
                 .await
             {
                 self.context().put_back_journal_step(direction, step);
                 return;
             }
+            // Those that did not change since the step, so that nothing more
+            // was asked: one written into while the question about the others
+            // was open, or from now on, is no more what the user heard of.
+            chosen.expect_unchanged(as_shown);
             delete_permanently = without_recycle_bin;
         }
         let label = format!("{}…", step.label(direction));
@@ -185,21 +228,28 @@ impl BrowserWindow {
             return;
         };
         context.chosen = chosen;
+        let context = step.items.guarding(self.asking_again(context, &step));
         // A player of a file the reversal renames, moves back or deletes
         // stops before it starts.
         let _players = crate::media_player::hold_players_within(&step.record.locations()).await;
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(crate::test_support::held::ENDING).await;
         let outcome = self.reverse_step(&step, &delete_permanently, &context).await;
         self.end_operation();
         match outcome {
             Ok(Reversed { reversal, select }) => {
-                let operation = step.operation;
+                let (operation, recorded_at) = (step.operation, step.recorded_at);
                 // Cancelled: what was not reversed stays the next step.
                 if let Some(record) = reversal.remaining {
                     self.context()
                         .put_back_journal_step(direction, JournalEntry { record, ..step });
                 }
-                self.context()
-                    .record_reversal(direction, operation, reversal.inverse);
+                self.context().record_reversal_since(
+                    direction,
+                    operation,
+                    Some(recorded_at),
+                    reversal.inverse,
+                );
                 // Each failure was asked about while the reversal ran:
                 // nothing more is said, as in Windows Explorer.
                 self.reload_selecting(select);
@@ -423,50 +473,142 @@ impl BrowserWindow {
     /// Bin, as on a share, once the user agreed to delete them
     /// permanently with Delete's own question there ("Are you sure you
     /// want to permanently delete this file?"); empty when every item can
-    /// go to the Recycle Bin. `None` when the user answered No.
-    async fn confirm_undo_without_recycle_bin(&self, step: &JournalEntry) -> Option<Vec<String>> {
+    /// go to the Recycle Bin; with them, as the question showed them. `None`
+    /// when the user answered No.
+    async fn confirm_undo_without_recycle_bin(
+        &self,
+        step: &JournalEntry,
+    ) -> Option<(Vec<String>, ShownItems)> {
         let removed = removed_by_undo(&step.record);
         if removed.is_empty() {
-            return Some(Vec::new());
+            return Some((Vec::new(), ShownItems::default()));
         }
         // Only a cancellation fails the plan, and nothing cancels it here.
-        let plan = plan_delete(&super::delete::named_items(removed), &Cancellation::new())
+        let plan = plan_delete(&named_items(removed), &Cancellation::new())
             .await
             .ok()?;
         // One that is gone counts as one without a Recycle Bin, but there is
         // nothing to delete: the Undo itself says it could not be found.
         let to_delete = items_still_there(plan.to_delete).await;
         if to_delete.is_empty() {
-            return Some(Vec::new());
+            return Some((Vec::new(), ShownItems::default()));
         }
-        let items = super::delete::named_items(to_delete.clone());
-        self.confirms_permanent_delete(&items).await.then_some(to_delete)
+        let shown = note_shown_items(to_delete.clone()).await;
+        let items = named_items(to_delete.clone());
+        let is_yes = self.confirms_permanent_delete(&items).await;
+        is_yes.then_some((to_delete, shown))
     }
 
-    /// True when Undo may move the copies of `step` to the Trash: none
-    /// was modified after the copy, or the user confirmed (OPS-030).
-    async fn confirm_undoing_changed_copies(&self, step: &JournalEntry, deleted: &[String]) -> bool {
-        let changed = changed_copies_except(&step.record, step.recorded_at, deleted).await;
-        let Some(first) = changed.first() else {
-            return true;
-        };
-        let message = if changed.len() == 1 {
-            ox_core::i18n::format_message(
-                "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?",
-                &[("first", first)],
-            )
-        } else {
-            ox_core::i18n::format_message("{len} copies, such as “{first}”, may have changed after they were copied. Undo moves them to the Recycle Bin anyway?", &[("len", &changed.len().to_string()), ("first", first)])
-        };
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(UNDO_COPY_TITLE), &message);
-        dialog.add_cancel_button();
-        dialog.add_button(ox_core::i18n::gettext_static("Undo copy"), ButtonStyle::Accent);
-        dialog.open();
-        let confirmed = dialog.next_response().await.is_some();
-        if confirmed {
-            dialog.finish();
+    /// True when Undo may move the copies of `step` to the Trash, and
+    /// permanently delete those in `deleted`: none was modified after the
+    /// copy, or the user confirmed in Delete's dialog, which shows what is
+    /// there now (OPS-030). `chosen` notes what they agreed to. The settings
+    /// may say not to ask, but never about a permanent delete.
+    async fn confirm_undoing_changed_copies(
+        &self,
+        step: &JournalEntry,
+        deleted: &[String],
+        chosen: &ChosenItems,
+    ) -> bool {
+        if !deleted.is_empty() {
+            let mut kept = removed_by_undo(&step.record);
+            kept.retain(|uri| !deleted.contains(uri));
+            let was_asked = self.asks_before_deleting();
+            let words = |changed: &[DeleteItem], subject| {
+                permanent_words(changed, step.operation, was_asked, subject)
+            };
+            if !self.confirm_changed_copies(step, &kept, chosen, words).await {
+                return false;
+            }
         }
-        confirmed
+        // As in Windows: what is there goes to the Recycle Bin at once, and
+        // Redo brings it back.
+        if !self.context().settings_data().preferences.confirm_undo_changed {
+            let mut made = made_by_step(step);
+            made.retain(|uri| !deleted.contains(uri));
+            step.items.take_as_they_are(chosen, &made);
+            return true;
+        }
+        let words = |_: &[DeleteItem], subject| recycle_confirmation(subject);
+        self.confirm_changed_copies(step, deleted, chosen, words).await
+    }
+
+    /// Asks, in `words`, about the copies of `step` that may have changed,
+    /// but not those in `skip`. What changed while the question was open is
+    /// asked about again: Yes covers only what the user saw.
+    async fn confirm_changed_copies(
+        &self,
+        step: &JournalEntry,
+        skip: &[String],
+        chosen: &ChosenItems,
+        words: impl Fn(&[DeleteItem], DeleteSubject) -> DeleteConfirmation,
+    ) -> bool {
+        let mut asked: Vec<String> = Vec::new();
+        loop {
+            let mut changed = changed_since_step(step, skip).await;
+            // Another one in the place of one of these may be older.
+            asked.retain(|uri| !changed.contains(uri));
+            changed.append(&mut asked);
+            let unanswered = not_agreed(chosen, changed.clone()).await;
+            if unanswered.is_empty() {
+                return true;
+            }
+            asked = changed;
+            let shown = note_shown_items(unanswered.clone()).await;
+            let items = named_items(unanswered);
+            if !self
+                .confirm_deletion(&items, |subject| words(&items, subject))
+                .await
+            {
+                return false;
+            }
+            chosen.agree(shown);
+        }
+    }
+
+    /// `context`, in which an item that changed after the user agreed that it
+    /// goes with `step` is asked about again, as it is now, in place of the
+    /// question about a failed item. No stops the Undo there.
+    fn asking_again(&self, context: OperationContext, step: &JournalEntry) -> OperationContext {
+        let Some(about_failure) = context.item_failure.clone() else {
+            return context;
+        };
+        let (chosen, operation) = (context.chosen.clone(), step.operation);
+        let again = worker_question(self, FailureAnswer::Cancel, move |window, item: FailedItem| {
+            let chosen = chosen.clone();
+            async move {
+                let shown = note_shown_items(vec![item.uri.clone()]).await;
+                let items = named_items(vec![item.uri]);
+                let was_asked = window.asks_before_deleting();
+                let words = |subject| match item.mode {
+                    TransferMode::Delete => permanent_words(&items, operation, was_asked, subject),
+                    _ => recycle_confirmation(subject),
+                };
+                if window.confirm_deletion(&items, words).await {
+                    chosen.agree(shown);
+                    FailureAnswer::Retry
+                } else {
+                    FailureAnswer::Cancel
+                }
+            }
+        });
+        let chosen = context.chosen.clone();
+        let asker = FailureAsker::new(move |item: &FailedItem| {
+            if chosen.take_outdated(&item.uri) {
+                again(item)
+            } else {
+                about_failure.ask(item)
+            }
+        });
+        OperationContext {
+            item_failure: Some(asker),
+            ..context
+        }
+    }
+
+    /// Whether the settings have a permanent delete asked about first.
+    fn asks_before_deleting(&self) -> bool {
+        self.context().settings_data().preferences.confirm_delete
     }
 
     /// The label of the Undo or Redo command now, such as "Undo Rename",

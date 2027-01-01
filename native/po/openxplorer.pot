@@ -4180,6 +4180,10 @@ msgid "Off: Delete moves the selection to the Recycle Bin at once; Undo brings i
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Off: Undo moves it to the Recycle Bin at once; Redo brings it back. Where there is no Recycle Bin, Undo always asks."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
 msgid "Off: opening a script shows it in its editor, and nothing runs. Programs and AppImages always ask."
 msgstr ""
 
@@ -4196,6 +4200,10 @@ msgid "Shift+Delete, and items on drives without a Recycle Bin."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Undoing a new or copied item that has changed"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
 msgid "ask before closing a window with several tabs confirm confirmation close window tabs quit question warning"
 msgstr ""
 
@@ -4209,6 +4217,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
 msgid "ask before moving items to the recycle bin confirm confirmation trash delete recycle bin question warning"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
+msgid "ask before undo removes a new or copied item file folder that changed confirm confirmation undo ctrl z recycle bin question warning"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
@@ -8453,14 +8465,6 @@ msgid "Undo can't take back the changes inside “{name}”."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo copy"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/journal.rs
-msgid "Undo copy?"
-msgstr ""
-
-#: crates/ox-app/src/window/file_ops/journal.rs
 msgid "Undo doesn't work for rotated pictures, because the files were saved again. Rotate them the other way instead."
 msgstr ""
 
@@ -8482,12 +8486,17 @@ msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "{len} copies, such as “{first}”, may have changed after they were copied. Undo moves them to the Recycle Bin anyway?"
+msgid "{len} copies, such as “{first}”, may have changed after they were copied. Undo permanently deletes them anyway?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/journal.rs
-msgid "“{first}” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?"
+msgid "“{first}” may have changed after it was copied. Undo permanently deletes it anyway?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/journal.rs
+msgid "“{first}” may have changed after it was made. Undo permanently deletes it anyway?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

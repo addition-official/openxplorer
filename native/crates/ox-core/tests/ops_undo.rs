@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 use ox_core::location::ItemKind;
 use ox_core::ops::{
     changed_copies, create_item, create_links, duplicate_items, list_recycle_bin, removed_by_undo,
-    rename_batch, rename_numbered_items, reverse, reverse_deleting, run_transfer, undo, BatchItem,
-    BatchRename, FailureAsker, LinkRequest, NumberedRename, OperationContext, TransferRequest, UndoJournal,
-    UndoRecord,
+    rename_batch, rename_item, rename_numbered_items, reverse, reverse_deleting, run_resolved_transfer,
+    run_transfer, scan_name_conflicts, undo, BatchItem, BatchRename, FailureAsker, LinkRequest,
+    NumberedRename, OperationContext, Resolution, StepItems, TransferRequest, UndoJournal, UndoRecord,
 };
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FailureCause, TransferMode, TrashedFiles,
@@ -95,7 +95,7 @@ fn undoing_a_copy_moves_the_copies_to_the_trash_and_keeps_the_sources() {
     assert!(block_on(changed_copies(&record, an_hour_ahead)).is_empty());
     assert_eq!(
         block_on(changed_copies(&record, 0)),
-        ["a.txt"],
+        [file_uri(&destination.join("a.txt"))],
         "changed since 1970"
     );
     undo_fully(&record);
@@ -254,7 +254,10 @@ fn an_edit_inside_a_copied_folder_counts_as_a_change() {
         .unwrap();
 
     assert!(untouched.is_empty(), "{untouched:?}");
-    assert_eq!(block_on(changed_copies(&record, since)), ["project"]);
+    assert_eq!(
+        block_on(changed_copies(&record, since)),
+        [file_uri(&destination.join("project"))]
+    );
 }
 
 /// A context whose question about failed items gives `answers` in turn,
@@ -657,4 +660,258 @@ fn undoing_links_moves_only_the_links_to_the_trash() {
         "the link is gone"
     );
     assert_eq!(fs::read(items.join("a.txt")).unwrap(), b"a", "its item stays");
+}
+
+/// Undo of a copy leaves an item alone that took the place of the one the
+/// step put there: a new file of the name, and another folder. Undo of a move
+/// leaves the other folder, but takes the new file back to where the old one
+/// was, as a program makes it that saves by replacing the file. A file edited
+/// in place is always taken back.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_never_touches_an_item_the_step_did_not_make() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        let put = |name: &str, text: &str| {
+            fs::create_dir_all(place(name).parent().unwrap()).unwrap();
+            fs::write(place(name), text).unwrap();
+        };
+        fs::create_dir(place("to")).unwrap();
+        for name in ["from/a.txt", "from/b.txt", "from/album/one.jpg"] {
+            put(name, "the step's");
+        }
+        let items = [place("from/a.txt"), place("from/b.txt"), place("from/album")];
+        let items: Vec<&Path> = items.iter().map(std::path::PathBuf::as_path).collect();
+        let record = undo_record_of(&request(mode, &items, Some(&place("to"))));
+        let noted = block_on(StepItems::of(&record));
+        let undone = |record: &UndoRecord| {
+            let context = noted.guarding(OperationContext::default());
+            block_on(undo(record, &context, |_| {})).expect("an undo")
+        };
+
+        put("a.new", "somebody's");
+        fs::rename(place("a.new"), place("to/a.txt")).unwrap();
+        put("to/b.txt", "the step's, edited");
+        fs::rename(place("to/album"), place("album, moved")).unwrap();
+        put("to/album/two.jpg", "somebody's");
+        let result = undone(&record);
+
+        let goes_back = mode == TransferMode::Move;
+        let done = if goes_back { 2 } else { 1 };
+        assert_eq!(result.done.len(), done, "{mode:?}: {result:?}");
+        let left = |name: &str| {
+            format!("{name}: Undo left “{name}” in “to”, because it was changed or replaced since.")
+        };
+        let mut errors = result.errors.clone();
+        errors.sort();
+        if goes_back {
+            assert_eq!(errors, [left("album")]);
+        } else {
+            assert_eq!(errors, [left("a.txt"), left("album")]);
+        }
+        let new_file = if goes_back { "from/a.txt" } else { "to/a.txt" };
+        assert_eq!(fs::read_to_string(place(new_file)).unwrap(), "somebody's");
+        assert_eq!(
+            fs::read_to_string(place("to/album/two.jpg")).unwrap(),
+            "somebody's"
+        );
+        assert!(!place("to/b.txt").exists(), "{mode:?}");
+    }
+}
+
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_of_a_rename_does_not_follow_a_link_that_leads_elsewhere_now() {
+    let temp = tempfile::tempdir().unwrap();
+    let place = |name: &str| temp.path().join(name);
+    for release in ["release-1", "release-2"] {
+        fs::create_dir(place(release)).unwrap();
+        fs::write(place(release).join("new.txt"), release).unwrap();
+    }
+    fs::rename(place("release-1/new.txt"), place("release-1/old.txt")).unwrap();
+    std::os::unix::fs::symlink("release-1", place("current")).unwrap();
+    let uri = file_uri(&place("current/old.txt"));
+    let renamed = block_on(rename_item(&uri, "new.txt", &OperationContext::default())).expect("renamed");
+    let record = renamed.undo_record().expect("undoable");
+    let noted = block_on(StepItems::of(&record));
+
+    fs::remove_file(place("current")).unwrap();
+    std::os::unix::fs::symlink("release-2", place("current")).unwrap();
+    let context = noted.guarding(OperationContext::default());
+    let result = block_on(undo(&record, &context, |_| {})).expect("an undo");
+
+    assert!(result.done.is_empty() && result.errors.len() == 1, "{result:?}");
+    assert_eq!(
+        fs::read_to_string(place("release-2/new.txt")).unwrap(),
+        "release-2"
+    );
+    assert_eq!(
+        fs::read_to_string(place("release-1/new.txt")).unwrap(),
+        "release-1"
+    );
+}
+
+/// Undo, Redo and Undo again of a Replace, whose places hold the old and the
+/// new file in turn, are never taken for somebody else's change.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_and_redo_of_a_replace_know_their_own_items() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        for (folder, names) in [
+            ("from", ["f.txt", "D/a.txt", "D/S/b.txt"]),
+            ("to", ["f.txt", "D/a.txt", "D/x.txt"]),
+        ] {
+            for name in names {
+                let path = place(folder).join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, folder).unwrap();
+            }
+        }
+        let uris = vec![file_uri(&place("from/f.txt")), file_uri(&place("from/D"))];
+        let context = OperationContext::default();
+        let folder = file_uri(&place("to"));
+        let scan = block_on(scan_name_conflicts(mode, &uris, &folder, &context.cancel)).expect("a plan");
+        let answers = vec![Resolution::Replace; scan.conflicts.len()];
+        let done = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {})).expect("replaced");
+        let mut record = done.undo.expect("undoable");
+
+        for there in ["to", "from", "to"] {
+            let context = block_on(StepItems::of(&record)).guarding(OperationContext::default());
+            let reversal = block_on(reverse(&record, &context, |_| {})).expect("reversed");
+            assert!(
+                reversal.result.errors.is_empty(),
+                "{mode:?}: {:?}",
+                reversal.result
+            );
+            for name in ["to/f.txt", "to/D/a.txt"] {
+                assert_eq!(fs::read_to_string(place(name)).unwrap(), there, "{mode:?}");
+            }
+            record = reversal.inverse.expect("the other way");
+        }
+    }
+}
+
+/// With "ask before" off, whatever file is at the place of a copy goes to the
+/// Recycle Bin, but not a folder or a link there, nor what a link above leads
+/// to since.
+///
+/// parity: OPS-029, OPS-030
+#[test]
+fn undo_without_a_question_takes_only_a_like_item_in_the_same_folder() {
+    require_private_trash();
+    for case in ["a new file", "a folder", "a link", "another folder above"] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        fs::create_dir(place("one")).unwrap();
+        fs::create_dir(place("two")).unwrap();
+        std::os::unix::fs::symlink("one", place("current")).unwrap();
+        fs::write(place("plan.txt"), "copied").unwrap();
+        let record = undo_record_of(&request(
+            TransferMode::Copy,
+            &[&place("plan.txt")],
+            Some(&place("current")),
+        ));
+        let noted = block_on(StepItems::of(&record));
+        let copy = place("current/plan.txt");
+        match case {
+            "a new file" => {
+                fs::write(place("new"), "saved").unwrap();
+                fs::rename(place("new"), &copy).unwrap();
+            }
+            "a folder" => {
+                fs::remove_file(&copy).unwrap();
+                fs::create_dir(&copy).unwrap();
+            }
+            "a link" => {
+                fs::remove_file(&copy).unwrap();
+                std::os::unix::fs::symlink("../plan.txt", &copy).unwrap();
+            }
+            _ => {
+                fs::write(place("two/plan.txt"), "somebody's").unwrap();
+                fs::remove_file(place("current")).unwrap();
+                std::os::unix::fs::symlink("two", place("current")).unwrap();
+            }
+        }
+
+        let context = OperationContext::default();
+        noted.take_as_they_are(&context.chosen, &[file_uri(&copy)]);
+        let result = block_on(undo(&record, &noted.guarding(context), |_| {})).expect("an undo");
+
+        let goes = case == "a new file";
+        assert_eq!(copy.symlink_metadata().is_err(), goes, "{case}: {result:?}");
+        assert_eq!(result.errors.is_empty(), goes, "{case}: {result:?}");
+    }
+}
+
+/// Undo of a rename renames the file back that has the name now, saved by
+/// replacing it, but never over another one.
+///
+/// parity: OPS-029, OPS-031
+#[test]
+fn undo_of_a_rename_takes_a_file_saved_since() {
+    for is_taken in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |name: &str| temp.path().join(name);
+        fs::write(place("old.txt"), "first").unwrap();
+        let uri = file_uri(&place("old.txt"));
+        let renamed = block_on(rename_item(&uri, "new.txt", &OperationContext::default())).expect("renamed");
+        let record = renamed.undo_record().expect("undoable");
+        let noted = block_on(StepItems::of(&record));
+        fs::write(place("saving"), "saved since").unwrap();
+        fs::rename(place("saving"), place("new.txt")).unwrap();
+        if is_taken {
+            fs::write(place("old.txt"), "somebody's").unwrap();
+        }
+
+        let context = noted.guarding(OperationContext::default());
+        let result = block_on(undo(&record, &context, |_| {})).expect("an undo");
+
+        assert_eq!(result.errors.is_empty(), !is_taken, "{result:?}");
+        let old = if is_taken { "somebody's" } else { "saved since" };
+        assert_eq!(fs::read_to_string(place("old.txt")).unwrap(), old);
+        assert_eq!(place("new.txt").exists(), is_taken);
+    }
+}
+
+/// A new file the user has written in since, and the edited copy of a run
+/// that also moved items, are asked about before Undo takes them away, as
+/// any edited copy is.
+///
+/// parity: OPS-029
+#[test]
+fn undo_asks_about_a_new_file_and_a_mixed_runs_copy_that_changed() {
+    let temp = tempfile::tempdir().unwrap();
+    let notes = temp.path().join("Notes.txt");
+    fs::write(&notes, b"an hour of work").unwrap();
+    let created = UndoRecord::Create {
+        uri: file_uri(&notes),
+        kind: ItemKind::File,
+    };
+    let organized = UndoRecord::Replace {
+        operation: ox_core::ops::Operation::Move,
+        steps: vec![
+            UndoRecord::Move { items: Vec::new() },
+            UndoRecord::Copy {
+                copies: vec![file_uri(&notes)],
+            },
+        ],
+        replaced: Vec::new(),
+        replaced_files: ox_core::transfer::TrashedFiles::default(),
+        replaced_since: 0,
+        overwritten: Vec::new(),
+    };
+    for record in [created, organized] {
+        assert_eq!(
+            block_on(changed_copies(&record, 0)),
+            [file_uri(&notes)],
+            "{record:?}"
+        );
+    }
 }

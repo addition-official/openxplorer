@@ -111,8 +111,8 @@ mod unstorable;
 
 pub(crate) use cancellation::check_cancelled;
 pub use cancellation::Cancellation;
-pub(crate) use chosen_items::not_the_chosen_item;
-pub use chosen_items::ChosenItems;
+pub(crate) use chosen_items::{not_the_chosen_item, AgreedItem};
+pub use chosen_items::{ChosenItems, ShownItems};
 pub(crate) use commit::is_same_file;
 pub(crate) use commit::verify_installation;
 pub(crate) use commit::{changed_since_asked, AskedAbout};
@@ -126,8 +126,8 @@ pub(crate) use guard::{
     check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
 };
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
-pub(crate) use item_mark::keeps_inodes;
 pub(crate) use item_mark::TrashedFile;
+pub(crate) use item_mark::{keeps_inodes, NamedPlace};
 pub use item_mark::{FileNumber, ItemMark, TrashedFiles};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,

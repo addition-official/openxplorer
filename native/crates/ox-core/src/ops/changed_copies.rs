@@ -17,6 +17,7 @@
 use gio::prelude::*;
 
 use super::context::on_worker;
+use super::journal::JournalEntry;
 use super::undo::{Operation, UndoRecord};
 use crate::transfer::MAX_DEPTH;
 
@@ -26,41 +27,58 @@ const MAX_CHECKED: usize = 20_000;
 /// What is read of each item.
 const ATTRIBUTES: &str = "standard::name,standard::display-name,standard::type,time::modified";
 
-/// The names of the copies `record` would move to the Trash that, or
+/// The URIs of the copies `record` would move to the Trash that, or
 /// anything inside which, were modified after `since` (seconds since the
 /// Unix epoch), or could not be checked completely, but not one that is gone.
 /// Empty for every other step.
 pub async fn changed_copies(record: &UndoRecord, since: u64) -> Vec<String> {
-    changed_copies_except(record, since, &[]).await
+    changed_among(made_by(record), since).await
 }
 
-/// As [`changed_copies`], leaving out the copies in `skip`: those Undo
-/// deletes permanently, which their own question has already named.
-pub async fn changed_copies_except(record: &UndoRecord, since: u64, skip: &[String]) -> Vec<String> {
-    let copies = match record {
-        UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies,
+/// As [`changed_copies`], of the items `step` made, leaving out those in
+/// `skip`: the ones another question is about.
+pub async fn changed_since_step(step: &JournalEntry, skip: &[String]) -> Vec<String> {
+    changed_among(without(made_by_step(step), skip), step.recorded_at).await
+}
+
+/// The items `step` made, which its Undo moves to the Trash: the copies, or
+/// the new file or folder, also once Redo brought them back.
+pub fn made_by_step(step: &JournalEntry) -> Vec<String> {
+    let made = matches!(
+        step.operation,
+        Operation::New | Operation::Copy | Operation::Duplicate
+    );
+    match &step.record {
+        UndoRecord::Restore { restored } if made => restored.clone(),
+        record => made_by(record),
+    }
+}
+
+/// The items `record` made, which its Undo moves to the Trash: the copies,
+/// or the new file or folder. A run that moved other items, as the
+/// organizer's may, has its copies in its Copy steps.
+fn made_by(record: &UndoRecord) -> Vec<String> {
+    match record {
+        UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies.clone(),
+        UndoRecord::Create { uri, .. } => vec![uri.clone()],
         // A copy that replaced files: its copies are in its Copy step, or,
         // once undone and redone, in the step that moves them to the Trash
         // again.
-        UndoRecord::Replace {
-            operation: Operation::Copy,
-            steps,
-            ..
-        } => {
-            let copies: Vec<String> = steps
-                .iter()
-                .flat_map(|step| match step {
-                    UndoRecord::Copy { copies } => copies.as_slice(),
-                    UndoRecord::Restore { restored } => restored.as_slice(),
-                    _ => &[],
-                })
-                .cloned()
-                .collect();
-            return changed_among(without(copies, skip), since).await;
+        UndoRecord::Replace { operation, steps, .. } => {
+            let mut made = Vec::new();
+            for step in steps {
+                match step {
+                    UndoRecord::Copy { copies } => made.extend(copies.iter().cloned()),
+                    UndoRecord::Restore { restored } if *operation == Operation::Copy => {
+                        made.extend(restored.iter().cloned());
+                    }
+                    _ => {}
+                }
+            }
+            made
         }
-        _ => return Vec::new(),
-    };
-    changed_among(without(copies.clone(), skip), since).await
+        _ => Vec::new(),
+    }
 }
 
 /// `copies` without those in `skip`.
@@ -75,25 +93,21 @@ fn without(copies: Vec<String>, skip: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The names of `copies` that, or anything inside which, changed after
+/// Those of `copies` that, or anything inside which, changed after
 /// `since`, or could not be checked completely.
 async fn changed_among(copies: Vec<String>, since: u64) -> Vec<String> {
     let pending = copies.clone();
     on_worker(move || Ok(changed_copies_blocking(&pending, since, MAX_CHECKED)))
         .await
-        .unwrap_or_else(|_| {
-            copies
-                .iter()
-                .map(|uri| copy_name(&gio::File::for_uri(uri)))
-                .collect()
-        })
+        // Unasked, any may have changed.
+        .unwrap_or(copies)
 }
 
 /// [`changed_copies`] of `copies` on the calling thread.
 fn changed_copies_blocking(copies: &[String], since: u64, mut budget: usize) -> Vec<String> {
     copies
         .iter()
-        .filter_map(|uri| {
+        .filter(|uri| {
             let copy = gio::File::for_uri(uri);
             let info = match copy.query_info(
                 ATTRIBUTES,
@@ -102,23 +116,15 @@ fn changed_copies_blocking(copies: &[String], since: u64, mut budget: usize) -> 
             ) {
                 Ok(info) => info,
                 // Nothing there to lose: Undo says that it is gone.
-                Err(error) if error.matches(gio::IOErrorEnum::NotFound) => return None,
-                Err(_) => return Some(copy_name(&copy)),
+                Err(error) if error.matches(gio::IOErrorEnum::NotFound) => return false,
+                Err(_) => return true,
             };
-            let changed = is_newer(&info, since)
+            is_newer(&info, since)
                 || (info.file_type() == gio::FileType::Directory
-                    && tree_changed(&copy, since, 1, &mut budget));
-            changed.then(|| info.display_name().to_string())
+                    && tree_changed(&copy, since, 1, &mut budget))
         })
+        .cloned()
         .collect()
-}
-
-/// A displayable fallback when metadata could not be read.
-fn copy_name(copy: &gio::File) -> String {
-    copy.basename().map_or_else(
-        || copy.uri().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// True when anything inside `folder`, `depth` levels below a copy, was
@@ -194,8 +200,8 @@ mod tests {
             .uri()
             .to_string();
         assert!(changed_copies_blocking(&[gone], since, 1).is_empty());
-        assert_eq!(changed_copies_blocking(&uris[1..], since, 1), ["second-copy"]);
-        assert_eq!(changed_copies_blocking(&uris, since, 1), ["second-copy"]);
+        assert_eq!(changed_copies_blocking(&uris[1..], since, 1), uris[1..]);
+        assert_eq!(changed_copies_blocking(&uris, since, 1), uris[1..]);
     }
 
     #[test]
@@ -208,7 +214,8 @@ mod tests {
         // A share that is not connected says nothing of the copy; one that is
         // gone for certain has nothing to lose, and Undo says it is gone.
         let unasked = String::from("smb://studio-nas/Shared/unavailable");
-        assert_eq!(changed_copies_blocking(&[unasked], u64::MAX, 10), ["unavailable"]);
+        let unasked = [unasked];
+        assert_eq!(changed_copies_blocking(&unasked, u64::MAX, 10), unasked);
         assert!(changed_copies_blocking(&[missing.uri().to_string()], u64::MAX, 10).is_empty());
     }
 }

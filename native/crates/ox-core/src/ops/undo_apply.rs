@@ -42,8 +42,8 @@ use super::run_transfer::{gio_transfer_engine, recycling_order, unix_seconds_now
 use super::undo::{not_restored, ExpectedItem, MovedItem, RenamedPair, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::transfer::{
-    ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine, TransferError,
-    TransferMode, TransferResult, TrashedFiles,
+    AgreedItem, ConflictPolicy, ItemMark, MoveByCopyingItem, Node, Operation, Progress, TransferEngine,
+    TransferError, TransferMode, TransferResult, TrashedFiles,
 };
 
 /// What reversing a journal step did, and how to take that back.
@@ -565,6 +565,8 @@ impl<'a> ExpectedItems<'a> {
             _ => return context.clone(),
         };
         let protection = context.protection.clone();
+        // Only copies are shown and agreed to.
+        let chosen = matches!(step, UndoRecord::Copy { .. }).then(|| context.chosen.clone());
         // The item asked about last: the engine asks about its other places
         // before it moves it.
         let current: Mutex<Option<String>> = Mutex::new(None);
@@ -581,7 +583,12 @@ impl<'a> ExpectedItems<'a> {
             let node = GioNode::new(uri);
             // Gone altogether, for certain: the engine says so itself.
             let is_gone = || node.info(None).is_err_and(|error| error.is_not_found());
-            if mark.as_ref().is_some_and(|mark| mark.is_at(&node)) || is_gone() {
+            let agreed = chosen.as_ref().and_then(|chosen| chosen.agreed_item(uri, &node));
+            let is_expected = match agreed {
+                Some(agreed) => agreed == AgreedItem::Same,
+                None => mark.as_ref().is_some_and(|mark| mark.is_at(&node)),
+            };
+            if is_expected || is_gone() {
                 return Ok(());
             }
             Err(changed_on_undo(uri))
@@ -863,7 +870,7 @@ fn move_back_asking(
 
 /// Why Undo left the item at `uri` where it is: it is not, or not for
 /// certain, the one the operation put there.
-fn changed_on_undo(uri: &str) -> TransferError {
+pub(super) fn changed_on_undo(uri: &str) -> TransferError {
     let node = GioNode::new(uri);
     let folder = node.parent().map(|parent| parent.display_name());
     TransferError::failed(crate::i18n::format_message(

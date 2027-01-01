@@ -1210,3 +1210,118 @@ fn undo_after_new_and_rename_gives_back_the_name_then_the_file_goes_without_a_qu
         "the other file stays"
     );
 }
+
+/// Ctrl+Z right after New > Text Document takes the empty file away; once
+/// something was written in it, Undo asks first.
+///
+/// parity: OPS-029
+#[gtk::test]
+fn undo_asks_before_it_takes_a_new_file_that_was_written_in() {
+    super::file_ops_support::require_private_trash();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let path = fixture.path("Draft.txt");
+    std::fs::write(&path, b"an hour of work").expect("the file, written in");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
+    std::fs::File::open(&path)
+        .and_then(|file| file.set_modified(later))
+        .expect("a later date");
+    test.context.record_operation(ox_core::ops::UndoRecord::Create {
+        uri: fixture.uri_of("Draft.txt"),
+        kind: ox_core::location::ItemKind::File,
+    });
+
+    test.activate("undo", None);
+    let question = super::file_ops_support::open_dialog(&test);
+    let (title, message) = (question.title_text(), question.message_text());
+    let (texts, focused) = (
+        question.texts(),
+        super::file_ops_support::focused_button(&question),
+    );
+    question.press("No");
+    super::file_ops_support::wait_for_no_dialog(&test);
+    let kept_by_no = path.exists() && is_enabled(&test, "undo");
+    // The question shows the file as it is when it is asked.
+    std::fs::write(&path, b"two hours of work").expect("the file, written in again");
+    std::fs::File::open(&path)
+        .and_then(|file| file.set_modified(later))
+        .expect("a later date");
+    test.activate("undo", None);
+    let again = super::file_ops_support::open_dialog(&test);
+    let texts_again = again.texts();
+    again.close();
+    super::file_ops_support::wait_for_no_dialog(&test);
+    let kept_by_closing = path.exists() && is_enabled(&test, "undo");
+    test.activate("undo", None);
+    super::file_ops_support::open_dialog(&test).press("Yes");
+    wait_until("the file to go", || !path.exists());
+
+    assert_eq!(title, "Delete File");
+    assert_eq!(
+        message,
+        "Are you sure you want to move this file to the Recycle Bin?"
+    );
+    assert_eq!(focused.as_deref(), Some("Yes"));
+    for text in ["Draft.txt", "Type: Text Document", "Size: 15 bytes"] {
+        assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
+    }
+    assert!(
+        texts.iter().any(|shown| shown.starts_with("Date modified: ")),
+        "{texts:?}"
+    );
+    assert!(
+        texts_again.iter().any(|shown| shown == "Size: 17 bytes"),
+        "{texts_again:?}"
+    );
+    assert!(kept_by_no, "No keeps the file and the step");
+    assert!(kept_by_closing, "closing the window keeps the file and the step");
+}
+
+/// A changed folder is asked about as a folder, and several changed copies
+/// are counted; a copy that did not change is not among them.
+///
+/// parity: OPS-030
+#[gtk::test]
+fn undo_asks_about_a_changed_folder_and_counts_changed_copies() {
+    super::file_ops_support::require_private_trash();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let later = std::time::SystemTime::now() + std::time::Duration::from_mins(1);
+    std::fs::create_dir(fixture.path("Garden")).expect("a folder");
+    let copies = ["Garden/plan.txt", "One.txt", "Two.txt", "Three.txt", "Same.txt"];
+    for name in copies {
+        std::fs::write(fixture.path(name), b"text").expect("a file");
+        if name != "Same.txt" {
+            std::fs::File::open(fixture.path(name))
+                .and_then(|file| file.set_modified(later))
+                .expect("a later date");
+        }
+    }
+    let copy = |names: &[&str]| ox_core::ops::UndoRecord::Copy {
+        copies: names.iter().map(|name| fixture.uri_of(name)).collect(),
+    };
+    let ask = |names: &[&str]| {
+        test.context.record_operation(copy(names));
+        test.activate("undo", None);
+        let question = super::file_ops_support::open_dialog(&test);
+        let said = (question.title_text(), question.message_text());
+        question.press("No");
+        super::file_ops_support::wait_for_no_dialog(&test);
+        said
+    };
+
+    let folder = ask(&["Garden"]);
+    let several = ask(&["One.txt", "Two.txt", "Three.txt", "Same.txt"]);
+
+    assert_eq!(folder.0, "Delete Folder");
+    assert_eq!(
+        folder.1,
+        "Are you sure you want to move this folder to the Recycle Bin?"
+    );
+    assert_eq!(several.0, "Delete Multiple Items");
+    assert_eq!(
+        several.1,
+        "Are you sure you want to move these 3 items to the Recycle Bin?"
+    );
+    assert!(copies.iter().all(|name| fixture.path(name).exists()));
+}

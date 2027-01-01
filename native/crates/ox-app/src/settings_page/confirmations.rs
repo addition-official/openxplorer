@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Confirmations: the questions asked before items are deleted, before a
+//! Confirmations: the questions asked before items are deleted, before Undo
+//! takes away one that changed (OPS-030), before a
 //! program that is opened runs (OPEN-008) and before a window with several
 //! tabs closes, as Dolphin's Confirmations page (SET-010), and whether an
 //! installed app's launcher runs when it is opened (OPEN-029).
@@ -33,6 +34,14 @@ const CONFIRM_EMPTY: RowText = RowText {
     description: "Everything in it is deleted permanently.",
     keywords: "ask before emptying the recycle bin confirm confirmation empty trash recycle bin \
                question warning",
+};
+
+const CONFIRM_UNDO_CHANGED: RowText = RowText {
+    title: "Undoing a new or copied item that has changed",
+    description: "Off: Undo moves it to the Recycle Bin at once; Redo brings it back. \
+                  Where there is no Recycle Bin, Undo always asks.",
+    keywords: "ask before undo removes a new or copied item file folder that changed confirm \
+               confirmation undo ctrl z recycle bin question warning",
 };
 
 const CONFIRM_CLOSE_TABS: RowText = RowText {
@@ -115,6 +124,16 @@ fn ask_before_group(page: &SettingsPage) -> SettingsGroup {
                 read: |preferences| preferences.confirm_empty_trash,
                 write: |on| PreferencesUpdate {
                     confirm_empty_trash: Some(on),
+                    ..PreferencesUpdate::default()
+                },
+            },
+        ),
+        (
+            CONFIRM_UNDO_CHANGED,
+            PreferenceBinding {
+                read: |preferences| preferences.confirm_undo_changed,
+                write: |on| PreferencesUpdate {
+                    confirm_undo_changed: Some(on),
                     ..PreferencesUpdate::default()
                 },
             },

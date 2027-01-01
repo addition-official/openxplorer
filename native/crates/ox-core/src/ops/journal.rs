@@ -16,6 +16,7 @@
 use std::collections::VecDeque;
 
 use super::run_transfer::unix_seconds_now;
+use super::step_items::StepItems;
 use super::undo::{Operation, UndoRecord};
 
 /// How many operations the journal remembers; older ones are dropped.
@@ -57,12 +58,15 @@ pub struct JournalEntry {
     pub operation: Operation,
     /// What reverses the operation's current effect.
     pub record: UndoRecord,
-    /// When the step was recorded, in seconds since the Unix epoch, so
-    /// Undo can tell which copies changed since (OPS-030).
+    /// When the operation was recorded, in seconds since the Unix epoch, so
+    /// Undo can tell which copies changed since (OPS-030). Undo and Redo keep
+    /// it: they change no item.
     pub recorded_at: u64,
     /// Its place among all the journal ever recorded: a later one is higher,
     /// also within one second.
     pub order: u64,
+    /// The items it is about, once they are noted.
+    pub items: StepItems,
 }
 
 impl JournalEntry {
@@ -73,6 +77,7 @@ impl JournalEntry {
             record,
             recorded_at: unix_seconds_now(),
             order,
+            items: StepItems::default(),
         }
     }
 
@@ -120,6 +125,20 @@ impl UndoJournal {
     fn next_order(&mut self) -> u64 {
         self.latest += 1;
         self.latest
+    }
+
+    /// The order of the step recorded last, to note its items by.
+    pub fn latest_order(&self) -> u64 {
+        self.latest
+    }
+
+    /// Notes `items` as those of the step recorded as `order`, unless it was
+    /// taken or forgotten by now.
+    pub fn note_items(&mut self, order: u64, items: StepItems) {
+        let mut steps = self.undo.iter_mut().chain(&mut self.redo);
+        if let Some(step) = steps.find(|step| step.order == order) {
+            step.items = items;
+        }
     }
 
     /// The operation Undo would reverse next.
@@ -210,14 +229,27 @@ impl UndoJournal {
         operation: Operation,
         inverse: Option<UndoRecord>,
     ) {
+        self.record_reversal_since(direction, operation, unix_seconds_now(), inverse);
+    }
+
+    /// [`Self::record_reversal`] of an operation that was recorded at
+    /// `recorded_at` ([`JournalEntry::recorded_at`]).
+    pub fn record_reversal_since(
+        &mut self,
+        direction: JournalDirection,
+        operation: Operation,
+        recorded_at: u64,
+        inverse: Option<UndoRecord>,
+    ) {
         let Some(record) = inverse else {
             return;
         };
         let entry = JournalEntry {
             operation,
             record,
-            recorded_at: unix_seconds_now(),
+            recorded_at,
             order: self.next_order(),
+            items: StepItems::default(),
         };
         push_bounded(self.stack_mut(direction.opposite()), entry);
     }
@@ -525,5 +557,21 @@ mod tests {
         assert_eq!(told.record, change_in("box.zip"));
         journal.forget(&told);
         assert_eq!(journal.take_last(), Some(rename(1)));
+    }
+
+    /// parity: OPS-030
+    #[test]
+    fn a_step_is_the_same_once_its_items_are_noted() {
+        let temp = tempfile::tempdir().expect("a folder");
+        let uri = crate::location::file_uri(temp.path());
+        let record = UndoRecord::Copy { copies: vec![uri] };
+        let mut journal = UndoJournal::new();
+        journal.record(record.clone());
+        let before = journal.next(JournalDirection::Undo).cloned().expect("a step");
+
+        let items = glib::MainContext::new().block_on(StepItems::of(&record));
+        journal.note_items(journal.latest_order(), items);
+
+        assert_eq!(journal.next(JournalDirection::Undo), Some(&before));
     }
 }

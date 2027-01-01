@@ -1149,6 +1149,9 @@ impl TransferEngine {
             // can tell (`delete_selected_tree`).
             Removal::PermanentDelete => {
                 self.refuse_linked_folders(source, selected.kind, Blocked::Deletion, cancel)?;
+                if selected.kind == NodeKind::Directory {
+                    self.chosen.is_emptied(&selected.uri);
+                }
                 self.delete_reporting(batch, index, selected)
             }
         }

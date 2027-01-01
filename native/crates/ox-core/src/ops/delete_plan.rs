@@ -23,7 +23,7 @@ use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::gio_node::GioNode;
 use crate::location::{parent_location, require_item_uri};
-use crate::transfer::{Cancellation, ChosenItems, Node};
+use crate::transfer::{Cancellation, ChosenItems, Node, ShownItems};
 
 /// The unlisted items of one folder, still to be decided once the folder
 /// has answered "no Trash", from which the planner reads their answers
@@ -49,16 +49,34 @@ thread_local! {
 ///
 /// [`OperationContext::chosen`]: super::OperationContext::chosen
 pub async fn note_chosen_items(uris: Vec<String>) -> ChosenItems {
-    let noted = on_worker(move || {
-        let items = uris.iter().filter_map(|uri| {
-            // The address the engine deletes it by.
-            let uri = require_item_uri(uri).ok()?;
-            let node: Box<dyn Node> = Box::new(GioNode::new(&uri));
-            Some((uri, node))
-        });
-        Ok(ChosenItems::noting(items))
-    });
+    let noted = on_worker(move || Ok(ChosenItems::noting(uris.iter().filter_map(|uri| deleted_as(uri)))));
     noted.await.unwrap_or_default()
+}
+
+/// Notes the items at `uris`, with everything inside them, right before a
+/// question shows them, for [`ChosenItems::agree`] once the answer is Yes.
+pub async fn note_shown_items(uris: Vec<String>) -> ShownItems {
+    let noted = on_worker(move || Ok(ShownItems::noting(uris.iter().filter_map(|uri| deleted_as(uri)))));
+    noted.await.unwrap_or_default()
+}
+
+/// Those of `uris` the user has yet to agree to in `chosen`: they were not
+/// asked about them, or another item is there since, or the same one changed.
+pub async fn not_agreed(chosen: &ChosenItems, uris: Vec<String>) -> Vec<String> {
+    let (chosen, unasked) = (chosen.clone(), uris.clone());
+    let needs_a_question = move |uri: &String| {
+        deleted_as(uri).is_none_or(|(uri, node)| chosen.needs_a_question(&uri, node.as_ref()))
+    };
+    on_worker(move || Ok(uris.into_iter().filter(needs_a_question).collect()))
+        .await
+        .unwrap_or(unasked)
+}
+
+/// The item at `uri` with the address the engine deletes it by.
+fn deleted_as(uri: &str) -> Option<(String, Box<dyn Node>)> {
+    let uri = require_item_uri(uri).ok()?;
+    let node: Box<dyn Node> = Box::new(GioNode::new(&uri));
+    Some((uri, node))
 }
 
 /// One selected item, as the confirmation names it.
@@ -424,10 +442,10 @@ pub fn permanent_delete_confirmation(subject: DeleteSubject) -> DeleteConfirmati
     }
 }
 
-/// The confirmation of a move to the Recycle Bin, asked only when the
-/// settings say so: Windows Explorer's "Are you sure you want to move this
+/// The confirmation of a move to the Recycle Bin, asked when the settings
+/// say so and before Undo moves items there that may have changed: Windows Explorer's "Are you sure you want to move this
 /// file to the Recycle Bin?", "...this folder..." or "...these N items...".
-fn recycle_confirmation(subject: DeleteSubject) -> DeleteConfirmation {
+pub fn recycle_confirmation(subject: DeleteSubject) -> DeleteConfirmation {
     let body = match subject {
         DeleteSubject::File => {
             crate::i18n::gettext("Are you sure you want to move this file to the Recycle Bin?")

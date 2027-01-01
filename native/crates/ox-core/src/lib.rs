@@ -39,6 +39,7 @@
 //! | [`git`] | The Git status of a folder's items and its repository's branch, from the `git` program | (new, after Dolphin's Git plugin) |
 //! | [`read_ahead`] | Files the disk reads in order before they are needed in pieces | (new) |
 //! | [`recently_used`] | The desktop's recently used list, changed off the main thread | (new, after GTK) |
+//! | `item_state` | What an item was like at one moment, with everything inside it | (new) |
 //! | [`system_error`] | The system's error in Windows' words, and its code | (new, after Windows) |
 
 pub mod admin_copy;
@@ -59,6 +60,7 @@ pub mod git;
 pub mod grouping;
 pub mod i18n;
 pub mod integration;
+mod item_state;
 pub mod location;
 pub mod network;
 pub mod ops;

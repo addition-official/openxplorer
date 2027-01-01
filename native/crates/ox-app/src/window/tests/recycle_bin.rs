@@ -713,11 +713,11 @@ fn a_right_drop_of_recycle_bin_items_asks_before_moving_them() {
 }
 
 /// Undo asks before it moves a copy that changed after the copy to the
-/// Recycle Bin; Cancel keeps the copy and the Undo step.
+/// Recycle Bin; No keeps the copy and the Undo step.
 ///
 /// parity: OPS-030
 #[gtk::test]
-fn undoing_a_copy_that_changed_since_asks_and_cancel_keeps_it() {
+fn undoing_a_copy_that_changed_since_asks_and_no_keeps_it() {
     require_private_trash();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
@@ -739,12 +739,12 @@ fn undoing_a_copy_that_changed_since_asks_and_cancel_keeps_it() {
 
     test.activate("undo", None);
     let question = open_dialog(&test);
-    assert_eq!(question.title_text(), "Undo copy?");
+    assert_eq!(question.title_text(), "Delete File");
     assert_eq!(
         question.message_text(),
-        "“Notes 2.txt” may have changed after it was copied. Undo moves it to the Recycle Bin anyway?"
+        "Are you sure you want to move this file to the Recycle Bin?"
     );
-    question.press("Cancel");
+    question.press("No");
     wait_for_no_dialog(&test);
 
     assert!(copy.is_file(), "the copy stays");

@@ -11,7 +11,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, UndoRecord};
+use ox_core::ops::{FinalChange, JournalDirection, JournalEntry, Operation, StepItems, UndoRecord};
 
 use super::{AppContext, JOURNAL_CHANGED};
 
@@ -25,7 +25,8 @@ impl AppContext {
     /// Remembers a finished operation for Undo.
     pub(crate) fn record_operation(&self, record: UndoRecord) {
         crate::thumbnails::follow_moves(record.moved_items());
-        self.imp().undo_journal.borrow_mut().record(record);
+        self.imp().undo_journal.borrow_mut().record(record.clone());
+        self.note_step_items(record);
         self.notify_journal_changed();
     }
 
@@ -72,10 +73,23 @@ impl AppContext {
 
     /// Records what a reversal in `direction` did, so the other command
     /// can take it back.
+    #[cfg(test)]
     pub(crate) fn record_reversal(
         &self,
         direction: JournalDirection,
         operation: Operation,
+        inverse: Option<UndoRecord>,
+    ) {
+        self.record_reversal_since(direction, operation, None, inverse);
+    }
+
+    /// [`Self::record_reversal`] of an operation that was recorded at
+    /// `recorded_at`, else now, which tells what changed since.
+    pub(crate) fn record_reversal_since(
+        &self,
+        direction: JournalDirection,
+        operation: Operation,
+        recorded_at: Option<u64>,
         inverse: Option<UndoRecord>,
     ) {
         // What the reversal did is what its inverse would undo.
@@ -83,9 +97,28 @@ impl AppContext {
             crate::thumbnails::follow_moves(inverse.moved_items());
         }
         let mut journal = self.imp().undo_journal.borrow_mut();
-        journal.record_reversal(direction, operation, inverse);
+        match recorded_at {
+            Some(time) => journal.record_reversal_since(direction, operation, time, inverse.clone()),
+            None => journal.record_reversal(direction, operation, inverse.clone()),
+        }
         drop(journal);
+        if let Some(inverse) = inverse {
+            self.note_step_items(inverse);
+        }
         self.notify_journal_changed();
+    }
+
+    /// Notes which items the step just recorded, `record`, is about, so
+    /// that taking it back never touches another one in the place of one.
+    fn note_step_items(&self, record: UndoRecord) {
+        let order = self.imp().undo_journal.borrow().latest_order();
+        let context = self.downgrade();
+        glib::spawn_future_local(async move {
+            let items = StepItems::of(&record).await;
+            if let Some(context) = context.upgrade() {
+                context.imp().undo_journal.borrow_mut().note_items(order, items);
+            }
+        });
     }
 
     fn notify_journal_changed(&self) {
