@@ -581,7 +581,7 @@ fn menus_and_the_sign_in_dialog_paint_each_appearance() {
     let cases = [
         // Windows 10's menu, light and dark.
         ("light", "#eeeeee", "#f9f9f9", "#ffffff"),
-        ("dark", "#2b2b2b", "#282828", "#191919"),
+        ("dark", "#2b2b2b", "#282828", "#2c2c2c"),
     ];
     for (theme, flyout, caption, body) in cases {
         show_theme(&test, theme);
@@ -628,7 +628,7 @@ fn a_dialog_is_510_pixels_with_an_accent_button_in_each_appearance() {
     let _theme = ThemeGuard::keep();
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
-    for (theme, content) in [("light", "#ffffff"), ("dark", "#191919")] {
+    for (theme, content) in [("light", "#f3f3f3"), ("dark", "#202020")] {
         show_theme(&test, theme);
         // Rename items… asks in a dialog; New folder asks nothing.
         super::file_ops_support::select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
@@ -644,7 +644,7 @@ fn a_dialog_is_510_pixels_with_an_accent_button_in_each_appearance() {
             .expect("the dialog has its accent button");
         let save_place = bounds_in(save, &dialog);
         assert!(
-            save_place.height >= 32 && save_place.width >= 92,
+            save_place.height == 24 && save_place.width >= 87,
             "{save_place:?}"
         );
         dialog.close();

@@ -34,7 +34,7 @@ pub(in crate::window) fn ask_before_recycling(test: &TestWindow) {
 /// The question Windows Explorer asks before a rename changes a file's
 /// extension.
 pub(in crate::window) const EXTENSION_QUESTION: &str =
-    "If you change a file name extension, the file might become unusable.\nAre you sure you want to change it?";
+    "If you change a file name extension, the file might become unusable.\n\nAre you sure you want to change it?";
 
 /// Whether `dialog` is the question asked before a rename changes a
 /// file's extension. Its title, "Rename", is also the Rename dialog's, so
@@ -68,17 +68,17 @@ pub(in crate::window) fn assert_windows_extension_question(dialog: &Dialog) {
     wait_until("the box to be drawn", || dialog.is_mapped() && dialog.width() > 0);
     let words = assert_sized_to_its_words(dialog);
     assert_eq!(
-        words.lines, 2,
-        "Windows' two lines, the first kept whole ({} pixels)",
+        words.lines, 3,
+        "Windows' two sentences with a line between them, the first kept whole ({} pixels)",
         words.widest_line
     );
     assert!(dialog.height() < 240, "no empty room: {}", dialog.height());
 }
 
 /// What a message box's icon and padding add to the width of its words:
-/// the 32-pixel icon and the 12 pixels after it (the message's 44-pixel
-/// margin) and the content's 16 and 24 pixels each side (dialogs.css).
-const MESSAGE_BOX_ROOM: i32 = 44 + 16 + 24;
+/// the 32-pixel icon and the 10 pixels after it (the message's 42-pixel
+/// margin) and the content's 9 and 24 pixels each side (dialogs.css).
+const MESSAGE_BOX_ROOM: i32 = 42 + 9 + 24;
 
 /// How a message box laid out its words, in pixels of the font that drew
 /// them: the lines they took, the widest line of the message as written,
@@ -155,12 +155,14 @@ pub(in crate::window) fn mnemonic_triggers(frame: &crate::dialog::DialogFrame) -
 
 /// Checks the parts every Windows message box of the app shares, inside
 /// `widget`: its caption with the title, the warning icon beside the
-/// words, and Alt with the first letter of each button pressing it.
+/// words (or, about one folder, the folder with a red cross), and Alt with
+/// the first letter of each button pressing it.
 /// `default` is the label of the button drawn as the one Enter presses.
 pub(in crate::window) fn assert_windows_message_box(widget: &gtk::Widget, default: &str) {
-    let icon = descendants::<gtk::Image>(widget)
-        .into_iter()
-        .find(|image| image.icon_name().as_deref() == Some("ox-warning-32-color") && image.is_visible());
+    let icon = descendants::<gtk::Image>(widget).into_iter().find(|image| {
+        let warns = image.icon_name().as_deref() == Some("ox-warning-32-color");
+        (warns || image.has_css_class("delete-cross")) && image.is_visible()
+    });
     assert!(icon.is_some(), "the warning icon shows");
     let frame = descendants::<crate::dialog::DialogFrame>(widget)
         .into_iter()
@@ -226,7 +228,7 @@ pub(in crate::window) fn message_box_metrics(widget: &gtk::Widget) -> Vec<(Strin
             .find(|child| child.has_css_class(class) && child.is_visible())
             .unwrap_or_else(|| panic!("the box has a {class}"))
     };
-    let caption = by_class("message-box-caption");
+    let caption = by_class("dialog-titlebar");
     metrics.push(("caption height".to_owned(), drawn(&caption).1));
     let footer = by_class("dialog-actions");
     metrics.push(("footer height".to_owned(), drawn(&footer).1));

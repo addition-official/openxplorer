@@ -105,6 +105,8 @@ const FONT_SIZES: &[FontSize] = &[
     // The network dialogs (`.modal` and `.auth-*` in style.css; the title
     // at the dialog title's size of ui-spec.md T10).
     font(".ox-dialog .dialog-title", 20.0),
+    // Windows' main instruction, 12 point.
+    font(".ox-dialog.main-instruction .dialog-title", 16.0),
     font(".ox-dialog .dialog-message", 12.0),
     font(".ox-dialog .field-label", 12.0),
     font(".ox-dialog entry", 13.0),
@@ -150,6 +152,10 @@ const FONT_SIZES: &[FontSize] = &[
     // Dialogs, the snapshot banner and the size-scan bar
     // (in-window-dialogs.css), at ui-spec.md's 12 px minimum (T04, T10).
     font(".ox-dialog", 12.0),
+    // The dialogs with a template of their own, whose window's 13 pixels
+    // (`window.ox`) outrank the line above; the app chooser's list and the
+    // sign-in dialog keep theirs.
+    font("window.ox.ox-dialog:not(.app-chooser):not(.sign-in-dialog)", 12.0),
     // Properties windows (properties.css): Windows' 9-point dialog text.
     font(".ox-properties", 12.0),
     // Folder Options (properties.css) at Windows' 380 pixels: a pixel
@@ -310,36 +316,23 @@ const SCALED_HEIGHTS: &[ScaledHeight] = &[
         24.0,
         -4.0,
     ),
-    grows("ox-dialog-layer .ox-dialog entry", 33, 24.0, 8.0),
+    // Every dialog's footer buttons and title bar, in a window of its own
+    // and inside an Open or Save dialog alike: a 24-pixel button (22 and
+    // its border) and a 30-pixel title bar at 100%, as Windows' "Delete
+    // File"; a plain message box's buttons are 22 high.
     grows(
-        "window.ox ox-dialog-layer .ox-dialog .dialog-actions button",
-        30,
-        24.0,
-        6.0,
-    ),
-    // A message box (DialogFrame::make_message_box) draws its buttons and
-    // caption alike in a window of its own and on a dialog layer, whose
-    // own rules above differ: a 32-pixel button (30 and its border) and
-    // a 32-pixel caption at 100%, as Windows' message box title bar.
-    grows(
-        "window.ox ox-dialog-frame.message-box .dialog-actions > button.message-box-button",
-        30,
-        24.0,
-        6.0,
-    ),
-    // Cancel of "Copy File", 24 pixels with its border, as in Windows.
-    grows(
-        "window.ox.archive-question ox-dialog-frame.message-box .dialog-actions > button.message-box-button",
+        "window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button",
         22,
-        16.0,
-        6.0,
-    ),
-    grows(
-        "window.ox ox-dialog-frame.message-box .message-box-caption",
-        32,
-        25.0,
+        20.0,
         2.0,
     ),
+    grows(
+        "window.ox ox-dialog-frame.message-box.ox-dialog:not(.delete-question):not(.main-instruction) .dialog-actions > button.footer-button",
+        20,
+        20.0,
+        0.0,
+    ),
+    grows("window.ox .dialog-titlebar", 30, 25.0, 0.0),
 ];
 
 /// The padding of the solid window frame GTK draws without a compositor
@@ -838,22 +831,12 @@ mod tests {
                 20,
                 44,
             ),
-            ("ox-dialog-layer .ox-dialog entry", 33, 56),
             (
-                "window.ox ox-dialog-layer .ox-dialog .dialog-actions button",
-                30,
-                54,
+                "window.ox ox-dialog-frame.ox-dialog .dialog-actions > button.footer-button",
+                22,
+                42,
             ),
-            (
-                "window.ox ox-dialog-frame.message-box .dialog-actions > button.message-box-button",
-                30,
-                54,
-            ),
-            (
-                "window.ox ox-dialog-frame.message-box .message-box-caption",
-                32,
-                52,
-            ),
+            ("window.ox .dialog-titlebar", 30, 50),
         ] {
             assert!(
                 normal.contains(&format!("{selector} {{ min-height: {at_100}px; }}")),

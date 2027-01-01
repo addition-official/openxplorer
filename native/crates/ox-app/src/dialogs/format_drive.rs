@@ -224,13 +224,11 @@ fn fit_while_typing(field: &gtk::Entry, system: Rc<Cell<FileSystem>>) {
 
 /// Asks, over `dialog`, whether to erase the drive; true for Format.
 pub(crate) async fn confirm_erase(dialog: &Dialog) -> bool {
-    let question = Dialog::new(
-        dialog,
-        &ox_core::i18n::gettext("Format this drive?"),
-        ox_core::i18n::gettext_static(WARNING),
-    );
+    // Titled as the Format window under it, which names the drive.
+    let title = dialog.title().unwrap_or_default();
+    let question = Dialog::message_box(dialog, &title, ox_core::i18n::gettext_static(WARNING));
     question.add_cancel_button();
-    let format = question.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Danger);
+    let format = question.add_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Bordered);
     // Without a field Cancel has focus, so Enter does not erase the drive.
     question.open();
     let answer = question.next_response().await;

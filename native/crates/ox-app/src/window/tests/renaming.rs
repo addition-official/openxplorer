@@ -363,13 +363,13 @@ fn cancelling_the_hide_question_keeps_the_name_and_the_field() {
     field.set_text(".Notes 2.txt");
     field.emit_activate();
     let question = open_dialog(&test);
-    assert_eq!(question.title_text(), "Rename and hide?");
+    assert_eq!(question.title_text(), "Rename");
     assert_eq!(
         question.message_text(),
-        "Adding a dot to the beginning of this file's name will hide it from view."
+        "If you add a dot to the start of a name, the item is hidden.\n\nAre you sure you want to change it?"
     );
-    assert_eq!(question.button_labels(), ["Cancel", "Rename and Hide"]);
-    question.press("Cancel");
+    assert_eq!(question.button_labels(), ["Yes", "No"]);
+    question.press("No");
     wait_for_no_dialog(&test);
 
     wait_until("the field to come back", || field.is_sensitive());
@@ -461,12 +461,12 @@ fn the_rename_question_and_confirm_save_as_share_one_message_box_style() {
         let value = |name: &str| rename.iter().find(|(key, _)| key == name).map(|entry| entry.1);
         assert_eq!(
             value("Yes height"),
-            Some(32),
-            "the app's dialog button height: {rename:?}"
+            Some(22),
+            "the button height of Windows' box: {rename:?}"
         );
         assert_eq!(
             value("caption height"),
-            Some(32),
+            Some(30),
             "a message box's caption: {rename:?}"
         );
     }
@@ -1181,7 +1181,7 @@ fn leaving_the_field_with_a_refused_name_ends_the_rename() {
     // The name typed and the answer to the question it asks, if any.
     let refused = [
         ("Notes 10.txt", Some("No")),
-        (".Notes 2.txt", Some("Cancel")),
+        (".Notes 2.txt", Some("No")),
         ("Folder.txt", None),
         ("..", None),
         (too_long.as_str(), None),

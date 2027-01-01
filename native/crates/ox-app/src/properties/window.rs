@@ -328,6 +328,7 @@ impl PropertiesWindow {
         self.set_default_width(WINDOW_WIDTH);
         self.set_hide_on_close(false);
         self.add_css_class("ox");
+        self.add_css_class("ox-popup");
         self.add_css_class("ox-properties");
         self.set_titlebar(Some(&self.title_bar()));
         crate::window::follow_text_size_keys(self);
@@ -784,7 +785,7 @@ impl PropertiesWindow {
         imp.apply.set_sensitive(sensitive && self.has_changes());
     }
 
-    /// Shows `message` in a message box over the window, as Windows shows
+    /// Shows `message` in an error box over the window, as Windows shows
     /// a failed change, with OK.
     pub(crate) fn show_error(&self, message: &str) {
         // A closed window shows nothing more.
@@ -794,7 +795,7 @@ impl PropertiesWindow {
         let window = self.clone();
         let message = message.to_owned();
         glib::spawn_future_local(async move {
-            crate::dialog::show_message(&window, &window.title_text(), &message).await;
+            crate::dialog::show_error(&window, &window.title_text(), &message).await;
         });
     }
 

@@ -93,7 +93,7 @@ fn move_by_copying_asks_in_front_of_the_progress_window() {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|window| window.downcast::<Dialog>().ok())
-            .find(|dialog| dialog.is_visible() && dialog.title().as_deref() == Some("Move by copying?"))
+            .find(|dialog| dialog.is_visible() && dialog.title().as_deref() == Some("Move"))
     };
     wait_until("the question", || question().is_some());
     let dialog = question().expect("the question shows");
@@ -707,9 +707,7 @@ fn a_folder_that_may_be_a_link_is_left_alone_by_default() {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|window| window.downcast::<crate::dialog::Dialog>().ok())
-            .find(|dialog| {
-                dialog.is_visible() && dialog.title().as_deref() == Some("Links to other folders?")
-            })
+            .find(|dialog| dialog.is_visible() && dialog.title().as_deref() == Some("Links to other folders"))
     };
     wait_until("the question", || question().is_some());
     let dialog = question().expect("the question");
@@ -718,7 +716,15 @@ fn a_folder_that_may_be_a_link_is_left_alone_by_default() {
         focused.and_then(|button| button.label()).as_deref(),
         Some("Cancel")
     );
-    assert!(dialog.default_widget().is_none(), "Enter goes to the focus");
+    assert_eq!(
+        dialog
+            .default_widget()
+            .and_downcast::<gtk::Button>()
+            .and_then(|button| button.label())
+            .as_deref(),
+        Some("Cancel"),
+        "Enter changes nothing"
+    );
     dialog.close();
     wait_until("the answer", || worker.is_finished());
     assert!(!worker.join().expect("the worker"));

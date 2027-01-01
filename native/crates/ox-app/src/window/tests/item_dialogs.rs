@@ -2713,7 +2713,8 @@ fn a_file_in_a_snapshot_does_not_open_in_an_application() {
     let dialog = open_dialog(&test);
     assert_eq!(
         dialog.message_text(),
-        "Previous-version locations are read-only in OpenXplorer. Restore a copy to a different folder first."
+        "Could not open the item\n\nPrevious-version locations are read-only in OpenXplorer. Restore a \
+         copy to a different folder first."
     );
     assert!(test.context.recorded_launches().is_empty());
     dialog.press("OK");

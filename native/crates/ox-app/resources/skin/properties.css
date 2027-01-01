@@ -336,7 +336,7 @@ window.ox-properties:not(.ox-folder-options) frame.properties-group > label {
 .ox-folder-options .options-group-column { border-spacing: 0; }
 .ox-folder-options checkbutton.option-row { min-height: 16px; margin: 0; padding: 0; }
 .ox-folder-options checkbutton.option-row > check,
-.ox-folder-options checkbutton.option-row > radio { margin: 0 4px 0 0; -gtk-icon-size: 13px; min-width: 13px; min-height: 13px; }
+.ox-folder-options checkbutton.option-row > radio { margin: 0 4px 0 0; }
 .ox-folder-options .option-heading { min-height: 16px; }
 .ox-folder-options .options-clear-row { margin-top: 5px; }
 .ox-folder-options .options-folder-views-buttons { margin-top: 5px; }

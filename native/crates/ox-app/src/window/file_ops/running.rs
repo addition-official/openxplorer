@@ -402,7 +402,7 @@ impl BrowserWindow {
                 if error.is_cancelled() {
                     return;
                 }
-                dialog::show_message(
+                dialog::show_failure(
                     self,
                     ox_core::i18n::gettext_static(STOPPED_TITLE),
                     &error.to_string(),
@@ -462,7 +462,10 @@ mod tests {
 
         conclude(OpsError::Failed("Not enough free space.".to_owned()));
         let stopped = open_dialog(&test);
-        assert_eq!(stopped.title_text(), "Operation stopped");
+        assert_eq!(
+            stopped.message_text(),
+            "Operation stopped\n\nNot enough free space."
+        );
         stopped.press("OK");
     }
 }

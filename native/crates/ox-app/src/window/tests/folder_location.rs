@@ -118,10 +118,10 @@ fn the_location_tab_moves_documents_and_offers_to_move_its_files() {
 
     let question = open_dialog(&test);
     assert_eq!(question.title_text(), "Move files");
-    assert_eq!(question.button_labels(), ["Don't move", "Move files"]);
+    assert_eq!(question.button_labels(), ["Yes", "No"]);
     let user_dirs = fs::read_to_string(folders.config.join("user-dirs.dirs")).expect("the new setting");
     assert!(user_dirs.contains(&folders.destination.display().to_string()));
-    question.press("Move files");
+    question.press("Yes");
     super::file_ops_support::answer_conflicts(&test, super::file_ops_support::ConflictAnswer::Skip);
 
     // The user chose Skip: as in Windows, no report follows.
@@ -169,7 +169,7 @@ fn ok_applies_a_checked_and_consented_location() {
 
     let question = open_dialog(&test);
     assert_eq!(question.title_text(), "Move files");
-    question.press("Don't move");
+    question.press("No");
     let user_dirs = fs::read_to_string(folders.config.join("user-dirs.dirs")).expect("the new setting");
     assert!(user_dirs.contains(&folders.destination.display().to_string()));
     wait_until("the window to close", || window.is_closed());
@@ -209,7 +209,7 @@ fn read_only_reaches_the_files_before_location_moves_them() {
         "OK",
     );
 
-    open_dialog(&test).press("Move files");
+    open_dialog(&test).press("Yes");
     super::file_ops_support::answer_conflicts(&test, super::file_ops_support::ConflictAnswer::Skip);
     wait_until("the window to close", || window.is_closed());
     let mode = |path: PathBuf| fs::metadata(path).expect("the file").permissions().mode() & 0o777;

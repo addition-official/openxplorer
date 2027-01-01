@@ -43,6 +43,9 @@ mod imp {
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "../../resources/ui/update-dialog.ui")]
     pub(crate) struct UpdateDialog {
+        /// The title bar, added over the rest.
+        #[template_child]
+        pub(super) column: TemplateChild<gtk::Box>,
         /// The scrolling body, capped to the parent window's height.
         #[template_child]
         pub(super) scroller: TemplateChild<gtk::ScrolledWindow>,
@@ -105,6 +108,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "update-dialog.ui");
+            crate::dialog::add_title_bar_to(&*self.obj(), &self.column);
             self.obj().connect_buttons();
         }
 

@@ -16,7 +16,7 @@ use crate::integration::Tool;
 use crate::locations::Page;
 use crate::test_support::harness::{application, wait_for, wait_until, Fixture, TestWindow, STANDARD_NAMES};
 use crate::window::session::{Tab, TabPlacement};
-use crate::window::tests::file_ops_support::{open_dialog, select_names};
+use crate::window::tests::file_ops_support::{focused_button, open_dialog, select_names};
 use crate::window::tests::support::install_test_application;
 
 fn can_go_back(test: &TestWindow) -> bool {
@@ -236,7 +236,7 @@ fn an_item_is_read_again_when_opened_and_a_failure_is_a_dialog() {
     test.window.activate_item(position);
 
     let dialog = open_dialog(&test);
-    assert_eq!(dialog.title_text(), "Could not open the item");
+    assert!(dialog.message_text().starts_with("Could not open the item\n\n"));
     assert!(test.context.recorded_launches().is_empty(), "nothing opened");
     dialog.press("OK");
 }
@@ -256,7 +256,7 @@ fn a_file_in_a_previous_version_is_refused_and_not_opened() {
     test.window.activate_item(test.position_of("Plan.txt"));
 
     let dialog = open_dialog(&test);
-    assert_eq!(dialog.title_text(), "Could not open the item");
+    assert!(dialog.message_text().starts_with("Could not open the item\n\n"));
     assert!(
         dialog.message_text().contains("read-only"),
         "{}",
@@ -361,7 +361,9 @@ fn enter_on_several_items_opens_each_and_asks_for_many() {
     test.activate("open", None);
     let dialog = open_dialog(&test);
     assert_eq!(dialog.message_text(), "Are you sure you want to open 16 items?");
-    dialog.press("Cancel");
+    let enter = focused_button(&dialog);
+    assert_eq!(enter.as_deref(), Some("No"), "a reflexive Enter opens nothing");
+    dialog.press("No");
     wait_for(std::time::Duration::from_millis(200));
     assert_eq!(test.context.recorded_launches().len(), 14, "nothing more opened");
 }
@@ -394,7 +396,7 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
 
     test.window.activate_item(test.position_of("tool"));
     let dialog = open_dialog(&test);
-    assert_eq!(dialog.title_text(), "Run this program?");
+    assert_eq!(dialog.title_text(), "Open File - Security Warning");
     assert_eq!(dialog.button_labels(), ["Cancel", "Open", "Run"]);
     dialog.press("Run");
     wait_until("the binary to run", || !test.context.recorded_runs().is_empty());
@@ -415,7 +417,7 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     });
     test.window.activate_item(test.position_of("tidy.sh"));
     let dialog = open_dialog(&test);
-    assert_eq!(dialog.title_text(), "Run this program?");
+    assert_eq!(dialog.title_text(), "Open File - Security Warning");
     assert_eq!(dialog.button_labels(), ["Cancel", "Open", "Run"]);
     dialog.press("Open");
     wait_until("the script to open again", || {
@@ -480,7 +482,9 @@ fn open_terminal_here_opens_one_per_folder_and_asks_for_many() {
         dialog.message_text(),
         "Are you sure you want to open 6 terminals?"
     );
-    dialog.press("Cancel");
+    let enter = focused_button(&dialog);
+    assert_eq!(enter.as_deref(), Some("No"), "a reflexive Enter opens nothing");
+    dialog.press("No");
     wait_for(std::time::Duration::from_millis(200));
     assert_eq!(test.window.shown_message(), "", "no terminal was started");
 }

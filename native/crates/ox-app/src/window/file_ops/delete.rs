@@ -36,6 +36,7 @@ use ox_core::ops::{
     TransferRequest,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, TransferMode};
+use ox_core::windows_icons::IconRole;
 
 use super::FileCommand;
 use crate::dialog::Dialog;
@@ -49,7 +50,7 @@ use crate::window::ButtonStyle;
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The size of the item's picture beside its details.
-const DETAILS_ART_SIZE: i32 = 48;
+const DETAILS_ART_SIZE: i32 = 60;
 
 #[cfg(test)]
 thread_local! {
@@ -153,7 +154,6 @@ const SHORT_NAME_CHARS: usize = 40;
 fn item_details(item: &DeleteItem, entry: Option<&Entry>) -> gtk::Box {
     let row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .spacing(12)
         .css_classes(["delete-item"])
         .build();
     if let Some(entry) = entry {
@@ -161,17 +161,17 @@ fn item_details(item: &DeleteItem, entry: Option<&Entry>) -> gtk::Box {
         art.set_valign(gtk::Align::Start);
         row.append(&art);
     }
-    let lines = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let lines = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let details = entry.map(detail_lines).unwrap_or_default();
-    for (index, text) in std::iter::once(&item.name).chain(&details).enumerate() {
-        // A short name keeps its own line, also with no detail beside it
+    for text in std::iter::once(&item.name).chain(&details) {
+        // A short line, such as a name, keeps its own line, also with no detail beside it
         // to widen the dialog (a new folder on a share), so it never
         // breaks inside a word; a long one wraps.
-        let is_short_name = index == 0 && text.chars().count() <= SHORT_NAME_CHARS;
+        let is_short = text.chars().count() <= SHORT_NAME_CHARS;
         let line = gtk::Label::builder()
             .label(text)
             .xalign(0.0)
-            .wrap(!is_short_name)
+            .wrap(!is_short)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
             .max_width_chars(50)
             .build();
@@ -387,12 +387,20 @@ impl BrowserWindow {
         // is focused, so Enter answers it; No, Escape and the close
         // button keep the items. Alt+Y and Alt+N, and Y and N alone,
         // press the buttons, as in Windows' message box.
-        let dialog = Dialog::message_box_showing(
-            self,
-            confirmation.title,
-            &confirmation.body,
-            ox_core::windows_icons::IconRole::DeleteConfirmation,
-        );
+        let role = if confirmation.is_permanent {
+            IconRole::DeleteConfirmation
+        } else {
+            IconRole::RecycleConfirmation
+        };
+        let dialog = Dialog::delete_question(self, confirmation.title, &confirmation.body, role);
+        // The red cross is for what is gone for good; the Recycle Bin gives
+        // items back. One folder is asked about with a folder and a red
+        // cross, as Windows 11 does (seen on build 26200).
+        if !confirmation.is_permanent {
+            dialog.show_recycle_bin(role);
+        } else if items.len() == 1 && entry.as_ref().is_some_and(is_folder) {
+            dialog.show_folder_being_deleted(role);
+        }
         if let [item] = items {
             dialog.add_field(&item_details(item, entry.as_ref()));
         }

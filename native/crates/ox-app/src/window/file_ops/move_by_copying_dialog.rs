@@ -25,7 +25,7 @@ use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
 
 /// The dialog's title.
-const TITLE: &str = crate::i18n::message_id("Move by copying?");
+const TITLE: &str = crate::i18n::message_id("Move");
 
 /// The label of the button that agrees.
 const COPY_AND_REMOVE: &str = crate::i18n::message_id("Copy, then remove originals");
@@ -57,11 +57,11 @@ impl BrowserWindow {
         let dialog = match &progress {
             Some(progress) => {
                 progress.show_question();
-                let dialog = Dialog::new(progress, title, &question_text(item));
+                let dialog = Dialog::message_box(progress, title, &question_text(item));
                 progress.group_for_questions().add_window(&dialog);
                 dialog
             }
-            None => Dialog::new(self, title, &question_text(item)),
+            None => Dialog::message_box(self, title, &question_text(item)),
         };
         dialog.add_cancel_button();
         let copy = dialog.add_button(

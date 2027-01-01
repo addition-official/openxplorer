@@ -128,7 +128,7 @@ impl BrowserWindow {
                     left_out: edited.left_out.clone(),
                 };
                 if let Some(text) = crate::archive_view::left_out_text(&created) {
-                    self.show_result_dialog(
+                    self.show_failure(
                         &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
                         &text,
                     );
@@ -205,7 +205,7 @@ impl BrowserWindow {
     /// Escape keep the items.
     async fn confirms_archive_delete(&self, subject: DeleteSubject) -> bool {
         let confirmation = permanent_delete_confirmation(subject);
-        let dialog = Dialog::message_box_showing(
+        let dialog = Dialog::delete_question(
             self,
             confirmation.title,
             &confirmation.body,
@@ -268,7 +268,7 @@ impl BrowserWindow {
             }
             Err(error) => {
                 self.reload_tabs_showing_archive(&inside.archive_uri);
-                self.show_result_dialog(ox_core::i18n::gettext_static(NOT_CHANGED), &error.to_string());
+                self.show_failure(ox_core::i18n::gettext_static(NOT_CHANGED), &error.to_string());
                 None
             }
         }

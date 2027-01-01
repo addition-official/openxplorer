@@ -19,7 +19,7 @@ use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
 
 /// The dialog's title.
-const TITLE: &str = crate::i18n::message_id("Links to other folders?");
+const TITLE: &str = crate::i18n::message_id("Links to other folders");
 
 /// The dialog's message for `folder`.
 fn question_text(folder: &UncertainLinks) -> String {
@@ -59,18 +59,18 @@ impl BrowserWindow {
         let dialog = match &progress {
             Some(progress) => {
                 progress.show_question();
-                let dialog = Dialog::new(progress, title, &question_text(folder));
+                let dialog = Dialog::message_box(progress, title, &question_text(folder));
                 progress.group_for_questions().add_window(&dialog);
                 dialog
             }
-            None => Dialog::new(self, title, &question_text(folder)),
+            None => Dialog::message_box(self, title, &question_text(folder)),
         };
         let label = if folder.moves {
             ox_core::i18n::gettext_static("Move anyway")
         } else {
             ox_core::i18n::gettext_static("Delete anyway")
         };
-        // First, so it has the focus and a reflexive Enter presses it.
+        // It has the keyboard, so a reflexive Enter presses it.
         dialog.add_cancel_button();
         let go_on = dialog.add_button(label, ButtonStyle::Bordered);
         dialog.open();

@@ -197,7 +197,10 @@ impl BrowserWindow {
 
     /// Asks the question and carries out its answer.
     fn ask_to_make_default(&self, status: DefaultPromptStatus) {
-        let dialog = Dialog::new(self, ox_core::i18n::gettext_static(TITLE), message(status));
+        // Titled with the app's name, as Windows titles what a program asks
+        // by itself; the question comes first in the text.
+        let text = format!("{}\n\n{}", ox_core::i18n::gettext_static(TITLE), message(status));
+        let dialog = Dialog::message_box(self, ox_core::i18n::gettext_static("OpenXplorer"), &text);
         dialog.make_alert();
         let make_default = dialog.add_button(&ox_core::i18n::gettext("Make default"), ButtonStyle::Accent);
         dialog.add_button(&ox_core::i18n::gettext("Remind me later"), ButtonStyle::Bordered);
@@ -365,13 +368,10 @@ mod tests {
         let prompt_test = PromptTest::open(Sandbox::Host);
         assert!(prompt_test.offer());
         let prompt = prompt_test.prompt();
-        assert_eq!(
-            prompt.title_text(),
-            "Make OpenXplorer your default file explorer?"
-        );
+        assert_eq!(prompt.title_text(), "OpenXplorer");
         assert_eq!(
             prompt.message_text(),
-            "OpenXplorer can open your folders, network (SMB) links, ZIP files, “Show in folder” \
+            "Make OpenXplorer your default file explorer?\n\nOpenXplorer can open your folders, network (SMB) links, ZIP files, “Show in folder” \
              requests, and other apps' Open and Save dialogs — just like File Explorer on Windows. You \
              can undo this any time in Settings → Default apps."
         );
@@ -493,7 +493,7 @@ mod tests {
         let prompt = flatpak.prompt();
         assert_eq!(
             prompt.message_text(),
-            "OpenXplorer can open your folders, network (SMB) links, ZIP files, and “Show in folder” \
+            "Make OpenXplorer your default file explorer?\n\nOpenXplorer can open your folders, network (SMB) links, ZIP files, and “Show in folder” \
              requests. You can undo this any time in Settings → Default apps."
         );
         prompt.press("Make default");

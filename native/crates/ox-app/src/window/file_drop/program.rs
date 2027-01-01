@@ -45,6 +45,10 @@ use crate::dialog::Dialog;
 use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
 
+/// The title of the questions before a program runs, Windows' about a
+/// program from elsewhere.
+pub(in crate::window) const RUN_TITLE: &str = crate::i18n::message_id("Open File - Security Warning");
+
 /// What GIO is asked about a file under a drag.
 const PROGRAM_ATTRIBUTES: &str =
     "standard::type,standard::content-type,access::can-execute,metadata::trusted";
@@ -351,10 +355,20 @@ impl BrowserWindow {
         needs_run_confirmation(&program.uri, place)
     }
 
+    /// A box that asks "Do you want to run this file?" and says `about` it, titled as
+    /// Windows titles the question about a program from elsewhere.
+    fn run_question(&self, about: &str) -> Dialog {
+        let text = format!(
+            "{}\n\n{about}",
+            ox_core::i18n::gettext("Do you want to run this file?")
+        );
+        Dialog::message_box(self, ox_core::i18n::gettext_static(RUN_TITLE), &text)
+    }
+
     /// Asks before running `program`; true when the user agreed.
     async fn confirm_run(&self, program: &ProgramTarget) -> bool {
         let message = ox_core::i18n::format_message("“{name}” is on a network share, a removable drive or a drive where every file can run, such as a Windows drive. Run it only if you trust where it came from.", &[("name", &program.name)]);
-        let dialog = Dialog::new(self, &ox_core::i18n::gettext("Run this program?"), &message);
+        let dialog = self.run_question(&message);
         dialog.add_cancel_button();
         dialog.add_button(&ox_core::i18n::gettext("Run"), ButtonStyle::Accent);
         dialog.open();
@@ -372,7 +386,7 @@ impl BrowserWindow {
              holds. Launch it only if you trust where it came from.",
             &[("name", &program.name)],
         );
-        let dialog = Dialog::new(self, &ox_core::i18n::gettext("Run this program?"), &message);
+        let dialog = self.run_question(&message);
         dialog.add_cancel_button();
         let trust = dialog.add_button(&ox_core::i18n::gettext("Trust and Launch"), ButtonStyle::Bordered);
         dialog.open_on_first_button();

@@ -281,7 +281,7 @@ fn the_question_is_laid_out_as_windows_window() {
         let expected = format!("{name} ({folder})");
         assert!(texts(&dialog).contains(&expected), "{:?}", texts(&dialog));
 
-        let cancel: gtk::Button = with_class(&dialog, "message-box-button").remove(0);
+        let cancel: gtk::Button = with_class(&dialog, "footer-button").remove(0);
         let [left, top, right, bottom] = place(&dialog, &cancel);
         assert!(
             (bottom - top - 24.0).abs() < 0.5,

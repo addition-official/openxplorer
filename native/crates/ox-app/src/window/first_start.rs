@@ -170,7 +170,7 @@ impl BrowserWindow {
     /// gives.
     fn first_start_dialog(&self) -> (Dialog, DialogButton) {
         let gettext = ox_core::i18n::gettext_static;
-        let dialog = Dialog::new(self, gettext(TITLE), "");
+        let dialog = Dialog::with_caption(self, gettext("OpenXplorer"), gettext(TITLE), "");
         dialog.set_default_size(WIDTH, -1);
         let with_extras = choice(gettext(WITH_EXTRAS), gettext(WITH_EXTRAS_DESCRIPTION));
         let pure_windows = choice(gettext(PURE_WINDOWS), gettext(PURE_WINDOWS_DESCRIPTION));
@@ -318,7 +318,7 @@ mod tests {
         assert!(test.context.first_start_choice_due());
         assert!(test.window.offer_first_start_choice());
         let dialog = open_dialog(&test);
-        assert_eq!(dialog.title().as_deref(), Some(TITLE));
+        assert_eq!(dialog.title_text(), TITLE);
         let both = choices(&dialog);
         assert_eq!(both.len(), 2);
         assert_eq!(texts(&both[0]), [WITH_EXTRAS, WITH_EXTRAS_DESCRIPTION]);
@@ -448,7 +448,7 @@ mod tests {
         let (_fixture, test, _root) = new_profile_with_both_questions();
         test.window.offer_start_questions();
         let question = open_dialog(&test);
-        assert_eq!(question.title().as_deref(), Some(TITLE));
+        assert_eq!(question.title_text(), TITLE);
         settle();
         assert!(test.context.default_prompt_due(), "the prompt waits");
         choices(&question)[0].emit_clicked();
@@ -456,7 +456,7 @@ mod tests {
             dialog_over(&test).is_some_and(|dialog| dialog != question)
         });
         let prompt = open_dialog(&test);
-        assert_ne!(prompt.title().as_deref(), Some(TITLE));
+        assert_ne!(prompt.title_text(), TITLE);
         prompt.close();
         wait_for_no_dialog(&test);
 

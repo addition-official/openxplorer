@@ -31,8 +31,8 @@ use super::{BrowserWindow, ButtonStyle};
 
 /// The heading.
 const HEADING: &str = crate::i18n::message_id("Select a destination and create archive");
-/// What the dialog is called by assistive technologies.
-const ACCESSIBLE_NAME: &str = crate::i18n::message_id("Create archive");
+/// The title in its title bar.
+const CAPTION: &str = crate::i18n::message_id("Create archive");
 /// The method of a TAR that is not compressed.
 const NO_COMPRESSION: &str = crate::i18n::message_id("None");
 
@@ -172,9 +172,7 @@ impl BrowserWindow {
             .unwrap_or_default();
         let frame = DialogFrame::new(ox_core::i18n::gettext_static(HEADING), DialogWidth::Standard);
         frame.add_css_class("create-archive");
-        frame.update_property(&[gtk::accessible::Property::Label(ox_core::i18n::gettext_static(
-            ACCESSIBLE_NAME,
-        ))]);
+        frame.set_caption(ox_core::i18n::gettext_static(CAPTION));
         let body = frame.body();
         let path = path_field(&body, &location_text(folder, &suggested));
         let asks_password = self.context().settings_data().preferences.ask_archive_password;
@@ -299,7 +297,7 @@ impl BrowserWindow {
                         window.report_in_folder(&folder, outcome, crate::archive_view::COMPRESSION_STOPPED);
                         // An archive that lacks selected items says so (ARC-023).
                         if let Some(text) = left_out {
-                            window.show_result_dialog(
+                            window.show_failure(
                                 &ox_core::i18n::gettext(crate::archive_view::ITEMS_LEFT_OUT),
                                 &text,
                             );
