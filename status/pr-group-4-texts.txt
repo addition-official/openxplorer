@@ -1,0 +1,397 @@
+STATUS: READY, BRANCHES NOT YET ON THE FORK
+Texts for the fourth group of pull requests, 2027-01-01, in the order for opening them. All stand on main 9ee27d9b. Where AFTER is written, the other one has to be merged first; its commit shows in this one until then.
+
+BEFORE YOU PASTE ONE
+- "Model:" must name the model that wrote the change, or say none. The project's check refuses a line that starts with "<".
+- "CLA: I agree" is your statement for this and all later contributions (CLA.md) and cannot be withdrawn.
+- "Real desktop session" says only that a test build with the change was used.
+
+================================================================
+1. pr-delete-asked-items   (db250b83)
+================================================================
+Title: fix(delete): Delete and replace only the files the user was asked about
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A question names a file, and the file can be another one by the time it is answered.
+
+- **Delete.** An item that another program put in the place of the one the question was about is no longer deleted; the app says so. That also goes for the delete that continues with administrator rights.
+- **Replace or Skip Files.** A file that changed while the question was open is not overwritten: the copy stops there, and Try Again shows the file as it is now.
+
+## Validation
+
+- `cargo test -p ox-core`: chosen items, transfers, operations and Undo 252, and the integration tests of Undo, name conflicts, restore, transfer and Recycle Bin 130: pass.
+- `cargo test -p ox-app --lib`, the file operation, Recycle Bin, Undo, conflict and shortcut tests: 194 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a real network share, a delete that continues as administrator on a real system.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+No setting: nobody was asked about the other file. ui-spec 1.2 says so. No change to settings, saved data, desktop integration, dependencies or license notices.
+
+================================================================
+2. pr-selection-after-jobs   (93874358)
+================================================================
+Title: fix(selection): Leave a newer selection alone when a job ends
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+When a copy, a move, an extraction or another job ended, the app selected its results, also when the user had selected something else meanwhile or had gone to another folder. The next Delete then took the wrong files.
+
+- Results are selected only while the window is as it was when the job was started. An open menu and a name being typed are left alone too. Extract all then opens its folder in a tab behind the one in front.
+- Paste in the menu of a folder goes into that folder, whatever happens before the paste.
+- Every window that shows an archive lists it again after the app changed it.
+- Delete, Cut and the other editing keys do not act on the file list's selection while the keyboard is in the navigation pane.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the selection, clipboard, drag, rename, archive, organizer and two-window tests: 404 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a slow real share.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+No new setting; ui-spec 1.2 and features.toml are updated. No change to saved data, desktop integration, dependencies or license notices.
+
+================================================================
+3. pr-network-losses   (9ae81979)
+================================================================
+Title: fix(transfer): Keep files on servers that have two addresses, links or old lists
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Three ways to lose a file on a server:
+
+- **One file, two addresses.** A server can be open as its name and as its IP address. Moving or copying a file onto itself that way replaced it with itself. The app looks whether both are one file first.
+- **Links.** Some FTP and WebDAV servers show a link as the folder it leads to. Before such a folder is emptied the app asks, with Cancel as the default.
+- **Remembered lists.** An FTP folder is listed again before an original goes and before the question about a taken name.
+
+## Validation
+
+- `cargo test -p ox-core`: unit tests of transfers and operations 304, integration tests of transfers and name conflicts 248: pass. New tests use made-up servers with two addresses, hidden links and remembered lists.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, real FTP, WebDAV and SMB servers with this exact branch.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Known limits: the app compares dates with the server's clock, so a clock that is ahead can bring a question without need, and on FTP a change can still be missed. No setting, as it could only turn on the loss; ui-spec 1.2 is updated. No change to saved data, dependencies or license notices.
+
+================================================================
+4. pr-undo-own-items   (3aa667a6)   AFTER pr-delete-asked-items
+================================================================
+Title: fix(undo): Take back only the items the step made, and ask before changed ones go
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Undo of a new or copied item deleted whatever had its name by then, and could not tell that somebody had worked in it.
+
+- Each step remembers which items it made, and leaves another one of the same name alone.
+- An item that changed since is asked about first. Yes covers exactly what the question showed, also when a program saved a new file in its place; a later change is asked about again.
+- Settings > Confirmations has a switch, on by default. Off, as in Pure Windows mode, the item goes to the Recycle Bin without a question. Where there is no Recycle Bin, Undo always asks.
+
+Based on `pr-delete-asked-items`, which has to be merged first.
+
+## Validation
+
+- `cargo test -p ox-core`: unit tests of operations, Undo, transfers and settings 431, integration tests 137: pass.
+- `cargo test -p ox-app --lib`, the Undo, settings, new document and file operation tests: 238 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a real network share.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+New preference `confirmUndoChanged`, stored only when it is off. Known limits: for a folder with more than 20,000 items, or one that cannot be read whole, only the folder itself is compared; the note of a step's items is taken a moment after the step. New texts in the .pot. ui-spec 1.2 and features.toml are updated. No change to dependencies or license notices.
+
+================================================================
+5. pr-hidden-leftovers   (616f0d12)
+================================================================
+Title: fix(rename): Leave no file under a hidden name, and tell where one is
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A swap of two names, and a change of upper and lower case on a share or a FAT drive, pass through a hidden name. When the rename was cancelled, failed or broke off there, the file stayed under that name, and to the user it was gone.
+
+- The steps after the hidden name no longer stop, and an Undo gives the name back; a name that cannot be given back is told.
+- After a crash the next start names the file.
+- The note about leftovers on a stick that is not plugged in, or a share that is not mounted yet, stays until the folder can be looked at, for 60 days. It was removed before.
+
+## Validation
+
+- `cargo test -p ox-core`: unit tests of rename, Undo and leftovers 201, integration tests 25: pass.
+- `cargo test -p ox-app --lib`, the rename, bulk rename and Undo tests: 91 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a real power cut, a real FAT drive.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Known limit: a mount point whose folder exists while nothing is mounted counts as present. The note is kept in the file that holds it already. No setting, no change to dependencies or license notices.
+
+================================================================
+6. pr-rare-overwrites   (09792089)
+================================================================
+Title: fix(safety): Close rare ways to lose files, rights and settings
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Six rare cases in which something was written over or taken away:
+
+- Changing the permissions of everything inside a folder also changed old versions, backups and mounted drives in it. They are left alone.
+- Restoring the folder that snapshots are kept of made a new folder beside it. Its contents go back into the folder now, with the usual question about taken names.
+- A list of organizer rules or snapshot folders that cannot be read was read as empty and written over. It is kept beside the new one.
+- The drive is compared once more right before it is formatted.
+- Bulk rename and color tags wrote unreadable letters of a name back as other ones. Such items are marked, and such tags left alone.
+- Hiding an item replaced a `.hidden` list that is a link, and its mode. The list the link leads to is changed now.
+
+## Validation
+
+- `cargo test -p ox-core`, the permission, tag, organizer, settings, version and format tests: 297 pass.
+- `cargo test -p ox-app --lib`, the same parts in the window: 299 pass.
+- The test of a file that gets another group ran with a user of two groups: passes.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, formatting a real drive. Nothing was formatted in any test.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+No new setting. A file that could not be read is renamed, not removed. New messages in the .pot. No change to dependencies or license notices.
+
+================================================================
+7. pr-archive-contents   (35e2b4ab)
+================================================================
+Title: fix(archives): Notice damage, and keep what an archive records of its items
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+**Damage.** A damaged .tar.zst was unpacked with wrong contents and without a word, and so was a .tar.bz2 whose last block is damaged. Both are refused now, as a damaged .tar.gz is.
+
+**Changing an archive** wrote a new one of its members alone. What else was in the file was gone:
+
+- An archive with other data in its file, such as the program of a self-extracting ZIP or a second TAR joined to the first, is not changed any more; the app says why.
+- The members it does not touch keep what the archive records of them: comments and extra fields in a ZIP, exact dates and attributes in a 7z, pax records in a TAR.
+
+## Validation
+
+- `cargo test -p ox-core`: unit tests of archives 134, and every archive integration test 221: pass. The checksum is compared with values of the xxHash library.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a comparison with files Windows wrote.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Reading a large .tar.bz2 takes its whole length once before anything is unpacked. No new dependency: the Zstandard checksum is computed by the app. No setting, no change to saved data or license notices. Test data is made up.
+
+================================================================
+8. pr-first-start   (22dffa56)
+================================================================
+Title: feat(settings): Ask once at the very first start whether to use Pure Windows mode
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+On the first start of a new profile the app asks once: "How should OpenXplorer look and work?" with two choices, Windows with extras (as installed) and Pure Windows, which turns Pure Windows mode on. Escape or closing keeps the defaults. Whoever has settings from an earlier version is not asked.
+
+## Validation
+
+- `cargo test -p ox-core`, the settings tests: 210 pass.
+- `cargo test -p ox-app --lib`, the first start, Settings page and default file manager tests: 154 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, the first start of an installed package.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+The answer is saved as the settings it stands for. New texts in the .pot, the guide and ui-spec 1.2 and 4.11 are updated. No change to desktop integration, dependencies or license notices.
+
+================================================================
+9. pr-windows-icons   (a7c6cf4d)   AFTER pr-first-start
+================================================================
+Title: feat(settings): Get the icons of the user's own Windows with one button
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+The app can draw the icons of the user's own copy of Windows, but finding the files was hard.
+
+- "Get icons from Windows…" (Settings > Appearance > Icons) finds them on a connected Windows drive, or on a USB stick, copies them into the user's data folder, checks them and turns them on. The Windows drive is only read.
+- After "Pure Windows" at the first start the app offers the same, once.
+- Help and the guide say which files hold the icons and where Windows keeps them.
+- Phones and other portable devices get the picture Windows shows for them, when the user's files have it.
+
+Based on `pr-first-start`, which has to be merged first.
+
+## Validation
+
+- `cargo test -p ox-core`, the Windows icon and settings tests: 212 pass.
+- `cargo test -p ox-app --lib`, the first start, Settings, icon, file dialog and Help tests: 302 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, BitLocker, the steps on a Windows computer, the website.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Nothing of Microsoft's is in the repository or the packages; test files are made up. The copies need up to about 100 MB in the user's data folder, private to the user. "Not fully shut down" is a guess when a drive does not open, and the message says "probably". New texts in the .pot, docs and ui-spec are updated. No change to dependencies or license notices.
+
+================================================================
+10. pr-wheel-whole-rows   (63540140)
+================================================================
+Title: feat(views): Scroll by whole rows with the mouse wheel
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+One notch of the mouse wheel moves whole rows, as in Windows 11: three in Details, Large, Medium and Small icons, Tiles and Content, two in Extra large icons, and a row then starts at the top edge. In List, where the plain wheel did nothing, it moves one column sideways. Home, This PC and Network move by their rows too.
+
+Touchpads, wheels that report parts of a notch, and Ctrl and Shift with the wheel work as before.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the wheel, list, view and accessibility tests: 240 pass. New ones turn a real wheel in every view, at 100 % and 150 % text.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a real touchpad.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Windows' shorter first notch from the very top is not copied. The number of rows is fixed, as GTK has no setting for it. features.toml (VIEW-077), ui-spec and the guide are updated. No change to settings, saved data, dependencies or license notices.
+
+================================================================
+11. pr-smooth-scrolling   (5696f075)   AFTER pr-wheel-whole-rows
+================================================================
+Title: feat(settings): Add smooth scrolling with the mouse wheel
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A new setting, Settings > Appearance > Window and layout > Smooth scrolling with the mouse wheel, off by default and in Pure Windows mode. With it on, everything that scrolls down glides to the place the jump goes to, in 150 ms: the folder lists by whole rows, and Settings, the navigation pane, Gallery, the details and preview panes, Help, dialogs, long menus and drop-down lists. Never while the desktop turns animations off. With the setting off nothing changes.
+
+Based on `pr-wheel-whole-rows`, which has to be merged first.
+
+## Validation
+
+- `cargo test -p ox-core`, the settings tests: 178 pass.
+- `cargo test -p ox-app --lib`, the wheel, settings, menu, tooltip and Help tests: 342 pass. New ones turn a real wheel with the setting on and off.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a real touchpad or fine wheel. Help was not tried, as it grows with its text and did not scroll here.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Known limit: a click within about 35 ms of fast notches can select nothing; it never selects another file. New preference `smoothWheelScrolling`, stored only when on. New text in the .pot, guide and ui-spec updated. No change to dependencies or license notices.
+
+================================================================
+12. pr-navigation-pane   (ef61db6e)
+================================================================
+Title: fix(navigation-pane): Match Windows' hover, arrows, pins and drive menus
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Four differences from Windows 11 in the navigation pane:
+
+- While a menu is open, the right-clicked row stays dark until the pointer has left it once. Every other row lights up as usual.
+- An arrow under the pointer draws no box of its own, only itself a little grayer.
+- The pins of Quick access are 11 by 11 pixels in Windows' blue-gray, drawn with the app's own shape.
+- The menus of a local and a network drive's row follow Windows' order and lines, compact and classic, with Paste and New where the place takes new items.
+
+## Validation
+
+- `cargo test -p ox-app --lib`, the navigation pane, folder tree, menu, icon, theme, tooltip and network tests: 414 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, the light theme by eye.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+The pin's color in the light theme was not measured and follows the dark one. One new original icon, listed in SOURCES.md. The app's own commands for a network drive moved behind "Show more options". features.toml and ui-spec are updated. No change to settings, saved data or dependencies.
+
+================================================================
+13. pr-archive-replace   (57709487)   AFTER pr-first-start
+================================================================
+Title: feat(archives): Ask before replacing an item inside an archive
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+A file pasted or dropped into an opened ZIP, TAR or 7z that holds its name was refused. As Windows 11 does for a ZIP, the app asks now, in a window laid out like Windows' "Copy File": Copy and Replace, Don't copy or Cancel, with a check box for the rest. A folder goes into the one of its name, and its files are asked about.
+
+All questions come before the archive is written, so Cancel changes nothing. The folder window stays usable meanwhile. An answer is only for the file and the archive it was asked about: an archive changed since is left alone with a message, and a changed file is asked about again.
+
+Based on `pr-first-start`, which has to be merged first.
+
+## Validation
+
+- `cargo test -p ox-core`, the archive tests: 133 pass.
+- `cargo test -p ox-app --lib`, the question, archive, dialog, icon and theme tests: 361 pass.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, high contrast by eye.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Undo cannot bring a replaced item back; it says so, as for every change inside an archive. Different from Windows and noted in ui-spec 1.2: the window follows the app's theme, has the check box, and stays in front of its folder window. One more icon of the Fluent set, listed in SOURCES.md. New texts in the .pot. No change to settings, saved data or dependencies.
+
+================================================================
+14. pr-popup-windows   (403c0ecd)   AFTER pr-archive-replace
+================================================================
+Title: fix(dialogs): Give every popup Windows' title bar, plain text and buttons
+
+Model: <the model that wrote this change, or none>
+CLA: I agree
+
+## Problem and resulting behavior
+
+Questions, messages and forms looked like web pages: large headings, colored buttons and a dimmed window behind. Each is a window of its own with a title bar now, which says what it is about and by which it can be moved. Text, pictures, spacing, buttons, check boxes and other controls follow Windows 11, measured at 100 %. Delete File has Windows' layout. The app chooser and the sign-in keep their heading, as Windows' own.
+
+The text of some questions is shorter, as the title bar says a part of it. What the buttons do is unchanged.
+
+Based on `pr-archive-replace`, which has to be merged first.
+
+## Validation
+
+- `cargo test -p ox-core`, the delete plan and icon role tests: 26 pass.
+- `cargo test -p ox-app --lib`, the dialog, file operation, archive, network, rename, Undo and theme tests: 906 of 909 pass; the other 3 are marked as ignored in the project.
+- `cargo fmt --check`, Clippy with the documented flags (Rust 1.95.0), `native/parity/check.py`, `native/tools/i18n.py check` and the public-data audit: clean.
+- Not run: the full `native/tools/check.py`, a screen reader, the light theme against Windows.
+- Real desktop session: a test build with this change was used on Ubuntu 26.04 (KDE Plasma, Wayland).
+
+## Compatibility and release impact
+
+Colors of the light theme were not measured. Changed texts are in the .pot and show in English until they are translated. ui-spec and features.toml are updated. No change to settings, saved data, dependencies or license notices.
