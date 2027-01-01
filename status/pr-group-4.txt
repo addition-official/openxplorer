@@ -1,2 +1,127 @@
-WORKING
-Pull request branches, group 4, all cut from upstream main 9ee27d9b. Nothing is pushed yet but this report.
+QUESTION
+May I push these 14 new branches to the fork (addition-official/openxplorer)?
+Only the branches: no pull request, not even a draft. They exist only in my
+temporary work folder until then.
+
+ 1. pr-delete-asked-items     db250b835d179d3d883f47dad2db455d2f33942c
+ 2. pr-selection-after-jobs   93874358d30eae1045fa0ce76346cfab2cae3276
+ 3. pr-network-losses         9ae81979de296a2ab7b70be36f4d7b5bc7f60c27
+ 4. pr-undo-own-items         3aa667a69979c610d32274d11524fcd2ab9e1cef
+ 5. pr-hidden-leftovers       616f0d125d4a1a2a2591d1e0f24ed4978f5e39b5
+ 6. pr-rare-overwrites        09792089372e8711674f26bac485e37a1ebba125
+ 7. pr-archive-contents       35e2b4ab2433e8074680ee3b157a3c530fda08e4
+ 8. pr-first-start            22dffa56757d445ee612c41af9c96d845338c12b
+ 9. pr-windows-icons          a7c6cf4d376ee6b7367c39ca8433e5daffee7966
+10. pr-wheel-whole-rows       63540140c0a4af0d1203b01c0e0adfe70f2cc334
+11. pr-smooth-scrolling       5696f075dfbd9130f4391e92b91eea965f6e9f6e
+12. pr-navigation-pane        ef61db6e7433b63221e9c8e98f0b65cf2a51348c
+13. pr-archive-replace        577094871c444732d54a4717469594de5548a2cf
+14. pr-popup-windows          403c0ecd3f0db81ac8fe8d9a61329a269f4724d1
+
+Group 4, 2027-01-01. All stand on upstream main 9ee27d9b, the newest when this
+was written. Each is one commit by addition-official with the noreply address
+and no trailers. The texts are in status/pr-group-4-texts.txt, in this order.
+
+WHAT EACH ONE DOES, AND WHAT IT NEEDS BEFORE IT
+
+ 1. pr-delete-asked-items  db250b83
+    Delete and Replace touch only the files the question was about.
+    Needs first: nothing.  25 files changed, 535 insertions(+), 60 deletions(-)
+ 2. pr-selection-after-jobs  93874358
+    A finished copy or extraction no longer changes what you have selected since, so Delete takes the right files.
+    Needs first: nothing.  22 files changed, 958 insertions(+), 99 deletions(-)
+ 3. pr-network-losses  9ae81979
+    A file on a server is no longer lost when it is moved onto itself under another address, or through a hidden link.
+    Needs first: nothing.  13 files changed, 521 insertions(+), 13 deletions(-)
+ 4. pr-undo-own-items  3aa667a6
+    Undo takes back only what the step made, and asks before a changed file goes (with the switch).
+    Needs first: pr-delete-asked-items.  35 files changed, 2010 insertions(+), 163 deletions(-)
+ 5. pr-hidden-leftovers  616f0d12
+    A file no longer stays behind under a hidden name after a broken rename, and the app says where one is.
+    Needs first: nothing.  12 files changed, 343 insertions(+), 32 deletions(-)
+ 6. pr-rare-overwrites  09792089
+    Six rare cases in which permissions, settings, names or a swapped drive were written over.
+    Needs first: nothing.  19 files changed, 493 insertions(+), 38 deletions(-)
+ 7. pr-archive-contents  35e2b4ab
+    Damaged archives are noticed, and changing an archive keeps what it records of the other items.
+    Needs first: nothing.  17 files changed, 1153 insertions(+), 87 deletions(-)
+ 8. pr-first-start  22dffa56
+    The very first start asks once: Windows with extras, or Pure Windows.
+    Needs first: nothing.  21 files changed, 1006 insertions(+), 12 deletions(-)
+ 9. pr-windows-icons  a7c6cf4d
+    One button gets the icons of the user's own Windows; the guide; the icon of portable devices.
+    Needs first: pr-first-start.  33 files changed, 2771 insertions(+), 52 deletions(-)
+10. pr-wheel-whole-rows  63540140
+    The mouse wheel moves whole rows, as in Windows.
+    Needs first: nothing.  18 files changed, 1316 insertions(+), 8 deletions(-)
+11. pr-smooth-scrolling  5696f075
+    The setting that lets everything glide with the wheel.
+    Needs first: pr-wheel-whole-rows.  25 files changed, 2192 insertions(+), 57 deletions(-)
+12. pr-navigation-pane  ef61db6e
+    Hover, arrows, pins and the drives' menus as in Windows.
+    Needs first: nothing.  26 files changed, 1112 insertions(+), 126 deletions(-)
+13. pr-archive-replace  57709487
+    A taken name in an archive is asked about in the final "Copy File" window.
+    Needs first: pr-first-start.  28 files changed, 1896 insertions(+), 26 deletions(-)
+14. pr-popup-windows  403c0ecd
+    Every popup has a title bar, plain text and Windows' buttons.
+    Needs first: pr-archive-replace.  99 files changed, 1715 insertions(+), 1056 deletions(-)
+
+WHAT I DECIDED
+- 14 branches instead of about 12. Fewer would have put unrelated things into
+  one pull request. Merged already: the branches about damaged archives with
+  those about kept details; the drives' menus with the hover and pins; Undo with
+  its question and its switch; the three icon branches and device-icons.
+- wheel-whole-rows is in, as its own branch: smooth scrolling builds on it and
+  main does not have it.
+- menu-open-no-hover is only inside pr-navigation-pane, in its final form.
+- The correction of the glide from sidebar-hover-and-pins is in
+  pr-smooth-scrolling, where it belongs.
+- Main has no Undo inside archives, no cut out of a ZIP and no drop onto a ZIP in
+  the list. So on main a replaced item in an archive cannot come back with Undo,
+  which the app says, and the question comes for Paste and drops into the opened
+  archive. In the test builds the same question also covers the rest.
+- Left out as asked: what is merged or open upstream, pr-archive-access, and
+  delete-question-not-blocking, which has not been tried yet.
+
+WHAT I CHANGED WHILE REVIEWING
+- Delete that continues as administrator also looks whether it is still the same
+  item.
+- The same-file check on servers lists a remembered FTP folder again first.
+- Undo: a copy agreed to in the first question but changed during the second is
+  asked about again.
+- Permissions: the special bits that let a program run as its owner or group are
+  not written back after the owner or group changed. A .hidden link made by
+  another user is not followed.
+- Notes for Pure Windows mode were missing in ui-spec 1.2 for several; added.
+- Archive question: when every item was left out and something else could not go
+  in, the app still says what.
+- pr-navigation-pane uses main's own gray colors, as the measured text colors are
+  not on main.
+
+PLEASE KNOW
+- hunt2-zst-checksum has a 478 KB file by mistake, a Python package
+  (native/crates/ox-core/xxhash-4.1.0...whl). It is also in test build 87. It is
+  not in these branches; it should be taken out of the test builds.
+- They touch the same places here and there, mostly ui-spec, the guide and the
+  .pot, so after one is merged the next may need main merged in. pr-archive-replace
+  and pr-archive-contents also meet in the archive tests.
+- After both pr-windows-icons and pr-popup-windows are merged, the offer of the
+  icons at the first start still needs its new look (a few lines, in
+  popups-like-windows).
+
+CHECKS, each on its own build of the branch
+- Tests of the touched parts as an ordinary user under Xvfb, with the counts in
+  the texts: no failure at the end. Never the full suite, as you asked.
+- cargo fmt, Clippy 1.95.0, parity, i18n and the public-data audit: clean on all.
+- Earlier runs shared a build folder in which Cargo mixed up the branches, so I
+  threw those results away and ran everything again. The core tests of
+  delete-question-not-blocking were affected as well; run again on 8e44b1e9:
+  454 of 454 pass.
+- On the way the tests found parts I had missed and have added: refreshing an
+  archive in a second window, finding Windows on drives the system connects at
+  its start, and the red cross and the Browse buttons of the new popups.
+- Left out of pr-smooth-scrolling: the test that turns the wheel over Help. On
+  main Help is a dialog that grows with its text and did not scroll.
+- The running app was not started with these branches. What was seen on a real
+  desktop was the test builds, which hold these changes together with others.
