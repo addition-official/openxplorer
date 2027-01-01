@@ -115,6 +115,7 @@ window.ox-popup spinbutton { border-color: @ox_text; }
 /* Their buttons too, and the keyboard's ring as strong as elsewhere. */
 window.ox ox-dialog-frame button.footer-button { border-color: @ox_text; }
 window.ox ox-dialog-frame button.footer-button:focus-visible { outline: 2px solid @ox_text; }
+window.ox ox-dialog-frame.delete-question .dialog-actions button.footer-button:focus { outline: 2px solid @ox_text; }
 /* The links of "Copy File" (src/window/archive_question.rs) and its heading
    are in the text colour, and the one under the pointer is outlined. */
 window.ox.ox-dialog.archive-question ox-dialog-frame .dialog-title,

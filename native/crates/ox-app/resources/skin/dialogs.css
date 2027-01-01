@@ -185,6 +185,12 @@ window.ox ox-dialog-frame.ox-dialog.delete-question .dialog-actions {
 }
 window.ox ox-dialog-frame.message-box.delete-question.ox-dialog .dialog-actions > button.footer-button { min-width: 71px; }
 window.ox.ox-popup.ox-dialog ox-dialog-frame.delete-question .dialog-actions button.footer-button.accent { border-color: @ox_popup_text; }
+/* Windows draws the dotted line in the button that has the keyboard also
+   when the question came by the mouse. */
+window.ox ox-dialog-frame.delete-question .dialog-actions button.footer-button:focus {
+  outline: 1px dotted @ox_popup_text;
+  outline-offset: -4px;
+}
 /* "Copy File", the question about a name an archive holds already
    (src/window/archive_question.rs), at the places measured in Windows 11
    (ui-spec.md §4.11): 450 wide with its border, two links without boxes,
