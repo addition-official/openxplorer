@@ -1,0 +1,129 @@
+DONE 8e44b1e9
+
+Branch delete-question-not-blocking from 3a77f8b4, pushed, three commits:
+92a6cce4 each item is compared with what the question showed, right before it goes
+ba4dddb8 the dotted line in the button that has the keyboard
+8e44b1e9 the question no longer blocks the folder window
+
+WHAT THE USER NOTICES
+1. While "Delete File" (Folder, Multiple Items) is open, the folder window works:
+   select, scroll, open, other tab, copy, rename. The question stays in front of it.
+2. If the file changed meanwhile, Yes does not delete it. The question comes again with
+   the new size and date, and opens on No.
+3. The thin dotted line is in the button that has the keyboard.
+
+TWO DECISIONS TO KNOW, easy to change
+A. Delete of OTHER items while a question is open: the first question goes, as with No,
+   and the new one opens. This is neither of the two ways in the brief. Two questions
+   could both say "these 3 items" and nobody could tell which is which; and bringing the
+   first forward would let a Yes meant for the new items delete the old ones. This way
+   the open question is always about what was chosen last. One question per window.
+B. A question that comes by itself (again after a change, the second one of an Undo, or
+   when the user already went on in the folder) opens on No and takes Y and N only with
+   Alt. A key meant for the folder window then deletes nothing.
+
+POINTS 2 AND 3, WHAT HAPPENS
+Tests are in window/tests/delete_questions.rs unless named; each case runs for Delete
+(set to ask) and for Shift+Delete. 20 of the first 24 failed before the change.
+- Other items selected, other folder with a file of the same name selected there, tab
+  closed: Yes deletes what the question named.
+    the_answer_is_for_the_items_the_question_named
+- Written into, or replaced by another file of the same size and date: stays, asked again.
+    a_file_that_changed_meanwhile_is_asked_about_again
+- Renamed, removed: nothing deleted, "Item Not Found - Could not find this item", Windows'
+  words, as before.          a_file_that_is_gone_meanwhile_deletes_nothing
+- Folder: something added or written into deep inside, or another folder of the name:
+  asked again.               a_folder_that_changed_inside_is_asked_about_again
+- Several items, one changed: the others go, then that one is asked about by its name.
+    of_several_items_only_the_changed_one_is_asked_about_again
+- Two names of one file deleted together: asked once.
+    items_that_change_each_other_as_they_go_are_asked_about_once
+  A folder together with a file inside it: ox-core items_that_go_first_do_not_change_the_others
+- Delete again of the same items: the question comes forward, no second one.
+    delete_again_brings_the_same_question_forward
+- Delete of other items: see A.   delete_of_other_items_takes_the_first_question_back
+- Shift+Delete while Delete asks: the question for good takes its place.
+    shift_delete_replaces_the_question_about_the_recycle_bin
+- Rename, Cut and Paste of the same item: both work, Yes then finds nothing to delete.
+    an_item_the_app_renamed_or_moved_meanwhile_stays
+- Undo of the copy that is asked about: the copy goes, Yes finds nothing.
+    undo_of_the_same_item_meanwhile_leaves_nothing_to_delete
+- Another job runs when Yes is pressed: one that runs alone in the window, or that uses
+  the item: the question says so and stays. A copy of other files is no hindrance.
+    yes_waits_for_another_operation
+- Folder window closed: No.       closing_the_window_answers_no
+  Closed after Yes, before the question would come again: no question, the changed item
+  stays.                          nothing_is_asked_again_once_the_window_is_closed
+- App quit (--quit): tried in the real app, nothing deleted. No test of its own.
+- Drive gone, and another one with a file of the same name in its place: nothing deleted,
+  or asked again. Simulated by moving folders.
+    a_drive_that_goes_away_meanwhile_deletes_nothing
+- Share lost: takes the same way as a drive that is gone. NOT TESTED with a server.
+
+POINT 4, KEYBOARD
+- A click, Enter, Space, Y, N and Delete in the folder window never answer the question
+  (real pointer and keys).   delete_questions_keys.rs keys_in_the_folder_window_never_...
+- Delete held down: one question. After Yes, the next item is asked about only once the key
+  was let go.                 a_held_delete_key_does_not_run_through_questions
+  Also seen in the real app with key repeat. Only X11 needs this: on Wayland a held key
+  ends with its window. I know that from how Wayland works, it was not tried.
+
+POINT 5
+- what_was_selected_meanwhile_stays_selected, undo_brings_back_what_went_to_the_recycle_bin
+
+POINT 6
+- Undo's questions do not block either. Undo or Redo again, in any window, brings the
+  question forward and never takes the step before it.  undo_again_brings_its_question_forward
+  (With no older step, Undo is greyed out meanwhile, and Ctrl+Z does nothing.)
+- A copy that changed while Undo asks is asked about again; what was done meanwhile stays
+  the newest step.   a_copy_that_changes_while_undo_asks_is_asked_about_again
+- Undo of two copies with two questions: the first copy written into during the second
+  question is asked about again.  a_copy_agreed_to_first_is_not_deleted_once_it_changed
+- Delete takes Undo's question back.   delete_takes_the_question_of_undo_back
+- Window closed while a running Undo asks.  closing_the_window_ends_the_question_of_a_...
+- Inside an archive: Yes deletes what it named.  yes_deletes_the_members_of_an_archive_it_named
+  Changed, replaced, renamed or removed by another program: left alone, "The archive was not
+  changed".          an_archive_that_changed_meanwhile_is_left_alone
+  The app itself changes that archive in no other way while the question is open, as with the
+  ZIP question.      the_archive_is_in_use_while_its_question_is_open
+- Recycle Bin (Delete, Empty Recycle Bin): same window, no longer blocks; what is compared
+  there is unchanged.
+STILL BLOCKING, ON PURPOSE
+- In an Open or Save dialog. That dialog can itself block the program it belongs to, and a
+  window over it that does not block could then not be pressed.
+- Undo's plain message boxes, and the file name extension warning (point 7).
+
+LIMITS
+- A file that is written all the time (a running download, a log) is asked about again each
+  time. To delete it, stop the program, or turn the question off.
+- A folder with more than 20,000 items, or that takes over 10 seconds to read: only the
+  folder itself is compared, not what is deep inside. 20,000 is the limit Undo has already.
+- On a share a file is compared by size and date (2 seconds apart count as equal).
+- With the questions turned off in the settings, everything is as before.
+
+FOUND ON THE WAY AND FIXED
+- "Continue" as administrator did not compare the item again. Now it does. No test of its own.
+
+TEXTS
+No new sentence. openxplorer.pot regenerated (places only), no .po edited.
+
+TESTS on the pushed code, as tester under Xvfb
+- ox-app, touched parts: 298 of 298. ox-core (transfer, ops, archives): 449 of 449,
+  and its integration tests of deleting, Undo and the Recycle Bin: 299 of 299.
+- ox-app, neighbours (dialogs, theme, drag and drop, pickers, screen reader): 284 passed,
+  1 ignored, 1 failed: picker::tests::the_progress_of_a_copy_in_a_dialog_belongs_to_the_dialog.
+  It fails the same way on 3a77f8b4 here, so it is not from this branch.
+- clippy and fmt with Rust 1.95.0, parity, i18n, public-data audit: clean.
+- Three older tests were changed, as they expected the old behavior:
+  yes_does_not_delete_another_file_that_took_the_name (now asked again; the file still stays),
+  the_file_keys_wait_for_a_dialog_window_in_front, the_measured_questions_are_captured.
+- Real app, GTK 4.14, X11 with openbox, real clicks and keys behind the question: select, open
+  a file and a folder, rename, second Delete, changed file, held key, archive, Alt+F4, quit.
+NOT TESTED: the user's GTK 4.22.4 and Plasma, Wayland at all, a real share, USB drive or phone,
+the other ox-core integration tests, the full suite.
+
+PLEASE TRY IN THE TEST BUILD
+1. Shift+Delete on a file, click in the folder window, go elsewhere, then Yes.
+2. Shift+Delete on a text file, change and save it in an editor, then Yes.
+3. Shift+Delete on one file, then on another while the first question is open (decision A).
+4. The same on a network share.
