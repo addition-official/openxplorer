@@ -23,7 +23,7 @@ use super::context::{on_worker, unless_cancelled};
 use super::error::OpsError;
 use crate::gio_node::GioNode;
 use crate::location::{parent_location, require_item_uri};
-use crate::transfer::{Cancellation, ChosenItems, Node, ShownItems};
+use crate::transfer::{AskedItem, Cancellation, ChosenItems, Node, Opened, ShownItems};
 
 /// The unlisted items of one folder, still to be decided once the folder
 /// has answered "no Trash", from which the planner reads their answers
@@ -58,6 +58,27 @@ pub async fn note_chosen_items(uris: Vec<String>) -> ChosenItems {
 pub async fn note_shown_items(uris: Vec<String>) -> ShownItems {
     let noted = on_worker(move || Ok(ShownItems::noting(uris.iter().filter_map(|uri| deleted_as(uri)))));
     noted.await.unwrap_or_default()
+}
+
+/// Notes `items`, with everything inside them, as they are when Delete's
+/// question about them opens, for [`ChosenItems::agree`] once the answer is
+/// Yes. The question may open, which `opened` says, before all is read.
+pub async fn note_items_in_question(items: Vec<AskedItem>, opened: Opened) -> ShownItems {
+    let noted = on_worker(move || {
+        let asked = |item: AskedItem| deleted_as(&item.uri).map(|(uri, node)| (uri, node, item.listed));
+        Ok(ShownItems::in_a_question(
+            items.into_iter().filter_map(asked).collect(),
+            &opened,
+        ))
+    });
+    noted.await.unwrap_or_default()
+}
+
+/// Those of `uris` that an operation left alone, as they are not as the user
+/// agreed to any more ([`ChosenItems::take_outdated`]).
+pub fn take_left_alone(chosen: &ChosenItems, uris: &[String]) -> Vec<String> {
+    let is_left = |uri: &&String| require_item_uri(uri).is_ok_and(|uri| chosen.take_outdated(&uri));
+    uris.iter().filter(is_left).cloned().collect()
 }
 
 /// Those of `uris` the user has yet to agree to in `chosen`: they were not

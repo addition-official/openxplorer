@@ -1017,6 +1017,12 @@ impl TransferEngine {
                 "This item can't be deleted as administrator.",
             )));
         };
+        // The question about the failure may have been open for long, and the
+        // item goes by another address from here on, which nobody noted.
+        let node = (self.factory)(uri)?;
+        if self.chosen.is_another(uri, node.as_ref()) {
+            return Err(not_the_chosen_item(&node.display_name()));
+        }
         let admin = elevation(uri)?;
         let delete = Batch {
             action: ItemAction::Remove(Removal::PermanentDelete),
@@ -1058,6 +1064,7 @@ impl TransferEngine {
         match &batch.action {
             ItemAction::Remove(removal) => {
                 self.remove(*removal, batch, index, &selected)?;
+                self.chosen.went(&selected.uri);
                 Ok(ItemOutcome::Done)
             }
             ItemAction::Transfer(placement) => self.transfer(batch, placement, &selected, state, staging),
