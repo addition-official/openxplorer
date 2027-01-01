@@ -183,6 +183,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::DocumentAdd | Icon::DocumentCopy | Icon::DocumentText => {
             WindowsSource::None("Windows shows the file type's picture here, not a glyph")
         }
+        Icon::ArrowRightFilled => WindowsSource::None("Windows' old dialogs draw this arrow as a picture, not a glyph"),
         Icon::DismissCircleFilled => WindowsSource::None("a coloured status badge, not a command glyph"),
         // Windows 11 File Explorer draws these from Fluent UI System Icons,
         // the files the app bundles, not from Segoe Fluent Icons, which has

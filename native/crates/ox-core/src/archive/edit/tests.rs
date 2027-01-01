@@ -7,6 +7,7 @@ use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::archive::path_set::tests::{member, some_names};
@@ -772,4 +773,276 @@ fn a_cancel_while_waiting_for_the_turn_keeps_the_archive() {
 
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(!has_staging(), "the new archive is gone");
+}
+
+/// Every format the app changes.
+const FORMATS: [&str; 4] = ["box.zip", "box.tar", "box.tar.gz", "box.7z"];
+
+/// An archive `name` in a folder of its own, holding `kept.txt` and
+/// `Docs/plan.txt`.
+struct TestBox {
+    root: tempfile::TempDir,
+    name: &'static str,
+}
+
+impl TestBox {
+    fn new(name: &'static str) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        fs::create_dir_all(first.join("Docs")).unwrap();
+        fs::write(first.join("Docs/plan.txt"), "plan").unwrap();
+        fs::write(first.join("kept.txt"), "kept").unwrap();
+        fs::write(root.path().join("added.txt"), "added").unwrap();
+        let request = CompressionRequest {
+            uris: vec![file_uri(&first.join("Docs")), file_uri(&first.join("kept.txt"))],
+            destination_uri: file_uri(root.path()),
+            archive_name: name.to_owned(),
+        };
+        ZipCompressor::new()
+            .compress(&request, &Cancellation::new())
+            .unwrap();
+        Self { root, name }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.root.path().join(self.name)
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        fs::read(self.path()).unwrap()
+    }
+
+    /// The text of each file in the archive, and its folders.
+    fn contents(&self) -> BTreeMap<String, Option<String>> {
+        let text = |data: Vec<u8>| String::from_utf8(data).unwrap();
+        let found = contents(&self.path()).into_iter();
+        found.map(|(name, data)| (name, data.map(text))).collect()
+    }
+}
+
+/// Adds `names` with `answers` to the archive of `test`.
+fn add_answering(
+    test: &mut TestBox,
+    names: &[&str],
+    answers: &NameAnswers,
+) -> Result<EditedArchive, ArchiveError> {
+    let edit = ArchiveEdit::AddItems {
+        uris: names
+            .iter()
+            .map(|name| file_uri(&test.root.path().join(name)))
+            .collect(),
+        folder: String::new(),
+    };
+    let mut editor = ArchiveEditor::new().answering(answers.clone());
+    editor.edit(&file_uri(&test.path()), &edit, &Cancellation::new())
+}
+
+/// The questions adding `names` asks.
+fn asked(test: &mut TestBox, names: &[&str], answers: &NameAnswers) -> Vec<TakenName> {
+    match add_answering(test, names, answers) {
+        Err(ArchiveError::NamesTaken { taken, .. }) => taken,
+        other => panic!("{names:?}: a question, not {other:?}"),
+    }
+}
+
+/// A box whose folder has a `kept.txt` and a `Docs` with a
+/// `plan.txt` and a `new.txt` of its own beside the archive.
+fn box_with_taken_names(name: &'static str) -> TestBox {
+    let test = TestBox::new(name);
+    let path = |name: &str| test.root.path().join(name);
+    fs::write(path("kept.txt"), "kept, but newer").unwrap();
+    fs::create_dir(path("Docs")).unwrap();
+    fs::write(path("Docs/plan.txt"), "another plan").unwrap();
+    fs::write(path("Docs/new.txt"), "new").unwrap();
+    test
+}
+
+/// Every name the archive holds is asked about before anything is written,
+/// in every format, and what the user chose to replace is replaced. A folder
+/// goes into the one of its name.
+///
+/// parity: ARC-032
+#[test]
+fn taken_names_are_asked_about_and_replaced_in_every_format() {
+    for name in FORMATS {
+        let mut test = box_with_taken_names(name);
+        let whole = test.bytes();
+        let names = ["kept.txt", "Docs", "added.txt"];
+        let taken = asked(&mut test, &names, &NameAnswers::default());
+        assert_eq!(test.bytes(), whole, "{name}: nothing is written yet");
+        let paths: Vec<&str> = taken.iter().map(|taken| taken.path.as_str()).collect();
+        assert_eq!(paths, ["kept.txt", "Docs/plan.txt"], "{name}");
+        assert!(taken.iter().all(TakenName::is_replaceable));
+        assert_eq!((taken[0].added.size, taken[0].present.size), (15, 4), "{name}");
+        assert!(taken[0].present.modified.is_some(), "{name}");
+
+        let mut answers = NameAnswers::default();
+        for taken in &taken {
+            answers.replace(taken);
+        }
+        add_answering(&mut test, &names, &answers).expect(name);
+        let after = test.contents();
+        let text = |name: &str| after[name].as_deref();
+        assert_eq!(text("kept.txt"), Some("kept, but newer"), "{name}");
+        assert_eq!(text("Docs/plan.txt"), Some("another plan"), "{name}");
+        assert_eq!(text("Docs/new.txt"), Some("new"), "{name}");
+        assert_eq!(text("added.txt"), Some("added"), "{name}");
+        assert_eq!(after.len(), 5, "{name}: {after:?}");
+        assert!(staging_files(test.root.path()).is_empty(), "{name}");
+    }
+}
+
+/// An answer is for the file and the archive the user saw: another file is
+/// asked about again, and a changed archive is left alone.
+///
+/// parity: ARC-032
+#[test]
+fn an_answer_is_only_for_what_was_asked_about() {
+    let mut test = box_with_taken_names("box.zip");
+    let (taken, state) = match add_answering(&mut test, &["kept.txt"], &NameAnswers::default()) {
+        Err(ArchiveError::NamesTaken { taken, state }) => (taken, state),
+        other => panic!("a question, not {other:?}"),
+    };
+    let mut answers = NameAnswers::default();
+    answers.replace(&taken[0]);
+    fs::write(test.root.path().join("kept.txt"), "another file by now").unwrap();
+    let whole = test.bytes();
+    assert_eq!(asked(&mut test, &["kept.txt"], &answers)[0].added.size, 19);
+    assert_eq!(test.bytes(), whole);
+
+    add_answering(&mut test, &["added.txt"], &NameAnswers::default()).unwrap();
+    let changed = test.bytes();
+    let edit = ArchiveEdit::AddItems {
+        uris: vec![file_uri(&test.root.path().join("kept.txt"))],
+        folder: String::new(),
+    };
+    let mut editor = ArchiveEditor::new().answering(answers).expecting(state);
+    let refused = editor.edit(&file_uri(&test.path()), &edit, &Cancellation::new());
+    assert!(
+        matches!(refused, Err(ArchiveError::ArchiveChangedDuringEdit)),
+        "{refused:?}"
+    );
+    assert_eq!(test.bytes(), changed);
+}
+
+/// What is left out stays outside while the rest goes in, also a file in a
+/// folder; when all is left out the archive is not written at all.
+///
+/// parity: ARC-032
+#[test]
+fn items_left_out_stay_outside_and_the_rest_goes_in() {
+    let mut test = box_with_taken_names("box.zip");
+    let mut answers = NameAnswers::default();
+    answers.leave_out("kept.txt");
+    let whole = test.bytes();
+    let edited = add_answering(&mut test, &["kept.txt"], &answers).unwrap();
+    assert!(!edited.is_changed);
+    assert_eq!(test.bytes(), whole);
+
+    answers.leave_out("Docs/plan.txt");
+    let edited = add_answering(&mut test, &["kept.txt", "Docs", "added.txt"], &answers).unwrap();
+    assert_eq!(edited.changed, ["Docs/", "added.txt"]);
+    let after = test.contents();
+    assert_eq!(after["kept.txt"].as_deref(), Some("kept"));
+    assert_eq!(after["Docs/plan.txt"].as_deref(), Some("plan"));
+    assert_eq!(after["Docs/new.txt"].as_deref(), Some("new"));
+}
+
+/// A name in another letter case is the same name, as in Windows; a file and
+/// a folder never take each other's place.
+///
+/// parity: ARC-032
+#[test]
+fn letter_case_and_the_kind_of_item_are_looked_at() {
+    let mut test = TestBox::new("box.zip");
+    let path = |name: &str| test.root.path().join(name);
+    fs::write(path("KEPT.txt"), "loud").unwrap();
+    fs::write(path("docs"), "a file").unwrap();
+    fs::create_dir(path("Kept.TXT")).unwrap();
+    let ask = |test: &mut TestBox, name: &str| asked(test, &[name], &NameAnswers::default()).remove(0);
+    let file = ask(&mut test, "KEPT.txt");
+    assert_eq!(
+        (file.added.name.as_str(), file.present.name.as_str()),
+        ("KEPT.txt", "kept.txt")
+    );
+    assert!(file.is_replaceable());
+    let onto_folder = ask(&mut test, "docs");
+    assert!(onto_folder.present.is_folder && !onto_folder.is_replaceable());
+    let onto_file = ask(&mut test, "Kept.TXT");
+    assert!(onto_file.added.is_folder && !onto_file.is_replaceable());
+
+    let before = test.contents();
+    let mut answers = NameAnswers::default();
+    answers.replace(&file);
+    answers.replace(&onto_folder);
+    let refused = add_answering(&mut test, &["KEPT.txt", "docs"], &answers);
+    assert!(matches!(refused, Err(ArchiveError::NamesTaken { taken, .. }) if taken.len() == 1));
+    assert_eq!(test.contents(), before, "a folder is never replaced by a file");
+    answers.leave_out("docs");
+    add_answering(&mut test, &["KEPT.txt", "docs"], &answers).unwrap();
+    let after = test.contents();
+    assert_eq!(after["KEPT.txt"].as_deref(), Some("loud"));
+    assert!(!after.contains_key("kept.txt") && after.contains_key("Docs/plan.txt"));
+}
+
+/// A copy of a file in the archive is not newer than that file: a ZIP keeps
+/// dates in steps of two seconds, which some programs go up to and others
+/// down, and the other kinds keep whole seconds. A later date is newer.
+///
+/// parity: ARC-032
+#[test]
+fn a_date_the_archive_cannot_tell_apart_is_not_newer() {
+    let odd = 1_700_000_001;
+    let nearly = Duration::from_millis(900);
+    for name in FORMATS {
+        let mut test = TestBox::new(name);
+        let path = test.root.path().join("copied.txt");
+        let dated = |seconds: u64, more: Duration| {
+            fs::write(&path, "text").unwrap();
+            let date = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds) + more;
+            fs::File::open(&path).unwrap().set_modified(date).unwrap();
+        };
+        dated(odd, nearly);
+        add_answering(&mut test, &["copied.txt"], &NameAnswers::default()).expect(name);
+        let mut newer = |seconds: u64, more: Duration| {
+            dated(seconds, more);
+            let taken = asked(&mut test, &["copied.txt"], &NameAnswers::default());
+            (taken[0].added.is_newer, taken[0].present.is_newer)
+        };
+        assert_eq!(newer(odd, nearly), (false, false), "{name}: its own copy");
+        assert_eq!(newer(odd + 1, Duration::ZERO), (true, false), "{name}: later");
+        assert_eq!(newer(odd - 4, Duration::ZERO), (false, true), "{name}: earlier");
+        // A ZIP says one second before `odd`, which a program that goes up
+        // to the next step writes for a date up to two seconds earlier.
+        let is_zip = name == "box.zip";
+        assert_eq!(newer(odd - 3, nearly), (false, !is_zip), "{name}: rounded up");
+    }
+}
+
+/// A private file that replaces an open one stays private in the archive,
+/// and makes the archive private, as any added item does (ARC-018).
+///
+/// parity: ARC-018, ARC-032
+#[test]
+fn a_private_file_that_replaces_another_stays_private() {
+    for name in FORMATS {
+        let mut test = box_with_taken_names(name);
+        fs::set_permissions(test.path(), fs::Permissions::from_mode(0o644)).unwrap();
+        let private = fs::Permissions::from_mode(0o600);
+        fs::set_permissions(test.root.path().join("kept.txt"), private).unwrap();
+        let taken = asked(&mut test, &["kept.txt"], &NameAnswers::default());
+        let mut answers = NameAnswers::default();
+        answers.replace(&taken[0]);
+        add_answering(&mut test, &["kept.txt"], &answers).expect(name);
+        let mode = fs::metadata(test.path()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+        let opener: Arc<dyn ArchiveOpener> = Arc::new(GioArchiveOpener);
+        let archive = open_archive(&opener, &file_uri(&test.path()), &Cancellation::new()).unwrap();
+        let index = archive
+            .members()
+            .iter()
+            .position(|member| member.name == "kept.txt");
+        let recorded = archive.recorded_permissions(index.expect("kept.txt"));
+        assert_eq!(recorded, Some(0o600), "{name}");
+    }
 }

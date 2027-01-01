@@ -623,6 +623,7 @@ impl WindowImpl for BrowserWindow {
         // with the work they started (PROP-029).
         self.obj().end_size_scans();
         self.obj().close_properties_windows();
+        self.obj().cancel_open_questions();
         self.obj().forget_archive_passwords();
         // A file dialog closed without a choice answers Cancelled
         // (INT-032).

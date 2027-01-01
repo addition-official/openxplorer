@@ -321,16 +321,31 @@ impl BrowserWindow {
         self.cancel_operation();
     }
 
+    /// Cancels the questions that leave this window usable, as it closes:
+    /// the command that asks holds the window, so they would stay without it.
+    pub(super) fn cancel_open_questions(&self) {
+        for dialog in gtk::Window::list_toplevels() {
+            let Ok(dialog) = dialog.downcast::<Dialog>() else {
+                continue;
+            };
+            if !dialog.is_modal() && dialog.transient_for().as_ref() == Some(self.upcast_ref()) {
+                dialog.close();
+            }
+        }
+    }
+
     /// Whether a dialog shows over this window. The Properties and progress
     /// windows a file dialog owns are no dialogs over it: they are
-    /// modeless, as everywhere ([`Self::own_in_dialog`]).
+    /// modeless, as everywhere ([`Self::own_in_dialog`]), and so is a
+    /// question that leaves the window usable ([`super::archive_question`]).
     pub(super) fn has_open_dialog(&self) -> bool {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|window| window.downcast::<gtk::Window>().ok())
             .any(|window| {
                 let modeless = window.is::<crate::properties::PropertiesWindow>()
-                    || window.is::<super::progress_window::ProgressWindow>();
+                    || window.is::<super::progress_window::ProgressWindow>()
+                    || (window.is::<Dialog>() && !window.is_modal());
                 window.is_visible()
                     && !modeless
                     && window.transient_for().as_ref() == Some(self.upcast_ref::<gtk::Window>())

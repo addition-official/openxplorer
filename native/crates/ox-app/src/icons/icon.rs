@@ -111,6 +111,9 @@ pub(crate) enum Icon {
     ArrowReset,
     /// `arrow_right_20_regular`: Forward.
     ArrowRight,
+    /// `arrow_right_24_filled`: the choices of the "Copy File" question,
+    /// whose arrows Windows draws strongly.
+    ArrowRightFilled,
     /// `arrow_sort_20_regular`: Sort and its columns.
     ArrowSort,
     /// `arrow_swap_20_regular`: the file organizer's Organize folder… in
@@ -462,6 +465,7 @@ impl Icon {
             Icon::ArrowRedo => "ox-arrow-redo-20-symbolic",
             Icon::ArrowReset => "ox-arrow-reset-20-symbolic",
             Icon::ArrowRight => "ox-arrow-right-20-symbolic",
+            Icon::ArrowRightFilled => "ox-arrow-right-24-filled-symbolic",
             Icon::ArrowSort => "ox-arrow-sort-20-symbolic",
             Icon::ArrowSwap => "ox-arrow-swap-20-symbolic",
             Icon::ArrowUndo => "ox-arrow-undo-20-symbolic",
@@ -635,7 +639,7 @@ impl Icon {
             Icon::ArrowEject => "media-eject-symbolic",
             Icon::ArrowDownload | Icon::DownloadsColor20 => "folder-download",
             Icon::ArrowLeft | Icon::ChevronLeft16 => "go-previous-symbolic",
-            Icon::ArrowRight | Icon::ChevronRight16 => "go-next-symbolic",
+            Icon::ArrowRight | Icon::ArrowRightFilled | Icon::ChevronRight16 => "go-next-symbolic",
             Icon::ArrowUp => "go-up-symbolic",
             Icon::ArrowDown => "go-down-symbolic",
             Icon::ArrowRedo => "edit-redo-symbolic",
@@ -779,7 +783,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 145] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -795,6 +799,7 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::ArrowRedo,
     Icon::ArrowReset,
     Icon::ArrowRight,
+    Icon::ArrowRightFilled,
     Icon::ArrowSort,
     Icon::ArrowSwap,
     Icon::ArrowUndo,

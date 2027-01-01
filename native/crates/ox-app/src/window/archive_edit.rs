@@ -16,7 +16,9 @@
 
 use gtk::subclass::prelude::*;
 
-use ox_core::archive::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive};
+use ox_core::archive::{
+    can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveError, EditedArchive, NameAnswers,
+};
 use ox_core::entry::EntryKind;
 use ox_core::location::ArchiveLocation;
 use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange};
@@ -28,7 +30,7 @@ use crate::dialog::Dialog;
 use crate::window::ButtonStyle;
 
 /// The title of the message that says an edit failed.
-const NOT_CHANGED: &str = crate::i18n::message_id("The archive was not changed");
+pub(super) const NOT_CHANGED: &str = crate::i18n::message_id("The archive was not changed");
 
 /// Said when a drive is pasted or dropped into an archive.
 const DRIVE_REFUSED: &str = crate::i18n::message_id(
@@ -116,7 +118,7 @@ impl BrowserWindow {
             uris,
             folder: inside.listing_prefix(),
         };
-        if let Some(edited) = self.run_archive_edit(&inside, edit).await {
+        if let Some(edited) = self.add_asking_about_names(&inside, &edit).await {
             self.show_archive_changes(&inside, &edited);
             if !edited.left_out.is_empty() {
                 let created = ox_core::archive::CreatedArchive {
@@ -132,6 +134,39 @@ impl BrowserWindow {
                     );
                 }
             }
+        }
+    }
+
+    /// Adds the items of `edit`, asking about each name the archive holds
+    /// already, as Windows does ([`super::archive_question`]). Every question
+    /// comes before anything is written, so its Cancel leaves the archive as
+    /// it was.
+    ///
+    /// The folder window stays usable meanwhile, so the answers hold only for
+    /// what was asked about, wherever the window is by then: `inside` and
+    /// `edit` were settled when the items were dropped, and an archive that
+    /// was changed, moved or deleted since is left alone with a message. An
+    /// added file that changed is asked about again.
+    async fn add_asking_about_names(
+        &self,
+        inside: &ArchiveLocation,
+        edit: &ArchiveEdit,
+    ) -> Option<EditedArchive> {
+        let mut answers = NameAnswers::default();
+        let mut expected = None;
+        loop {
+            let mut editor = ArchiveEditor::new().answering(answers.clone());
+            if let Some(state) = expected {
+                editor = editor.expecting(state);
+            }
+            let result = self.edit_archive_with(editor, inside, edit.clone()).await?;
+            let Err(ArchiveError::NamesTaken { taken, state }) = result else {
+                return self.told_of(inside, result);
+            };
+            if !self.ask_about_taken_names(&taken, &mut answers).await {
+                return None;
+            }
+            expected = Some(state);
         }
     }
 
@@ -213,7 +248,18 @@ impl BrowserWindow {
     /// the finished edit, or `None` after a failure the user was told
     /// about, a cancellation or a refusal to start.
     async fn run_archive_edit(&self, inside: &ArchiveLocation, edit: ArchiveEdit) -> Option<EditedArchive> {
-        match self.archive_edit_result(inside, edit).await? {
+        let result = self.archive_edit_result(inside, edit).await?;
+        self.told_of(inside, result)
+    }
+
+    /// The edit of the archive `inside` is in that `result` finished; after a
+    /// failure the user is told about it.
+    fn told_of(
+        &self,
+        inside: &ArchiveLocation,
+        result: Result<EditedArchive, ArchiveError>,
+    ) -> Option<EditedArchive> {
+        match result {
             Ok(edited) => Some(edited),
             // Windows Explorer says nothing after Cancel.
             Err(ArchiveError::Cancelled) => {
@@ -235,6 +281,16 @@ impl BrowserWindow {
         inside: &ArchiveLocation,
         edit: ArchiveEdit,
     ) -> Option<Result<EditedArchive, ArchiveError>> {
+        self.edit_archive_with(ArchiveEditor::new(), inside, edit).await
+    }
+
+    /// [`Self::archive_edit_result`] with `editor`.
+    async fn edit_archive_with(
+        &self,
+        editor: ArchiveEditor,
+        inside: &ArchiveLocation,
+        edit: ArchiveEdit,
+    ) -> Option<Result<EditedArchive, ArchiveError>> {
         if !self.may_start_archive_operation() {
             return None;
         }
@@ -244,7 +300,7 @@ impl BrowserWindow {
             return None;
         }
         self.update_archive_actions();
-        let editor = ArchiveEditor::new()
+        let editor = editor
             .with_write_guard(self.context().write_guard())
             .with_progress(self.progress_reporter(&cancel));
         let result = editor

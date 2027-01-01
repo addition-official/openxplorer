@@ -28,6 +28,9 @@ use crate::network::local_path;
 use crate::private_storage::KernelOpenFlags;
 use crate::transfer::Cancellation;
 
+/// The last second of the year 9999.
+const LATEST_SECONDS: u64 = 253_402_300_799;
+
 /// ARC-005: the most members the built-in reader accepts.
 const MAX_MEMBERS: usize = 100_000;
 /// The most bytes of an unpacked TAR kept in memory while it is extracted,
@@ -127,6 +130,24 @@ impl OpenedArchive {
             Self::Rar(archive) => archive.members(),
             Self::Iso(archive) => archive.members(),
         }
+    }
+
+    /// When the member at `index` was last modified, in seconds since the
+    /// Unix epoch, exactly as the archive records it: only a ZIP has the
+    /// two-second steps and the years from 1980 to 2107 of
+    /// [`ZipMember::modified`]. `None` where it records no time; a TAR's 0
+    /// is a time that was stripped.
+    pub(super) fn modified_seconds(&self, index: usize) -> Option<u64> {
+        let recorded = match self {
+            Self::Tar(archive) => Some(archive.modified_seconds(index)).filter(|&seconds| seconds != 0),
+            Self::SevenZip(archive) => archive.modified_seconds(index),
+            Self::Zip(_) | Self::Rar(_) | Self::Iso(_) => None,
+        };
+        // A damaged time may be one no file can have.
+        recorded.filter(|&seconds| seconds <= LATEST_SECONDS).or_else(|| {
+            let member = self.members().get(index)?;
+            member.modified.to_unix_seconds()
+        })
     }
 
     /// The targets of the members that are symbolic links, by index: a

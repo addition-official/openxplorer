@@ -79,6 +79,7 @@ mod progress;
 mod rar;
 mod seven_zip;
 mod source;
+mod taken_names;
 mod tar;
 mod worker;
 mod zip;
@@ -95,7 +96,7 @@ pub use copies::{
     copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies, COPY_LIFETIME,
 };
 pub use create::{CompressionRequest, CreatedArchive, LeftOutItem, LeftOutReason, ZipCompressor};
-pub use edit::{can_edit_archive, ArchiveEdit, ArchiveEditor, EditedArchive};
+pub use edit::{can_edit_archive, ArchiveEdit, ArchiveEditor, ArchiveState, EditedArchive};
 pub use error::ArchiveError;
 pub use extract::{
     lift_same_named_folder, lift_single_folder, private_extraction_name, ExtractedFolder, ExtractionLimits,
@@ -111,4 +112,5 @@ pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
 pub(crate) use source::available_memory;
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
+pub use taken_names::{NameAnswers, NamedItem, TakenName};
 pub use zip::{Zip64Field, ZipFormatError};

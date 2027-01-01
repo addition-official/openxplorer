@@ -527,6 +527,21 @@ pub enum ArchiveError {
         /// The name that is taken.
         name: String,
     },
+    /// ARC-032: the archive holds names of the items being added, which the
+    /// user is asked about. Nothing was changed.
+    #[error(
+        "{}",
+        crate::i18n::format_message(
+            "This archive already holds an item named {name}. Nothing was changed.",
+            &[("name", taken.first().map_or("", |taken| taken.present.name.as_str()))]
+        )
+    )]
+    NamesTaken {
+        /// Each name, with the two items.
+        taken: Vec<super::TakenName>,
+        /// The archive the question is about.
+        state: super::ArchiveState,
+    },
     /// ARC-030: an item the edit names is no longer in the archive.
     #[error(
         "{}",

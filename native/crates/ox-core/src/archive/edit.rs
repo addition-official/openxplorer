@@ -32,7 +32,8 @@
 //! - The write guard is asked about the archive and its folder, so a
 //!   previous version is never changed (PROP-024).
 //! - Nothing is replaced inside the archive either: an added item or a
-//!   new name that an item already has refuses the edit.
+//!   new name that an item already has refuses the edit, unless the user
+//!   decided about it ([`ArchiveEditor::answering`]).
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -55,6 +56,7 @@ use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, 
 use super::path_set::PathSet;
 use super::progress::JobProgress;
 use super::source::{open_archive_checked, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
+use super::taken_names::{self, MemberDates, NameAnswers, TakenName};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
@@ -139,6 +141,19 @@ pub struct EditedArchive {
     pub previous_left_at: Option<String>,
 }
 
+/// One state of an archive's file: which file it is, its size and its date.
+/// Every change makes another one.
+#[derive(Debug, Clone, Copy)]
+pub struct ArchiveState(Fingerprint);
+
+impl PartialEq for ArchiveState {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.is_same(&other.0)
+    }
+}
+
+impl Eq for ArchiveState {}
+
 /// Whether the archive at `archive_uri` is one the editor changes: a
 /// ZIP, TAR (plain, gzip, bzip2 or XZ) or 7z, by its name, stored on this
 /// PC, that the user may write, in a folder they may write. RAR, ISO and
@@ -177,6 +192,10 @@ pub struct ArchiveEditor {
     /// Receives progress on the worker thread.
     emit: Box<dyn FnMut(Progress) + Send>,
     write_guard: Option<Box<WriteGuard>>,
+    /// What the user decided about taken names; `None` refuses them.
+    answers: Option<NameAnswers>,
+    /// The state the archive must still be in.
+    expected: Option<ArchiveState>,
 }
 
 impl std::fmt::Debug for ArchiveEditor {
@@ -200,7 +219,26 @@ impl ArchiveEditor {
         Self {
             emit: Box::new(|_| {}),
             write_guard: None,
+            answers: None,
+            expected: None,
         }
+    }
+
+    /// Adds items as `answers` says where the archive holds their names, and
+    /// folders into those of their name. A name nothing was decided about
+    /// refuses the edit with [`ArchiveError::NamesTaken`].
+    #[must_use]
+    pub fn answering(mut self, answers: NameAnswers) -> Self {
+        self.answers = Some(answers);
+        self
+    }
+
+    /// Changes the archive only while its file is `state`, the one the user
+    /// was asked about.
+    #[must_use]
+    pub fn expecting(mut self, state: ArchiveState) -> Self {
+        self.expected = Some(state);
+        self
     }
 
     /// Receives progress; it is called on the thread the edit runs on.
@@ -252,6 +290,9 @@ impl ArchiveEditor {
         self.check_writable(&file_uri(&folder))?;
         self.check_writable(&uri)?;
         let original = Fingerprint::at(&path)?;
+        if self.expected.is_some_and(|state| state != ArchiveState(original)) {
+            return Err(ArchiveError::ArchiveChangedDuringEdit);
+        }
         // A file the user made read-only is not replaced, though its
         // folder would let it be.
         if !is_writable(&path) {
@@ -276,12 +317,23 @@ impl ArchiveEditor {
             ArchiveEdit::AddItems { uris, .. } => Some(plan_items(uris, cancel)?),
             _ => None,
         };
-        let plan = plan_edit(archive.members(), edit, added, now_seconds())?;
+        let plan = match (edit, &self.answers) {
+            (ArchiveEdit::AddItems { uris, folder }, Some(answers)) => {
+                let dates = MemberDates {
+                    modified: &|index| archive.modified_seconds(index),
+                    are_dos_times: matches!(archive, OpenedArchive::Zip(_)),
+                };
+                let added = added.unwrap_or_default();
+                plan_adding(archive.members(), (uris, folder), added, answers, &dates)
+                    .map_err(|stop| stop.into_error(ArchiveState(original)))?
+            }
+            _ => plan_edit(archive.members(), edit, added, now_seconds())?,
+        };
         if plan.is_unchanged {
             return Ok(EditedArchive {
                 uri,
                 changed: plan.changed,
-                left_out: Vec::new(),
+                left_out: plan.added.map(|added| added.left_out).unwrap_or_default(),
                 is_changed: false,
                 previous_left_at: None,
             });
@@ -830,6 +882,54 @@ fn plan_edit(
             })
         }
     }
+}
+
+/// Why adding items stopped before anything was written.
+enum Stop {
+    /// Names the user has not decided about.
+    Asks(Vec<TakenName>),
+    Refused(ArchiveError),
+}
+
+impl Stop {
+    /// The error of it, for an archive in `state`.
+    fn into_error(self, state: ArchiveState) -> ArchiveError {
+        match self {
+            Self::Asks(taken) => ArchiveError::NamesTaken { taken, state },
+            Self::Refused(error) => error,
+        }
+    }
+}
+
+/// Plans adding `added`, the items at `uris`, to `folder` as `answers` says
+/// where their names are taken.
+fn plan_adding(
+    members: &[ZipMember],
+    (uris, folder): (&[String], &str),
+    mut added: CompressionPlan,
+    answers: &NameAnswers,
+    dates: &MemberDates<'_>,
+) -> Result<EditPlan, Stop> {
+    let folder = folder_path(folder).map_err(Stop::Refused)?;
+    let placement = taken_names::place(members, &mut added, &folder, answers, dates).map_err(Stop::Asks)?;
+    let paths = uris.iter().filter_map(|uri| local_path(uri));
+    let added_from = paths.filter_map(|path| {
+        let at = placement.top_paths.get(path.file_name()?.to_str()?)?;
+        Some((at.clone(), path.clone()))
+    });
+    let added_from = added_from.collect();
+    let is_unchanged = added.entries.is_empty();
+    let kept = EditPlan::keeping_all(members).into_iter();
+    let kept = kept
+        .filter(|output| !matches!(output, Output::Keep { index, .. } if placement.replaced.contains(index)));
+    let outputs = kept.chain((0..added.entries.len()).map(Output::Added)).collect();
+    Ok(EditPlan {
+        outputs,
+        changed: placement.tops,
+        added: Some(added),
+        added_from,
+        is_unchanged,
+    })
 }
 
 /// Plans renaming `member` to `new_name` in its folder.
