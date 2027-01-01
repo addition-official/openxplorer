@@ -1,5 +1,5 @@
-DONE (deb ready; tests and hand checks still running, this file is updated when they are through)
-STATUS: DONE (deb ready)
+DONE (deb ready, tests and hand checks through; one crash seen once and not reproduced, see POPUPS)
+STATUS: DONE
 HEAD: test-combined-87 3a77f8b418003d15098415147d93b3c16504dc23
 DEB: claude/test-combined-87-deb 9285c0330e1ad8efce9b4e6255d461dc175a26b4
   openxplorer_2.1.11+test87_all.deb (io.winspace.Development)
@@ -17,4 +17,84 @@ BRANCH test-combined-87 (from test-combined-86 f3a382fa)
   86 held the first versions of both pull requests (24b3b57d, c632e3ec); only the new commits were picked. Nothing else; upstream main 9ee27d9b unchanged.
 QUICK CHECKS on 3a77f8b4: fmt clean, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0 (the .pot needed no change), sync-docs current, features.toml parses. Every commit since 86 by addition-official, no trailers; no .po change; no Windows files.
 DEB: 716 files (86: 716), no .dll/.mun/.exe/.ico, the same email addresses as 86, preinst/postinst/postrm byte for byte as 86. Installed over 86 ("Unpacking openxplorer (2.1.11+test87) over (2.1.11+test86)"); password-free updates "off" before and after, no rule written.
-RAR: bsdtar 3.7.2 (libarchive-tools) and unar 1.10.1 are installed here now, for the RAR tests of 7294072d (results follow).
+RAR: bsdtar 3.7.2 (libarchive-tools) and unar 1.10.1 installed here for the RAR tests of 7294072d.
+
+TESTS (GTK 4.14.5 under Xvfb, throwaway homes, without root's rights; no full suite)
+- The new tests of everything above (19 found in the diffs: 16 popups-like-windows, 1 device-icons, 1 from 8a612036, 1 from 755aa715): all 19 pass on the joined code (c124a20f).
+- 7294072d, on 3a77f8b4 with bsdtar and unar installed: archive_private 10, archive_rar 6, archive_seven_zip 25, archive_tar 8 and the 184 archive:: tests of the library: all pass. a_rar_keeps_private_items_private read the RAR: its "Neither bsdtar nor unar is installed: the RAR is not read" line did not come; its new unit tests (only_a_rar_made_on_windows_throughout_records_no_permissions, what_cannot_be_read_counts_as_recorded and the tar and 7z ones) pass.
+- Places two of them touch, on c124a20f: ox-core lib, all transfer* and archive* test files; ox-app dialog, dialogs, theme, icons, first start, settings_page, update, archive_view, properties, integration, application, file_ops, archive, zip questions, zip menus, drop on ZIP, name conflicts, rename question, renaming, item dialogs, worker questions, closing, dialog focus, dialog keys, popup look, drag and drop, file drop, file operations, network, two windows, undo, recycle bin, new text document, windows icon files, help, manual and more: 3,591 run, 3,585 passed, 6 failed:
+  - four known since 81 to 84: admin_delete (another account's files), mount_assistant, progress_window's typed key, the dock icon;
+  - window::picker::tests::the_progress_of_a_copy_in_a_dialog_belongs_to_the_dialog ("a browsing window's progress stands alone": the progress window is transient for a browsing window) and window::tests::network::open_in_new_window_shows_the_place_in_another_window (two other windows where one is expected). Both also fail on popups-like-windows a7e3d115 alone and on 86 f3a382fa when run by themselves, so they are not from this build. The network one passed in 86's run, among other tests, so it depends on what ran before it.
+
+POPUPS BY HAND (installed deb 87, ordinary user, Xvfb without a window manager, throwaway home, made-up names)
+Each popup: its own window with a title bar; dragged by the title bar it moved (60 right, 36 down) every time; the text fits; Escape closes it without touching files; the folder window took F5 and clicks afterwards.
+- Dark: Delete File (permanently, 488x188), Delete File (Recycle Bin, with "Moving items to the Recycle Bin" turned on), Rename File (name taken, 396x134), Rename (extension warning, 454x149), Extract Box.zip (510x201), Password needed (510x203), Enter network credentials (535x499, for an unknown server), OpenXplorer can't find '…' (a folder that does not exist, 480x134), Do you want to close all 2 tabs? (with "Closing a window with several tabs" on; it is off by default), Create archive (Compress to > Additional options, 510x469), Map network drive (510x379), Add a network location (510x569), OpenXplorer 2.1.11 (About this build, 510x266), Software updates (510x153; it said "Couldn't check for updates (HTTP 403)", as this machine has no way to GitHub's API).
+- Light at 150 % text with names of 150 characters: Delete File (520x313, the long name wraps), Delete File for the Recycle Bin (561x313), Rename File (660x212), Rename (630x190), Extract Long.zip (510x244), Password needed (510x275), Copy File (649x523; the long names end in "…", as in Windows), close tabs (337x147).
+- First start (new profile, light): "How should OpenXplorer look and work?" (600x234), Pure Windows, then "Do you want the icons of your Windows too?" (502x194). Escape on the icons step is Not now: mode on, no question at the next start. Escape on the first question keeps Windows with extras and does not ask again.
+- Enter: Rename File takes Yes (the new name becomes "Taken (2).txt", nothing lost); the extension warning takes Yes (renamed); Extract takes Extract; close tabs takes No (window stays); the missing-folder message takes OK.
+- ENTER IN DELETE FILE DELETES: Yes is the default button, as in Windows, so Enter in "Delete File" deletes (permanently after Shift+Delete, to the Recycle Bin after Delete, Ctrl+Z brought that one back). It also happened when my script typed an address in a window with the question still open: the Return went to the question and the file was deleted for good. That is Windows' behaviour, but not "the harmless thing"; a decision for you whether Enter should be No there or Windows' Yes (with a Pure Windows setting for the difference).
+- Two folder windows, Delete File open in the first: the second went to another folder and opened a tab normally. The first window's close button does nothing while its question is open, and the file stays; after Escape both windows work.
+- The ZIP question while going elsewhere: a file dropped on Box.zip holding its name, then the window went to Work (which has another Box.zip) while "Copy File" stayed open; Copy and Replace changed Demo/Box.zip (the new Inside.txt) and left Work/Box.zip as it was; both ZIPs check whole.
+- Not found: an address such as zz://nowhere/x shows nothing and the window stays where it was; 86 does the same.
+- A CRASH SEEN ONCE, NOT REPRODUCED: in the first round the app stopped on a GTK critical, "gtk_drop_target_async_handle_event: assertion 'self->drop == drop' failed" (after "gtk_drop_target_async_handle_crossing: runtime check failed"), which stops the app here because it runs with fatal criticals. It came when my script, finding no popup, pressed and dragged 60 pixels inside the file list, right after several popups had been dragged by their title bars and closed. The same steps again (rename, popup dragged, then a drag in the list) did not bring it back in three tries on 87, nor on 86. Dragging a popup by its title bar leaves six "Broken accounting of active state" warnings for its widgets in both 86 and 87 (GtkWindowHandle without a window manager), so that part is not new either. Without fatal criticals a user would see only a failed drag; worth watching.
+
+NOT TESTED: a window manager (Xvfb had none, so moving by the title bar was GTK's own move), Wayland, GTK 4.22, real SMB in these steps, the full suite.
+
+EVERY VISIBLE CHANGE SINCE 86, ONE SENTENCE EACH
+- popups-like-windows: every popup has a title bar, plain text and Windows' buttons and wording ("Do you want to close all 2 tabs?", "Are you sure you want to sign out of …?", "Open File - Security Warning" and others), and Delete File and the Copy File question are drawn to Windows' measures.
+- zip-question-like-windows (in it): the Copy File question for a ZIP asks "Do this for the next conflict", lights its links where Windows does, and leaves the folder window usable while it is open.
+- device-icons: phones and other portable devices get their icon from the user's own Windows icons when those are on.
+- pr-links-back-up 8a612036: a folder with a link leading back up is moved without taking the link for a moved folder.
+- pr-private-archives 1fe43faf, 755aa715, 7294072d: the spec records that private files stay private in archives; a new archive is never opened wider than its folder allows; a 7z, RAR or TAR that records permissions keeps them and one that records none gets the usual ones.
+
+NEW TEXT SINCE 86, WORD FOR WORD
+- All network folders of this server are disconnected, for other apps too. Close any open files there first.
+- Are you sure you want to sign out of {host}?
+- Do you want to replace your OpenXplorer settings with the ones in {name}?
+- Another file operation is running. Choose again when it has finished.
+- Do this for the next conflict
+- A file operation is still running.
+- Do you want to cancel it and close this window? Items already finished stay where they are.
+- Do you want to close all {count} tabs?
+- Do you want to close all {tabs} tabs and quit OpenXplorer?
+- Do you want to close {len} windows with {tabs} tabs and quit OpenXplorer?
+- Do you want to run this file?
+- Open File - Security Warning
+- If you add a dot to the start of a name, the item is hidden.\n\nAre you sure you want to change it?
+- Links to other folders
+- Are you sure you want to disconnect {place}?
+- Close any open files there first. It is disconnected for other apps too.
+- “{name}” is a program or script. Do you want to run it or open it in its app?
+- Are you sure you want to reset the apps for {description} files to the system defaults? Your default app and the apps you added are removed from the list.
+
+TEXT REMOVED SINCE 86, WORD FOR WORD
+- Format this drive?
+- Sign out of {host}?
+- This disconnects all SMB mounts for this server in your desktop session, including other applications. Close files on this server first.
+- Replace your OpenXplorer settings with the ones in {name}?
+- Open as administrator?
+- Do this for the next {count} item too
+- A file operation is running
+- Cancel and close
+- Cancel it and close this window once it has stopped? Items already finished stay where they are.
+- Close all tabs
+- Close all tabs?
+- Keep open
+- Quit OpenXplorer?
+- This window has {count} tabs open. Close them all?
+- This window has {tabs} tabs open. Close them all and quit?
+- {len} windows have {tabs} tabs open. Close them all and quit?
+- Run this program?
+- Adding a dot to the beginning of this file's name will hide it from view.
+- Rename and Hide
+- Rename and hide?
+- Move by copying?
+- Links to other folders?
+- Do this for all such items
+- Open terminals
+- Close files using this mount first. This disconnects the session mount for other applications too.
+- Disconnect this mount?
+- Open all
+- Don't move
+- “{name}” is a program or script. Run it, or open it in its application?
+- Reset the apps for {description} files to the system defaults? Your default app and the apps you added are forgotten.
