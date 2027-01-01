@@ -1,0 +1,15 @@
+DONE (status branch tidied in one ordinary commit; branch list written, nothing deleted)
+
+1. STATUS BRANCH
+- One ordinary commit, 0fe31733 "Tidy the status branch: remove old pictures and reports", by addition-official, on top of 3f2b3f50 (fetched right before, pushed at once; no force push, no history rewritten, no other branch touched).
+- Before: 1,980 files, 187 MB. After: 116 files, 2.1 MB. Removed: 1,864 files, 1,571 pictures (.png) and 293 reports (.txt/.md) last changed before 2026-12-28 (UTC, by the date of their last commit on this branch).
+- Kept: every report changed since 2026-12-28; always popup-hunt.txt, test-combined-85 to 88 (the root ones the workflow writes and status/ ones), all pr-group files (pr-group-1 to 4 with their -texts files) and pr-7xx files (pr-770-codex, pr-773-codex), status/delete-question-not-blocking.txt.
+- Kept because a kept report names them (checked in the text of every kept file against every file that would go): first-start-choice/dark.png, dark-text-200.png, high-contrast-light-and-dark.png, light.png, light-narrow.png (first-start-choice.txt); status/first-start-icons-step.png (first-start-icons.txt); status/network-menu-and-zip-question-menus.png and -question.png; undo-question-like-windows-1x-dark-file.png, -folder.png, -three.png; status/windows-icons-easy-dialog.png; archives-pass.txt (night-4-archives.txt). 13 files.
+- Left as they were, being neither pictures nor reports and named by no kept file: check-symbol-font.py and icons-wanted.tsv (both last changed 2026-12-23). Say if they should go too.
+- The other session's files: status/pr-group-1.txt, -1-texts, -2, -2-texts, -3, -3-texts and pr-group-4.txt were there before and are there after (checked on the branch after the push). Everything removed is still in the branch's history.
+
+2. FORK BRANCHES
+- status/fork-branches.txt: 314 branches, (a) 206 can go, (b) 47 replaced by a later branch (named), (c) 61 keep or unclear with the reason. Nothing deleted.
+- Checked by content: ancestor of upstream main 9ee27d9bc or test-combined-88 f60ab05b; merging it into either changes nothing; every commit's patch already in; or all its changes in a later branch. Branches I took into test builds by cherry-pick count as in (their tips are the picked commits).
+- Always in (c): main, status, command-bar-menu-switch-old, the open pull requests #770 to #773 (pr-links-back-up, pr-move-onto-itself, pr-open-icon-folders, pr-private-archives; found by their merge refs, as the upstream API is not reachable from here), test-combined-87/88 and their deb branches, delete-question-not-blocking, and this session's own branch. No other branch is what a pr-* branch is cut from (they are all cut from upstream main). pr-* branches only in test-combined-88 (pr-dialog-answers, pr-links-on-shares, and pr-blank-lists, pr-damaged-archives, pr-undo-right-step, in neither) are in (c) until their pull requests are decided.
+- Unclear: about 30 branches from 2026-11-19 to 2026-12-01 with 100 to 470 commits each come from an older history that upstream later squashed; no check above can call them contained. Probably obsolete, but a person should look.

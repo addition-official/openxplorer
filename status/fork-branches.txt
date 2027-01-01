@@ -1,0 +1,325 @@
+FORK BRANCHES, a list only: nothing was deleted. 314 branches on addition-official/openxplorer, checked 2027-01-01 01:09 UTC against upstream main 9ee27d9bc and test-combined-88 f60ab05b.
+How: (1) the branch tip is an ancestor of upstream main or test-combined-88; (2) otherwise, merging it into upstream main or into test-combined-88 changes nothing (git merge-tree gives the same tree), so its content is in; (3) otherwise, every one of its commits has the same patch (git patch-id) in either of them; (4) for the rest, whether all its changes are already in another, later branch (merging it into that branch changes nothing). Decided by content, not by name.
+Open pull requests (upstream, with merge refs): #770 pr-links-back-up, #771 pr-move-onto-itself, #772 pr-open-icon-folders, #773 pr-private-archives. #774 has no merge ref (closed).
+
+(a) CAN GO: merged upstream, fully contained in upstream main or test-combined-88, or an old test-combined / deb branch before 87 (206)
+  address-line-stuck  [2026-12-30]  in test-combined-88 (ancestor)
+  archive-delete-wording  [2026-12-27]  every commit's patch is already in upstream main or test-combined-88 (1 commits)
+  archive-keeps-acl  [2026-12-31]  in test-combined-88 (ancestor)
+  blue-icon-parts  [2026-12-29]  in test-combined-88 (ancestor)
+  busy-across-windows  [2026-12-29]  in test-combined-88 (ancestor)
+  claude/test-combined-67-deb  [2026-12-22]  old test-combined or deb branch (before 87)
+  claude/test-combined-68-deb  [2026-12-23]  old test-combined or deb branch (before 87)
+  claude/test-combined-69-deb  [2026-12-23]  old test-combined or deb branch (before 87)
+  claude/test-combined-70-deb  [2026-12-24]  old test-combined or deb branch (before 87)
+  claude/test-combined-71-deb  [2026-12-24]  old test-combined or deb branch (before 87)
+  claude/test-combined-72-deb  [2026-12-24]  old test-combined or deb branch (before 87)
+  claude/test-combined-73-deb  [2026-12-27]  old test-combined or deb branch (before 87)
+  claude/test-combined-74-deb  [2026-12-27]  old test-combined or deb branch (before 87)
+  claude/test-combined-75-deb  [2026-12-28]  old test-combined or deb branch (before 87)
+  claude/test-combined-76-deb  [2026-12-28]  old test-combined or deb branch (before 87)
+  claude/test-combined-77-deb  [2026-12-29]  old test-combined or deb branch (before 87)
+  claude/test-combined-78-deb  [2026-12-29]  old test-combined or deb branch (before 87)
+  claude/test-combined-79-deb  [2026-12-29]  old test-combined or deb branch (before 87)
+  claude/test-combined-80-deb  [2026-12-29]  old test-combined or deb branch (before 87)
+  claude/test-combined-81-deb  [2026-12-30]  old test-combined or deb branch (before 87)
+  claude/test-combined-82b-deb  [2026-12-30]  old test-combined or deb branch (before 87)
+  claude/test-combined-83-deb  [2026-12-31]  old test-combined or deb branch (before 87)
+  claude/test-combined-84-deb  [2026-12-31]  old test-combined or deb branch (before 87)
+  claude/test-combined-85-deb  [2026-12-31]  old test-combined or deb branch (before 87)
+  claude/test-combined-86-deb  [2026-12-31]  old test-combined or deb branch (before 87)
+  columns-and-rename-box  [2026-12-30]  in test-combined-88 (ancestor)
+  device-icons  [2026-12-31]  in test-combined-88 (ancestor)
+  drag-crash  [2026-12-23]  its changes are all in upstream main (same content)
+  drop-on-zip  [2026-12-29]  in test-combined-88 (ancestor)
+  eject-button-hidden  [2026-12-29]  in test-combined-88 (ancestor)
+  first-start-choice  [2026-12-31]  in test-combined-88 (ancestor)
+  first-start-icons  [2026-12-31]  in test-combined-88 (ancestor)
+  help-readable  [2026-12-29]  in test-combined-88 (ancestor)
+  help-window  [2026-12-30]  in test-combined-88 (ancestor)
+  honest-controls  [2026-12-29]  in test-combined-88 (ancestor)
+  hover-and-text-colors  [2026-12-28]  in test-combined-88 (ancestor)
+  hunt2-7z-details  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-archives-on-83  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-bz2-last-block  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-cut-stays-with-archive  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-damaged-side-files  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-data-behind-archive  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-delete-the-item-asked-about  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-format-swapped-drive  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-ftp-question  [2026-12-31]  taken into test-combined-84 by cherry-pick (91fdc756 -> f28eb93b); its tip is the picked commit, joined there with later fixes, so the patch text differs
+  hunt2-hidden-list-link  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-keys-in-navigation-pane  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-leftovers-on-absent-drives  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-links-on-ftp-and-webdav  [2026-12-31]  taken into test-combined-84 by cherry-pick (c0bf51cd -> c301b333); its tip is the picked commit, joined there with later fixes, so the patch text differs
+  hunt2-local-on-83  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-names-not-in-utf8  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-paste-folder  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-permissions-inside  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-rename-crash-is-told  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-rename-under-hidden-name  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-restore-folder-version  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-same-file-two-addresses  [2026-12-31]  taken into test-combined-84 by cherry-pick (7000fe93 -> d67b4b1b); its tip is the picked commit, joined there with later fixes, so the patch text differs
+  hunt2-selection-after-job  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-tar-details  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-undo-asks-for-changed  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-undo-changed-copy-on-share  [2026-12-31]  every commit's patch is already in upstream main or test-combined-88 (1 commits)
+  hunt2-webdav-replace  [2026-12-31]  its changes are all in test-combined-88 (same content)
+  hunt2-zip-details  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt2-zst-checksum  [2026-12-31]  in test-combined-88 (ancestor)
+  hunt3-selection-after-archive-job  [2026-12-31]  in test-combined-88 (ancestor)
+  icon-view-blank  [2026-12-29]  in test-combined-88 (ancestor)
+  icon-views-like-windows  [2026-12-29]  in test-combined-88 (ancestor)
+  light-properties  [2026-12-29]  in test-combined-88 (ancestor)
+  loss-all-on-81  [2026-12-30]  in test-combined-88 (ancestor)
+  loss-fat-date-step  [2026-12-30]  in test-combined-88 (ancestor)
+  loss-ftp-rename-onto-folder  [2026-12-30]  in test-combined-88 (ancestor)
+  loss-replace-on-shares  [2026-12-30]  in test-combined-88 (ancestor)
+  loss-same-folder-two-paths  [2026-12-30]  in test-combined-88 (ancestor)
+  loss-shortcut-properties  [2026-12-30]  in test-combined-88 (ancestor)
+  menu-details  [2026-12-29]  in test-combined-88 (ancestor)
+  menu-frames  [2026-12-28]  in test-combined-88 (ancestor)
+  menu-missing-entries  [2026-12-29]  in test-combined-88 (ancestor)
+  menu-open-no-hover  [2026-12-31]  in test-combined-88 (ancestor)
+  menu-text-14  [2026-12-29]  in test-combined-88 (ancestor)
+  narrow-window  [2026-12-28]  in test-combined-88 (ancestor)
+  network-menu-and-zip-question  [2026-12-31]  in test-combined-88 (ancestor)
+  new-items-at-end  [2026-12-29]  in test-combined-88 (ancestor)
+  night1-rename-keeps-name  [2026-12-29]  in test-combined-88 (ancestor)
+  night1-rotate-messages  [2026-12-29]  in test-combined-88 (ancestor)
+  night1-undo-order  [2026-12-29]  in test-combined-88 (ancestor)
+  night1-zip-in-two-windows  [2026-12-29]  in test-combined-88 (ancestor)
+  night1-zip-to-zip-move  [2026-12-29]  in test-combined-88 (ancestor)
+  night2-blank-tab  [2026-12-29]  in test-combined-88 (ancestor)
+  night2-check-box-cut  [2026-12-29]  in test-combined-88 (ancestor)
+  night2-key-after-back  [2026-12-29]  in test-combined-88 (ancestor)
+  night2-undo-after-zip-cut  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-cancel-silent-server  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-declined-move  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-dropped-connection-words  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-leftover-after-retry  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-link-to-share  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-retry-reconnects  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-search-lost-server  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-server-names-in-messages  [2026-12-29]  in test-combined-88 (ancestor)
+  night3-share-names  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-archive-by-link  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-archive-leftovers  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-archive-names  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-archive-tags  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-cancel-preparing  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-compress-hidden-first  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-damaged-tar  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-drag-out-name  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-drop-on-itself  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-empty-tar  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-exact-times  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-names-by-case  [2026-12-29]  in test-combined-88 (ancestor)
+  night4-small-ratio  [2026-12-29]  in test-combined-88 (ancestor)
+  night5-content-view-names  [2026-12-29]  in test-combined-88 (ancestor)
+  night5-gallery-first-end  [2026-12-29]  in test-combined-88 (ancestor)
+  night5-gallery-undrawn-photo  [2026-12-29]  in test-combined-88 (ancestor)
+  night5-icon-name-width  [2026-12-29]  in test-combined-88 (ancestor)
+  night5-invalid-name-type  [2026-12-29]  in test-combined-88 (ancestor)
+  night5-thumbnail-service-gaps  [2026-12-29]  in test-combined-88 (ancestor)
+  night6-delete-speed  [2026-12-29]  in test-combined-88 (ancestor)
+  night6-page-keys-freeze  [2026-12-29]  in test-combined-88 (ancestor)
+  night6-type-doubled-letter  [2026-12-29]  in test-combined-88 (ancestor)
+  night7-choice-colon  [2026-12-29]  in test-combined-88 (ancestor)
+  night7-dialog-folder-gone  [2026-12-29]  in test-combined-88 (ancestor)
+  night7-name-too-long  [2026-12-29]  in test-combined-88 (ancestor)
+  night7-typed-name-without-extension  [2026-12-29]  in test-combined-88 (ancestor)
+  night80-all-on-test-80  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-big-zip-lists-all  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-big-zip-lists-all-on-80  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-delete-through-links  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-endless-files  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-home-view-look  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-links-back-up  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-pressed-buttons  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-progress-keeps-keyboard  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-say-waiting  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-search-incomplete  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-search-loops  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-share-name-case  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-size-heard  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-size-loops  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-test-below-the-rows  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-test-picture-shape  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-tests-of-icon-spacing  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-this-pc-empty-click  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-two-apps-one-archive  [2026-12-30]  in test-combined-88 (ancestor)
+  night80-undo-keeps-permissions  [2026-12-30]  in test-combined-88 (ancestor)
+  no-windows-error-codes  [2026-12-29]  in test-combined-88 (ancestor)
+  one-share-button  [2026-12-29]  in test-combined-88 (ancestor)
+  open-icon-folders  [2026-12-31]  in test-combined-88 (ancestor)
+  pages-like-windows  [2026-12-29]  in test-combined-88 (ancestor)
+  pins-follow-rename  [2026-12-29]  in test-combined-88 (ancestor)
+  popups-like-windows  [2026-12-31]  in test-combined-88 (ancestor)
+  pr-early-keys  [2026-12-30]  its changes are all in upstream main (same content)
+  pr-endless-files  [2026-12-31]  merged upstream as #765 (main's squash holds it; the branch is also in test-combined-88)
+  pr-fat-dates  [2026-12-31]  merged upstream as #762 (main's squash is the same patch)
+  pr-ftp-taken-name  [2026-12-31]  merged upstream as #764 (main's squash holds it; the branch is also in test-combined-88)
+  pr-refused-rename  [2026-12-30]  its changes are all in upstream main (same content)
+  pr-replace-on-servers  [2026-12-31]  merged upstream as #761 (main's squash holds it; the branch is also in test-combined-88)
+  pr-share-name-case  [2026-12-31]  merged upstream as #766 (main's squash holds it; the branch is also in test-combined-88)
+  pr-two-apps-archive  [2026-12-30]  its changes are all in upstream main (same content)
+  pr-whole-launchers  [2026-12-31]  merged upstream as #763 (main's squash holds it; the branch is also in test-combined-88)
+  private-stays-private  [2026-12-30]  in test-combined-88 (ancestor)
+  properties-several-files  [2026-12-29]  in test-combined-88 (ancestor)
+  refused-rename  [2026-12-28]  in test-combined-88 (ancestor)
+  row-height-28  [2026-12-29]  in test-combined-88 (ancestor)
+  search-box-click-away  [2026-12-23]  its changes are all in upstream main (same content)
+  sidebar-hover-and-pins  [2026-12-31]  in test-combined-88 (ancestor)
+  size-column-like-windows  [2026-12-29]  in test-combined-88 (ancestor)
+  smooth-scrolling-everywhere  [2026-12-31]  in test-combined-88 (ancestor)
+  tab-follows-parent  [2026-12-29]  in test-combined-88 (ancestor)
+  test-combined-67  [2026-12-22]  old test-combined or deb branch (before 87)
+  test-combined-68  [2026-12-23]  old test-combined or deb branch (before 87)
+  test-combined-69  [2026-12-23]  old test-combined or deb branch (before 87)
+  test-combined-70  [2026-12-24]  old test-combined or deb branch (before 87)
+  test-combined-71  [2026-12-24]  old test-combined or deb branch (before 87)
+  test-combined-72  [2026-12-24]  old test-combined or deb branch (before 87)
+  test-combined-73  [2026-12-27]  old test-combined or deb branch (before 87)
+  test-combined-74  [2026-12-27]  old test-combined or deb branch (before 87)
+  test-combined-75  [2026-12-28]  old test-combined or deb branch (before 87)
+  test-combined-76  [2026-12-28]  old test-combined or deb branch (before 87)
+  test-combined-77  [2026-12-29]  old test-combined or deb branch (before 87)
+  test-combined-78  [2026-12-29]  old test-combined or deb branch (before 87)
+  test-combined-79  [2026-12-29]  old test-combined or deb branch (before 87)
+  test-combined-80  [2026-12-29]  old test-combined or deb branch (before 87)
+  test-combined-81  [2026-12-30]  old test-combined or deb branch (before 87)
+  test-combined-82  [2026-12-30]  old test-combined or deb branch (before 87)
+  test-combined-82b  [2026-12-30]  old test-combined or deb branch (before 87)
+  test-combined-83  [2026-12-31]  old test-combined or deb branch (before 87)
+  test-combined-84  [2026-12-31]  old test-combined or deb branch (before 87)
+  test-combined-85  [2026-12-31]  old test-combined or deb branch (before 87)
+  test-combined-86  [2026-12-31]  old test-combined or deb branch (before 87)
+  true-texts  [2026-12-29]  in test-combined-88 (ancestor)
+  undo-honest  [2026-12-29]  in test-combined-88 (ancestor)
+  undo-inside-zip  [2026-12-30]  in test-combined-88 (ancestor)
+  undo-question-like-windows  [2026-12-31]  in test-combined-88 (ancestor)
+  undo-question-setting  [2026-12-31]  in test-combined-88 (ancestor)
+  undo-yes-counts  [2026-12-31]  in test-combined-88 (ancestor)
+  unreadable-subfolder  [2026-12-28]  in test-combined-88 (ancestor)
+  wheel-smooth-setting  [2026-12-30]  in test-combined-88 (ancestor)
+  wheel-whole-rows  [2026-12-29]  in test-combined-88 (ancestor)
+  window-bars-like-windows  [2026-12-29]  in test-combined-88 (ancestor)
+  windows-icons-easy  [2026-12-31]  in test-combined-88 (ancestor)
+  windows-icons-guide  [2026-12-31]  in test-combined-88 (ancestor)
+  zip-menu-tabs  [2026-12-29]  in test-combined-88 (ancestor)
+  zip-question-like-windows  [2026-12-31]  in test-combined-88 (ancestor)
+
+(b) REPLACED by a later branch that holds all its changes (47). Where the later branch is a big combined one (details-row-end, icons-legacy-batch and others in (c)), read it as 'contained in'; those combined branches themselves are in (c).
+  claude/bold-franklin-i10s85  [2026-11-24]  -> details-row-end
+  claude/classic-menu-windows  [2026-11-24]  -> details-row-end
+  claude/owner-audit-fixes  [2026-11-24]  -> details-row-end
+  claude/review-6-fixes  [2026-11-23]  -> details-row-end
+  claude/serene-davinci-bwvlgf  [2026-12-29]  -> one-share-button
+  claude/settings-export-letters  [2026-11-23]  -> details-row-end
+  claude/windows-mode-switch  [2026-11-23]  -> details-row-end
+  gallery-scrubber-speed  [2026-11-25]  -> icons-legacy-batch
+  gdrive-write  [2026-11-25]  -> icons-legacy-batch
+  home-tests-fix  [2026-11-25]  -> icons-legacy-batch
+  hunt2-all-on-83  [2026-12-31]  -> hunt2-archives-on-83
+  hunt2-delete-chosen-items  [2026-12-31]  -> hunt2-local-on-83 (the same fix rebased onto 83, merged into test-combined-84 as f8c481a7)
+  hunt2-ftp-remembers  [2026-12-31]  -> hunt2-ftp-question
+  hunt2-replace-asked-file  [2026-12-31]  -> hunt2-local-on-83 (the same fix rebased onto 83, merged into test-combined-84 as f8c481a7)
+  hunt2-undo-only-own-items  [2026-12-31]  -> hunt2-local-on-83 (the same fix rebased onto 83, merged into test-combined-84 as f8c481a7)
+  icons-fluent-audit  [2026-11-25]  -> icons-legacy-batch
+  long-a-fuzz  [2026-11-23]  -> details-row-end
+  long-c-thumb-cache  [2026-11-23]  -> details-row-end
+  network-like-windows  [2026-11-23]  -> details-row-end
+  night7-name-end-space  [2026-12-29]  -> archive-keeps-acl
+  night80-rename-box-guard  [2026-12-30]  -> test-owner-prs-ours
+  pass-1-copy-move  [2026-11-21]  -> details-row-end
+  pass-10-home-recent  [2026-11-23]  -> details-row-end
+  pass-11-new-menu  [2026-11-23]  -> details-row-end
+  pass-12-details-status  [2026-11-23]  -> details-row-end
+  pass-13-startup  [2026-11-23]  -> long-b-soak
+  pass-14-system-decorations  [2026-11-24]  -> details-row-end
+  pass-14-system-menu-classic  [2026-11-24]  -> details-row-end
+  pass-15-errors  [2026-11-23]  -> pass-16-clipboard
+  pass-18-drives  [2026-11-23]  -> pass-12-details-status
+  pass-2-undo-redo  [2026-11-23]  -> details-row-end
+  pass-3-rename  [2026-11-23]  -> details-row-end
+  pass-4-nav-pane  [2026-11-23]  -> pass-6-context-menu
+  pass-4-sigtrap-2  [2026-11-25]  -> icons-legacy-batch
+  pass-4-tooltip-crash  [2026-11-25]  -> icons-legacy-batch
+  pass-5-address-bar  [2026-11-23]  -> details-row-end
+  pass-5-click-through  [2026-11-25]  -> icons-legacy-batch
+  pass-5-tests-fix  [2026-11-25]  -> icons-legacy-batch
+  pass-7-views  [2026-11-23]  -> details-row-end
+  pass-8-open-with  [2026-11-23]  -> details-row-end
+  pass-9-scaling  [2026-11-23]  -> details-row-end
+  test-owner-prs  [2026-12-30]  -> test-owner-prs-ours
+  this-pc-crash  [2026-11-25]  -> icons-legacy-batch
+  this-pc-look  [2026-11-25]  -> this-pc-list
+  this-pc-views  [2026-11-24]  -> details-row-end
+  user-icon-files  [2026-11-23]  -> details-row-end
+  zip-comment  [2026-12-23]  -> hunt2-zip-details
+
+(c) KEEP OR UNCLEAR (61)
+  pr-dialog-answers  [2026-12-31]  in test-combined-88 but not in upstream main: keep until its pull request is decided
+  pr-links-on-shares  [2026-12-31]  in test-combined-88 but not in upstream main: keep until its pull request is decided
+  all-files-without-dot  [2026-12-28]  unclear: 1 commits of its own in neither upstream main nor test-combined-88 (5 files changed), last changed 2026-12-28; 0/1 of its commits have the same patch in upstream main or test-combined-88
+  claude/beautiful-turing-gem8pm  [2026-12-31]  unclear: 29 commits of its own in neither upstream main nor test-combined-88 (72 files changed), last changed 2026-12-31; 11/27 of its commits have the same patch in upstream main or test-combined-88
+  claude/compassionate-bardeen-8hrrg2  [2026-11-23]  this session's own working branch
+  claude/determined-mayer-ovwbv9  [2026-11-19]  unclear: 1 commits of its own in neither upstream main nor test-combined-88 (3 files changed), last changed 2026-11-19; 0/1 of its commits have the same patch in upstream main or test-combined-88
+  claude/epic-albattani-xq1zxb  [2026-11-23]  unclear: 2 commits of its own in neither upstream main nor test-combined-88 (3 files changed), last changed 2026-11-23; 0/2 of its commits have the same patch in upstream main or test-combined-88
+  claude/test-combined-87-deb  [2026-12-31]  deb of test-combined-87
+  claude/test-combined-88-deb  [2027-01-01]  deb of test-combined-88
+  command-bar-menu-switch-old  [2026-10-05]  asked to keep
+  delete-question-not-blocking  [2027-01-01]  asked to keep (in deb 88, not yet in a pull request)
+  details-row-end  [2026-11-25]  unclear: 399 commits of its own in neither upstream main nor test-combined-88 (620 files changed), last changed 2026-11-25; 0/398 of its commits have the same patch in upstream main or test-combined-88
+  error-code-wording  [2026-12-28]  unclear: 5 commits of its own in neither upstream main nor test-combined-88 (15 files changed), last changed 2026-12-28; 0/5 of its commits have the same patch in upstream main or test-combined-88
+  gallery-no-flash  [2026-11-25]  unclear: 401 commits of its own in neither upstream main nor test-combined-88 (622 files changed), last changed 2026-11-25; 0/400 of its commits have the same patch in upstream main or test-combined-88
+  home-like-windows-2  [2026-11-25]  unclear: 400 commits of its own in neither upstream main nor test-combined-88 (621 files changed), last changed 2026-11-25; 0/399 of its commits have the same patch in upstream main or test-combined-88
+  hunt2-delete-only-chosen  [2026-12-31]  left out on purpose (an alternative to hunt2-delete-chosen-items); not in upstream main or any test build; can go if nobody wants that version
+  hunt2-undo-own-items  [2026-12-31]  left out on purpose (breaks cutting files out of a ZIP; hunt2-undo-only-own-items was taken instead); can go if nobody wants it
+  icons-command-bar  [2026-11-25]  unclear: 405 commits of its own in neither upstream main nor test-combined-88 (623 files changed), last changed 2026-11-25; 0/404 of its commits have the same patch in upstream main or test-combined-88
+  icons-explorer-assets  [2026-11-26]  unclear: 445 commits of its own in neither upstream main nor test-combined-88 (166 files changed), last changed 2026-11-26; 0/444 of its commits have the same patch in upstream main or test-combined-88
+  icons-legacy-batch  [2026-12-01]  unclear: 471 commits of its own in neither upstream main nor test-combined-88 (215 files changed), last changed 2026-12-01; 0/470 of its commits have the same patch in upstream main or test-combined-88
+  keyboard-open-click  [2026-12-28]  unclear: 5 commits of its own in neither upstream main nor test-combined-88 (13 files changed), last changed 2026-12-28; 0/5 of its commits have the same patch in upstream main or test-combined-88
+  long-b-soak  [2026-11-23]  unclear: 190 commits of its own in neither upstream main nor test-combined-88 (380 files changed), last changed 2026-11-23; 0/189 of its commits have the same patch in upstream main or test-combined-88
+  long-d-doc-previews  [2026-11-23]  unclear: 24 commits of its own in neither upstream main nor test-combined-88 (15 files changed), last changed 2026-11-23; 0/24 of its commits have the same patch in upstream main or test-combined-88
+  main  [2026-11-23]  the fork's default branch
+  night3-all-on-test-78  [2026-12-29]  unclear: 20 commits of its own in neither upstream main nor test-combined-88 (333 files changed), last changed 2026-12-29; 8/20 of its commits have the same patch in upstream main or test-combined-88
+  night80-help-topic-list  [2026-12-30]  unclear: 1 commits of its own in neither upstream main nor test-combined-88 (400 files changed), last changed 2026-12-30; 0/1 of its commits have the same patch in upstream main or test-combined-88
+  night80-undo-asks-for-each  [2026-12-30]  unclear: 1 commits of its own in neither upstream main nor test-combined-88 (399 files changed), last changed 2026-12-30; 0/1 of its commits have the same patch in upstream main or test-combined-88
+  night80-undo-link-only-copy  [2026-12-30]  unclear: 1 commits of its own in neither upstream main nor test-combined-88 (399 files changed), last changed 2026-12-30; 0/1 of its commits have the same patch in upstream main or test-combined-88
+  odd-names  [2026-12-27]  unclear: 15 commits of its own in neither upstream main nor test-combined-88 (77 files changed), last changed 2026-12-27; 0/15 of its commits have the same patch in upstream main or test-combined-88
+  open-save-dialog-wording  [2026-12-24]  unclear: 2 commits of its own in neither upstream main nor test-combined-88 (7 files changed), last changed 2026-12-24; 0/2 of its commits have the same patch in upstream main or test-combined-88
+  pass-10-recent-strip  [2026-11-25]  unclear: 392 commits of its own in neither upstream main nor test-combined-88 (615 files changed), last changed 2026-11-25; 0/391 of its commits have the same patch in upstream main or test-combined-88
+  pass-14-menu-check  [2026-11-25]  unclear: 398 commits of its own in neither upstream main nor test-combined-88 (620 files changed), last changed 2026-11-25; 0/397 of its commits have the same patch in upstream main or test-combined-88
+  pass-14-tabs-windows  [2026-11-23]  unclear: 124 commits of its own in neither upstream main nor test-combined-88 (283 files changed), last changed 2026-11-23; 0/123 of its commits have the same patch in upstream main or test-combined-88
+  pass-16-clipboard  [2026-11-23]  unclear: 146 commits of its own in neither upstream main nor test-combined-88 (339 files changed), last changed 2026-11-23; 0/145 of its commits have the same patch in upstream main or test-combined-88
+  pass-17-shortcuts  [2026-11-23]  unclear: 158 commits of its own in neither upstream main nor test-combined-88 (359 files changed), last changed 2026-11-23; 0/157 of its commits have the same patch in upstream main or test-combined-88
+  pass-19-a11y  [2026-11-23]  unclear: 191 commits of its own in neither upstream main nor test-combined-88 (396 files changed), last changed 2026-11-23; 0/190 of its commits have the same patch in upstream main or test-combined-88
+  pass-4-tree-expand  [2026-11-25]  unclear: 402 commits of its own in neither upstream main nor test-combined-88 (627 files changed), last changed 2026-11-25; 0/401 of its commits have the same patch in upstream main or test-combined-88
+  pass-5-root-icon  [2026-11-25]  unclear: 417 commits of its own in neither upstream main nor test-combined-88 (630 files changed), last changed 2026-11-25; 0/416 of its commits have the same patch in upstream main or test-combined-88
+  pass-5-search-narrow  [2026-12-01]  unclear: 474 commits of its own in neither upstream main nor test-combined-88 (211 files changed), last changed 2026-12-01; 0/473 of its commits have the same patch in upstream main or test-combined-88
+  pass-6-context-menu  [2026-11-23]  unclear: 44 commits of its own in neither upstream main nor test-combined-88 (145 files changed), last changed 2026-11-23; 0/44 of its commits have the same patch in upstream main or test-combined-88
+  portal-first-open  [2026-12-01]  unclear: 471 commits of its own in neither upstream main nor test-combined-88 (219 files changed), last changed 2026-12-01; 0/470 of its commits have the same patch in upstream main or test-combined-88
+  pr-blank-lists  [2026-12-30]  pull request branch, not in upstream main: keep until its pull request is decided
+  pr-damaged-archives  [2026-12-30]  pull request branch, not in upstream main: keep until its pull request is decided
+  pr-links-back-up  [2026-12-31]  open pull request #770
+  pr-move-onto-itself  [2026-12-31]  open pull request #771
+  pr-open-icon-folders  [2026-12-31]  open pull request #772
+  pr-private-archives  [2026-12-31]  open pull request #773
+  pr-undo-right-step  [2026-12-30]  pull request branch, not in upstream main: keep until its pull request is decided
+  pure-windows-late-settings  [2026-12-22]  unclear: 1 commits of its own in neither upstream main nor test-combined-88 (11 files changed), last changed 2026-12-22; 0/1 of its commits have the same patch in upstream main or test-combined-88
+  recycle-bin-delete-race  [2026-12-28]  unclear: 2 commits of its own in neither upstream main nor test-combined-88 (10 files changed), last changed 2026-12-28; 0/2 of its commits have the same patch in upstream main or test-combined-88
+  review4-diffs  [2026-11-21]  unclear: 2 commits of its own in neither upstream main nor test-combined-88 (36 files changed), last changed 2026-11-21; 0/2 of its commits have the same patch in upstream main or test-combined-88
+  settings-in-window  [2026-12-28]  unclear: 22 commits of its own in neither upstream main nor test-combined-88 (60 files changed), last changed 2026-12-28; 0/22 of its commits have the same patch in upstream main or test-combined-88
+  sidebar-arrows  [2026-12-29]  unclear: 2 commits of its own in neither upstream main nor test-combined-88 (14 files changed), last changed 2026-12-29; 0/2 of its commits have the same patch in upstream main or test-combined-88
+  sort-header-windows  [2026-11-23]  unclear: 44 commits of its own in neither upstream main nor test-combined-88 (119 files changed), last changed 2026-11-23; 0/44 of its commits have the same patch in upstream main or test-combined-88
+  status  [2027-01-01]  the status branch
+  test-combined-87  [2026-12-31]  current test build
+  test-combined-88  [2027-01-01]  current test build
+  test-owner-prs-ours  [2026-12-30]  unclear: 19 commits of its own in neither upstream main nor test-combined-88 (464 files changed), last changed 2026-12-30; 5/19 of its commits have the same patch in upstream main or test-combined-88
+  this-pc-list  [2026-11-25]  unclear: 401 commits of its own in neither upstream main nor test-combined-88 (620 files changed), last changed 2026-11-25; 0/400 of its commits have the same patch in upstream main or test-combined-88
+  title-hyphen-default  [2026-11-25]  unclear: 398 commits of its own in neither upstream main nor test-combined-88 (625 files changed), last changed 2026-11-25; 0/397 of its commits have the same patch in upstream main or test-combined-88
+  transfer-honest  [2026-12-28]  unclear: 13 commits of its own in neither upstream main nor test-combined-88 (33 files changed), last changed 2026-12-28; 0/13 of its commits have the same patch in upstream main or test-combined-88
+
+About the big November branches in (c) (pass-*, long-*, icons-*, details-row-end, this-pc-list, title-hyphen-default and the like, 100 to 470 commits each): they come from an older history that upstream later squashed, so no patch of theirs matches upstream main and merging them conflicts; by content they cannot be called contained with the checks above. They are all from 2026-11-19 to 2026-12-01 and most likely obsolete, but that needs a person to look at what each one still has.
