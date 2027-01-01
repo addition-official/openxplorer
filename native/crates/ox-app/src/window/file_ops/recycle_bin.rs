@@ -28,6 +28,7 @@ use ox_core::ops::{
 };
 use ox_core::transfer::{Cancellation, TransferMode};
 
+use super::delete::Needs;
 use super::running::FinishedOperation;
 use super::FileCommand;
 use crate::app_context::Uses;
@@ -266,19 +267,26 @@ impl BrowserWindow {
     /// Delete in the Recycle Bin: asks, then deletes the selected items for
     /// good (OPS-043).
     pub(super) async fn delete_from_recycle_bin(&self) {
+        let start = self.operation_start();
         let shown = self.selected_recycled_items();
         // Told apart before the question, so that Yes is about these very
         // items. Only a cancellation fails it, and nothing cancels it here.
         let Ok(deletable) = selected_to_delete(shown, &Cancellation::new()).await else {
             return;
         };
-        if !self.confirms_permanent_delete(&asked_about(&deletable)).await {
+        let uris: Vec<String> = deletable.iter().map(|item| item.uri.clone()).collect();
+        let (asked, needs) = (asked_about(&deletable), Needs::Alone(uris.clone()));
+        let is_unexpected = self.has_moved_on(&start);
+        if !self
+            .confirms_permanent_delete(&asked, is_unexpected, &needs)
+            .await
+        {
             return;
         }
-        let uris: Vec<String> = deletable.iter().map(|item| item.uri.clone()).collect();
         let Some(context) = self.begin_operation_on(starting_label(TransferMode::Delete), &uris) else {
             return;
         };
+        self.began_at(start);
         // "Deleting 2 items from Recycle Bin", as Windows reads it.
         self.describe_operation(&context.cancel, Action::of(Verb::Deleting, &uris, None));
         let progress = self.progress_reporter(&context.cancel);
@@ -307,6 +315,7 @@ impl BrowserWindow {
     /// any folder: asks, then deletes for good the items it asked about,
     /// or, when the settings say not to ask, everything in it.
     pub(crate) async fn empty_trash(&self) {
+        let start = self.operation_start();
         let asks = self.context().settings_data().preferences.confirm_empty_trash;
         let confirmed = if asks {
             match self.confirm_emptying().await {
@@ -325,6 +334,7 @@ impl BrowserWindow {
         else {
             return;
         };
+        self.began_at(start);
         // The progress window counts the items as Windows' does.
         let progress = self.progress_reporter(&context.cancel);
         let outcome = match confirmed {
@@ -358,12 +368,18 @@ impl BrowserWindow {
     ///
     /// The Recycle Bin could not be listed, so nothing was asked.
     async fn confirm_emptying(&self) -> Result<Option<Vec<DeletableItem>>, OpsError> {
+        let start = self.operation_start();
         let items = everything_to_delete(&Cancellation::new()).await?;
         if items.is_empty() {
             return Ok(None);
         }
         let confirmed = self
-            .confirm_deletion(&asked_about(&items), permanent_delete_confirmation)
+            .confirm_deletion(
+                &asked_about(&items),
+                permanent_delete_confirmation,
+                self.has_moved_on(&start),
+                &Needs::Alone(vec![TRASH_URI.to_owned()]),
+            )
             .await;
         Ok(confirmed.then_some(items))
     }

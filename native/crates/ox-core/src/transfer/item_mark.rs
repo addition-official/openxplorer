@@ -28,6 +28,7 @@ use rustix::fs::{Mode, OFlags};
 use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::node::{Node, NodeInfo, NodeKind};
+use crate::entry::{Entry, EntryKind};
 
 /// The file systems whose files may get other inode numbers while they are
 /// in use, by `statfs` type: FAT, exFAT, any through FUSE, and shares
@@ -206,6 +207,45 @@ impl ItemMark {
     pub(crate) fn of_local(node: &dyn Node) -> Option<Self> {
         local_path(&node.uri())?;
         Self::of(node)
+    }
+
+    /// The mark of an item by what a listing said of it; `None` for what is
+    /// no plain file or folder, as the listing tells where a link leads.
+    pub(crate) fn listed(entry: &Entry) -> Option<Self> {
+        let kind = match entry.kind {
+            EntryKind::Directory => NodeKind::Directory,
+            EntryKind::File => NodeKind::File,
+            _ => return None,
+        };
+        (!entry.is_symlink).then(|| Self {
+            kind,
+            file: None,
+            size: entry.size.unwrap_or_default(),
+            modified: entry.modified.and_then(|date| u64::try_from(date).ok()),
+        })
+    }
+
+    pub(crate) fn kind(&self) -> NodeKind {
+        self.kind
+    }
+
+    /// Whether the item at `node` is like the one marked, which is not known
+    /// by a number: of its kind, size and date, or its kind and size alone
+    /// where the drive never says a date. A folder that `loses_items` by the
+    /// app's own doing gets another date.
+    pub(crate) fn is_like(&self, node: &dyn Node, loses_items: bool) -> bool {
+        let Some(now) = Self::of(node) else {
+            return false;
+        };
+        let is_folder = self.kind == NodeKind::Directory;
+        let has_same_date = match (self.modified, now.modified) {
+            (Some(was), Some(is)) => was.abs_diff(is) <= DATE_STEP,
+            (None, None) => true,
+            _ => false,
+        };
+        self.kind == now.kind
+            && (is_folder || self.size == now.size)
+            && (has_same_date || (is_folder && loses_items))
     }
 
     /// Whether the item at `node` is still the one marked. A folder on a

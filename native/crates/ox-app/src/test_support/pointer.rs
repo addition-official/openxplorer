@@ -25,6 +25,7 @@ const STEP_SETTLE: Duration = Duration::from_millis(30);
 
 /// The X11 opcodes and constants used here (X11 protocol and XTEST 2.2).
 const QUERY_EXTENSION: u8 = 98;
+const SET_INPUT_FOCUS: u8 = 42;
 const GET_INPUT_FOCUS: u8 = 43;
 const INTERN_ATOM: u8 = 16;
 const SEND_EVENT: u8 = 25;
@@ -228,13 +229,7 @@ impl Pointer {
     /// request. The private display runs no window manager, so no title
     /// bar of its own is drawn to click.
     pub(crate) fn close_window_under_pointer(&mut self) {
-        let mut query = vec![QUERY_POINTER, 0];
-        query.extend_from_slice(&2_u16.to_le_bytes());
-        query.extend_from_slice(&self.root.to_le_bytes());
-        self.send(&query);
-        let reply = self.reply();
-        let window = u32::from_le_bytes([reply[12], reply[13], reply[14], reply[15]]);
-        assert_ne!(window, 0, "a window is under the pointer");
+        let window = self.window_under_pointer();
         let protocols = self.atom(b"WM_PROTOCOLS");
         let delete = self.atom(b"WM_DELETE_WINDOW");
         let mut request = vec![SEND_EVENT, 0];
@@ -249,6 +244,32 @@ impl Pointer {
         self.send(&request);
         self.sync();
         wait_for(STEP_SETTLE);
+    }
+
+    /// Gives the top-level window under the pointer the keyboard, as a window
+    /// manager does when it is clicked.
+    pub(crate) fn focus_window_under_pointer(&mut self) {
+        const PARENT: u8 = 2;
+        let window = self.window_under_pointer();
+        let mut request = vec![SET_INPUT_FOCUS, PARENT];
+        request.extend_from_slice(&3_u16.to_le_bytes());
+        request.extend_from_slice(&window.to_le_bytes());
+        request.extend_from_slice(&0_u32.to_le_bytes()); // now
+        self.send(&request);
+        self.sync();
+        wait_for(STEP_SETTLE);
+    }
+
+    /// The top-level window under the pointer.
+    fn window_under_pointer(&mut self) -> u32 {
+        let mut query = vec![QUERY_POINTER, 0];
+        query.extend_from_slice(&2_u16.to_le_bytes());
+        query.extend_from_slice(&self.root.to_le_bytes());
+        self.send(&query);
+        let reply = self.reply();
+        let window = u32::from_le_bytes([reply[12], reply[13], reply[14], reply[15]]);
+        assert_ne!(window, 0, "a window is under the pointer");
+        window
     }
 
     /// The atom named `name`.

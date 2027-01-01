@@ -8,8 +8,8 @@
 //! work again. Properties is no dialog of the window: as in Windows, it is
 //! a window of its own beside which the keys keep working.
 
-use gtk::gdk;
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 
 use super::file_ops_support::{
     dialog_over, is_triggered_by, open_dialog, press_shortcut, press_shortcut_where_focused, select_names,
@@ -206,9 +206,9 @@ fn the_file_keys_leave_the_items_behind_another_in_window_dialog_alone() {
     );
 }
 
-/// While a dialog window of its own is open over the window, such as the
-/// Delete confirmation, the window's file keys do nothing: a second
-/// Delete asks no second question.
+/// While a dialog window that blocks this one is open over it, such as the
+/// question about a file name extension, the window's file keys do nothing.
+/// Delete's own question does not block it (`delete_questions.rs`).
 ///
 /// parity: CMD-017
 #[gtk::test]
@@ -216,7 +216,10 @@ fn the_file_keys_wait_for_a_dialog_window_in_front() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
     select_names(&test, &["Notes 2.txt"]);
-    press_shortcut(&test, gdk::Key::Delete, gdk::ModifierType::SHIFT_MASK);
+    let shown = test.window.clone();
+    glib::spawn_future_local(async move {
+        crate::dialog::show_message(&shown, "Rename", "A message that blocks its window.").await;
+    });
     let question = open_dialog(&test);
 
     assert!(!test.window.file_keys_apply());
@@ -232,9 +235,9 @@ fn the_file_keys_wait_for_a_dialog_window_in_front() {
         .filter_map(|window| window.downcast::<crate::dialog::Dialog>().ok())
         .filter(WidgetExt::is_visible)
         .count();
-    assert_eq!(questions, 1, "one question");
+    assert_eq!(questions, 1, "nothing asks to delete");
 
-    question.press("No");
+    question.press("OK");
     wait_for_no_dialog(&test);
     test.window.folder_pane().focus_view();
     assert!(

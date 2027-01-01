@@ -1340,7 +1340,7 @@ msgstr ""
 msgid "Not provided"
 msgstr ""
 
-#: crates/ox-app/src/dialog/window.rs crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+#: crates/ox-app/src/dialog/window.rs crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/file_ops/delete_question.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
 msgid "No"
 msgstr ""
 
@@ -1352,7 +1352,7 @@ msgstr ""
 msgid "OpenXplorer"
 msgstr ""
 
-#: crates/ox-app/src/dialog/window.rs crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+#: crates/ox-app/src/dialog/window.rs crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/file_ops/delete_question.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
 msgid "Yes"
 msgstr ""
 
@@ -7791,10 +7791,6 @@ msgid "A folder cannot take the place of a file, so {name} cannot be copied here
 msgstr ""
 
 #: crates/ox-app/src/window/archive_question.rs
-msgid "Another file operation is running. Choose again when it has finished."
-msgstr ""
-
-#: crates/ox-app/src/window/archive_question.rs
 msgid "Click the file you want to keep"
 msgstr ""
 
@@ -9475,6 +9471,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/hide_confirm.rs
 msgid "If you add a dot to the start of a name, the item is hidden.\n\nAre you sure you want to change it?"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/jobs.rs
+msgid "Another file operation is running. Choose again when it has finished."
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/jobs.rs

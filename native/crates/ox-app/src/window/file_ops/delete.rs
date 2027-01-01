@@ -18,36 +18,65 @@
 //! permanently delete this file?" (or to move it to the Recycle Bin), with
 //! one item's picture, name, Type, Size and Date modified (a folder's Date
 //! created) under the question, and Yes, which has focus, and No.
+//! The question leaves the folder window usable, as in Windows
+//! ([`super::delete_question`]), so Yes is for the items as the question
+//! showed them: one that changed meanwhile is left alone and asked about
+//! again as it is by then. Right before an item goes it is compared once more.
 //! Afterwards the item that followed the removed ones is selected, as in
 //! Dolphin, so Delete can be pressed again (SEL-017). In the Recycle Bin,
 //! both delete the selected items for good ([`super::recycle_bin`]). Items
 //! dropped on the Recycle Bin go the way of Delete (OPS-045).
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, SystemTime};
 
 use gtk::gio::prelude::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, EntryKind, ATTRIBUTES};
-use ox_core::i18n::{format_message, gettext};
+use ox_core::i18n::format_message;
 use ox_core::ops::{
-    note_chosen_items, permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem,
-    DeleteSubject, TransferRequest,
+    items_still_there, note_chosen_items, note_items_in_question, permanent_delete_confirmation, plan_delete,
+    DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject, TransferRequest,
 };
-use ox_core::transfer::{Cancellation, ChosenItems, ConflictPolicy, TransferMode};
-use ox_core::windows_icons::IconRole;
+use ox_core::transfer::{
+    AskedItem, Cancellation, ChosenItems, ConflictPolicy, Opened, ShownItems, TransferMode,
+};
 
+use super::delete_question::DeleteQuestion;
 use super::FileCommand;
-use crate::dialog::Dialog;
+use crate::app_context::Uses;
 use crate::icons::{Art, ArtImage};
 use crate::volumes::{VolumeKind, VolumeState};
 use crate::window::BrowserWindow;
-use crate::window::ButtonStyle;
 
 /// How long a confirmation waits for its one item's details before it
 /// asks without them, so a slow share never holds the question back.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a question about items on this computer waits until they are
+/// read; those of a large folder are read to the end while it is open.
+const READING_DELAY: Duration = Duration::from_millis(300);
+
+/// How Delete deletes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// Each item goes to its folder's Recycle Bin, where there is one.
+    RecycleBin,
+    /// Every item goes for good.
+    ForGood,
+}
+
+/// What must be free for the answer Yes to be carried out.
+pub(super) enum Needs {
+    /// A job beside others that deletes these items.
+    Job(Vec<String>),
+    /// An operation that runs alone, on these places.
+    Alone(Vec<String>),
+    /// Nothing: the operation that asks runs already.
+    Nothing,
+}
 
 /// The size of the item's picture beside its details.
 const DETAILS_ART_SIZE: i32 = 60;
@@ -210,6 +239,17 @@ impl BrowserWindow {
             .collect()
     }
 
+    /// The selected items on shares and devices as they are listed, by
+    /// address: what they are compared with before they go, as asking the
+    /// server about each would hold the question back.
+    fn listed_items(&self) -> HashMap<String, Entry> {
+        let items = self.folder_pane().model().selected_items();
+        let on_share = items.iter().filter(|item| !item.entry().uri.starts_with("file:"));
+        on_share
+            .map(|item| (item.entry().uri.clone(), item.entry().clone()))
+            .collect()
+    }
+
     /// Whether Shift is held now. A button or a menu item runs its action
     /// with no key event to read, so this asks the keyboard, as Windows
     /// Explorer does when Delete is clicked with Shift held.
@@ -256,13 +296,15 @@ impl BrowserWindow {
             return;
         }
         let next = self.uri_after_selection();
-        self.trash_items(&self.items_to_delete(), next.as_deref()).await;
+        self.delete_asking(self.items_to_delete(), self.listed_items(), Way::RecycleBin, next)
+            .await;
     }
 
     /// Items dropped on the Recycle Bin, or a folder of the folder tree:
     /// moved to the Trash with Delete's confirmation (OPS-045, SIDE-028).
     pub(crate) async fn trash_dropped(&self, uris: Vec<String>) {
-        self.trash_items(&named_items(uris), None).await;
+        self.delete_asking(named_items(uris), HashMap::new(), Way::RecycleBin, None)
+            .await;
     }
 
     /// Yes in "Problem with Shortcut": the broken shortcut at `uri`, a link
@@ -272,8 +314,9 @@ impl BrowserWindow {
     /// operation never follows a link, and checks the folder's write
     /// protection, as any deletion does.
     pub(crate) async fn delete_shortcut(&self, uri: String) {
+        let start = self.operation_start();
         let chosen = note_chosen_items(vec![uri.clone()]).await;
-        self.run_deletion(&removal(TransferMode::Delete, vec![uri]), chosen, None)
+        self.run_deletion(&removal(TransferMode::Delete, vec![uri]), chosen, None, &start)
             .await;
     }
 
@@ -281,47 +324,148 @@ impl BrowserWindow {
     /// Shift+Delete's confirmation (SIDE-028).
     pub(crate) async fn delete_permanently_at(&self, uri: &str) {
         let items = named_items(vec![uri.to_owned()]);
-        let chosen = noted(&items).await;
-        if !self.confirms_permanent_delete(&items).await {
-            return;
-        }
-        self.run_deletion(&removal(TransferMode::Delete, vec![uri.to_owned()]), chosen, None)
+        self.delete_asking(items, HashMap::new(), Way::ForGood, None)
             .await;
     }
 
-    /// Asks, then moves each of `items` to its folder's Trash, or deletes
-    /// it where the folder has none; `next` is selected afterwards.
-    async fn trash_items(&self, items: &[DeleteItem], next: Option<&str>) {
+    /// Asks, then deletes `items` in the given way; `next` is selected
+    /// afterwards. An item on a share is compared with how `listed` has it.
+    ///
+    /// The folder window stays usable meanwhile, so nothing here depends on
+    /// what it shows or has selected by the time of the answer. An item that
+    /// is not as the question showed it is left alone, and asked about again
+    /// once the others went.
+    async fn delete_asking(
+        &self,
+        mut items: Vec<DeleteItem>,
+        mut listed: HashMap<String, Entry>,
+        way: Way,
+        next: Option<String>,
+    ) {
+        let start = self.operation_start();
+        let mut is_again = false;
+        while !items.is_empty() {
+            // Before anything is asked: what is deleted is what the user sees.
+            let chosen = noted(&items).await;
+            let Some(plan) = self.deletion_plan(&items, way).await else {
+                return;
+            };
+            let preferences = self.context().settings_data().preferences;
+            let asks = (!plan.to_trash.is_empty() && preferences.confirm_trash)
+                || (!plan.to_delete.is_empty() && preferences.confirm_delete);
+            if asks {
+                let words = |subject| match way {
+                    Way::RecycleBin => plan.confirmation(subject),
+                    Way::ForGood => permanent_delete_confirmation(subject),
+                };
+                let is_unexpected = is_again || self.has_moved_on(&start);
+                let shown = self.agreed_items(&items, &mut listed, words, is_unexpected).await;
+                let Some(shown) = shown else {
+                    return;
+                };
+                chosen.agree(shown);
+                // The last of a large folder may have been read after Yes.
+                let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
+                if let Some(refusal) = self.transfer_refusal(&Uses::items(&uris)) {
+                    self.show_message(&refusal);
+                    return;
+                }
+            }
+            let mut left = Vec::new();
+            for (mode, uris) in [
+                (TransferMode::Trash, plan.to_trash),
+                (TransferMode::Delete, plan.to_delete),
+            ] {
+                if !uris.is_empty() {
+                    let request = removal(mode, uris);
+                    left.extend(
+                        self.run_deletion(&request, chosen.clone(), next.as_deref(), &start)
+                            .await,
+                    );
+                }
+            }
+            let left = items_still_there(left).await;
+            items.retain(|item| left.contains(&item.uri));
+            listed.clear();
+            is_again = true;
+        }
+    }
+
+    /// Which of `items` go to a Recycle Bin and which for good.
+    async fn deletion_plan(&self, items: &[DeleteItem], way: Way) -> Option<DeletePlan> {
+        if way == Way::ForGood {
+            return Some(DeletePlan {
+                to_trash: Vec::new(),
+                to_delete: items.iter().map(|item| item.uri.clone()).collect(),
+            });
+        }
         // Only a cancellation fails the plan, and nothing cancels it here.
-        // Before anything is asked: what is deleted is what the user sees.
-        let chosen = noted(items).await;
-        let Ok(plan) = plan_delete(items, &Cancellation::new()).await else {
-            return;
-        };
-        let preferences = self.context().settings_data().preferences;
+        let plan = plan_delete(items, &Cancellation::new()).await.ok()?;
         // OPS-018: on a removable drive, the drive's own Trash unless the
         // settings say to delete there permanently, as Windows does.
-        let plan = if preferences.delete_removable_permanently {
+        let is_permanent = self
+            .context()
+            .settings_data()
+            .preferences
+            .delete_removable_permanently;
+        Some(if is_permanent {
             plan.deleting_permanently_inside(&self.removable_drive_roots())
         } else {
             plan
+        })
+    }
+
+    /// Asks about `items` in `words`; for Yes, the items as the question
+    /// showed them. They are read before it opens, or a large folder while it
+    /// is open: what changes after it opened is told by its date.
+    async fn agreed_items(
+        &self,
+        items: &[DeleteItem],
+        listed: &mut HashMap<String, Entry>,
+        words: impl FnOnce(DeleteSubject) -> DeleteConfirmation,
+        is_unexpected: bool,
+    ) -> Option<ShownItems> {
+        let is_on_share = |item: &DeleteItem| !item.uri.starts_with("file:");
+        let mut entry = None;
+        // One item on a share is compared with what the question shows of it.
+        if let [item] = items {
+            if is_on_share(item) {
+                entry = single_entry(items).await;
+                if let Some(entry) = &entry {
+                    listed.insert(item.uri.clone(), entry.clone());
+                }
+            }
+        }
+        let asked = items.iter().map(|item| AskedItem {
+            uri: item.uri.clone(),
+            listed: listed.get(&item.uri).cloned(),
+        });
+        let opened = Opened::default();
+        let reading = note_items_in_question(asked.collect(), Opened::clone(&opened));
+        let (done, read) = async_channel::bounded(1);
+        glib::spawn_future_local(async move {
+            let _ = done.send(reading.await).await;
+        });
+        let delay = if items.iter().any(is_on_share) {
+            DETAILS_TIMEOUT
+        } else {
+            READING_DELAY
         };
-        let asks = (!plan.to_trash.is_empty() && preferences.confirm_trash)
-            || (!plan.to_delete.is_empty() && preferences.confirm_delete);
-        if asks
-            && !self
-                .confirm_deletion(items, |subject| plan.confirmation(subject))
-                .await
-        {
-            return;
+        let shown = glib::future_with_timeout(delay, read.recv()).await;
+        let _ = opened.set(SystemTime::now());
+        if entry.is_none() {
+            entry = single_entry(items).await;
         }
-        if !plan.to_trash.is_empty() {
-            self.run_deletion(&removal(TransferMode::Trash, plan.to_trash), chosen.clone(), next)
-                .await;
+        let uris = items.iter().map(|item| item.uri.clone()).collect();
+        let is_yes = self
+            .ask_about(items, entry.as_ref(), words, is_unexpected, &Needs::Job(uris))
+            .await;
+        if !is_yes {
+            return None;
         }
-        if !plan.to_delete.is_empty() {
-            self.run_deletion(&removal(TransferMode::Delete, plan.to_delete), chosen, next)
-                .await;
+        match shown {
+            Ok(shown) => shown.ok(),
+            Err(_) => read.recv().await.ok(),
         }
     }
 
@@ -362,14 +506,8 @@ impl BrowserWindow {
             self.delete_from_recycle_bin().await;
             return;
         }
-        let items = self.items_to_delete();
         let next = self.uri_after_selection();
-        let chosen = noted(&items).await;
-        if !self.confirms_permanent_delete(&items).await {
-            return;
-        }
-        let uris = items.into_iter().map(|item| item.uri).collect();
-        self.run_deletion(&removal(TransferMode::Delete, uris), chosen, next.as_deref())
+        self.delete_asking(self.items_to_delete(), self.listed_items(), Way::ForGood, next)
             .await;
     }
 
@@ -381,54 +519,65 @@ impl BrowserWindow {
 
     /// Asks before `items` are deleted permanently, unless the settings
     /// say not to ask (SET-010); true when they may be deleted.
-    pub(super) async fn confirms_permanent_delete(&self, items: &[DeleteItem]) -> bool {
+    pub(super) async fn confirms_permanent_delete(
+        &self,
+        items: &[DeleteItem],
+        is_unexpected: bool,
+        needs: &Needs,
+    ) -> bool {
         !self.context().settings_data().preferences.confirm_delete
-            || self.confirm_deletion(items, permanent_delete_confirmation).await
+            || self
+                .confirm_deletion(items, permanent_delete_confirmation, is_unexpected, needs)
+                .await
     }
 
     /// Asks about `items` as Windows Explorer does: the question
     /// `confirmation` words for what they are, one item's details under
     /// it, and Yes, which has focus and Enter presses, and No, which
-    /// Escape also answers. True for Yes.
+    /// Escape also answers. True for Yes, which counts once what it `needs`
+    /// is free. A question that `is_unexpected` opens on No
+    /// ([`super::delete_question`]).
     pub(super) async fn confirm_deletion(
         &self,
         items: &[DeleteItem],
         confirmation: impl FnOnce(DeleteSubject) -> DeleteConfirmation,
+        is_unexpected: bool,
+        needs: &Needs,
     ) -> bool {
         let entry = single_entry(items).await;
-        let subject = DeleteSubject::of(items.len(), entry.as_ref().is_some_and(is_folder));
-        let confirmation = confirmation(subject);
-        // A Windows message box, as Windows 11 asks it: the caption names
-        // what is deleted, the icon stands beside the question, and Yes
-        // is focused, so Enter answers it; No, Escape and the close
-        // button keep the items. Alt+Y and Alt+N, and Y and N alone,
-        // press the buttons, as in Windows' message box.
-        let role = if confirmation.is_permanent {
-            IconRole::DeleteConfirmation
-        } else {
-            IconRole::RecycleConfirmation
+        self.ask_about(items, entry.as_ref(), confirmation, is_unexpected, needs)
+            .await
+    }
+
+    /// [`Self::confirm_deletion`] with `entry`, the one item as it was read.
+    async fn ask_about(
+        &self,
+        items: &[DeleteItem],
+        entry: Option<&Entry>,
+        confirmation: impl FnOnce(DeleteSubject) -> DeleteConfirmation,
+        is_unexpected: bool,
+        needs: &Needs,
+    ) -> bool {
+        let is_one_folder = items.len() == 1 && entry.is_some_and(is_folder);
+        let details = match items {
+            [item] => Some(item_details(item, entry)),
+            _ => None,
         };
-        let dialog = Dialog::delete_question(self, confirmation.title, &confirmation.body, role);
-        // The red cross is for what is gone for good; the Recycle Bin gives
-        // items back. One folder is asked about with a folder and a red
-        // cross, as Windows 11 does (seen on build 26200).
-        if !confirmation.is_permanent {
-            dialog.show_recycle_bin(role);
-        } else if items.len() == 1 && entry.as_ref().is_some_and(is_folder) {
-            dialog.show_folder_being_deleted(role);
-        }
-        if let [item] = items {
-            dialog.add_field(&item_details(item, entry.as_ref()));
-        }
-        let yes = dialog.add_button(&gettext("Yes"), ButtonStyle::Accent);
-        let no = dialog.add_button(&gettext("No"), ButtonStyle::Bordered);
-        dialog.also_press_with(yes, 'y');
-        dialog.also_press_with(no, 'n');
-        dialog.press_with_letters_alone();
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
-        answer == Some(yes)
+        let refusal = || match needs {
+            Needs::Job(uris) => self.transfer_refusal(&Uses::items(uris)),
+            Needs::Alone(places) => self.operation_refusal(&Uses::items(places)),
+            Needs::Nothing => None,
+        };
+        self.ask_to_delete(DeleteQuestion {
+            uris: items.iter().map(|item| item.uri.clone()).collect(),
+            confirmation: confirmation(DeleteSubject::of(items.len(), is_one_folder)),
+            shows_a_folder: is_one_folder,
+            details,
+            is_unexpected,
+            refusal: &refusal,
+            keeps: None,
+        })
+        .await
     }
 
     /// True while the tab shows the Recycle Bin itself.

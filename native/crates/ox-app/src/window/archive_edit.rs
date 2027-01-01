@@ -30,12 +30,10 @@ use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange, Op
 use ox_core::transfer::Cancellation;
 
 use super::file_ops::mark_unfinished;
-use super::file_ops::OperationStart;
+use super::file_ops::{DeleteQuestion, OperationStart};
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
 use crate::app_context::Uses;
-use crate::dialog::Dialog;
-use crate::window::ButtonStyle;
 
 /// The title of the message that says an edit failed.
 pub(super) const NOT_CHANGED: &str = crate::i18n::message_id("The archive was not changed");
@@ -259,13 +257,27 @@ impl BrowserWindow {
             return;
         };
         let subject = DeleteSubject::of(selected.len(), *first_is_folder);
-        if !self.confirms_archive_delete(subject).await {
+        let start = self.operation_start();
+        // What the members are is what the archive is now: another state of
+        // it is not what the question was about.
+        let archive_uri = inside.archive_uri.clone();
+        let state = gtk::gio::spawn_blocking(move || ArchiveState::of(&archive_uri))
+            .await
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        let members: Vec<String> = selected.into_iter().map(|(member, _)| member).collect();
+        if !self
+            .confirms_archive_delete(&inside, &members, subject, &start)
+            .await
+        {
             return;
         }
-        let members = selected.into_iter().map(|(member, _)| member).collect();
+        let Some(state) = state else {
+            self.told_of(&inside, Err(ArchiveError::ArchiveChangedSince));
+            return;
+        };
         let edit = ArchiveEdit::DeleteMembers { members };
-        let start = self.operation_start();
-        if let Some(edited) = self.run_archive_edit(&inside, edit, Remember::Step, None).await {
+        let edited = self.run_archive_edit(&inside, edit, Remember::Step, Some(state));
+        if let Some(edited) = edited.await {
             self.show_archive_changes(&inside, &edited, &start);
         }
     }
@@ -294,27 +306,35 @@ impl BrowserWindow {
         }
     }
 
-    /// Asks before items inside an archive are deleted, which is for
-    /// good: the app's question before a permanent delete, with its
+    /// Asks before `members` of the archive `inside` is in are deleted, which
+    /// is for good: the app's question before a permanent delete, with its
     /// caption ([`permanent_delete_confirmation`]). Yes has focus, No and
-    /// Escape keep the items.
-    async fn confirms_archive_delete(&self, subject: DeleteSubject) -> bool {
-        let confirmation = permanent_delete_confirmation(subject);
-        let dialog = Dialog::delete_question(
-            self,
-            confirmation.title,
-            &confirmation.body,
-            ox_core::windows_icons::IconRole::DeleteConfirmation,
-        );
-        let yes = dialog.add_button(&ox_core::i18n::gettext("Yes"), ButtonStyle::Accent);
-        let no = dialog.add_button(&ox_core::i18n::gettext("No"), ButtonStyle::Bordered);
-        dialog.also_press_with(yes, 'y');
-        dialog.also_press_with(no, 'n');
-        dialog.press_with_letters_alone();
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
-        answer == Some(yes)
+    /// Escape keep the items. The folder window stays usable, but the archive
+    /// counts as in use, as with [`Self::add_asking_about_names`].
+    async fn confirms_archive_delete(
+        &self,
+        inside: &ArchiveLocation,
+        members: &[String],
+        subject: DeleteSubject,
+        start: &OperationStart,
+    ) -> bool {
+        let root = ArchiveLocation::root(&inside.archive_uri);
+        let refusal = || {
+            if self.is_writing_files() {
+                return Some(ox_core::i18n::gettext(super::file_ops::ANOTHER_RUNS));
+            }
+            self.write_refusal()
+        };
+        self.ask_to_delete(DeleteQuestion {
+            uris: members.iter().map(|member| root.member(member).uri()).collect(),
+            confirmation: permanent_delete_confirmation(subject),
+            shows_a_folder: false,
+            details: None,
+            is_unexpected: self.has_moved_on(start),
+            refusal: &refusal,
+            keeps: Some(Uses::items(std::slice::from_ref(&inside.archive_uri))),
+        })
+        .await
     }
 
     /// Renames the member at `uri` inside an archive to `name`; the

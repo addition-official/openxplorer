@@ -44,9 +44,6 @@ const LEAVE: &str = message_id("Don't copy");
 const LEAVE_ABOUT: &str = message_id("No files will be changed. Leave this file in the destination folder:");
 const LEAVE_FOLDER_ABOUT: &str =
     message_id("No files will be changed. Leave this folder in the destination folder:");
-/// Said in the question when it is answered while the window writes files.
-const ANOTHER_RUNS: &str =
-    message_id("Another file operation is running. Choose again when it has finished.");
 
 /// The edge of the picture beside a file's facts: a file's page is then as
 /// large as in Windows, 42 by 54.
@@ -308,7 +305,7 @@ impl BrowserWindow {
         loop {
             let answer = question.dialog.next_response().await?;
             let refusal = if self.is_writing_files() {
-                Some(gettext(ANOTHER_RUNS))
+                Some(gettext(super::file_ops::ANOTHER_RUNS))
             } else {
                 self.write_refusal()
             };

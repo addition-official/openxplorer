@@ -65,6 +65,7 @@ mod delete;
 #[cfg(test)]
 pub(crate) use delete::report_no_recycle_bin;
 mod delete_label;
+mod delete_question;
 mod duplicate;
 mod extension_confirm;
 mod failure_dialog;
@@ -104,7 +105,8 @@ use std::collections::HashSet;
 
 pub(super) use availability::{DriveMayHaveChanged, FileCommand};
 pub(super) use clipboard::{ClipboardContent, ClipboardKind};
-pub(super) use jobs::{IN_USE, MAX_JOBS};
+pub(super) use delete_question::{DeleteQuestion, DeleteQuestions};
+pub(super) use jobs::{ANOTHER_RUNS, IN_USE, MAX_JOBS};
 pub(crate) use name_balloon::{allow_linux_name_characters, refuse_forbidden_characters};
 pub(crate) use names::trim_typed_name;
 pub(super) use running::OperationStart;

@@ -133,8 +133,9 @@ pub use create::{
     CreatedFolderWithItems, CreatedItem,
 };
 pub use delete_plan::{
-    items_still_there, not_agreed, note_chosen_items, note_shown_items, permanent_delete_confirmation,
-    plan_delete, recycle_confirmation, DeleteConfirmation, DeleteItem, DeletePlan, DeleteSubject,
+    items_still_there, not_agreed, note_chosen_items, note_items_in_question, note_shown_items,
+    permanent_delete_confirmation, plan_delete, recycle_confirmation, take_left_alone, DeleteConfirmation,
+    DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
 pub use error::OpsError;
