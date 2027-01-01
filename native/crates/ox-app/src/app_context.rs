@@ -300,6 +300,7 @@ impl AppContext {
         context.read_tab_sessions();
         context.follow_recent_privacy();
         context.follow_icon_files();
+        crate::wheel_glide::follow(&context);
         context
     }
 

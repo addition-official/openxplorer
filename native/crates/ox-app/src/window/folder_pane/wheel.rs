@@ -5,6 +5,7 @@
 //! the Recycle Bin, archives and the Open and Save dialogs show their items
 //! in one of the first two.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -14,8 +15,9 @@ use crate::folder_view::cells::CellOwners;
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::grid::{GridLayout, IconSize, IconView};
 use crate::folder_view::row_wheel::{
-    scroll_by_rows, Line, WheelView, EXTRA_LARGE_ROWS_PER_NOTCH, ROWS_PER_NOTCH,
+    scroll_by_rows, Line, Shows, WheelView, EXTRA_LARGE_ROWS_PER_NOTCH, ROWS_PER_NOTCH,
 };
+use crate::wheel_glide::glides_in;
 use crate::window::widget_tree::{children, descendants};
 
 use super::rows_of;
@@ -25,27 +27,35 @@ use super::rows_of;
 const PAGE_LINE_CLASSES: [&str; 2] = ["group-header", "home-list-header"];
 
 /// Moves the views and the landing page by rows with the wheel. `let_go`
-/// ends what still puts a view back at a scroll position.
+/// ends what still puts a view back at a scroll position, and `scrolls`
+/// counts how often the pane was scrolled somewhere.
 pub(super) fn scroll_views_by_rows(
     details: &DetailsView,
     icon_view: &IconView,
     owners: &Rc<CellOwners>,
     landing_scroll: &gtk::ScrolledWindow,
     let_go: &Rc<dyn Fn()>,
+    scrolls: &Rc<Cell<u32>>,
 ) {
     let rows = DetailsRows {
         view: details.downgrade(),
         owners: Rc::clone(owners),
         let_go: Rc::clone(let_go),
+        scrolls: Rc::clone(scrolls),
     };
     scroll_by_rows(&details.scroller(), rows);
     let tiles = Tiles {
         view: icon_view.downgrade(),
         owners: Rc::clone(owners),
         let_go: Rc::clone(let_go),
+        scrolls: Rc::clone(scrolls),
     };
     scroll_by_rows(&icon_view.scroller(), tiles);
-    scroll_by_rows(landing_scroll, PageLines(landing_scroll.downgrade()));
+    let page = PageLines {
+        scroller: landing_scroll.downgrade(),
+        scrolls: Rc::clone(scrolls),
+    };
+    scroll_by_rows(landing_scroll, page);
 }
 
 /// The place in its list of the first of `lines` of `items` each, worked
@@ -70,6 +80,7 @@ struct DetailsRows {
     view: glib::WeakRef<DetailsView>,
     owners: Rc<CellOwners>,
     let_go: Rc<dyn Fn()>,
+    scrolls: Rc<Cell<u32>>,
 }
 
 impl WheelView for DetailsRows {
@@ -101,6 +112,22 @@ impl WheelView for DetailsRows {
         })
     }
 
+    fn glides(&self) -> bool {
+        self.area().is_some_and(|area| glides_in(&area))
+    }
+
+    fn shows(&self) -> Shows {
+        Shows {
+            layout: None,
+            scrolls: self.scrolls.get(),
+        }
+    }
+
+    fn count(&self) -> u32 {
+        let model = self.view.upgrade().and_then(|view| view.column_view().model());
+        model.map_or(0, |model| model.n_items())
+    }
+
     fn let_go(&self) {
         (self.let_go)();
     }
@@ -120,6 +147,7 @@ struct Tiles {
     view: glib::WeakRef<IconView>,
     owners: Rc<CellOwners>,
     let_go: Rc<dyn Fn()>,
+    scrolls: Rc<Cell<u32>>,
 }
 
 impl WheelView for Tiles {
@@ -162,6 +190,22 @@ impl WheelView for Tiles {
         })
     }
 
+    fn glides(&self) -> bool {
+        self.area().is_some_and(|area| glides_in(&area))
+    }
+
+    fn shows(&self) -> Shows {
+        Shows {
+            layout: self.view.upgrade().map(|view| view.layout()),
+            scrolls: self.scrolls.get(),
+        }
+    }
+
+    fn count(&self) -> u32 {
+        let model = self.view.upgrade().and_then(|view| view.grid().model());
+        model.map_or(0, |model| model.n_items())
+    }
+
     fn let_go(&self) {
         (self.let_go)();
     }
@@ -175,11 +219,14 @@ impl WheelView for Tiles {
 
 /// The lines of the landing page: its headings and its items, tiles or
 /// rows.
-struct PageLines(glib::WeakRef<gtk::ScrolledWindow>);
+struct PageLines {
+    scroller: glib::WeakRef<gtk::ScrolledWindow>,
+    scrolls: Rc<Cell<u32>>,
+}
 
 impl WheelView for PageLines {
     fn area(&self) -> Option<gtk::Widget> {
-        self.0.upgrade().map(Cast::upcast)
+        self.scroller.upgrade().map(Cast::upcast)
     }
 
     fn items(&self) -> Vec<gtk::Widget> {
@@ -196,11 +243,22 @@ impl WheelView for PageLines {
     }
 
     fn adjustment(&self) -> Option<gtk::Adjustment> {
-        Some(self.0.upgrade()?.vadjustment())
+        Some(self.scroller.upgrade()?.vadjustment())
     }
 
     fn lines_per_notch(&self) -> u32 {
         ROWS_PER_NOTCH
+    }
+
+    fn glides(&self) -> bool {
+        self.area().is_some_and(|area| glides_in(&area))
+    }
+
+    fn shows(&self) -> Shows {
+        Shows {
+            layout: None,
+            scrolls: self.scrolls.get(),
+        }
     }
 
     fn lines_before(&self, _lines: &[Line]) -> Option<u32> {

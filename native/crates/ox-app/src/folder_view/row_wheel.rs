@@ -7,7 +7,8 @@
 //! GTK scrolls a notch by a distance that follows from the view's height
 //! alone, so rows stopped cut off at every other place. Measured on Windows
 //! 11 26200.9974 (2026-12-28), which moves at once, without an animation, as
-//! this does.
+//! this does; with "Smooth scrolling with the mouse wheel" on, the view
+//! glides to the same line instead (`row_wheel/glide.rs`).
 //!
 //! Only a mouse's whole notches count. A touchpad and a wheel that reports
 //! parts of a notch keep GTK's smooth scrolling, and Ctrl (zoom) and Shift
@@ -22,16 +23,25 @@
 //! list, which GTK puts right at the edge, and one further below than the
 //! view shows takes another frame.
 
+mod glide;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib, graphene};
 
+use super::grid::GridLayout;
+pub(crate) use glide::Pace;
+use glide::{Glide, GlideWatch};
+
 /// The rows a notch moves, as Windows' default; Extra large icons move
 /// [`EXTRA_LARGE_ROWS_PER_NOTCH`], List one column.
 pub(crate) const ROWS_PER_NOTCH: u32 = 3;
 pub(crate) const EXTRA_LARGE_ROWS_PER_NOTCH: u32 = 2;
+
+/// The name of the wheel controller of a list that scrolls by rows.
+pub(crate) const ROW_WHEEL: &str = "ox-row-wheel";
 
 /// How long after a part of a notch a whole one still belongs to a wheel
 /// that turns in fine steps, in milliseconds: quick turns add up to whole
@@ -70,6 +80,18 @@ pub(crate) trait WheelView: 'static {
     }
     /// How many lines come before the first of `lines`, if that is known.
     fn lines_before(&self, lines: &[Line]) -> Option<u32>;
+    /// Whether a notch glides: the user's choice, unless the desktop turns
+    /// animations off.
+    fn glides(&self) -> bool;
+    /// What the view shows; a glide ends when it shows something else.
+    fn shows(&self) -> Shows {
+        Shows::default()
+    }
+    /// How many items the view lists, for a view whose lines may move while
+    /// it glides.
+    fn count(&self) -> u32 {
+        0
+    }
     /// The user scrolls: whatever still puts the view back somewhere, as
     /// after Back, lets it go.
     fn let_go(&self) {}
@@ -78,9 +100,17 @@ pub(crate) trait WheelView: 'static {
     fn scroll_up_to(&self, _line: u32, _lines: &[Line]) {}
 }
 
+/// The way a view lays its lines out, and how often others scrolled it to
+/// somewhere, as Back, a new folder or a key does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Shows {
+    pub(crate) layout: Option<GridLayout>,
+    pub(crate) scrolls: u32,
+}
+
 /// What a wheel event asks for.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Turn {
+pub(crate) enum Turn {
     /// So many whole notches of a mouse wheel.
     Notches(f64),
     /// A part of a notch, of a wheel that turns in fine steps.
@@ -94,7 +124,7 @@ enum Turn {
 /// [`gdk::ScrollDirection::Smooth`] for touchpads, on X11 and Wayland.
 /// `since_fine` is how long ago the wheel last turned by a part of a notch,
 /// in milliseconds.
-fn turn_of(direction: gdk::ScrollDirection, delta: f64, since_fine: Option<u32>) -> Turn {
+pub(crate) fn turn_of(direction: gdk::ScrollDirection, delta: f64, since_fine: Option<u32>) -> Turn {
     if direction == gdk::ScrollDirection::Smooth {
         Turn::Fingers
     } else if (delta - delta.round()).abs() > 1e-6 || since_fine.is_some_and(|ago| ago < FINE_WHEEL_MEMORY) {
@@ -286,10 +316,36 @@ fn go_to(adjustment: &gtk::Adjustment, flipped: bool, offset: f64) {
 enum Meets {
     /// The line with this widget.
     Start(gtk::Widget),
+    /// Nothing: the line with this widget starts so far from it, on the way
+    /// of a glide.
+    At(gtk::Widget, f64),
     /// The line after the one with this widget.
     End(gtk::Widget),
     /// The line GTK put right after the view's padding.
     Padded,
+}
+
+/// A view as it was last laid out.
+struct Seen {
+    adjustment: gtk::Adjustment,
+    page: f64,
+    flipped: bool,
+    /// How far it is from where it starts, and how far it can go.
+    offset: f64,
+    furthest: f64,
+    /// The lines on screen, or all of them.
+    lines: Vec<Line>,
+}
+
+impl Seen {
+    /// Puts the view `offset` from where it starts, or as far as it goes.
+    fn go_to(&self, offset: f64) {
+        go_to(&self.adjustment, self.flipped, offset);
+    }
+
+    fn places(&self) -> Vec<(f64, f64)> {
+        self.lines.iter().map(|line| (line.start, line.end)).collect()
+    }
 }
 
 /// The wheel of one view.
@@ -307,6 +363,17 @@ struct RowWheel<V> {
     meets: RefCell<Option<Meets>>,
     /// Set while a layout is waited for to do so.
     waits_for_layout: Cell<bool>,
+    /// Where the view glides to, while it does, what it showed at the last
+    /// frame and how much it listed, and what tells of others moving it.
+    glide: RefCell<Option<Glide>>,
+    glided_in: Cell<(Shows, u32)>,
+    watch: RefCell<Option<GlideWatch>>,
+    /// Set while the wheel moves the view itself, and from there until that
+    /// frame is drawn, as GTK moves the view while it lays it out.
+    moves: Cell<bool>,
+    lays_out: Cell<bool>,
+    /// When a glide last moved the view.
+    glided_at: Cell<i64>,
 }
 
 /// Moves `view`, which `scroller` scrolls, by whole lines with the wheel.
@@ -319,16 +386,25 @@ pub(crate) fn scroll_by_rows(scroller: &gtk::ScrolledWindow, view: impl WheelVie
         last_fine: Cell::new(None),
         meets: RefCell::new(None),
         waits_for_layout: Cell::new(false),
+        glide: RefCell::new(None),
+        glided_in: Cell::default(),
+        watch: RefCell::new(None),
+        moves: Cell::new(false),
+        lays_out: Cell::new(false),
+        glided_at: Cell::new(i64::MIN / 2),
     });
+    glide::stop_when_used(scroller, &row_wheel);
     // Added after the scroller's own controller, it hears of the wheel
     // first, and what it leaves alone goes on to GTK's.
     let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    wheel.set_name(Some(ROW_WHEEL));
     wheel.connect_scroll(move |wheel, _, delta| {
         let keys = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
         let event = wheel
             .current_event()
             .and_then(|event| event.downcast::<gdk::ScrollEvent>().ok());
         let (Some(event), false) = (event, wheel.current_event_state().intersects(keys)) else {
+            row_wheel.stop();
             return glib::Propagation::Proceed;
         };
         row_wheel.turned(event.direction(), delta, event.time())
@@ -350,6 +426,9 @@ impl<V: WheelView> RowWheel<V> {
         if turn != Turn::Fingers {
             self.view.let_go();
         }
+        if !matches!(turn, Turn::Notches(_)) {
+            self.stop();
+        }
         match turn {
             Turn::Fingers => glib::Propagation::Proceed,
             Turn::Fine(delta) => {
@@ -369,6 +448,8 @@ impl<V: WheelView> RowWheel<V> {
             }
             Turn::Notches(notches) => {
                 self.last_fine.set(None);
+                // Letting go may count as scrolling; this is no other's.
+                self.glided_in.set((self.view.shows(), self.glided_in.get().1));
                 self.notches.set(self.notches.get() + notches);
                 self.move_in_the_next_frame(&area);
                 glib::Propagation::Stop
@@ -383,14 +464,21 @@ impl<V: WheelView> RowWheel<V> {
             return;
         }
         let row_wheel = Rc::clone(self);
-        area.add_tick_callback(move |area, _| {
-            row_wheel.waits.set(false);
-            row_wheel.move_now(area);
-            if row_wheel.owed.get() == 0 {
-                return glib::ControlFlow::Break;
+        area.add_tick_callback(move |area, clock| {
+            let glides = row_wheel.owed.get() == 0 && (row_wheel.is_gliding() || row_wheel.view.glides());
+            let goes_on = if glides {
+                row_wheel.glide_on(area, clock)
+            } else {
+                row_wheel.move_now(area);
+                false
+            };
+            let goes_on = goes_on || row_wheel.owed.get() != 0;
+            row_wheel.waits.set(goes_on);
+            if goes_on {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
             }
-            row_wheel.waits.set(true);
-            glib::ControlFlow::Continue
         });
     }
 
@@ -445,6 +533,7 @@ impl<V: WheelView> RowWheel<V> {
         };
         let off = match meets {
             Meets::Start(item) => place(item).map(|(start, _)| start + padding),
+            Meets::At(item, at) => place(item).map(|(start, _)| start + padding - at),
             Meets::End(item) => place(item).map(|(_, end)| end + padding),
             Meets::Padded => lines_of(&self.view, area, page)
                 .iter()
@@ -453,8 +542,26 @@ impl<V: WheelView> RowWheel<V> {
         };
         if let Some(off) = off.filter(|off| off.abs() > SLACK) {
             let (offset, _) = offset_of(&adjustment, flipped);
+            self.moves.set(true);
             go_to(&adjustment, flipped, offset + off);
+            self.moves.set(false);
         }
+    }
+
+    /// The view as it was last laid out, or `None` while it is not shown.
+    fn look(&self, area: &gtk::Widget) -> Option<Seen> {
+        let adjustment = self.view.adjustment().filter(|_| area.is_mapped())?;
+        let page = adjustment.page_size();
+        let flipped = is_flipped(&self.view, area);
+        let (offset, furthest) = offset_of(&adjustment, flipped);
+        Some(Seen {
+            page,
+            flipped,
+            offset,
+            furthest,
+            lines: lines_of(&self.view, area, page),
+            adjustment,
+        })
     }
 
     /// Moves the view by the notches turned and the lines still owed.
@@ -464,14 +571,10 @@ impl<V: WheelView> RowWheel<V> {
         // At the end of a list nothing moves, so nothing was laid out: what
         // was to meet the edge then is not what this move is for.
         self.meets.take();
-        let Some(adjustment) = self.view.adjustment().filter(|_| area.is_mapped()) else {
+        let Some(seen) = self.look(area) else {
             return;
         };
-        let page = adjustment.page_size();
-        let lines = lines_of(&self.view, area, page);
-        let places: Vec<(f64, f64)> = lines.iter().map(|line| (line.start, line.end)).collect();
-        let flipped = is_flipped(&self.view, area);
-        let (offset, furthest) = offset_of(&adjustment, flipped);
+        let (places, page) = (seen.places(), seen.page);
         let line = if notches == 0.0 {
             // The view stopped at a line, whichever way it goes on.
             match target(&places, page, 1.0, 1) {
@@ -482,51 +585,63 @@ impl<V: WheelView> RowWheel<V> {
             match target(&places, page, notches, self.view.lines_per_notch()) {
                 Target::Line(line) => line + owed,
                 Target::LineTooLong => {
-                    // GTK's own distance.
-                    go_to(&adjustment, flipped, offset + notches * page.powf(2.0 / 3.0));
+                    seen.go_to(seen.offset + long_line_way(notches, page));
                     return;
                 }
             }
         };
-        let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+        self.go_to_line(area, &seen, line);
+    }
+
+    /// Has the line at `line` of those seen start at the edge; one before
+    /// (negative) or after them too.
+    fn go_to_line(self: &Rc<Self>, area: &gtk::Widget, seen: &Seen, line: i64) {
+        let (Some(first), Some(last)) = (seen.lines.first(), seen.lines.last()) else {
             return;
         };
+        let offset = seen.offset;
         if let Some(there) = usize::try_from(line).ok().filter(|line| *line > 0) {
-            if let Some(there) = lines.get(there) {
-                go_to(&adjustment, flipped, offset + there.start);
+            if let Some(there) = seen.lines.get(there) {
+                seen.go_to(offset + there.start);
                 self.meet_the_edge_once_laid_out(area, Meets::Start(there.first.clone()));
-            } else if offset + last.end >= furthest + page - 1.0 {
-                go_to(&adjustment, flipped, furthest);
+            } else if offset + last.end >= seen.furthest + seen.page - 1.0 {
+                seen.go_to(seen.furthest);
             } else {
                 // The rows further on are laid out for the next frame.
-                go_to(&adjustment, flipped, offset + last.end);
+                seen.go_to(offset + last.end);
                 self.meet_the_edge_once_laid_out(area, Meets::End(last.first.clone()));
-                let known = i64::try_from(lines.len()).unwrap_or(i64::MAX);
+                let known = i64::try_from(seen.lines.len()).unwrap_or(i64::MAX);
                 self.owed.set(line - known);
             }
             return;
         }
-        match self.view.lines_before(&lines).map(i64::from) {
+        match self.view.lines_before(&seen.lines).map(i64::from) {
             Some(before) if before + line <= 0 => {
-                go_to(&adjustment, flipped, 0.0);
+                seen.go_to(0.0);
                 // GTK keeps the end of a first row it had not measured in
                 // place, not its start, unless it is told to show the row.
-                self.view.scroll_up_to(0, &lines);
+                self.view.scroll_up_to(0, &seen.lines);
             }
             Some(before) if line < 0 => {
                 let line = u32::try_from(before + line).unwrap_or(0);
-                self.view.scroll_up_to(line, &lines);
+                self.view.scroll_up_to(line, &seen.lines);
                 self.meet_the_edge_once_laid_out(area, Meets::Padded);
             }
-            Some(_) => go_to(&adjustment, flipped, offset + first.start),
+            Some(_) => seen.go_to(offset + first.start),
             // Only headings on screen, all alike.
             None => {
                 #[expect(clippy::cast_precision_loss, reason = "`line` is a few lines")]
                 let above = line as f64 * (first.end - first.start);
-                go_to(&adjustment, flipped, offset + first.start + above);
+                seen.go_to(offset + first.start + above);
             }
         }
     }
+}
+
+/// How far `notches` go in a view that shows less than a line of it: GTK's
+/// own distance.
+fn long_line_way(notches: f64, page: f64) -> f64 {
+    notches * page.powf(2.0 / 3.0)
 }
 
 #[cfg(test)]

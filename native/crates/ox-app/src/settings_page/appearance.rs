@@ -189,6 +189,13 @@ const ANIMATE_MENUS: RowText = RowText {
     keywords: "menu animation slide fade motion open reduced windows",
 };
 
+const SMOOTH_WHEEL_SCROLLING: RowText = RowText {
+    title: "Smooth scrolling with the mouse wheel",
+    description: "Lists and pages glide to their new place with each notch. Off, they jump there at \
+                  once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off.",
+    keywords: "smooth scrolling scroll wheel mouse glide animation motion rows jump windows",
+};
+
 const COLUMN_TITLE_LINE: RowText = RowText {
     title: "Show a line under column titles",
     description: "In the details view, a thin line separates the column titles from the list. \
@@ -1102,6 +1109,19 @@ fn animate_menus_row(page: &SettingsPage) -> SettingRow {
     page.switch_row(ANIMATE_MENUS, binding)
 }
 
+/// "Smooth scrolling with the mouse wheel": whether what the wheel
+/// scrolls glides.
+fn smooth_wheel_scrolling_row(page: &SettingsPage) -> SettingRow {
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.smooth_wheel_scrolling,
+        write: |on| PreferencesUpdate {
+            smooth_wheel_scrolling: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    page.switch_row(SMOOTH_WHEEL_SCROLLING, binding)
+}
+
 /// "Icon grid spacing": how much room surrounds items in icon views.
 fn icon_spacing_row(page: &SettingsPage) -> SettingRow {
     let row = SettingRow::new(ICON_SPACING);
@@ -1119,7 +1139,7 @@ fn icon_spacing_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
-/// The window's frame and density, the menus' motion, the Settings gear,
+/// The window's frame and density, the menus' and lists' motion, the Settings gear,
 /// the status bar's notes, the previous version marks, the short messages
 /// and the pane widths.
 fn window_group(page: &SettingsPage) -> SettingsGroup {
@@ -1128,6 +1148,7 @@ fn window_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&super::files_folders::compact_view_row(page));
     group.add_row(&icon_spacing_row(page));
     group.add_row(&animate_menus_row(page));
+    group.add_row(&smooth_wheel_scrolling_row(page));
     add_window_extras_rows(page, &group);
     group.add_row(&confirm_finished_actions_row(page));
     let row = SettingRow::new(PANE_WIDTHS);

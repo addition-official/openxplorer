@@ -3585,6 +3585,10 @@ msgid "Lists Recent files in the navigation pane while it shows more items. Off,
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "Lists and pages glide to their new place with each notch. Off, they jump there at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Mark tabs that show a previous version"
 msgstr ""
 
@@ -3707,6 +3711,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Sidebar and column widths"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Smooth scrolling with the mouse wheel"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3892,6 +3900,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "sharp sharper crisp blurry fuzzy soft font text hinting antialiasing smoothing rendering pixels thunar gtk3"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "smooth scrolling scroll wheel mouse glide animation motion rows jump windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
