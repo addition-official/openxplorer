@@ -275,6 +275,9 @@ pub struct DriveFacts {
     pub label: String,
     /// The file system it holds, if the dialog offers that one.
     pub file_system: Option<FileSystem>,
+    /// What the drive holds, as UDisks names it: `ntfs`, `BitLocker`, …;
+    /// empty when it holds nothing UDisks knows.
+    pub id_type: String,
     /// Whether it is write-protected.
     pub read_only: bool,
     /// Whether it holds a file system UDisks can mount and unmount.
@@ -432,6 +435,7 @@ async fn facts_of(
         drive: text("Drive"),
         uuid: text("IdUUID"),
         file_system: FileSystem::from_udisks_type(&id_type),
+        id_type,
         read_only: block
             .lookup::<bool>("ReadOnly")
             .ok()

@@ -50,7 +50,7 @@ use super::root::HiddenItems;
 use crate::archive::ArchiveBrowser;
 use crate::entry::Entry;
 use crate::integration::ChooserListing;
-use crate::location::normalise_item;
+use crate::location::{file_uri, normalise_item};
 
 /// Deepest level walked below the searched folder (`MAX_DEPTH` of a scan).
 const MAX_DEPTH: usize = 128;
@@ -152,6 +152,41 @@ pub fn walk_search(
     found: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<LiveSearchEnd, SearchError> {
     walk_with_mounts(search, &read_mounts()?, cancellable, found)
+}
+
+/// The file systems of disks, beside the root's.
+const DISK_FILE_SYSTEMS: [&str; 15] = [
+    "bcachefs", "btrfs", "exfat", "ext2", "ext3", "ext4", "f2fs", "fuseblk", "hfsplus", "jfs", "ntfs",
+    "ntfs3", "vfat", "xfs", "zfs",
+];
+
+/// The other disks and partitions mounted on this computer, beside `/`: a
+/// USB drive, a second disk or a `/home` of its own. Not the system's own
+/// (`/boot`, or one below `/var`), and none below a hidden folder, as Btrfs
+/// snapshots are.
+///
+/// # Errors
+///
+/// [`SearchError::Io`] when the mount table cannot be read.
+pub fn other_disks() -> Result<Vec<String>, SearchError> {
+    Ok(disks_among(&read_mounts()?))
+}
+
+fn disks_among(mounts: &[Mount]) -> Vec<String> {
+    let mut disks = Vec::new();
+    for mount in mounts {
+        let uri = file_uri(&mount.path);
+        let is_hidden = mount
+            .path
+            .iter()
+            .any(|name| name.as_encoded_bytes().starts_with(b"."));
+        let is_disk = DISK_FILE_SYSTEMS.contains(&mount.filesystem_type.as_str());
+        let is_root = mount.path.parent().is_none();
+        if is_disk && !is_root && !is_hidden && !is_os_folder(&uri) && !disks.contains(&uri) {
+            disks.push(uri);
+        }
+    }
+    disks
 }
 
 /// Runs a search against one snapshot of the mounted filesystems.
@@ -679,5 +714,26 @@ mod tests {
         cancelled.cancel();
         let outcome = walk_search(&search_of(base.path(), "x", 10), &cancelled, &mut |_| {});
         assert!(matches!(outcome, Err(SearchError::Cancelled)));
+    }
+
+    #[test]
+    fn the_other_disks_are_those_with_the_users_files() {
+        let mounts = [
+            ("/", "ext4"),
+            ("/proc", "proc"),
+            ("/home", "ext4"),
+            ("/boot/efi", "vfat"),
+            ("/snap/core/1", "squashfs"),
+            ("/var/lib/data", "ext4"),
+            ("/run/media/demo/USB DISK", "exfat"),
+            ("/mnt/nas", "cifs"),
+            ("/.snapshots", "btrfs"),
+            ("/home", "ext4"),
+        ]
+        .map(|(path, kind)| Mount::new(path, kind));
+        assert_eq!(
+            disks_among(&mounts),
+            ["file:///home", "file:///run/media/demo/USB%20DISK"]
+        );
     }
 }

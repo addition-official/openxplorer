@@ -670,6 +670,7 @@ mod tests {
             size: 16_000_000_000,
             label: "STICK".to_owned(),
             file_system: Some(FileSystem::Fat32),
+            id_type: String::new(),
             read_only: false,
             has_file_system: true,
         };

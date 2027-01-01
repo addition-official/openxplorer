@@ -152,6 +152,71 @@ Only the application text and needed row spacing change; desktop scaling and fil
 
 In a narrow window or at a large text size, the command bar commands that do not fit move into See more (…), from the right, as in Windows 11; Sort and View open there as submenus. The navigation pane narrows to leave your files room and widens back as the window grows, without changing the width you chose. Settings rows put their buttons under each other instead of widening the window.
 
+## Use the icons of your own Windows
+
+OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only your own copy of Windows: the icons belong to Microsoft, and OpenXplorer includes none of them.
+
+1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it.
+
+2. Click Get icons from Windows…, then On this computer.
+
+3. Click the drive with Windows. Wait until it says Done.
+
+OpenXplorer finds the icons, copies them and turns them on. It only reads the Windows drive and changes nothing on it.
+
+## Windows is on another computer
+
+1. Plug a USB stick into the Windows computer.
+
+2. There, hold the Windows key and press R. Type C:\Windows and press Enter.
+
+3. Click the folder SystemResources and press Ctrl+C. Open the USB stick and press Ctrl+V.
+
+4. Go back to the Windows folder and do the same with the folder SystemApps. If Windows cannot copy a file, choose Skip.
+
+5. Plug the USB stick into this computer. In Settings, click Get icons from Windows…, then On another computer. Click Choose the USB stick… and choose it.
+
+## The Windows drive does not open
+
+If the drive is locked by BitLocker, click it again and type its password or recovery key.
+
+If Windows was not fully shut down, start Windows, choose Restart instead of Shut down, and then start Linux.
+
+If neither helps, bring the icons on a USB stick.
+
+## Go back to OpenXplorer's own icons
+
+1. In Settings, choose Appearance and click Icons.
+
+2. Turn off Icons from Windows icon files.
+
+To use the icons again, turn the switch on again. Clear makes OpenXplorer forget the files, and never deletes files of your own.
+
+## Choose the Windows icon files by hand
+
+Get icons from Windows… does all this for you. To choose the files yourself, these are the ones you need, and where Windows keeps them:
+
+- C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
+- C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
+- C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it.
+
+> The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
+
+## Choose them in Settings
+
+1. Copy these files and the whole images folder into a folder of your own.
+
+2. In Settings, choose Appearance and click Icons.
+
+3. In the row Windows icon files, click Choose files… and choose the .dll.mun files together, holding Ctrl.
+
+4. In the row Windows Explorer icons folder, click Choose folder… and choose the folder images.
+
+5. Turn on Icons from Windows icon files. The row then says how many icons were found.
+
+Keep the files where they are: OpenXplorer remembers only the place.
+
 ## Use your desktop's window frame
 
 Settings → Appearance → Window and layout → Use system window decorations uses your desktop's title bar and window buttons, with the tabs in a separate row below. It is off by default, preserving the integrated Explorer-style title bar. On desktops without system decorations, GTK provides a standard title bar instead. Open windows change at once. A right-click on the empty part of the title bar, or Alt+Space, opens the window menu (Restore, Move, Size, Minimize, Maximize, Close), drawn as Windows draws it, with Use system title bar and borders under it, which turns the same setting on or off. Window titles read "Documents - OpenXplorer", with a hyphen, as Windows writes "Documents - File Explorer".

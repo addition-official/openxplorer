@@ -70,6 +70,10 @@ msgid "Getting help"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only your own copy of Windows: the icons belong to Microsoft, and OpenXplorer includes none of them.\n\nWhen Windows is on this computer:\n\n1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it.\n2. Click Get icons from Windows…, then On this computer.\n3. Click the drive with Windows. Wait until it says Done.\n\nOpenXplorer finds the icons, copies them and turns them on. It only reads the Windows drive and changes nothing on it.\n\nWhen Windows is on another computer:\n\n1. Plug a USB stick into the Windows computer.\n2. There, hold the Windows key and press R. Type C:\\Windows and press Enter.\n3. Click the folder SystemResources and press Ctrl+C. Open the USB stick and press Ctrl+V.\n4. Go back to the Windows folder and do the same with the folder SystemApps. If Windows cannot copy a file, choose Skip.\n5. Plug the USB stick into this computer. In Settings, click Get icons from Windows…, then On another computer. Click Choose the USB stick… and choose it.\n\nIf the Windows drive does not open:\n\nIf the drive is locked by BitLocker, click it again and type its password or recovery key.\n\nIf Windows was not fully shut down, start Windows, choose Restart instead of Shut down, and then start Linux.\n\nIf neither helps, bring the icons on a USB stick.\n\nTo go back to OpenXplorer's own icons:\n\n1. In Settings, choose Appearance and click Icons.\n2. Turn off Icons from Windows icon files.\n\nTo use the icons again, turn the switch on again. Clear makes OpenXplorer forget the files, and never deletes files of your own.\n\nTo choose the files by hand:\n\nGet icons from Windows… does all this for you. To choose the files yourself, these are the ones you need, and where Windows keeps them:\n\n- C:\\Windows\\SystemResources\\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.\n- C:\\Windows\\SystemResources\\shell32.dll.mun has the icons of Home and Gallery and a few others.\n- C:\\Windows\\SystemResources\\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.\n- C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\\FileExplorerExtensions\\Assets\\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it.\n\nThe files imageres.dll and shell32.dll in C:\\Windows\\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.\n\n1. Copy these files and the whole images folder into a folder of your own.\n2. In Settings, choose Appearance and click Icons.\n3. In the row Windows icon files, click Choose files… and choose the .dll.mun files together, holding Ctrl.\n4. In the row Windows Explorer icons folder, click Choose folder… and choose the folder images.\n5. Turn on Icons from Windows icon files. The row then says how many icons were found.\n\nKeep the files where they are: OpenXplorer remembers only the place."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "OpenXplorer finds computers through your desktop's own network discovery services, and never turns them on or changes them by itself. When Network says that network discovery is turned off, one of them is missing or stopped:\n\n- GVfs's network backends, which list the network: install gvfs-backends on Ubuntu, Debian and Zorin OS, gvfs-smb on Fedora and Arch Linux, or gvfs-backends and gvfs-backend-samba on openSUSE.\n- Avahi, which finds Linux computers, NAS devices and Macs (DNS-SD): install avahi-daemon and start it with sudo systemctl enable --now avahi-daemon.\n- wsdd, which finds Windows PCs (WS-Discovery): install the wsdd package.\n- Your firewall must let discovery through: mDNS on UDP port 5353 and WS-Discovery on UDP port 3702.\n\nThen open Network again or press F5. You can always open a computer by typing its address, such as \\\\server or \\\\server\\share, in the address bar."
 msgstr ""
 
@@ -338,7 +342,7 @@ msgstr ""
 msgid "Browse without extracting the entire archive."
 msgstr ""
 
-#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/settings_column.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/resources/ui/update-dialog.ui crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialog/frame.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/caption_buttons.rs crates/ox-app/src/window/help.rs crates/ox-app/src/window/network_info_bar.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/settings_column.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/tab_sessions.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-app/src/window/type_applications.rs
 msgid "Close"
 msgstr ""
 
@@ -450,7 +454,7 @@ msgstr ""
 msgid "Browse…"
 msgstr ""
 
-#: crates/ox-app/resources/ui/brave-dialog.ui crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/restore.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_drop/action.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/loading/network_error.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/transfer_panel/failure.rs
+#: crates/ox-app/resources/ui/brave-dialog.ui crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-app/src/dialog/window.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/properties/restore.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/compress_dialog.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/file_drop/action.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/loading/network_error.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/transfer_panel/failure.rs
 msgid "Cancel"
 msgstr ""
 
@@ -3099,7 +3103,7 @@ msgstr ""
 msgid "Read-only in OpenXplorer · Restore a copy to edit"
 msgstr ""
 
-#: crates/ox-app/src/properties/snapshot_source.rs crates/ox-app/src/settings_page/section.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/properties/snapshot_source.rs crates/ox-app/src/settings_page/section.rs crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Back"
 msgstr ""
 
@@ -3726,7 +3730,7 @@ msgid "Text uses your desktop's interface font and size instead of Segoe UI."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "The .dll, .mun or .exe files the icons are read from. Only where they are is saved, never the icons. Choosing files again replaces the list."
+msgid "The .dll, .mun or .exe files the icons are read from. In Windows they are in C:\\Windows\\SystemResources, with names that end in .dll.mun. Only where they are is saved, never the icons. Choosing files again replaces the list."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3746,7 +3750,11 @@ msgid "The chosen files have none of these icons, so OpenXplorer's own are shown
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "The folder of Windows 11 File Explorer's own command pictures (the Assets\\images folder beside File Explorer in Windows, or a copy of it), which then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon."
+msgid "The chosen files have none of these icons. The right files are in Windows\\SystemResources and end in .dll.mun, not those in System32"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "The folder of Windows 11 File Explorer's own command pictures. In Windows it is the Assets\\images folder inside C:\\Windows\\SystemApps\\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy; a copy of it works too. Its pictures then draw the command bar, the View menu, menu rows, pane buttons and the address bar, in their own colors, light, dark or high contrast as the app is. Only where the folder is is saved; nothing is copied. Commands it has no picture for keep their icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3767,6 +3775,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Use the desktop font"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Where to find them"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3933,6 +3945,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "{found} of {total} icons come from the chosen files"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "{found} of {total} icons come from the chosen files. A chosen file has none of them: the right files are in Windows\\SystemResources and end in .dll.mun, not those in System32"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -6327,6 +6344,170 @@ msgstr ""
 msgid "appearance layout frame border borders titlebar title bar desktop native system decorations KDE KWin GNOME Wayland X11 CSD SSD minimize maximize close"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "1. Plug a USB stick into the Windows computer."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "2. There, hold the Windows key and press R. Type C:\\Windows and press Enter."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "3. Click the folder SystemResources and press Ctrl+C. Open the USB stick and press Ctrl+V."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "4. Go back to the Windows folder and do the same with the folder SystemApps. If Windows cannot copy a file, choose Skip."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "5. Plug the USB stick into this computer and click the button below."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "A Windows icon file is damaged or was not copied to its end. Copy it again."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Choose the USB stick or a folder"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Choose the USB stick…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Click the drive with Windows. OpenXplorer only reads it."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Connecting the drive…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Copying the icons…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Done, but the small pictures of the command bar and the menus were not there. Everything else shows the icons of your Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Done. OpenXplorer now shows the icons of your Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Finding the icons…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Finds the icons in your own copy of Windows 11, on this computer or on a USB stick, copies them for OpenXplorer and turns them on. The Windows drive is only read. The icons belong to Microsoft, and OpenXplorer includes none of them."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Get icons from Windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs crates/ox-app/src/window/first_start.rs
+msgid "Get icons from Windows…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Icons from your own Windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Locked by BitLocker. You need its password or recovery key."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Looking for Windows on your drives…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "No drive with Windows was found. If Windows is on another computer, click Back and choose that."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Not connected yet. Click to connect it."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "On another computer"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "On this computer"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "The Windows icons were not found there. Copy the folder SystemResources onto the USB stick, then choose the stick again."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "The drive did not open, probably because Windows was not fully shut down. Start Windows, choose Restart instead of Shut down, start Linux and try again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "The drive did not open: {reason}"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "The drive does not answer. Unplug it and plug it in again, or restart the computer, then try again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "The icons could not be read: {reason}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "The icons could not be saved: {reason}"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "These files have no icons in them. Copy the folder SystemResources onto the USB stick, not files from System32."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "This drive has no Windows 11 icons. Click Back and choose another drive."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "This drive is locked by BitLocker. Choose it again and type its password or recovery key."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Use only your own copy of Windows. The icons belong to Microsoft, and OpenXplorer includes none of them."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Where is your Windows 11?"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Windows is installed beside Linux, or on a drive connected to this computer."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Windows is on this drive."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "You bring the icons here on a USB stick."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "Your home folder is too full. Free at least {size}, then try again."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_icons.rs
+msgid "windows icons get import find copy usb stick drive easy imageres shell32 original look"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/windows_mode.rs
 msgid "Custom"
 msgstr ""
@@ -6372,7 +6553,7 @@ msgstr ""
 msgid "Finish file operations before installing the update."
 msgstr ""
 
-#: crates/ox-app/src/update/launch_guard.rs
+#: crates/ox-app/src/update/launch_guard.rs crates/ox-app/src/window/first_start.rs
 msgid "Not now"
 msgstr ""
 
@@ -8782,6 +8963,10 @@ msgid "“{name}” is a symbolic link, which the destination file system cannot
 msgstr ""
 
 #: crates/ox-app/src/window/first_start.rs
+msgid "Do you want the icons of your Windows too?"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
 msgid "How should OpenXplorer look and work?"
 msgstr ""
 
@@ -8798,7 +8983,15 @@ msgid "Pure Windows"
 msgstr ""
 
 #: crates/ox-app/src/window/first_start.rs
+msgid "The icons of your own Windows 11 make the look complete. OpenXplorer can find and copy them for you."
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
 msgid "Windows with extras"
+msgstr ""
+
+#: crates/ox-app/src/window/first_start.rs
+msgid "You can also do this at any time in Settings → Appearance → Icons."
 msgstr ""
 
 #: crates/ox-app/src/window/first_start.rs
@@ -9073,6 +9266,10 @@ msgstr ""
 
 #: crates/ox-app/resources/manual.md crates/ox-app/src/window/help.rs
 msgid "Getting started"
+msgstr ""
+
+#: crates/ox-app/resources/manual.md crates/ox-app/src/window/help.rs
+msgid "Icons from Windows"
 msgstr ""
 
 #: crates/ox-app/src/window/help.rs

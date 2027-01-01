@@ -109,6 +109,60 @@ Then open Network again or press F5. You can always open a computer by typing it
 - When a newer release is out, a notice pops up at the top right, Update shows in the command bar and Update available at the bottom right. Settings › About › Show update notices in the window turns all three off; OpenXplorer still checks, and Settings › About › Check for updates says what it found. Later closes the notice for that release; nothing installs until you choose Install update.
 - Recent files and Recent locations follow your desktop’s history privacy settings. Clear recent locations on its sidebar menu removes folder history while keeping recent files.
 
+## Icons from Windows
+
+OpenXplorer can show its folders, drives, file types and commands with the icons of Windows 11. Use only your own copy of Windows: the icons belong to Microsoft, and OpenXplorer includes none of them.
+
+When Windows is on this computer:
+
+1. Press Ctrl+, to open Settings. Choose Appearance, scroll down to Icons and click it.
+2. Click Get icons from Windows…, then On this computer.
+3. Click the drive with Windows. Wait until it says Done.
+
+OpenXplorer finds the icons, copies them and turns them on. It only reads the Windows drive and changes nothing on it.
+
+When Windows is on another computer:
+
+1. Plug a USB stick into the Windows computer.
+2. There, hold the Windows key and press R. Type C:\Windows and press Enter.
+3. Click the folder SystemResources and press Ctrl+C. Open the USB stick and press Ctrl+V.
+4. Go back to the Windows folder and do the same with the folder SystemApps. If Windows cannot copy a file, choose Skip.
+5. Plug the USB stick into this computer. In Settings, click Get icons from Windows…, then On another computer. Click Choose the USB stick… and choose it.
+
+If the Windows drive does not open:
+
+If the drive is locked by BitLocker, click it again and type its password or recovery key.
+
+If Windows was not fully shut down, start Windows, choose Restart instead of Shut down, and then start Linux.
+
+If neither helps, bring the icons on a USB stick.
+
+To go back to OpenXplorer's own icons:
+
+1. In Settings, choose Appearance and click Icons.
+2. Turn off Icons from Windows icon files.
+
+To use the icons again, turn the switch on again. Clear makes OpenXplorer forget the files, and never deletes files of your own.
+
+To choose the files by hand:
+
+Get icons from Windows… does all this for you. To choose the files yourself, these are the ones you need, and where Windows keeps them:
+
+- C:\Windows\SystemResources\imageres.dll.mun has most of the icons: folders, drives, the Recycle Bin and file types.
+- C:\Windows\SystemResources\shell32.dll.mun has the icons of Home and Gallery and a few others.
+- C:\Windows\SystemResources\wpdshext.dll.mun has the icon of phones and other portable devices. You can leave it out.
+- C:\Windows\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images is the folder of the small pictures in the command bar and the menus. The right one has a folder named contrast-standard in it.
+
+The files imageres.dll and shell32.dll in C:\Windows\System32 are the wrong ones. They look right but have almost no icons in them. The names of the right ones end in .dll.mun.
+
+1. Copy these files and the whole images folder into a folder of your own.
+2. In Settings, choose Appearance and click Icons.
+3. In the row Windows icon files, click Choose files… and choose the .dll.mun files together, holding Ctrl.
+4. In the row Windows Explorer icons folder, click Choose folder… and choose the folder images.
+5. Turn on Icons from Windows icon files. The row then says how many icons were found.
+
+Keep the files where they are: OpenXplorer remembers only the place.
+
 ## Getting help
 
 - Report an issue (in this Help window and in About this build) opens the project's issue tracker in your browser. Please describe what you did, what you expected and what happened, and leave out private file names.

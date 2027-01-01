@@ -578,6 +578,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Column header style",
             "Show a line under column titles",
             "Name column starts at Windows' width (256 px)",
+            "Icons from your own Windows",
             "Use system icons",
             "Keep original icons in the sidebar",
             "Folder icon",
@@ -2007,6 +2008,74 @@ fn system_icons_are_off_until_chosen_and_restore_fluent_icons() {
     });
     wait_until("the chosen folder icon to apply again", || {
         file_icons::art_for("folder", Art::Folder) == Art::ZipFolder
+    });
+}
+
+/// Both rows of Windows icons open the manual at where Windows keeps them,
+/// and a file as `System32` has it, without icons, is answered with where
+/// the right ones are, also beside a right one.
+///
+/// parity: LOOK-030, LOOK-034
+#[gtk::test]
+fn the_windows_icon_rows_say_where_the_right_files_are() {
+    use ox_core::windows_icons::synthetic::SyntheticIconFile;
+    use ox_core::windows_icons::IconRole;
+
+    let settings = SettingsTest::open();
+    for title in ["Windows icon files", "Windows Explorer icons folder"] {
+        let buttons: Vec<gtk::Button> = settings
+            .row(title)
+            .controls()
+            .into_iter()
+            .filter_map(|control| control.downcast::<gtk::Button>().ok())
+            .collect();
+        assert_eq!(
+            buttons[0].label().as_deref(),
+            Some("Where to find them"),
+            "{title}"
+        );
+        assert_eq!(
+            buttons[0].action_name().as_deref(),
+            Some("win.windows-icons-help")
+        );
+        assert!(buttons[0].is_sensitive(), "{title}");
+    }
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let write = |name: &str, groups: &[u16]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, SyntheticIconFile::with_groups(groups).build()).expect("written");
+        path.display().to_string()
+    };
+    let wrong = write("imageres.dll", &[]);
+    let right = write("imageres.dll.mun", &[3, 32]);
+    let row = settings.row("Icons from Windows icon files");
+    let choose = |files: Vec<String>| {
+        settings
+            .page
+            .save_preferences(ox_core::settings::PreferencesUpdate {
+                use_icon_files: Some(true),
+                icon_files: Some(files),
+                ..ox_core::settings::PreferencesUpdate::default()
+            });
+    };
+    choose(vec![wrong.clone()]);
+    wait_until("the row to name the right files", || {
+        row.shown_description()
+            == "The chosen files have none of these icons. The right files are in Windows\\SystemResources \
+                and end in .dll.mun, not those in System32"
+    });
+    choose(vec![right.clone(), wrong]);
+    let total = IconRole::ALL.len();
+    wait_until("the row to count the icons and name the right files", || {
+        row.shown_description()
+            == format!(
+                "2 of {total} icons come from the chosen files. A chosen file has none of them: the right files \
+                 are in Windows\\SystemResources and end in .dll.mun, not those in System32"
+            )
+    });
+    choose(vec![right]);
+    wait_until("the row to count the icons only", || {
+        row.shown_description() == format!("2 of {total} icons come from the chosen files")
     });
 }
 

@@ -14,6 +14,11 @@
 //! Windows mode on through the code its switch in Settings runs.
 //! "Windows with extras" changes nothing, and so do Escape, closing the
 //! dialog and closing the window. Either way it is never asked again.
+//! After "Pure Windows", once it is saved, a second step offers the icons
+//! of the user's own Windows, which the app does not ship: "Get icons from
+//! Windows…" opens the dialog of Settings' Icons, and "Not now", Escape and
+//! closing leave everything as it is. It is part of this one question, so
+//! it never comes again either.
 //! The prompt to make the app the default file explorer follows the
 //! answer, never beside the question, and Pure Windows mode turns that
 //! prompt off as it always does.
@@ -25,6 +30,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::BrowserWindow;
+use super::ButtonStyle;
 use crate::dialog::{Dialog, DialogButton};
 
 /// The question.
@@ -50,6 +56,24 @@ const PURE_WINDOWS_DESCRIPTION: &str =
 const CHANGE_LATER: &str =
     crate::i18n::message_id("You can change this at any time in Settings → General → Pure Windows mode.");
 
+/// The second step's question, after "Pure Windows".
+const ICONS_TITLE: &str = crate::i18n::message_id("Do you want the icons of your Windows too?");
+
+/// What it is about.
+const ICONS_MESSAGE: &str = crate::i18n::message_id(
+    "The icons of your own Windows 11 make the look complete. OpenXplorer can find and copy them for you.",
+);
+
+/// Its button, which opens the dialog of Settings' Icons.
+const GET_ICONS: &str = crate::i18n::message_id("Get icons from Windows…");
+
+/// The button that leaves the icons as they are.
+const NOT_NOW: &str = crate::i18n::message_id("Not now");
+
+/// Where the icons can be got later, by the names Settings uses.
+const ICONS_LATER: &str =
+    crate::i18n::message_id("You can also do this at any time in Settings → Appearance → Icons.");
+
 /// The width the question opens at, which has room for both choices.
 const WIDTH: i32 = 600;
 /// The narrowest browsing window over which the choices are side by
@@ -71,7 +95,7 @@ fn orientation_over(width: i32) -> gtk::Orientation {
 
 /// One of the two choices: a button with `name` in bold over
 /// `description`, both of which screen readers read.
-fn choice(name: &str, description: &str) -> gtk::Button {
+pub(crate) fn choice(name: &str, description: &str) -> gtk::Button {
     let title = gtk::Label::builder()
         .label(name)
         .xalign(0.0)
@@ -201,12 +225,10 @@ impl BrowserWindow {
         (dialog, pure)
     }
 
-    /// Shows the question and carries out its answer.
-    fn ask_first_start_choice(&self) {
-        let (dialog, pure) = self.first_start_dialog();
-        dialog.open_on_first_button();
-        // Closing the window answers as closing the dialog does.
-        let closes = self.connect_close_request(glib::clone!(
+    /// Closes `dialog` when the window closes, as closing the dialog
+    /// answers it, until the returned handler is disconnected.
+    fn closes_with_window(&self, dialog: &Dialog) -> glib::SignalHandlerId {
+        self.connect_close_request(glib::clone!(
             #[weak]
             dialog,
             #[upgrade_or]
@@ -215,7 +237,43 @@ impl BrowserWindow {
                 dialog.close();
                 glib::Propagation::Proceed
             }
-        ));
+        ))
+    }
+
+    /// The second step, after "Pure Windows": offers the icons of the
+    /// user's own Windows. Nothing is looked for before the user says where
+    /// Windows is, in the dialog this opens.
+    fn offer_windows_icons(&self) {
+        let gettext = ox_core::i18n::gettext_static;
+        let dialog = Dialog::new(self, gettext(ICONS_TITLE), gettext(ICONS_MESSAGE));
+        dialog.add_hint(gettext(ICONS_LATER));
+        let get = dialog.add_button(gettext(GET_ICONS), ButtonStyle::Accent);
+        dialog.add_button(gettext(NOT_NOW), ButtonStyle::Bordered);
+        dialog.make_alert();
+        dialog.open();
+        let closes = self.closes_with_window(&dialog);
+        let window = self.downgrade();
+        glib::spawn_future_local(async move {
+            let answer = dialog.next_response().await;
+            if answer.is_some() {
+                dialog.finish();
+            }
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            window.disconnect(closes);
+            window.folder_pane().focus_view();
+            if answer == Some(get) {
+                crate::settings_page::get_icons_from_windows(&window, window.context());
+            }
+        });
+    }
+
+    /// Shows the question and carries out its answer.
+    fn ask_first_start_choice(&self) {
+        let (dialog, pure) = self.first_start_dialog();
+        dialog.open_on_first_button();
+        let closes = self.closes_with_window(&dialog);
         let window = self.downgrade();
         let context = self.context().clone();
         glib::spawn_future_local(async move {
@@ -236,8 +294,11 @@ impl BrowserWindow {
                 let Some(window) = window.upgrade() else {
                     return;
                 };
-                if let Err(error) = result {
-                    window.show_message(&error.to_string());
+                match result {
+                    // The mode is saved, whatever comes of the icons.
+                    Ok(()) if pure_windows => window.offer_windows_icons(),
+                    Ok(()) => {}
+                    Err(error) => window.show_message(&error.to_string()),
                 }
                 // Only now, and never under Pure Windows mode, which
                 // turned its asking off.
@@ -359,6 +420,7 @@ mod tests {
         assert!(test.window.offer_first_start_choice());
         let dialog = open_dialog(&test);
         choices(&dialog)[1].emit_clicked();
+        press(&icons_step(&test), NOT_NOW);
         wait_for_no_dialog(&test);
 
         let switched = tempfile::tempdir().expect("a temporary folder");
@@ -374,6 +436,86 @@ mod tests {
         );
         assert!(!test.context.first_start_choice_due());
         assert!(!test.window.offer_first_start_choice(), "never again");
+    }
+
+    /// The step about the icons, once it is open.
+    fn icons_step(test: &TestWindow) -> Dialog {
+        wait_until("the step about the icons", || {
+            dialog_over(test).is_some_and(|dialog| dialog.title().as_deref() == Some(ICONS_TITLE))
+        });
+        open_dialog(test)
+    }
+
+    /// Presses the button of `dialog` labelled `label`.
+    fn press(dialog: &Dialog, label: &str) {
+        descendants::<gtk::Button>(dialog)
+            .into_iter()
+            .find(|button| button.label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("a button {label}"))
+            .emit_clicked();
+    }
+
+    /// After "Pure Windows" the icons are offered once, with the mode saved
+    /// already and where to find them later; every way of declining leaves
+    /// the mode on and the icons as they are.
+    ///
+    /// parity: SET-023, LOOK-030
+    #[gtk::test]
+    fn pure_windows_offers_the_icons_once_and_declining_keeps_the_mode() {
+        type Decline = fn(&TestWindow, &Dialog);
+        let declines: [(&str, Decline); 3] = [
+            ("Not now", |_, dialog| press(dialog, NOT_NOW)),
+            ("Escape or closing the dialog", |_, dialog| dialog.close()),
+            ("closing the window", |test, _| test.window.close()),
+        ];
+        for (name, decline) in declines {
+            let (_fixture, test) = new_profile();
+            assert!(test.window.offer_first_start_choice(), "{name}");
+            choices(&open_dialog(&test))[1].emit_clicked();
+            let step = icons_step(&test);
+            assert_eq!(
+                windows_mode(&stored(&test)),
+                WindowsMode::On,
+                "{name}: saved at the first click"
+            );
+            let said = texts(&step);
+            assert!(said.contains(&ICONS_MESSAGE.to_owned()), "{said:?}");
+            assert!(said.contains(&ICONS_LATER.to_owned()), "{said:?}");
+
+            decline(&test, &step);
+            wait_until(name, || !step.is_visible());
+            let after = stored(&test);
+            assert_eq!(windows_mode(&after), WindowsMode::On, "{name}");
+            assert!(!after.use_icon_files && after.icon_files.is_empty(), "{name}");
+            assert!(!test.window.offer_first_start_choice(), "{name}: never again");
+            settle();
+            assert!(dialog_over(&test).is_none(), "{name}: nothing follows");
+        }
+    }
+
+    /// "Get icons from Windows…" opens the dialog of Settings' Icons at its
+    /// first question, where nothing was looked for yet; cancelling it
+    /// leaves Pure Windows mode on.
+    ///
+    /// parity: SET-023, LOOK-030
+    #[gtk::test]
+    fn the_icons_step_opens_the_dialog_of_settings() {
+        let (_fixture, test) = new_profile();
+        assert!(test.window.offer_first_start_choice());
+        choices(&open_dialog(&test))[1].emit_clicked();
+        press(&icons_step(&test), GET_ICONS);
+        wait_until("the dialog that gets the icons", || {
+            dialog_over(&test)
+                .is_some_and(|dialog| dialog.title().as_deref() == Some("Get icons from Windows"))
+        });
+        let dialog = open_dialog(&test);
+        let said = texts(&dialog);
+        assert!(said.contains(&"Where is your Windows 11?".to_owned()), "{said:?}");
+        press(&dialog, "Cancel");
+        wait_for_no_dialog(&test);
+        let after = stored(&test);
+        assert_eq!(windows_mode(&after), WindowsMode::On);
+        assert!(!after.use_icon_files);
     }
 
     /// The update that brings default preferences to `preferences`, as
@@ -464,6 +606,7 @@ mod tests {
         test.window.offer_start_questions();
         let question = open_dialog(&test);
         choices(&question)[1].emit_clicked();
+        press(&icons_step(&test), NOT_NOW);
         wait_for_no_dialog(&test);
         assert_eq!(windows_mode(&stored(&test)), WindowsMode::On);
         wait_until("the prompt to be given up", || !test.context.default_prompt_due());

@@ -62,6 +62,7 @@ mod startup;
 mod status_card;
 mod troubleshooting;
 mod window_decorations;
+mod windows_icons;
 mod windows_mode;
 mod wrap_layout;
 
@@ -75,6 +76,7 @@ use ox_core::search::IndexRoot;
 use ox_core::settings::Preferences;
 
 use crate::app_context::AppContext;
+pub(crate) use windows_icons::get_icons_from_windows;
 
 pub(crate) use choice_list::ChoiceButton;
 pub(crate) use indexed_folders::{index_candidates, CandidateSources, IndexCandidate};

@@ -127,7 +127,7 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
         Art::Glyph(Icon::Laptop) | Art::TintedGlyph(Icon::Laptop, Tint::ThisPc) => IconRole::ThisPc,
         Art::Glyph(Icon::Organization) | Art::TintedGlyph(Icon::Organization, _) => IconRole::Network,
         Art::Glyph(Icon::Settings) => IconRole::Settings,
-        // A phone or other portable device This PC lists.
+        // A phone, tablet or other portable device This PC lists.
         Art::Glyph(Icon::Phone) => IconRole::PortableDevice,
         Art::TintedGlyph(_, Tint::KnownFolder(folder)) => known_folder_role(folder)?,
         Art::Network(network) => network_role(network)?,
@@ -244,6 +244,17 @@ fn use_loaded(generation: u64, loaded: LoadedIcons) {
 /// Where the icons from the chosen files stand now.
 pub(crate) fn status() -> Status {
     STATE.with_borrow(|state| state.status)
+}
+
+/// Whether a chosen file is one Windows keeps no icons in
+/// ([`LoadedIcons::has_wrong_file`]).
+pub(crate) fn has_wrong_file() -> bool {
+    STATE.with_borrow(|state| {
+        state
+            .loaded
+            .as_ref()
+            .is_some_and(|loaded| loaded.has_wrong_file())
+    })
 }
 
 /// Calls `follower` with the status now and whenever it changes, until it
