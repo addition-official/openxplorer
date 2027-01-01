@@ -942,7 +942,7 @@ fn the_write_guard_keeps_cloud_drives_read_only() {
 
 /// Yes to a permanent delete, or to Delete, is about the item the question
 /// showed: another file that took its name while the question was open is
-/// left alone, and the message line says so.
+/// left alone, and asked about as it is.
 ///
 /// parity: OPS-016
 #[gtk::test]
@@ -960,15 +960,17 @@ fn yes_does_not_delete_another_file_that_took_the_name() {
         fs::rename(&newer, &path).expect("it takes the name");
 
         question.press("Yes");
-        // The deletion takes only the very item chosen, and says why it
-        // left the other one alone.
-        let failed = super::file_ops_support::failure_question(&test);
-        let texts = failed.failure_texts();
+        // The deletion takes only the very item chosen.
+        wait_until("the question about the other one", || {
+            dialog_over(&test).is_some_and(|dialog| dialog != question)
+        });
+        let again = open_dialog(&test);
         assert!(
-            texts.iter().any(|text| text.contains("another item")),
-            "{command}: {texts:?}"
+            again.texts().iter().any(|text| text == "Size: 35 bytes"),
+            "{command}: {:?}",
+            again.texts()
         );
-        failed.press_failure("Cancel");
+        again.press("No");
         wait_until("the delete to end", || !test.window.is_writing_files());
 
         assert_eq!(

@@ -36,12 +36,14 @@ fn popup(test: &TestWindow, name: &str) -> gtk::Window {
 /// Checks the parts every popup has, saves its pictures and closes it as
 /// its close button does: `title` in the title bar, a close button that is
 /// no Tab stop, no heading at the old size, and a window that can be moved
-/// and blocks only its own.
+/// and blocks only its own, or none.
 fn check(test: &TestWindow, name: &str, title: &str) {
     let window = popup(test, name);
     capture_in_both_themes(&window, &format!("popup-{name}"));
     assert_eq!(window.title().as_deref(), Some(title), "{name}");
-    assert!(window.is_modal(), "{name} waits for its answer");
+    // As in Windows, only Delete's questions leave the window usable.
+    let is_about_deleting = ["delete-file", "delete-folder", "recycle-file"].contains(&name);
+    assert_eq!(window.is_modal(), !is_about_deleting, "{name}");
     assert!(
         window.has_css_class("csd") || window.has_css_class("solid-csd"),
         "{name} has GTK's frame"

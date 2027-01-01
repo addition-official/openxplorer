@@ -20,6 +20,11 @@ pub(in crate::window) const MAX_JOBS: usize = 4;
 pub(in crate::window) const IN_USE: &str =
     crate::i18n::message_id("Wait for the operation using these files or folders to finish.");
 
+/// Said in a question that is answered while the window writes files, and
+/// stays open.
+pub(in crate::window) const ANOTHER_RUNS: &str =
+    crate::i18n::message_id("Another file operation is running. Choose again when it has finished.");
+
 #[derive(Debug)]
 pub(super) struct Job {
     cancel: Cancellation,
@@ -68,7 +73,7 @@ impl BrowserWindow {
     /// Admits a transfer with its own panel and cancellation token, up to
     /// `MAX_JOBS`. Exclusive writes, update locks and items or names that an
     /// operation of any window uses refuse new jobs.
-    pub(super) fn begin_transfer(
+    pub(in crate::window) fn begin_transfer(
         &self,
         label: &str,
         uris: &[String],
@@ -121,6 +126,32 @@ impl BrowserWindow {
         Some(context)
     }
 
+    /// Why [`Self::begin_transfer`] would refuse a job on `uses` now.
+    pub(super) fn transfer_refusal(&self, uses: &Uses) -> Option<String> {
+        let is_busy = {
+            let operations = self.imp().file_operations.borrow();
+            operations.is_busy()
+                || operations.jobs.len() >= MAX_JOBS
+                || (operations.jobs.is_empty() && self.transfer_panel().is_busy())
+        };
+        self.refusal_unless_free(is_busy, uses)
+    }
+
+    /// Why an operation on `uses` that runs alone could not start now.
+    pub(super) fn operation_refusal(&self, uses: &Uses) -> Option<String> {
+        self.refusal_unless_free(self.is_writing_files(), uses)
+    }
+
+    fn refusal_unless_free(&self, is_busy: bool, uses: &Uses) -> Option<String> {
+        if is_busy {
+            return Some(ox_core::i18n::gettext_static(ANOTHER_RUNS).to_owned());
+        }
+        self.write_refusal().or_else(|| {
+            let is_in_use = self.context().is_in_use(uses);
+            is_in_use.then(|| ox_core::i18n::gettext_static(IN_USE).to_owned())
+        })
+    }
+
     /// Whether an operation of this window may be moving or deleting the
     /// folder at `uri` right now: one of its items is that folder or holds
     /// it. The folder the items go to does not count, as it stays.
@@ -144,7 +175,7 @@ impl BrowserWindow {
             .map_or_else(|| self.transfer_panel().clone(), |job| job.panel.clone())
     }
 
-    pub(super) fn end_transfer(&self, cancel: &Cancellation) {
+    pub(in crate::window) fn end_transfer(&self, cancel: &Cancellation) {
         let mut operations = self.imp().file_operations.borrow_mut();
         if let Some(index) = operations
             .jobs

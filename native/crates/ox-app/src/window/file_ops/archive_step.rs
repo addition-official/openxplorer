@@ -21,6 +21,8 @@ use ox_core::ops::{
 };
 use ox_core::transfer::{ConflictPolicy, TransferMode};
 
+use super::delete::Needs;
+use super::journal::Walk;
 use super::mark_unfinished;
 use super::running::OperationStart;
 use crate::window::BrowserWindow;
@@ -61,7 +63,9 @@ impl BrowserWindow {
         direction: JournalDirection,
         entry: JournalEntry,
         step: ArchiveStep,
+        walk: Walk,
     ) {
+        let asked_at = self.operation_start();
         let walking = Walking::begin();
         let asked = step.clone();
         let only_copies = gio::spawn_blocking(move || asked.only_copies())
@@ -78,16 +82,23 @@ impl BrowserWindow {
                 .collect();
             // Always, whatever the settings say about deleting: the user
             // did not ask to delete anything.
-            if !self.confirm_deletion(&items, permanent_delete_confirmation).await {
+            let needs = Needs::Alone(step.locations());
+            let is_unexpected = self.has_moved_on(&asked_at);
+            if !self
+                .confirm_deletion(&items, permanent_delete_confirmation, is_unexpected, &needs)
+                .await
+            {
                 self.context().put_back_journal_step(direction, entry);
                 return;
             }
         }
+        drop(walk);
         let label = format!("{}…", entry.label(direction));
         let Some(context) = self.begin_operation_on(&label, &step.locations()) else {
             self.context().put_back_journal_step(direction, entry);
             return;
         };
+        self.began_at(asked_at);
         let start = self.running_operation_start();
         let _players = crate::media_player::hold_players_within(&step.locations()).await;
         #[cfg(test)]

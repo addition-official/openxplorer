@@ -24,9 +24,14 @@
 //! permanently only after Delete's own question there (OPS-016). An Undo
 //! that brings items back from the Recycle Bin onto names that are taken
 //! again asks "Replace or Skip Files", as Restore there does (OPS-041).
+//! While Undo asks, its step is out of the journal, so no other one is taken,
+//! in any window: Undo or Redo then brings the question forward ([`Walk`]).
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 
+use gtk::glib;
+use gtk::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt as _;
 use ox_core::ops::{
     changed_since_step, items_still_there, made_by_step, merge_results, not_agreed, note_chosen_items,
@@ -37,13 +42,44 @@ use ox_core::ops::{
 };
 use ox_core::transfer::{Cancellation, ChosenItems, FailedItem, FailureAnswer, TransferMode, TransferResult};
 
-use super::delete::named_items;
+use super::delete::{named_items, Needs};
+use super::running::OperationStart;
 use super::unfinished::mark_folders_of;
 use super::worker_question::worker_question;
 use super::FileCommand;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
+
+thread_local! {
+    /// The window that takes a step out of the journal and asks about it.
+    static WALKING: RefCell<Option<glib::WeakRef<BrowserWindow>>> = const { RefCell::new(None) };
+}
+
+/// A step on its way from the journal to the operation that takes it back.
+pub(super) struct Walk;
+
+impl Walk {
+    /// Begins one in `window`; `None` while another one is on its way, whose
+    /// question comes forward.
+    fn begin(window: &BrowserWindow) -> Option<Self> {
+        let asking = WALKING.with(|walking| walking.borrow().as_ref().map(glib::WeakRef::upgrade));
+        if let Some(asking) = asking {
+            if let Some(question) = asking.as_ref().and_then(BrowserWindow::question_in_front) {
+                question.present();
+            }
+            return None;
+        }
+        WALKING.with(|walking| walking.replace(Some(window.downgrade())));
+        Some(Self)
+    }
+}
+
+impl Drop for Walk {
+    fn drop(&mut self) {
+        WALKING.with(|walking| walking.replace(None));
+    }
+}
 
 /// What the user said when Undo named the files a Replace overwrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,11 +211,23 @@ const fn command_for(direction: JournalDirection) -> FileCommand {
 }
 
 impl BrowserWindow {
+    /// The question or message that is open over the window.
+    fn question_in_front(&self) -> Option<Dialog> {
+        let dialogs = gtk::Window::list_toplevels().into_iter();
+        dialogs
+            .filter_map(|window| window.downcast::<Dialog>().ok())
+            .find(|dialog| dialog.is_visible() && dialog.transient_for().as_ref() == Some(self.upcast_ref()))
+    }
+
     /// Undo or Redo: reverses the newest step in `direction`.
     pub(crate) async fn walk_journal(&self, direction: JournalDirection) {
         if !self.allows(command_for(direction)) {
             return;
         }
+        let Some(walk) = Walk::begin(self) else {
+            return;
+        };
+        let start = self.operation_start();
         if self.stops_at_a_final_change(direction).await {
             return;
         }
@@ -191,7 +239,7 @@ impl BrowserWindow {
         };
         if let UndoRecord::InArchive { step: change, .. } = &step.record {
             let change = change.clone();
-            self.walk_archive_step(direction, step, change).await;
+            self.walk_archive_step(direction, step, change, walk).await;
             return;
         }
         let mut delete_permanently = Vec::new();
@@ -209,26 +257,34 @@ impl BrowserWindow {
             }
             // What Undo removes is what the user is asked about.
             chosen = note_chosen_items(removed_by_undo(&step.record)).await;
-            let Some(without_recycle_bin) = self.confirm_undo_without_recycle_bin(&step).await else {
+            let agreed = self.confirm_undo_without_recycle_bin(&step, &start).await;
+            let Some((without_recycle_bin, as_shown)) = agreed else {
                 self.context().put_back_journal_step(direction, step);
                 return;
             };
             // The permanent delete was just confirmed, but not that there is
             // somebody's later work in what goes.
             if !self
-                .confirm_undoing_changed_copies(&step, &without_recycle_bin, &chosen)
+                .confirm_undoing_changed_copies(&step, &without_recycle_bin, &chosen, &start)
                 .await
             {
                 self.context().put_back_journal_step(direction, step);
                 return;
             }
+            // Those that did not change since the step, so that nothing more
+            // was asked: one written into from now on, or while the question
+            // about the others was open, is no more what the user heard of.
+            chosen.expect_unchanged(&as_shown);
             delete_permanently = without_recycle_bin;
         }
+        // From here on the operation itself keeps others waiting.
+        drop(walk);
         let label = format!("{}…", step.label(direction));
         let Some(mut context) = self.begin_operation_on(&label, &step.record.locations()) else {
             self.context().put_back_journal_step(direction, step);
             return;
         };
+        self.began_at(start);
         context.chosen = chosen;
         let context = step.items.guarding(self.asking_again(context, &step));
         // A player of a file the reversal renames, moves back or deletes
@@ -489,11 +545,20 @@ impl BrowserWindow {
     /// Bin, as on a share, once the user agreed to delete them
     /// permanently with Delete's own question there ("Are you sure you
     /// want to permanently delete this file?"); empty when every item can
-    /// go to the Recycle Bin. `None` when the user answered No.
-    async fn confirm_undo_without_recycle_bin(&self, step: &JournalEntry) -> Option<Vec<String>> {
+    /// go to the Recycle Bin; with them, as they were then. `None` when the
+    /// user answered No.
+    ///
+    /// An item that changed while the question was open is asked about again:
+    /// Yes covers only what the user saw.
+    async fn confirm_undo_without_recycle_bin(
+        &self,
+        step: &JournalEntry,
+        start: &OperationStart,
+    ) -> Option<(Vec<String>, ChosenItems)> {
+        let agreed = ChosenItems::default();
         let removed = removed_by_undo(&step.record);
         if removed.is_empty() {
-            return Some(Vec::new());
+            return Some((Vec::new(), agreed));
         }
         // Only a cancellation fails the plan, and nothing cancels it here.
         let plan = plan_delete(&named_items(removed), &Cancellation::new())
@@ -503,10 +568,28 @@ impl BrowserWindow {
         // nothing to delete: the Undo itself says it could not be found.
         let to_delete = items_still_there(plan.to_delete).await;
         if to_delete.is_empty() {
-            return Some(Vec::new());
+            return Some((Vec::new(), agreed));
         }
-        let items = named_items(to_delete.clone());
-        self.confirms_permanent_delete(&items).await.then_some(to_delete)
+        let needs = Needs::Alone(step.record.locations());
+        let mut unanswered = to_delete.clone();
+        let mut is_unexpected = self.has_moved_on(start);
+        while !unanswered.is_empty() {
+            let shown = note_shown_items(unanswered.clone()).await;
+            let items = named_items(unanswered);
+            if !self
+                .confirms_permanent_delete(&items, is_unexpected, &needs)
+                .await
+            {
+                return None;
+            }
+            agreed.agree(shown);
+            if !self.asks_before_deleting() {
+                break;
+            }
+            unanswered = not_agreed(&agreed, to_delete.clone()).await;
+            is_unexpected = true;
+        }
+        Some((to_delete, agreed))
     }
 
     /// True when Undo may move the copies of `step` to the Trash, and
@@ -519,7 +602,10 @@ impl BrowserWindow {
         step: &JournalEntry,
         deleted: &[String],
         chosen: &ChosenItems,
+        start: &OperationStart,
     ) -> bool {
+        // Never the next question for a key held down at the first.
+        let is_unexpected = |was_asked| was_asked || self.has_moved_on(start);
         if !deleted.is_empty() {
             let mut kept = removed_by_undo(&step.record);
             kept.retain(|uri| !deleted.contains(uri));
@@ -527,7 +613,11 @@ impl BrowserWindow {
             let words = |changed: &[DeleteItem], subject| {
                 permanent_words(changed, step.operation, was_asked, subject)
             };
-            if !self.confirm_changed_copies(step, &kept, chosen, words).await {
+            let is_unexpected = is_unexpected(was_asked);
+            if !self
+                .confirm_changed_copies(step, &kept, chosen, words, is_unexpected)
+                .await
+            {
                 return false;
             }
         }
@@ -540,7 +630,9 @@ impl BrowserWindow {
             return true;
         }
         let words = |_: &[DeleteItem], subject| recycle_confirmation(subject);
-        self.confirm_changed_copies(step, deleted, chosen, words).await
+        let is_unexpected = is_unexpected(!deleted.is_empty());
+        self.confirm_changed_copies(step, deleted, chosen, words, is_unexpected)
+            .await
     }
 
     /// Asks, in `words`, about the copies of `step` that may have changed,
@@ -552,7 +644,9 @@ impl BrowserWindow {
         skip: &[String],
         chosen: &ChosenItems,
         words: impl Fn(&[DeleteItem], DeleteSubject) -> DeleteConfirmation,
+        mut is_unexpected: bool,
     ) -> bool {
+        let needs = Needs::Alone(step.record.locations());
         let mut asked: Vec<String> = Vec::new();
         loop {
             let mut changed = changed_since_step(step, skip).await;
@@ -567,11 +661,12 @@ impl BrowserWindow {
             let shown = note_shown_items(unanswered.clone()).await;
             let items = named_items(unanswered);
             if !self
-                .confirm_deletion(&items, |subject| words(&items, subject))
+                .confirm_deletion(&items, |subject| words(&items, subject), is_unexpected, &needs)
                 .await
             {
                 return false;
             }
+            is_unexpected = true;
             chosen.agree(shown);
         }
     }
@@ -594,7 +689,9 @@ impl BrowserWindow {
                     TransferMode::Delete => permanent_words(&items, operation, was_asked, subject),
                     _ => recycle_confirmation(subject),
                 };
-                if window.confirm_deletion(&items, words).await {
+                // The Undo runs already, and the user may be typing.
+                let is_yes = window.confirm_deletion(&items, words, true, &Needs::Nothing);
+                if is_yes.await {
                     chosen.agree(shown);
                     FailureAnswer::Retry
                 } else {

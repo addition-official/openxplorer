@@ -351,6 +351,8 @@ pub(crate) struct BrowserWindow {
     pub(super) selection_choices: Cell<u64>,
     /// What the window showed when the operation that runs alone began.
     pub(super) operation_start: RefCell<OperationStart>,
+    /// Delete's question over the window, and the key that asked it.
+    pub(super) delete_questions: super::file_ops::DeleteQuestions,
     /// The items about to be copied or moved, and what the window showed
     /// when the user asked for it, before the clipboard was read or the
     /// items were taken out of an archive.
@@ -566,6 +568,7 @@ impl ObjectImpl for BrowserWindow {
             .set(TransferPanel::for_window(&window))
             .expect("constructed runs once per object");
         window.keep_session_saved();
+        window.watch_held_key(&*window);
     }
 
     fn dispose(&self) {

@@ -35,6 +35,8 @@ mod compact_spacing;
 mod compress_passwords;
 mod context_menus;
 mod custom_shortcuts;
+mod delete_questions;
+mod delete_questions_keys;
 mod details_pane;
 mod details_preview;
 mod details_preview_divider;

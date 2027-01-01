@@ -19,10 +19,12 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::ops::{
-    run_transfer, starting_label, FinalChange, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
-    TransferRequest, UndoRecord, STOPPED_TITLE,
+    run_transfer, starting_label, take_left_alone, FailureAsker, FinalChange, OperationContext, OpsError,
+    ReplacedFiles, TransferOutcome, TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, ChosenItems, CopyOptions, Progress, TransferMode, TransferResult};
+use ox_core::transfer::{
+    Cancellation, ChosenItems, CopyOptions, FailedItem, FailureAnswer, Progress, TransferMode, TransferResult,
+};
 
 use crate::app_context::{BusyPlaces, Uses, WriteHold};
 
@@ -411,6 +413,18 @@ impl BrowserWindow {
             &request.uris,
             request.destination_folder.as_deref(),
         )?;
+        // An item that is not as the user agreed to is left alone, and asked
+        // about once the others went ([`Self::run_deletion`]).
+        context.item_failure = context.item_failure.take().map(|about_failure| {
+            let chosen = chosen.clone();
+            FailureAsker::new(move |item: &FailedItem| {
+                if chosen.is_left_alone(&item.uri) {
+                    FailureAnswer::Skip
+                } else {
+                    about_failure.ask(item)
+                }
+            })
+        });
         context.chosen = chosen;
         // A player of a file the job moves, deletes or may overwrite stops
         // before the job starts.
@@ -439,16 +453,22 @@ impl BrowserWindow {
     /// [`Self::run_request`], then [`Self::conclude_operation`], which
     /// selects `next`, the item that followed the removed ones (SEL-017).
     /// Of the items noted in `chosen`, only these very ones go, not another
-    /// one that has the place of one by then.
+    /// one that has the place of one by then. The deletion was asked for at
+    /// `start`. Returns the items left alone as they are not as the user
+    /// agreed to in `chosen` any more, unless the deletion was cancelled.
     pub(super) async fn run_deletion(
         &self,
         request: &TransferRequest,
         chosen: ChosenItems,
         next: Option<&str>,
-    ) {
-        let start = self.operation_start();
-        let Some(outcome) = self.run_request(request, chosen).await else {
-            return;
+        start: &OperationStart,
+    ) -> Vec<String> {
+        let Some(outcome) = self.run_request(request, chosen.clone()).await else {
+            return Vec::new();
+        };
+        let left = match &outcome {
+            Ok(outcome) if !outcome.result.cancelled => take_left_alone(&chosen, &request.uris),
+            _ => Vec::new(),
         };
         if let Ok(outcome) = &outcome {
             // Only the items that went: a failed, skipped or cancelled
@@ -462,7 +482,8 @@ impl BrowserWindow {
             select_after: next.map(str::to_owned).into_iter().collect(),
             ..FinishedOperation::of_transfer(outcome)
         });
-        self.conclude_operation_in(finished, &start).await;
+        self.conclude_operation_in(finished, start).await;
+        left
     }
 
     /// Undo cannot bring back what the delete with `result` removed for
@@ -501,6 +522,12 @@ impl BrowserWindow {
     /// ended, began.
     pub(super) fn running_operation_start(&self) -> OperationStart {
         self.imp().operation_start.borrow().clone()
+    }
+
+    /// Notes that the operation that runs alone was asked for at `start`,
+    /// before a question about it, not only as it began.
+    pub(super) fn began_at(&self, start: OperationStart) {
+        self.imp().operation_start.replace(start);
     }
 
     /// Notes that the operation on `items`, which begins once they were

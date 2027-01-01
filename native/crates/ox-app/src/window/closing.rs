@@ -260,6 +260,8 @@ impl BrowserWindow {
     fn close_once_idle(&self) -> glib::ControlFlow {
         if self.is_writing_files() {
             self.cancel_every_write();
+            // One the operation waits for, as Undo's about a changed item.
+            self.cancel_open_questions();
             return glib::ControlFlow::Continue;
         }
         if self.has_open_dialog() {
@@ -308,7 +310,8 @@ impl BrowserWindow {
     /// Whether a dialog shows over this window. The Properties and progress
     /// windows a file dialog owns are no dialogs over it: they are
     /// modeless, as everywhere ([`Self::own_in_dialog`]), and so is a
-    /// question that leaves the window usable ([`super::archive_question`]).
+    /// question that leaves the window usable ([`super::archive_question`],
+    /// Delete's).
     pub(super) fn has_open_dialog(&self) -> bool {
         gtk::Window::list_toplevels()
             .into_iter()
