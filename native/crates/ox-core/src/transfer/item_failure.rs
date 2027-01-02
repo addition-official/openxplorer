@@ -370,6 +370,12 @@ impl ItemFailures {
         self.destination.is_gone()
     }
 
+    /// Whether that drive was unmounted, so that its folder, if it stayed,
+    /// is on the disk below.
+    pub(crate) fn destination_is_unmounted(&self) -> bool {
+        self.destination.is_unmounted()
+    }
+
     /// Whether an item that failed with `error` is asked about. A name
     /// conflict, a cancellation, a problem that needs recovery by hand and
     /// something the location cannot do at all (which has questions of its

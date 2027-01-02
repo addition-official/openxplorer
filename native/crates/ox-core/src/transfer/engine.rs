@@ -985,6 +985,11 @@ impl TransferEngine {
         state: &mut RunState,
         staging: &mut ItemStaging,
     ) -> Result<ItemOutcome, TransferError> {
+        // The folder the drive was mounted on may still be there, on the
+        // disk below: an item written there is lost from sight.
+        if self.failures.destination_is_unmounted() {
+            return Err(super::gone_drive::device_not_ready());
+        }
         let Some(elevated_batch) = elevated.and_then(|folder| batch.writing_into(folder)) else {
             let outcome = self.process_item(batch, index, uri, state, staging);
             return outcome.map_err(|error| self.failures.explain(error));
