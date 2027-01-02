@@ -1,0 +1,134 @@
+STATUS: DONE ab342a96e26508203ea33a0e061b9febda25076c
+
+Branch delete-questions-stay-open from test-combined-88 (f60ab05b), pushed, one commit.
+No pull request opened.
+
+WHAT THE USER NOTICES
+1. Delete or Shift+Delete on other files while a question is open: the first question stays.
+   A second one opens, 26 pixels further right and down. Each answer is only for the files
+   its own question names. Click a question behind to bring it to the front.
+2. Delete again on the same files brings their question forward, as before.
+3. Yes while something else is still running: the question stays, says what it waits for, and
+   the files go by themselves once that has finished. No second Yes. No takes it back.
+4. Y and N now also work on a question that is asked again because the file changed.
+   For the first 3/4 second it ignores keys and clicks, so that nothing typed for the
+   folder window deletes anything.
+5. New switch in Settings > Confirmations. Off: a new question replaces the open one, as in
+   build 88.
+6. In an opened ZIP the question about one file now shows its picture, name, size and date,
+   like everywhere else. Before, it said only "this file", so two could not be told apart.
+
+ALL TEXTS, WORD FOR WORD
+New, Settings > Confirmations
+  Heading:     Delete questions
+  Switch:      Keep every delete question open
+  Explanation: Off: a new delete question replaces the open one.
+  Search words, not visible: keep several delete questions open at the same time confirm
+  confirmation delete window replace question warning
+New, in the help (Delete items)
+  You can delete other items while such a question is open. Each answer is for its own items
+  only. To have a new question replace the open one, turn Keep every delete question open off
+  in Settings > Confirmations.
+New, in the online guide (interface, the part about jobs)
+  Delete on other items while a delete question is open opens another question beside it, and
+  each answer is for its own items only. With Settings > Confirmations > Keep every delete
+  question open turned off, the new question replaces the open one. Yes waits while a running
+  job is in its way, and the question says so until then.
+  (the guide has arrows where this has ">")
+Changed, the red line while Yes waits. No new sentence, the app has it already elsewhere:
+  before: Another file operation is running. Choose again when it has finished.
+  now:    Wait for the running file operation to finish.
+  The other red line is unchanged:
+          Wait for the operation using these files or folders to finish.
+No other text in the question. No .po edited, openxplorer.pot regenerated.
+
+PURE WINDOWS MODE, THE ONE LINE
+native/crates/ox-core/src/settings/windows_mode.rs, line 200:
+  like_windows!("keepDeleteQuestions", keep_delete_questions, true, "Keep every delete question open"),
+"true" keeps all questions open, "false" has a new one replace the open one. It is "true" for
+now. What Windows does is not measured, and code, texts and docs say so or say nothing.
+If it becomes "false", also change the sentence about it in native/docs/ui-spec.md, part 1.2,
+and "on, also in Pure Windows mode" in the SET-010 note of native/parity/features.toml.
+
+DECISIONS, easy to change
+A. Same files, but Shift+Delete after Delete: the question about the Recycle Bin becomes the
+   one about deleting for good, as in build 88. Two opposite questions about the same files
+   would be confusing.
+B. A file that went with the first answer is skipped by the second without a word. If a NEW
+   file has that name by then, it is not deleted but asked about.
+C. After one question is answered, the others ignore keys and clicks for half a second. So a
+   double-click or a held key answers only one. Whoever clicks very fast has to click again.
+D. In the question that comes by itself, each ignored key starts the wait again (1/2 second),
+   so somebody who keeps typing a name does not answer it by accident.
+E. The wait for a running operation ends by itself, except while an update wants a restart or a
+   drive is being formatted: then the question says so and Yes has to be pressed again.
+F. Undo's questions stay open beside Delete's too. Undo again brings Undo's forward.
+G. How the offset works: neither GTK 4 nor Wayland lets an app place its window. So the window
+   is larger than it looks, with a clear part at the left and top; clicks there go to what is
+   behind. There are six places, then they repeat.
+
+WHAT WAS LOOKED AT, one test or more for each (window/tests/delete_questions_several.rs unless named)
+- Both orders of answering, Yes and No, for Delete and Shift+Delete
+- Choices that overlap, a file inside a folder that went, a new file with the old name
+- Each question checks its own files for changes
+- Two Yes that both wait for another operation; No while waiting (delete_questions.rs)
+- Folder window closed: No to all, also to a Yes that waits. Another window's question stays.
+- Two folder windows that ask about the same file
+- Undo and Delete side by side; No to Undo keeps its step
+- Inside a ZIP: two and three questions, answered one after the other or while the ZIP is being
+  written. Changed by another program: neither Yes touches it.
+  A second folder WINDOW in the same ZIP still gets "Wait for the operation using these files or
+  folders to finish.", as in build 88; its first question stays.
+- Recycle Bin: two questions that overlap
+- The switch off
+- Real keys and mouse (delete_questions_keys.rs): Y and N, keys right at the start, a held key,
+  a double-click on Yes, the folder window's keys
+
+TESTS, with Rust's test programs under Xvfb
+Written first and seen to fail on the code of build 88: 11 of the 14 in the new file, the waiting
+Yes, and the one for Y and N alone. Seen to fail when the protection against stray keys and clicks
+is taken out: Y and N, the double-click, one key with two questions.
+Not run on the old code: no_to_undo_beside_delete_keeps_its_step,
+delete_again_opens_no_question_twice, and the Recycle Bin one, which was written later.
+Passed at the end, by group (some tests are in two groups):
+  delete_questions_several 14, delete_questions 25, delete_questions_keys 5
+  dialog keys, focus, look of the questions, removable drives, two windows  22
+  Undo (all files named undo_)  64
+  Recycle Bin and questions of running operations  35
+  closing windows and quitting  61
+  file operations 33, file_ops modules 56, new text document 36
+  ZIP folder and its menus 48
+  selection after jobs, restore conflicts, places in use  32
+  Settings page  55
+  ox-core settings 185
+Failed first and passed then: 3 tests, only because they had run as root; as a normal user
+they pass.
+NOT RUN: 4 tests of the Settings page that compare with the old Python app. They need the tag
+v2.0.0, which the fork does not have.
+Four older tests in delete_questions.rs were changed: two turn the switch off first, the waiting
+Yes expects no second Yes, and the one about a ZIP in use closes both questions. Three tests of the
+settings got the new one (settings_page/tests.rs; ox-core preferences.rs and backup.rs).
+Clean: cargo fmt and Clippy with Rust 1.95.0, parity, i18n, public-data audit.
+
+BY HAND in the real app, GTK 4.14, throwaway home, made-up files
+- X11 with openbox and picom, and Wayland with KWin 5.27 (the window manager of Plasma):
+  three questions with their offset, a click on the one behind, Y twice quickly, Y held, Delete
+  held, a file changed while its question was open and then plain Y.
+- Only X11: quit (--quit) with two questions open: nothing deleted. The switch off.
+- Only Wayland: window closed with two questions open: nothing deleted. Two questions in a ZIP.
+- Seen with KWin: after an answer the FOLDER window has the keyboard, not the other question. The
+  next Y then goes to the folder and deletes nothing; click the other question first.
+
+NOT TESTED
+- The user's own GTK 4.22.4 and Plasma version, other desktops (GNOME), more than one screen or
+  scaling, dark mode of the offset questions.
+- A network share, a USB drive, a phone.
+- The full suite. The offset has no automatic test: the test screen has no compositor.
+- Without a compositor (rare, X11 only) there is no offset: questions then lie on each other.
+- On openbox the shadow of an offset question is cut off. With KWin it is right.
+
+PLEASE TRY IN THE TEST BUILD
+1. Shift+Delete on one file, then on another. Answer them in any order.
+2. The same with two files and one of them again together with a third.
+3. Shift+Delete on a text file, change and save it in an editor, Yes, wait a second, then Y.
+4. Settings > Confirmations > Keep every delete question open, off, and 1. again.
