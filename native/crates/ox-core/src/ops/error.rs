@@ -98,6 +98,7 @@ impl From<TransferError> for OpsError {
             | TransferError::NoSpace(message)
             | TransferError::Busy(message)
             | TransferError::InsideSource(message)
+            | TransferError::NotAnswering(message)
             | TransferError::Failed(message) => OpsError::Failed(message),
         }
     }

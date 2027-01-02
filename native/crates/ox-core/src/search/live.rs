@@ -622,6 +622,7 @@ mod tests {
             pending: VecDeque::new(),
             // The drive and `home`.
             entered: HashSet::from([number(1).unwrap(), number(2).unwrap()]),
+            asked: Vec::new(),
             unreached: None,
         };
         let mut enter = |folders| {
@@ -703,6 +704,7 @@ mod tests {
                 matched: 0,
                 pending: VecDeque::new(),
                 entered: HashSet::new(),
+                asked: Vec::new(),
                 unreached: None,
             };
             let folder = PendingFolder {

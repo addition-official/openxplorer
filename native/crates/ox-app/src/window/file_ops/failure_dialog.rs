@@ -15,6 +15,7 @@
 //! | The destination folder is gone, the item is not | Item Not Found | the same about the destination folder | Try Again · Skip · Cancel |
 //! | A folder would go into a folder inside it | Interrupted Action | The destination folder is a subfolder of the source folder. | Skip · Cancel |
 //! | Another error of the system | Interrupted Action | The file could not be copied. · The device is not connected. | Try Again · Skip · Cancel |
+//! | A share or drive in the selection that does not answer | Interrupted Action | The folder could not be copied (compressed). · It may be asleep, switched off or out of reach. | Try Again · Skip · Cancel |
 //! | A failure the app itself explains | Interrupted Action | The file could not be copied. · what happened | Try Again · Skip · Cancel |
 //! | Something to sort out by hand, such as a kept backup | Interrupted Action | what happened and where | OK, shown after Cancel too |
 //!
@@ -200,7 +201,11 @@ fn wording(question: Question, item: &FailedItem, is_folder: bool, folder: &str)
         ),
         Question::Unexpected => {
             let needs_attention = item.cause == FailureCause::NeedsAttention;
-            let heading = if needs_attention && system_reason(&item.error).is_none() {
+            let heading = if item.cause == FailureCause::Compressing {
+                // A share or drive is mounted on a folder, and a link to one
+                // is stored as the folder it leads to.
+                gettext("The folder could not be compressed.")
+            } else if needs_attention && system_reason(&item.error).is_none() {
                 // It says what happened to the item, which may well have
                 // been copied or moved.
                 String::new()
@@ -723,8 +728,15 @@ impl BrowserWindow {
             _ => {}
         }
         let (question, shown_uri) = self.question_about(item).await;
-        let entry = read_entry(&shown_uri).await;
-        let is_folder = entry.as_ref().is_some_and(|entry| entry.is_dir);
+        // Nothing is asked of a share that does not answer: it would hold
+        // the question too. It is mounted on a folder.
+        let is_absent = matches!(item.cause, FailureCause::NotAnswering | FailureCause::Compressing);
+        let entry = if is_absent {
+            None
+        } else {
+            read_entry(&shown_uri).await
+        };
+        let is_folder = is_absent || entry.as_ref().is_some_and(|entry| entry.is_dir);
         let destination_gone = question == Question::NotFound && shown_uri != item.uri;
         let located = if destination_gone { &shown_uri } else { &item.uri };
         let folder = parent_location(located)
@@ -738,13 +750,12 @@ impl BrowserWindow {
             _ => last_name(&item.name).to_owned(),
         };
         let text = question_text(&wording);
-        let dimensions = picture_dimensions(&shown_uri).await;
-        let lines = entry
-            .as_ref()
-            .map(|entry| facts_lines_of(entry, dimensions))
-            .unwrap_or_default();
+        let lines = match &entry {
+            Some(entry) => facts_lines_of(entry, picture_dimensions(&shown_uri).await),
+            None => Vec::new(),
+        };
         let icon = || {
-            if destination_gone {
+            if destination_gone || is_absent {
                 Icon::FileFolder
             } else {
                 icon_of(entry.as_ref(), &name)
@@ -1011,6 +1022,8 @@ impl BrowserWindow {
             FailureCause::NoSpace
             | FailureCause::Other
             | FailureCause::Renaming
+            | FailureCause::NotAnswering
+            | FailureCause::Compressing
             | FailureCause::NeedsAttention
             | FailureCause::LocationUnavailable => (Question::Unexpected, item.uri.clone()),
         }

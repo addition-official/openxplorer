@@ -57,6 +57,7 @@ use super::staged_name::StagedName;
 use super::staging::{clean_staging, StagingPlace};
 use super::types::{ConflictPolicy, Progress};
 use super::unstorable::Unstorable;
+use crate::mounted_shares::SharesToRead;
 
 /// Staging the engine created for one item.
 pub(crate) enum Stage {
@@ -175,6 +176,8 @@ pub(crate) struct StagedCopy<'a> {
     /// Asks about an entry inside a folder that cannot be copied
     /// (OPS-047).
     pub(crate) failures: &'a mut ItemFailures,
+    /// What is mounted in `source`, asked before the copy enters it.
+    pub(crate) shares: &'a mut SharesToRead,
     /// Receives byte progress.
     pub(crate) emit: &'a mut dyn FnMut(Progress),
     /// The run's accounting, which a retried entry takes its bytes back
@@ -370,6 +373,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, staged_item.as_ref(), self.destination);
         if self.source_kind == NodeKind::Directory {
             // XFER-002: a failed exclusive folder creation grants no right to
@@ -437,6 +441,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal);
@@ -496,6 +501,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .entering(&mut *self.shares)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal)

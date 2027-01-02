@@ -60,7 +60,9 @@ use super::create::chunks::Packing;
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, MemberCopy, RawMember, ZipWriter};
-use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
+use super::create::{
+    fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, MountedShares, PlannedEntry,
+};
 use super::path_set::PathSet;
 use super::progress::JobProgress;
 use super::source::{
@@ -753,7 +755,9 @@ impl ArchiveEditor {
         let (added, sources) = match edit {
             ArchiveEdit::AddItems { uris, .. } => {
                 let sources: Vec<OutsideItem> = uris.iter().map(|uri| OutsideItem::now(uri)).collect();
-                (Some(plan_items(uris, cancel)?), sources)
+                let mut quiet = |_| {};
+                let plan = plan_items(uris, &mut MountedShares::new(None, &mut quiet), cancel)?;
+                (Some(plan), sources)
             }
             _ => (None, Vec::new()),
         };
