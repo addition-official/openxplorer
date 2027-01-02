@@ -138,7 +138,8 @@ const STATUS_BAR_NOTES: RowText = RowText {
     title: "Show more in the status bar",
     description: "The status bar shows the letters you type to pick an item, and says Not updated \
                   live in a folder that doesn't show changes as they happen, such as some network \
-                  shares. Off, it shows only what Windows 11's does.",
+                  shares, or Cached for results of the search cache. A search that finds nothing \
+                  says why. Off, it shows only what Windows 11's does.",
     keywords: "status bar type to select typed letters typing find item not updated live notes hint \
                windows",
 };

@@ -45,7 +45,7 @@ pub(crate) use folder_search::{FolderSearch, Rerun, SearchRun};
 pub(crate) use indexer::{CacheLocation, IndexerStart};
 pub(crate) use info_strip::{SearchInfoStrip, ShownOptions};
 pub(crate) use pin_sync::SettingsReading;
-pub(crate) use report::{incomplete_message, SearchCount, RESULT_LIMIT};
+pub(crate) use report::{incomplete_message, SearchCount, SearchProgress, RESULT_LIMIT};
 pub(crate) use results::{listed_matches_passing, merge_results, Listing};
 pub(crate) use source::{related_roots, SearchScope};
 pub(crate) use writes::changed_folders;

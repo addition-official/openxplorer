@@ -15,6 +15,8 @@ mod parts;
 mod view;
 mod wheel;
 
+pub(super) use parts::NO_MATCHES_NOTE;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -280,6 +282,12 @@ impl FolderPane {
         self.show_note(show, parts::EMPTY_NOTE);
     }
 
+    /// Says "No items match your search." where an empty folder says that
+    /// it is empty, as Windows Explorer does.
+    pub(super) fn show_no_matches_note(&self) {
+        self.show_note(true, parts::NO_MATCHES_NOTE);
+    }
+
     /// Says "Working on it..." near the top of the list, where Windows
     /// Explorer says it while it opens a location, with the list's rows
     /// hidden when `hides_rows`: they are the previous folder's.
@@ -388,6 +396,12 @@ impl FolderPane {
     pub(super) fn shows_empty_note(&self) -> bool {
         let note = &self.parts().empty_note;
         note.is_visible() && note.label() == ox_core::i18n::gettext_static(parts::EMPTY_NOTE)
+    }
+
+    /// Whether "No items match your search." shows.
+    pub(super) fn shows_no_matches_note(&self) -> bool {
+        let note = &self.parts().empty_note;
+        note.is_visible() && note.label() == ox_core::i18n::gettext_static(parts::NO_MATCHES_NOTE)
     }
 
     /// The items whose rows stay where they are while many others change:
