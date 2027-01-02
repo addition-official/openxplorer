@@ -1010,14 +1010,21 @@ fn discard_created(archive: &dyn Node, created: Option<ItemIdentity>, cause: Arc
 fn write_out(staging: &dyn Node, created: Option<ItemIdentity>, withheld: u32) -> Result<(), ArchiveError> {
     still_named(staging, created)?;
     if let Some(path) = staging.path() {
-        let opened = OpenOptions::new()
-            .read(true)
-            .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
-            .open(&path);
-        let file = match opened {
+        let open = |options: &mut OpenOptions| {
+            options
+                .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
+                .open(&path)
+        };
+        let file = match open(OpenOptions::new().read(true)) {
             // The folder says that not even the owner may read what is new
-            // in it. The archive stays as it is, which lets nobody in.
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+            // in it. The archive stays as it is, which lets nobody in, but
+            // is on the disk too, where it may be written.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                if let Ok(file) = open(OpenOptions::new().write(true)) {
+                    file.sync_all()?;
+                }
+                return Ok(());
+            }
             file => file?,
         };
         let metadata = file.metadata()?;
