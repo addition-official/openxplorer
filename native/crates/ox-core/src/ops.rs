@@ -84,6 +84,7 @@ mod context;
 mod create;
 mod delete_plan;
 mod duplicate;
+mod emptied_folder;
 mod error;
 mod folder_groups;
 mod journal;
@@ -138,6 +139,7 @@ pub use delete_plan::{
     DeleteItem, DeletePlan, DeleteSubject,
 };
 pub use duplicate::duplicate_items;
+pub use emptied_folder::EmptiedFolder;
 pub use error::OpsError;
 pub use journal::{JournalDirection, JournalEntry, KeptCopies, UndoJournal, UNDO_LIMIT};
 pub use links::{

@@ -14,7 +14,8 @@ mod ops_support;
 mod snapshots;
 
 use std::fs;
-use std::path::Path;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
@@ -663,4 +664,74 @@ fn a_move_out_of_a_protected_folder_is_refused_before_anything_changes() {
 
     assert_eq!(moved, Err(OpsError::Failed(READ_ONLY.into())));
     assert!(snapshot.join("old.txt").exists());
+}
+
+/// The permission bits of the item at `path`, with the set-group-ID bit.
+fn mode_of(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().mode() & 0o7777
+}
+
+/// A copied folder keeps its color tags, as a copied file does. After a move
+/// to another drive, which copies, they were gone for good.
+///
+/// parity: XFER-005
+#[test]
+fn a_copied_folder_keeps_its_color_tags() {
+    let temp = tempfile::tempdir().unwrap();
+    let (source, destination) = (temp.path().join("Plans"), temp.path().join("dst"));
+    fs::create_dir_all(source.join("Inner")).unwrap();
+    fs::create_dir(&destination).unwrap();
+    for folder in [&source, &source.join("Inner")] {
+        xattr::set(folder, "user.xdg.tags", b"Red").expect("a drive that keeps tags");
+    }
+
+    let request = request(TransferMode::Copy, &[&source], &destination, ConflictPolicy::Skip);
+    let outcome = block_on(run_transfer(&request, &OperationContext::default(), |_| {})).expect("a copy");
+
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+    for copy in ["Plans", "Plans/Inner"] {
+        let tags = xattr::get(destination.join(copy), "user.xdg.tags").unwrap();
+        assert_eq!(tags.as_deref(), Some(&b"Red"[..]), "{copy}");
+    }
+}
+
+/// In a folder a team shares, whose set-group-ID bit gives its group to what
+/// is made in it, copies belong to that group and copied folders go on giving
+/// it, as with `cp`. They used to get the user's own group, so nobody else
+/// could change them.
+///
+/// The group is only looked at for a user with a second one.
+///
+/// parity: XFER-005
+#[test]
+fn copies_into_a_shared_folder_belong_to_its_group() {
+    let temp = tempfile::tempdir().unwrap();
+    let (source, team) = (temp.path().join("src"), temp.path().join("team"));
+    fs::create_dir_all(source.join("Plans/Inner")).unwrap();
+    fs::write(source.join("Plans/Inner/one.txt"), b"one").unwrap();
+    fs::write(source.join("two.txt"), b"two").unwrap();
+    fs::create_dir(&team).unwrap();
+    let own = fs::metadata(&team).unwrap().gid();
+    let groups = rustix::process::getgroups().unwrap();
+    let second = groups
+        .iter()
+        .map(|group| group.as_raw())
+        .find(|group| *group != own);
+    std::os::unix::fs::chown(&team, None, second).unwrap();
+    fs::set_permissions(&team, fs::Permissions::from_mode(0o2770)).unwrap();
+
+    let items = [source.join("Plans"), source.join("two.txt")];
+    let items: Vec<&Path> = items.iter().map(PathBuf::as_path).collect();
+    let request = request(TransferMode::Copy, &items, &team, ConflictPolicy::Skip);
+    let outcome = block_on(run_transfer(&request, &OperationContext::default(), |_| {})).expect("a copy");
+
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+    for copy in ["Plans", "Plans/Inner", "Plans/Inner/one.txt", "two.txt"] {
+        let group = fs::metadata(team.join(copy)).unwrap().gid();
+        assert_eq!(group, second.unwrap_or(own), "{copy}");
+    }
+    for folder in ["Plans", "Plans/Inner"] {
+        let given = mode_of(&source.join(folder)) | 0o2000;
+        assert_eq!(mode_of(&team.join(folder)), given, "{folder}");
+    }
 }

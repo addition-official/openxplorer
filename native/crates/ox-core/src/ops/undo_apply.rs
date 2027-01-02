@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use gio::prelude::*;
 
 use super::context::{on_worker, MoveByCopyingAsker, OperationContext, WriteProtection};
+use super::emptied_folder::EmptiedFolder;
 use super::error::OpsError;
 use super::folder_groups::{FolderGroup, FolderGroups};
 use super::place::{folders_around, is_same_spelling, place_key, Places};
@@ -971,10 +972,11 @@ fn recreate_folder(uri: &str, context: &OperationContext) -> Result<(), OpsError
 /// its name; each made is done. A folder that is there already needs
 /// nothing and is skipped without a word; a failure is asked about in the
 /// progress window.
-fn make_folders_again(folders: &[String], context: &OperationContext) -> TransferResult {
+fn make_folders_again(folders: &[EmptiedFolder], context: &OperationContext) -> TransferResult {
     let mut result = TransferResult::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Move);
-    for (index, uri) in folders.iter().enumerate() {
+    for (index, emptied) in folders.iter().enumerate() {
+        let uri = &emptied.uri;
         let folder = gio::File::for_uri(uri);
         if folder.query_exists(gio::Cancellable::NONE) {
             result.skipped.push(uri.clone());
@@ -985,10 +987,14 @@ fn make_folders_again(folders: &[String], context: &OperationContext) -> Transfe
             uri,
             more_items: index + 1 < folders.len(),
         };
-        if questions
-            .run(&mut result, asked, || recreate_folder(uri, context))
-            .is_some()
-        {
+        let make_again = || {
+            if let Some(around) = folder.parent() {
+                recreate_folder(&around.uri(), context)?;
+            }
+            context.protection.check(uri)?;
+            emptied.make(context.cancellable())
+        };
+        if questions.run(&mut result, asked, make_again).is_some() {
             result.done.push(uri.clone());
         }
         if result.cancelled {
@@ -1003,10 +1009,10 @@ fn make_folders_again(folders: &[String], context: &OperationContext) -> Transfe
 /// user put something there, and the move being redone never removed a
 /// folder that held anything. A failure is asked about in the progress
 /// window.
-fn remove_empty_folders(folders: &[String], context: &OperationContext) -> TransferResult {
+fn remove_empty_folders(folders: &[EmptiedFolder], context: &OperationContext) -> TransferResult {
     let mut result = TransferResult::default();
     let mut questions = ItemQuestions::new(context, TransferMode::Delete);
-    for (index, uri) in folders.iter().enumerate() {
+    for (index, EmptiedFolder { uri, .. }) in folders.iter().enumerate() {
         let folder = GioNode::new(uri);
         let empty = folder.children(None).is_ok_and(|children| children.is_empty());
         if !empty {

@@ -9,6 +9,7 @@ mod ops_support;
 mod private_trash;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -913,5 +914,61 @@ fn undo_of_a_rename_takes_a_file_saved_since() {
         let old = if is_taken { "somebody's" } else { "saved since" };
         assert_eq!(fs::read_to_string(place("old.txt")).unwrap(), old);
         assert_eq!(place("new.txt").exists(), is_taken);
+    }
+}
+
+/// Color tags as other programs store them.
+const TAGS: &str = "user.xdg.tags";
+
+/// The permission bits of the item at `path`.
+fn mode_of(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+/// A private folder is merged into another one and removed. Undo makes it
+/// again for its owner alone, with its color tags, each time it does; it used
+/// to come back open to everybody, and with it the files in it.
+///
+/// parity: OPS-029, OPS-027
+#[test]
+fn undoing_a_merge_makes_a_private_folder_again_as_it_was() {
+    let temp = tempfile::tempdir().unwrap();
+    let (source, destination) = (temp.path().join("src"), temp.path().join("dst"));
+    let private = source.join("Diary");
+    fs::create_dir_all(private.join("Letters")).unwrap();
+    fs::create_dir_all(destination.join("Diary/Letters")).unwrap();
+    fs::write(private.join("Letters/one.txt"), b"one").unwrap();
+    fs::write(private.join("two.txt"), b"two").unwrap();
+    xattr::set(&private, TAGS, b"Red").expect("a drive that keeps tags");
+    fs::set_permissions(private.join("Letters"), fs::Permissions::from_mode(0o750)).unwrap();
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();
+    let context = OperationContext::default();
+
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Move,
+        &[file_uri(&private)],
+        &file_uri(&destination),
+        &Cancellation::new(),
+    ))
+    .expect("a plan");
+    let outcome = block_on(run_resolved_transfer(&scan, &[], &context, |_| {})).expect("a move");
+    assert!(!private.exists(), "merged and removed");
+    let mut record = outcome.undo.expect("a move to undo");
+
+    for round in 1..=2 {
+        let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+        assert!(undone.result.errors.is_empty(), "{:?}", undone.result.errors);
+        assert_eq!(fs::read(private.join("Letters/one.txt")).unwrap(), b"one");
+        assert_eq!(mode_of(&private), 0o700, "Undo {round}");
+        assert_eq!(mode_of(&private.join("Letters")), 0o750, "Undo {round}");
+        assert_eq!(
+            xattr::get(&private, TAGS).unwrap().as_deref(),
+            Some(&b"Red"[..]),
+            "Undo {round}"
+        );
+        let redo = undone.inverse.expect("a Redo");
+        let redone = block_on(reverse(&redo, &context, |_| {})).expect("a redo");
+        assert!(!private.exists(), "merged again");
+        record = redone.inverse.expect("an Undo of the Redo");
     }
 }

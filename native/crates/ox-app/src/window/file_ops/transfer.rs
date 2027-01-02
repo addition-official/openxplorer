@@ -32,8 +32,8 @@ use gtk::subclass::prelude::*;
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode, TOO_LARGE_TO_PASTE};
 use ox_core::location::{parent_location, same_location};
 use ox_core::ops::{
-    run_answered_items, run_free_items, scan_name_conflicts, starting_label, ConflictScan, Operation,
-    OperationContext, OpsError, TransferOutcome, UndoRecord,
+    run_answered_items, run_free_items, scan_name_conflicts, starting_label, ConflictScan, EmptiedFolder,
+    Operation, OperationContext, OpsError, TransferOutcome, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, JournalRun, ResumePoint, TransferMode};
 
@@ -295,6 +295,7 @@ impl BrowserWindow {
         };
         if items.is_empty() {
             let start = self.operation_start();
+            let emptied = EmptiedFolder::read(source).await;
             let removed = remove_if_empty(source).await.map_err(OpsError::from);
             let finished = removed.map(|()| FinishedOperation {
                 undo: Some(
@@ -306,7 +307,7 @@ impl BrowserWindow {
                         replaced_since: 0,
                         overwritten: Vec::new(),
                     }
-                    .with_emptied_folder(source.to_owned()),
+                    .with_emptied_folder(emptied),
                 ),
                 select_after: vec![target.to_owned()],
             });
@@ -406,9 +407,13 @@ impl BrowserWindow {
         // any other failure to remove it, such as a permission or a drive
         // error, is said once the move is reported, and Undo then moves
         // the items back without making the folder again.
+        let emptied = match merged_from {
+            Some(folder) => Some(EmptiedFolder::read(folder).await),
+            None => None,
+        };
         let (emptied, not_removed) = match (merged_from, &outcome) {
             (Some(folder), Ok(done)) if !done.result.cancelled => match remove_if_empty(folder).await {
-                Ok(()) => (Some(folder.to_owned()), None),
+                Ok(()) => (emptied, None),
                 Err(error)
                     if error.matches(gtk::gio::IOErrorEnum::NotEmpty)
                         || error.matches(gtk::gio::IOErrorEnum::NotFound) =>

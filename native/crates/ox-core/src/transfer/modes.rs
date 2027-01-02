@@ -36,6 +36,7 @@ use rustix::fs::OFlags;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::folder_access::SET_GROUP_ID;
 use super::node::{ItemIdentity, Node};
 use crate::private_storage::KernelOpenFlags;
 
@@ -164,6 +165,31 @@ pub(crate) fn secure_local_staging(
     };
     let directory = apply_mode(&path, PRIVATE_DIRECTORY_MODE)?;
     let metadata = directory.metadata()?;
+    Ok(Some(ItemIdentity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    }))
+}
+
+/// [`secure_local_staging`] for the staging of a copy: in a folder that gives
+/// its group to what is made in it, as a folder shared by a team does, the
+/// staging does so too, for the copies in it.
+///
+/// # Errors
+///
+/// As [`secure_local_staging`].
+pub(crate) fn secure_copy_staging(
+    node: &(impl Node + ?Sized),
+) -> Result<Option<ItemIdentity>, TransferError> {
+    let Some(path) = path_for_unix_modes(node) else {
+        return secure_local_staging(node);
+    };
+    let directory = open_directory_nofollow(&path)?;
+    let metadata = directory.metadata()?;
+    set_mode(
+        &directory,
+        PRIVATE_DIRECTORY_MODE | (metadata.mode() & SET_GROUP_ID),
+    )?;
     Ok(Some(ItemIdentity {
         device: metadata.dev(),
         inode: metadata.ino(),

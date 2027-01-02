@@ -51,6 +51,7 @@ use super::date_step::wait_until_changes_show;
 use super::endless::unless_endless;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
 use super::error::TransferError;
+use super::folder_access::{copy_user_attributes, SET_GROUP_ID};
 use super::folders_above::FoldersAbove;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{EntryDecision, ItemFailures};
@@ -58,8 +59,8 @@ use super::journal::{ResumableFile, TransferJournal};
 use super::labels::{copy_label, verify_label};
 use super::limits::StorageRules;
 use super::modes::{
-    is_admin, path_for_unix_modes, secure_local_staging, DirectoryModes, ModeTarget, ADMIN_MODE_MASK,
-    PRIVATE_DIRECTORY_MODE,
+    is_admin, path_for_unix_modes, secure_copy_staging, secure_local_staging, DirectoryModes, ModeTarget,
+    ADMIN_MODE_MASK, PRIVATE_DIRECTORY_MODE,
 };
 use super::names::child_node;
 use super::node::{ListedChild, Node, NodeInfo, NodeKind, WriteGuard};
@@ -322,9 +323,16 @@ impl<'a> Copier<'a> {
         target.create_directory(Some(self.cancel))?;
         if let Some(path) = path_for_unix_modes(target) {
             let final_mode = self.published_mode(info, target)?;
+            // In a folder that gives its group to new items, a new folder
+            // goes on doing so.
+            let created_mode = target.info(Some(self.cancel))?.mode.unwrap_or_default();
+            let final_mode = final_mode | (created_mode & SET_GROUP_ID);
+            secure_copy_staging(target)?;
+            if let Some(source) = path_for_unix_modes(source) {
+                copy_user_attributes(&source, &path);
+            }
             self.modes
                 .record(target.uri(), ModeTarget::Local(path), final_mode);
-            secure_local_staging(target)?;
         } else if is_admin(target) {
             // OPS-047: owner-only while it is built, like a local folder,
             // so a folder the source kept private is never published open.

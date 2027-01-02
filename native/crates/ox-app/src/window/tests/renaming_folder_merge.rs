@@ -7,6 +7,7 @@
 //! lost on the way (OPS-008).
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use gtk::gdk;
 use gtk::prelude::*;
@@ -118,12 +119,15 @@ fn a_folder_renamed_to_a_taken_folder_name_asks_to_merge() {
 
 /// Yes merges Alpha into Beta: its items and its subfolder's items move
 /// in, the emptied Alpha goes, Beta is selected; one Undo makes Alpha
-/// again with everything in it, and Redo merges again.
+/// again with everything in it, still for its owner alone, and Redo merges
+/// again.
 ///
 /// parity: OPS-008
 #[gtk::test]
 fn yes_merges_the_folders_and_one_undo_takes_it_back() {
     let fixture = two_folders(false);
+    let private = fs::Permissions::from_mode(0o700);
+    fs::set_permissions(fixture.path("Alpha"), private).expect("a private folder");
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("details"));
@@ -146,6 +150,8 @@ fn yes_merges_the_folders_and_one_undo_takes_it_back() {
     test.activate("undo", None);
     wait_until("the undo", || fixture.path("Alpha/a.txt").is_file());
     wait_until("the subfolder back", || fixture.path("Alpha/Sub/c.txt").is_file());
+    let alpha = fs::metadata(fixture.path("Alpha")).expect("the folder");
+    assert_eq!(alpha.permissions().mode() & 0o777, 0o700, "still private");
     assert!(!fixture.path("Beta/a.txt").exists());
     assert!(!fixture.path("Beta/Sub/c.txt").exists());
     assert_eq!(text(&fixture, "Beta/b.txt"), "Beta");

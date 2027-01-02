@@ -261,7 +261,9 @@ fn undo_record(steps: Vec<UndoRecord>, made: Vec<String>) -> Option<UndoRecord> 
         Operation::Copy
     };
     if !made.is_empty() {
-        steps.push(UndoRecord::RemadeFolders { folders: made });
+        steps.push(UndoRecord::RemadeFolders {
+            folders: made.into_iter().map(Into::into).collect(),
+        });
     }
     Some(UndoRecord::Replace {
         operation,
