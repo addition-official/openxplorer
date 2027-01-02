@@ -20,7 +20,7 @@ use super::folder_pane::{FolderPane, FolderView, PanePage};
 use super::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
-use crate::folder_view::details::{lists_column, DetailsListing, FOLLOWING_NAME};
+use crate::folder_view::details::{column_title, lists_column, DetailsListing, FOLLOWING_NAME};
 use crate::folder_view::sorting::SortColumn;
 use crate::icons::Icon;
 use crate::thumbnails::PreviewPolicy;
@@ -120,7 +120,7 @@ fn column_toggle_entries(
     let item = |column: SortColumn| {
         let always = !SortColumn::CHOOSABLE.contains(&column);
         let item = MenuItem::with_text_target(
-            column.label(),
+            column_title(listing, column),
             Icon::Document,
             WindowAction::DetailsColumn,
             column.as_str(),
@@ -499,11 +499,12 @@ mod tests {
         let bin = shown(&column_toggle_entries(&chosen, DetailsListing::RecycleBin, None));
         let mut expected = vec![
             item("Name", true, true),
-            item("Original location", true, true),
-            item("Date deleted", true, true),
+            item("Original Location", true, true),
+            item("Date Deleted", true, true),
             item("Date modified", true, false),
         ];
-        expected.extend(rest);
+        expected.push(item("Item type", true, false));
+        expected.extend(rest.into_iter().skip(1));
         assert_eq!(bin, expected);
     }
 }

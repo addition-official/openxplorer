@@ -1775,6 +1775,10 @@ msgstr ""
 msgid "Sorted descending."
 msgstr ""
 
+#: crates/ox-app/src/folder_view/details.rs
+msgid "Item type"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/folder_view/details.rs
 msgid "{column}: {value}"
@@ -2019,7 +2023,7 @@ msgid "Compressed size"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
-msgid "Date deleted"
+msgid "Date Deleted"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
@@ -2035,7 +2039,7 @@ msgid "Git status"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
-msgid "Original location"
+msgid "Original Location"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
@@ -3990,7 +3994,7 @@ msgid "Snapshots in the folders .snapshot, .zfs/snapshot and .snapshots (Snapper
 msgstr ""
 
 #: crates/ox-app/src/properties/versions_panel.rs
-msgid "There are no previous versions available."
+msgid "There are no previous versions available"
 msgstr ""
 
 #: crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/folder_pane/parts.rs

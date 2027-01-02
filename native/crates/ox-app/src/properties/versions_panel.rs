@@ -46,7 +46,7 @@ const VERSIONS_INTRO: &str =
 /// Shown while the lookup runs, as Windows shows it.
 const CHECKING: &str = crate::i18n::message_id("Working on it...");
 /// The heading of an empty result, as Windows words it.
-const NO_VERSIONS: &str = crate::i18n::message_id("There are no previous versions available.");
+const NO_VERSIONS: &str = crate::i18n::message_id("There are no previous versions available");
 /// Under a truncated list.
 const TRUNCATED_NOTE: &str = crate::i18n::message_id(
     "Showing at most 100 versions. Configure a narrower snapshot folder to see more.",
