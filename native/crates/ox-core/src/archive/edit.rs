@@ -425,7 +425,8 @@ pub fn is_editable_archive_name(name: &str) -> bool {
 
 /// Whether the archive at `archive_uri` holds every item of `copies`, local
 /// files and folders with everything in them, whole in its folder `folder`:
-/// the archive is read back from the disk and compared byte by byte.
+/// the archive is read back from the disk and compared byte by byte. Many
+/// programs, Windows among them, record a folder only by what is in it.
 /// Anything that cannot be read or compared is not there. Blocking.
 pub fn archive_holds(archive_uri: &str, folder: &str, copies: &[PathBuf]) -> bool {
     let holds = || -> Result<bool, ArchiveError> {
@@ -448,12 +449,18 @@ pub fn archive_holds(archive_uri: &str, folder: &str, copies: &[PathBuf]) -> boo
             .enumerate()
             .map(|(index, member)| (member.name.clone(), index))
             .collect();
+        let shown: HashSet<&str> = archive
+            .members()
+            .iter()
+            .flat_map(|member| paths_of(&member.name))
+            .collect();
         let mut files = Vec::new();
         for (name, path) in wanted {
-            let Some(&index) = places.get(&name) else {
-                return Ok(false);
-            };
-            files.extend(path.map(|path| (index, path)));
+            match (path, places.get(&name)) {
+                (Some(path), Some(&index)) => files.push((index, path)),
+                (None, _) if shown.contains(name.as_str()) => {}
+                _ => return Ok(false),
+            }
         }
         // In the archive's order, so what is packed together is unpacked once.
         files.sort_unstable();
