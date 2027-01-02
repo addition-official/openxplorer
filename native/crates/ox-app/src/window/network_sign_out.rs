@@ -117,8 +117,8 @@ impl BrowserWindow {
     }
 
     /// Whether any window of the app writes files, a write outside the
-    /// operation panel such as a rename included, which Sign out and
-    /// Format… wait for.
+    /// operation panel such as a rename included, which Sign out,
+    /// Format… and taking a drive away wait for.
     pub(super) fn writes_in_any_window(&self) -> WriteActivity {
         let windows = self.browser_windows();
         let writing = self.context().holds_writes()

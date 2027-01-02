@@ -202,9 +202,9 @@ impl BrowserWindow {
 
     /// Takes away the drive or device that holds `uri` as `removal` says.
     /// Disconnect asks first, as This PC's card does; nothing starts while
-    /// this window writes.
+    /// any window writes, as the drive would go away under its copy.
     pub(super) fn remove_drive(&self, uri: &str, removal: Removal) {
-        if self.write_activity() == WriteActivity::Writing {
+        if self.writes_in_any_window() == WriteActivity::Writing {
             self.show_message(&ox_core::i18n::gettext(
                 "Finish the current operation before disconnecting.",
             ));
@@ -315,7 +315,7 @@ impl BrowserWindow {
     fn run_removal(&self, uri: &str, removal: Removal) {
         let label = self.drive_label(uri);
         let mounts = crate::volume_monitor::mounts();
-        let activity = self.write_activity();
+        let activity = self.writes_in_any_window();
         // A saved folder may be below the root that GIO will disconnect.
         let root = ox_core::network::mount_to_remove(&mounts, uri, activity)
             .map_or_else(|_| uri.to_owned(), |mount| mount.root().uri().to_string());
