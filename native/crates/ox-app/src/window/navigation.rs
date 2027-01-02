@@ -882,7 +882,11 @@ fn path_through_zip(uri: &str) -> Option<String> {
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| ox_core::archive::is_supported_archive(name, None));
-        is_zip_name && ancestor.is_file()
+        // The path may be on a mounted share that stopped answering.
+        let looked = ancestor.to_path_buf();
+        is_zip_name
+            && crate::bounded_io::wait_for(uri, crate::bounded_io::MAIN_THREAD_WAIT, move || looked.is_file())
+                .unwrap_or(false)
     })?;
     let rest = path.strip_prefix(zip).ok()?;
     let mut member = String::new();
@@ -928,4 +932,30 @@ fn gio_folder_location(typed: &str) -> Result<Option<String>, LocationError> {
         None => return Ok(None),
     };
     normalise_navigation(address, None, &glib::home_dir()).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A path through a ZIP on a mounted share that stopped answering does
+    /// not hold the window: it stays a path, whose opening says what is
+    /// wrong.
+    ///
+    /// parity: ARC-026
+    #[test]
+    fn a_zip_on_a_stalled_mount_never_holds_the_window() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        std::fs::write(folder.path().join("box.zip"), "a made-up archive").expect("written");
+        let inside = ox_core::location::file_uri(&folder.path().join("box.zip/Plans"));
+        assert!(path_through_zip(&inside).is_some_and(|found| found.contains("Plans")));
+        let _stalled = crate::bounded_io::stall::stall(folder.path());
+        let started = std::time::Instant::now();
+
+        assert_eq!(path_through_zip(&inside), None);
+
+        assert!(
+            started.elapsed() < crate::bounded_io::stall::well_within(crate::bounded_io::MAIN_THREAD_WAIT)
+        );
+    }
 }
