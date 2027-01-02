@@ -1,0 +1,104 @@
+STATUS: QUESTION
+The fixes for #797 to #804 are pushed to their pr-* branches, one ordinary
+follow-up commit each, no force push. #805 is unchanged.
+QUESTION: may I push the new branch review-fixes-on-89 to the fork? It is the
+same fixes for the test build, one commit per pull request, on test-combined-89
+3b1ededa. Its tests are still running; I add the head here when they are done.
+
+NEW HEADS, all on main 9c84c9da
+  #797 pr-delete-asked-items     03ffbd4a
+  #798 pr-selection-after-jobs   ea594566
+  #799 pr-network-losses         43b0c89d
+  #800 pr-hidden-leftovers       55f38145
+  #801 pr-rare-overwrites        d4c75aec
+  #802 pr-archive-contents       38fe838d
+  #803 pr-first-start            b2ef665f
+  #804 pr-wheel-whole-rows       a0a9736d
+
+EVERY FINDING WAS RIGHT. WHAT I DID
+
+#800 P1, the empty folder. Fixed in another way than proposed. An item in the
+  middle of a rename now has a hidden name of its own,
+  .winspace-renamed-<32 hex>.part, which the cleanup never matches. Keeping only
+  the marks apart would not have been enough: a later broken copy into the same
+  folder would still have cleared the user's folder away. It is told about like
+  any other leftover. Test: an empty folder left by a rename stays, also when a
+  broken copy left its mark for the same folder.
+#800 P2, slow Undo of large batches. The names are looked up in an index, and
+  only when the batch has a hidden name at all. Test with 200,000 pairs.
+#797 P2, a save within the same second. The full date is kept beside the one that
+  is shown and compared. Both paths tested with a file of the same length saved
+  in the same second. Both tests fail on the old code; I ran them there.
+#798 P2, two places. Both tell the search cache now, whether or not the selection
+  changes. One test covers Duplicate after going to another folder, and New
+  folder with another selection.
+#799 P2, a folder that is a link on FTP. Listing it again no longer refuses a
+  link. It only makes the server look again, and walks still never follow one.
+  Tested with a local link; no real FTP server here.
+#801 P2, the lists. Both lists are written first, then the old one is moved
+  aside, and it gets its name back when that fails, by the function the settings
+  use. Test: when the new file cannot be made, the old one is untouched.
+#801 P2, a .hidden link into a backup. The place the link leads to is asked about
+  before it is written, in both callers.
+#802 P2, the comment. It is turned into UTF-8 together with the name, unless it
+  is UTF-8 already. Tested with an archive Python wrote in the old letters.
+#802 P2, a long end of a 7z. It is read only for a change, no longer to list the
+  archive, and Cancel ends it. The same for a ZIP. Test with 64 GB of zeros that
+  take no room: listed at once, and Cancel ends the change.
+#803 P2, the second window. No window asks about the default file manager while
+  the first question is open or its answer is being saved. When the first window
+  is gone, another one goes on. Tested with two windows.
+#803 P2, the lost answer. The app is held until the answer is saved. Checked with
+  the real program in a terminal, with the settings file locked for two seconds
+  as a slow disk would: before, it asked again 3 of 3 times; now it waits and
+  saves 3 of 3 times.
+#804 P1, the first notch. Windows' values are known for three views only, and no
+  rule fits them (73 of 84, 296 of 351, 192 of 252), so I wrote the exception
+  into ui-spec 1.2. What to measure is below.
+#804 P2, rows taller than the window. Up now goes by a part of the row, as down
+  does. The case with 289 pixel rows is in the test.
+
+WHAT TO MEASURE IN WINDOWS, for the first notch
+  100 % scale, a maximized window, a folder with 300 files, no groups. In each
+  view: Ctrl+Home, wait, one notch down, take a picture, one more notch, take
+  another. Write down by how many pixels the same file moved each time.
+  1. Extra large icons, Small icons, Tiles, Content and List (List sideways).
+  2. Details again, with Compact view on and off.
+  3. Large icons once more in a window about half as high, to see whether the
+     height matters.
+  4. How far the first row is from the top edge before the first notch, in every
+     view. I expect the missing part to be that gap or a share of it.
+
+TESTS, as an ordinary user under Xvfb, never the full suite
+  #797  ox-core 253, integration 94 (name conflicts 43, restore 21, transfer 15,
+        Undo 15), ox-app 151: all pass
+  #798  ox-app 253: all pass
+  #799  ox-core 127, integration 253 (transfer 197, name conflicts 42, transfer
+        operations 14): all pass
+  #800  ox-core 209, integration 25 (rename 10, Undo 15), ox-app 93: all pass
+  #801  ox-core 288, ox-app 129: all pass
+  #802  ox-core 143, integration 68: all pass
+  #803  ox-app 156: all pass
+  #804  ox-app 198: all pass
+  fmt, Clippy 1.95.0, parity, i18n and the public-data audit: clean on all eight.
+
+TEXTS CHANGED
+  None in the app, and no change in the .pot. In ui-spec 1.2, rule 2, new:
+  "The first notch of the mouse wheel from the very top of a list goes as far as
+  every other one, plus the list's own padding (VIEW-077), in Pure Windows mode as
+  well: Windows' is shorter, but only three of its values are known (2026-12-28: 73
+  pixels in Details, 296 in Large icons and 192 in Medium icons, where the others
+  go 84, 351 and 252), and neither the rule behind them nor those of the other
+  views. Until they are measured it follows rule 3. No setting, as it would only
+  choose between two guesses."
+  In features.toml the note of OPS-038 names the new hidden name.
+
+NOT TESTED: a real FTP server, a real power cut, Wayland, the full suite.
+
+ALSO SEEN, NOT CHANGED
+  When the first question and its window are closed within about 5 thousandths of
+  a second, GTK reports an internal error. My test setup ends the app at any such
+  error, so there it stopped, before and after the fix. Nobody can click that fast.
+
+The five waiting branches are as they were; I bring each up to date once its base
+is merged.
