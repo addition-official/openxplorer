@@ -49,7 +49,7 @@ pub(super) mod seven_zip_writer;
 pub(super) mod tar_writer;
 pub(super) mod zip_writer;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{File, OpenOptions, Permissions};
@@ -619,7 +619,7 @@ pub(super) fn plan(uris: &[String], cancel: &Cancellation) -> Result<Compression
 /// [`plan`], with GIO's own error once cancelled.
 fn walk(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
     let mut plan = CompressionPlan::default();
-    let mut top_names: Vec<String> = Vec::new();
+    let mut top_names: HashSet<String> = HashSet::with_capacity(uris.len());
     for uri in uris {
         let file = gio::File::for_uri(&normalise_item(uri)?);
         let Some(name) = file.basename().and_then(|name| name.to_str().map(str::to_owned)) else {
@@ -627,10 +627,9 @@ fn walk(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, Archi
             plan.leave_out(shown.unwrap_or_default(), LeftOutReason::UnreadableName);
             continue;
         };
-        if top_names.contains(&name) {
+        if !top_names.insert(name.clone()) {
             return Err(ArchiveError::DuplicateSelectedNames);
         }
-        top_names.push(name.clone());
         // The folder that holds the selection counts as walked, so a
         // selected link to it or above it is a loop too.
         let mut walked: Vec<PathBuf> = file
