@@ -1,0 +1,23 @@
+DONE (deb ready; tests and hand checks still running, this file is updated when they are through)
+STATUS: DONE (deb ready)
+HEAD: test-combined-89 e4223ef535fab3fa550fb30ebab519049b0d6ded
+DEB: claude/test-combined-89-deb 2d7a3b001e68c9523ae78074be7f52b0808a6b1a
+  openxplorer_2.1.11+test89_all.deb (io.winspace.Development)
+SHA256: 96fbdcdfe6b3d7ea81ad1a2536ab5b2e97e590109e1e0095d321febf28e1e4b6 (checked here against the downloaded file)
+RUN: https://github.com/addition-official/openxplorer/actions/runs/53235212819
+
+BRANCH test-combined-89 (from test-combined-88 f60ab05b)
+  29b06c2a merge delete-questions-stay-open ab342a96 (one commit, cut from 88), cleanly.
+  b3524c2f merge upstream main 9c84c9dad (by hand, see MAIN).
+  e4223ef5 own: took out native/crates/ox-core/xxhash-4.1.0-cp313-...whl (478,360 bytes, from 17794299 "Refuse a damaged .tar.zst"). Nothing uses it: no build file, test, script or package names it; the one mention of xxhash is a doc comment in tar/zstd.rs citing the hash's specification. The tree's binary files are now exactly upstream main's 88 (pictures and fonts); no other stray binary.
+
+MAIN 9c84c9dad: #770 to #773 (ours), #775 (two tests made to wait for the change itself, by the owner), #776 (dependencies, by the owner).
+- The squashes of #770 a8615510, #771 96184e30, #772 b9b1c6cf and #773 450b0626 are line for line the final PR heads (8a612036, 15e50325, 0132ac31, 7294072d). 88 had #770 and #773 as their first versions plus the later commits, and #772 as open-icon-folders, plus later fixes of ours in the same files; so here ours was not simply newer: #773 was reworked before merging.
+- 18 files conflicted. Kept ours where it holds main's change and more: transfer/commit.rs (the same code; ours imports MetadataExt), folder_links.rs (ours adds the FTP and WebDAV link check), guard.rs (ours passes where a read failed), archive/edit.rs (11 hunks; ours adds access lists, the mode after Undo, putting cut members back and moving inside an archive), source.rs, zip/names.rs, extract/unpack.rs, create/zip_writer.rs, the context menu, menu item and navigation-pane menu files, features.toml and ui-spec (ours is the later text and says what main's says).
+- archive/create.rs: ours writes every new archive through a staging file and syncs it before it gets its name, so main's compress_in_place and give_mode are not taken; main's one case ours lacked is added to ours (a folder whose rules let not even the owner read what is new in it: the archive is left as it is instead of failing).
+- Test files (archive_own_mode.rs, private_items.rs, private_into_zips.rs) joined test by test, main's version where both have one: ours keep items_cut_out_stay_private_and_undo_puts_their_record_back and items_moved_into_another_zip_keep_their_record, main adds items_copied_into_another_zip_keep_their_record and items_pasted_into_a_zip_stay_private; main's copies of inside_a_writable_zip and members_of left out for ours in zip_menus.rs (which also makes the ZIP writable). context_menu/entries.rs keeps main's test only_a_folders_open_shows_the_apps_folder too.
+- Two duplicates from the automatic merge removed: restrict_folder was in archive/extract/staging.rs and tests/archive_extract_checks.rs twice.
+- #776 FOR THE APP: Cargo.lock only (and the Flatpak's cargo-sources.json): zbus 6.10.0 -> 6.12.0, zbus_macros 6.11.1 -> 6.12.0, zbus_utils 6.2.2 -> 6.3.0, zgvariant and zgvariant_derive 2.0.0 -> 2.1.0, zoter 0.3.0 -> 0.3.1, and zocket 0.2.2 is no longer used. zbus is the D-Bus library the app talks to the desktop with (UDisks, the portals, notifications, the Secret Service); the commit says the update is for two security advisories. No code of the app changed, nothing visible; the deb's list of crate licences changed accordingly (715 files, 88 had 716: zocket's licence is gone).
+
+QUICK CHECKS on e4223ef5: cargo check, fmt, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0 (.pot regenerated), sync-docs current, features.toml parses. Commits on top of main: 27 AKolenda (in earlier main merges), the rest addition-official; no trailers; no .po change; no Windows files; native/packaging the same as main's.
+DEB: 715 files, no .dll/.mun/.exe/.ico/.whl, the same email addresses as 88, preinst/postinst/postrm byte for byte as 88. Installed over 88 ("Unpacking openxplorer (2.1.11+test89) over (2.1.11+test88)"); password-free updates "off" before and after, no rule written.
