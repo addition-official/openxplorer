@@ -184,6 +184,7 @@ pub(super) fn place(
     let present = PresentItems::of(members);
     let mut placement = Placement::default();
     let mut undecided = Vec::new();
+    let mut replaced: HashSet<&str> = HashSet::new();
     // Each added folder's path in the archive, by its name in the plan, or
     // `None` for one left out.
     let mut folders: HashMap<String, Option<String>> = HashMap::new();
@@ -230,10 +231,7 @@ pub(super) fn place(
                 continue;
             }
             Some(there) if !there.is_folder && !is_folder && answers.replaces(&decided, &entry) => {
-                // A ZIP may hold one name twice.
-                let same = members.iter().enumerate();
-                let same = same.filter(|(_, member)| member.name == there.path);
-                placement.replaced.extend(same.map(|(index, _)| index));
+                replaced.insert(there.path);
                 goes_in(&path, &mut placement);
             }
             Some(there) => {
@@ -258,6 +256,11 @@ pub(super) fn place(
         placed.push(entry);
     }
     added.entries = placed;
+    // A ZIP may hold one name twice. All are looked for at once, as there may
+    // be as many as there are members.
+    let goes = members.iter().enumerate();
+    let goes = goes.filter(|(_, member)| replaced.contains(member.name.as_str()));
+    placement.replaced = goes.map(|(index, _)| index).collect();
     if undecided.is_empty() {
         Ok(placement)
     } else {

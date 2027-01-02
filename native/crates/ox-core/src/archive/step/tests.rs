@@ -822,6 +822,40 @@ fn replaced_items_come_back_with_undo_in_every_format() {
     }
 }
 
+/// A ZIP may hold one name twice. Replacing it replaces both, and Undo brings
+/// both back.
+///
+/// parity: ARC-032, OPS-029
+#[test]
+fn a_name_held_twice_is_replaced_whole() {
+    let mut test = box_with_taken_names("box.zip");
+    let script = "import sys, warnings, zipfile\n\
+                  warnings.simplefilter('ignore')\n\
+                  with zipfile.ZipFile(sys.argv[1], 'a') as box:\n\
+                  \x20   box.writestr('kept.txt', 'kept again')\n";
+    let status = std::process::Command::new("python3")
+        .args(["-c", script])
+        .arg(test.root.path().join("box.zip"))
+        .status();
+    assert!(status.expect("Python 3").success());
+    let before = recorded(&test);
+    let held = |test: &TestBox| {
+        let opener: Arc<dyn crate::archive::ArchiveOpener> = Arc::new(GioArchiveOpener);
+        let archive = open_archive(&opener, &test.archive(), &Cancellation::new()).unwrap();
+        let members = archive.members().iter();
+        members.filter(|member| member.name == "kept.txt").count()
+    };
+    assert_eq!(held(&test), 2);
+    let mut answers = NameAnswers::default();
+    answers.replace("kept.txt");
+    add_answering(&mut test, &["kept.txt"], &answers).unwrap();
+    assert_eq!(held(&test), 1);
+    assert_eq!(test.contents()["kept.txt"].as_deref(), Some("kept, but newer"));
+    test.walk(JournalDirection::Undo).unwrap();
+    assert_eq!(held(&test), 2);
+    assert_eq!(recorded(&test), before);
+}
+
 /// A replaced item comes back with its dates, permissions and owner too.
 ///
 /// parity: ARC-032, OPS-029
