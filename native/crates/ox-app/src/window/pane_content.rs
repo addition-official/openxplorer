@@ -110,7 +110,8 @@ pub(super) fn show_pane_state(
         pane.show_working_note(opening);
         return None;
     }
-    let shows_empty = pane.page() == Some(PanePage::Empty) || pane.shows_empty_note();
+    let shows_empty =
+        pane.page() == Some(PanePage::Empty) || pane.shows_empty_note() || pane.shows_no_matches_note();
     if page.is_some() {
         pane.show_empty_note(false);
         pane.show_page(PanePage::Landing);
@@ -134,6 +135,10 @@ pub(super) fn show_pane_state(
             // the column titles, and says so near its top.
             pane.show_page(PanePage::Listing);
             pane.show_empty_note(true);
+        } else if state == EmptyState::NoMatchesNote {
+            // So does a search that found nothing, in Pure Windows mode.
+            pane.show_page(PanePage::Listing);
+            pane.show_no_matches_note();
         } else {
             pane.show_empty_note(false);
             pane.show_empty(&state);

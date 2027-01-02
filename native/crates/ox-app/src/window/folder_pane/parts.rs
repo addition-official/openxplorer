@@ -136,6 +136,10 @@ fn empty_note() -> gtk::Label {
 /// What the note says.
 pub(super) const EMPTY_NOTE: &str = crate::i18n::message_id("This folder is empty.");
 
+/// What the note says when a search found nothing, in Windows Explorer's
+/// words and place (SRCH-013).
+pub(in crate::window) const NO_MATCHES_NOTE: &str = crate::i18n::message_id("No items match your search.");
+
 /// What the note says while a location is opened, as Windows Explorer
 /// says it in the same place (VIEW-068).
 pub(super) const WORKING_NOTE: &str = crate::i18n::message_id("Working on it...");

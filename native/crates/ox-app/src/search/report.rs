@@ -94,18 +94,20 @@ impl SearchReport {
         self.coverage != SearchSource::Cache
     }
 
-    /// What the status bar counts while `shown` results are shown.
-    pub(crate) fn count(&self, shown: u32) -> SearchCount {
+    /// What the status bar counts while `shown` results are shown, with
+    /// "· Cached" only with `notes` ("Show more in the status bar"), as
+    /// Windows 11's status bar says nothing of the sort.
+    pub(crate) fn count(&self, shown: u32, notes: bool) -> SearchCount {
         let progress = match self.progress {
             SearchProgress::Searching => CountProgress::Searching,
             SearchProgress::Shown { is_truncated } => CountProgress::Shown {
                 is_truncated,
-                is_cached: self.source.uses_cache(),
+                is_cached: notes && self.source.uses_cache(),
                 is_incomplete: self.unreached.is_some(),
             },
             SearchProgress::Failed(_) => CountProgress::Shown {
                 is_truncated: false,
-                is_cached: true,
+                is_cached: notes,
                 is_incomplete: false,
             },
         };
@@ -218,14 +220,14 @@ mod tests {
     #[test]
     fn a_search_that_lost_its_server_says_that_it_is_incomplete() {
         let mut lost = report(SearchSource::CurrentFolder, shown(false));
-        assert_eq!(lost.count(1).text(), "1 item");
+        assert_eq!(lost.count(1, true).text(), "1 item");
         lost.unreached = Some("nas".to_owned());
 
         assert_eq!(
             lost.caption(),
             "The search is incomplete: “nas” could not be reached."
         );
-        assert_eq!(lost.count(1).text(), "1 item · Incomplete");
+        assert_eq!(lost.count(1, true).text(), "1 item · Incomplete");
     }
 
     /// Ported from `renderSearchInfo` in `v2.0.0:desktop/ui/app.js`.
@@ -282,11 +284,19 @@ mod tests {
         let one_filtered = report(SearchSource::CurrentFolder, shown(false));
         let many_cached = report(SearchSource::Cache, shown(true));
 
-        assert_eq!(running.count(3).text(), "Searching…");
-        assert_eq!(one_filtered.count(1).text(), "1 item");
-        assert_eq!(one_filtered.count(0).text(), "0 items");
-        assert_eq!(one_filtered.count(1204).text(), "1,204 items");
-        assert_eq!(many_cached.count(500).text(), "500 items (first 500) · Cached");
+        assert_eq!(running.count(3, true).text(), "Searching…");
+        assert_eq!(one_filtered.count(1, true).text(), "1 item");
+        assert_eq!(one_filtered.count(0, true).text(), "0 items");
+        assert_eq!(one_filtered.count(1204, true).text(), "1,204 items");
+        assert_eq!(
+            many_cached.count(500, true).text(),
+            "500 items (first 500) · Cached"
+        );
+        assert_eq!(
+            report(SearchSource::Cache, shown(false)).count(0, false).text(),
+            "0 items",
+            "Windows' status bar does not say where the results came from"
+        );
     }
 
     /// Ported from the empty state of `renderRows` in `v2.0.0:desktop/ui/app.js`.

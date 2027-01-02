@@ -29,8 +29,8 @@ use crate::folder_view::details::{zip_listing, DetailsListing};
 use crate::folder_view::item::FileItem;
 use crate::locations::Page;
 use crate::search::{
-    merge_results, related_roots, CacheError, Listing, Rerun, SearchCount, SearchInfoStrip, SearchRun,
-    SearchScope, ShownOptions, RESULT_LIMIT,
+    merge_results, related_roots, CacheError, Listing, Rerun, SearchCount, SearchInfoStrip, SearchProgress,
+    SearchRun, SearchScope, ShownOptions, RESULT_LIMIT,
 };
 
 use super::empty_page::EmptyState;
@@ -677,13 +677,22 @@ impl BrowserWindow {
         if let Some(place) = &report.unreached {
             return Some(EmptyState::SearchIncomplete(place.clone()));
         }
+        // Without the filter bar and with "Show more in the status bar" off,
+        // as in Pure Windows mode, only that nothing was found, as Windows
+        // Explorer says it. A search that failed always says why.
+        let notes = self.context().settings_data().preferences.status_bar_notes;
+        let ran = matches!(report.progress, SearchProgress::Shown { .. });
+        if ran && !notes && !self.shows_search_filter_bar() {
+            return Some(EmptyState::NoMatchesNote);
+        }
         Some(EmptyState::NoMatches(report.empty_message().to_owned()))
     }
 
     /// What the status bar counts while searching.
     pub(super) fn search_count(&self, shown: u32) -> Option<SearchCount> {
         let search = self.imp().search.borrow();
-        search.report().map(|report| report.count(shown))
+        let notes = self.context().settings_data().preferences.status_bar_notes;
+        search.report().map(|report| report.count(shown, notes))
     }
 
     /// F5 or Ctrl+R while searching: rescans the first indexed folder

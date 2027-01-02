@@ -49,6 +49,10 @@ pub(super) enum EmptyState {
     ArchiveUnavailable(String),
     /// A search found nothing; the message says why (SRCH-013).
     NoMatches(String),
+    /// A search found nothing, in Pure Windows mode: a note near the top
+    /// of the list, as an empty folder has, and no reason, as in Windows
+    /// Explorer (SRCH-013).
+    NoMatchesNote,
     /// A search found nothing before this server or folder went away.
     SearchIncomplete(String),
     /// The folder has no items; the Recycle Bin too, which says so as
@@ -383,6 +387,11 @@ impl EmptyPage {
             EmptyState::NoMatches(reason) => (
                 ox_core::i18n::gettext_static("No matching items"),
                 reason.as_str(),
+            ),
+            // The pane says this one in its list, as EmptyFolder.
+            EmptyState::NoMatchesNote => (
+                ox_core::i18n::gettext_static(super::folder_pane::NO_MATCHES_NOTE),
+                "",
             ),
             EmptyState::EmptyFolder => (
                 ox_core::i18n::gettext_static("This folder is empty"),

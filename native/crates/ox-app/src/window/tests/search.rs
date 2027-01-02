@@ -375,6 +375,51 @@ fn a_search_that_finds_nothing_says_why() {
     );
 }
 
+/// With "Show more in the status bar" off and no search filter bar, as in
+/// Pure Windows mode, a search that finds nothing keeps its list and says
+/// so near its top, in Windows' words and without a reason. Either setting
+/// keeps the page with the reason.
+///
+/// parity: SRCH-013
+#[gtk::test]
+fn a_search_that_finds_nothing_says_so_as_windows_does() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let pane = test.window.folder_pane();
+
+    test.search_for("budget");
+    assert_eq!(pane.page(), Some(PanePage::Empty), "by default the reason shows");
+    test.window.search_box().clear();
+    wait_until("the folder's items", || !test.names().is_empty());
+
+    let update = ox_core::settings::PreferencesUpdate {
+        status_bar_notes: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    ox_core::settings::Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the change");
+    test.context.reload_settings();
+    wait_until("the window to follow the setting", || {
+        !test.context.settings_data().preferences.status_bar_notes
+    });
+    test.search_for("budget");
+    wait_until("Windows' note", || pane.shows_no_matches_note());
+    assert_eq!(pane.page(), Some(PanePage::Listing));
+
+    test.show_search_filter_bar(true);
+    wait_until("the page with the reason", || {
+        pane.page() == Some(PanePage::Empty) && !pane.shows_no_matches_note()
+    });
+    test.show_search_filter_bar(false);
+    wait_until("the note again", || pane.shows_no_matches_note());
+
+    test.window.search_box().clear();
+    wait_until("the folder's items again", || {
+        !test.names().is_empty() && !pane.shows_no_matches_note()
+    });
+}
+
 /// parity: SRCH-018, SRCH-028
 #[gtk::test]
 fn a_new_file_in_an_indexed_folder_appears_in_the_shown_search() {
