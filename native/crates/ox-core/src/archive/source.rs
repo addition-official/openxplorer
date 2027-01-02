@@ -125,6 +125,19 @@ pub(super) fn holds_more_than_zeros(source: impl Read, limit: u64) -> std::io::R
     }
 }
 
+/// `source`, whose reading ends with an error once `cancel` is cancelled: a
+/// part of a file can be very long, and read at once it is never asked about.
+pub(super) struct UntilCancelled<'a, R>(pub(super) R, pub(super) &'a Cancellation);
+
+impl<R: Read> Read for UntilCancelled<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.is_cancelled() {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        self.0.read(buffer)
+    }
+}
+
 impl OpenedArchive {
     /// When the member at `index` was last modified, in seconds since the
     /// Unix epoch, exactly as the archive records it: only a ZIP has the
@@ -169,7 +182,7 @@ impl OpenedArchive {
         match self {
             Self::Zip(archive) => archive.holds_other_data(),
             Self::Tar(archive) => archive.holds_other_data(),
-            Self::SevenZip(archive) => Ok(archive.holds_other_data()),
+            Self::SevenZip(archive) => archive.holds_other_data(),
             // Never edited.
             Self::Rar(_) | Self::Iso(_) => Ok(false),
         }
