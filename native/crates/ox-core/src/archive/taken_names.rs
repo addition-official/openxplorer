@@ -23,7 +23,9 @@ use std::time::Duration;
 
 use super::copies::{copy_folder_name, prepare_copies_root, remove_old_folders};
 use super::create::CompressionPlan;
+use super::edit::{parent_of, Stop};
 use super::zip::{DosDateTime, ZipMember};
+use super::ArchiveError;
 
 /// What the user decided about the names an archive holds already, by the
 /// path each added item would have in it ([`TakenName::path`]).
@@ -173,21 +175,26 @@ struct Present<'a> {
 ///
 /// # Errors
 ///
-/// The names nothing was decided about, with the `dates` of the members.
+/// The names nothing was decided about, with the `dates` of the members; or
+/// a name that two of the added items would have, as those in `Docs` and in
+/// `docs` may, which both go into the archive's `Docs`.
 pub(super) fn place(
     members: &[ZipMember],
     added: &mut CompressionPlan,
     folder: &str,
     answers: &NameAnswers,
     dates: &MemberDates<'_>,
-) -> Result<Placement, Vec<TakenName>> {
+) -> Result<Placement, Stop> {
     let present = PresentItems::of(members);
     let mut placement = Placement::default();
     let mut undecided = Vec::new();
+    let mut replaced: HashSet<&str> = HashSet::new();
     // Each added folder's path in the archive, by its name in the plan, or
     // `None` for one left out.
     let mut folders: HashMap<String, Option<String>> = HashMap::new();
     let mut placed = Vec::with_capacity(added.entries.len());
+    // What goes in, by its path, and whether it is a folder.
+    let mut goes: HashMap<String, bool> = HashMap::with_capacity(added.entries.len());
     for mut entry in std::mem::take(&mut added.entries) {
         let is_folder = entry.source.is_none();
         let name = entry.name.trim_end_matches('/').to_owned();
@@ -230,10 +237,7 @@ pub(super) fn place(
                 continue;
             }
             Some(there) if !there.is_folder && !is_folder && answers.replaces(&decided, &entry) => {
-                // A ZIP may hold one name twice.
-                let same = members.iter().enumerate();
-                let same = same.filter(|(_, member)| member.name == there.path);
-                placement.replaced.extend(same.map(|(index, _)| index));
+                replaced.insert(there.path);
                 goes_in(&path, &mut placement);
             }
             Some(there) => {
@@ -254,14 +258,30 @@ pub(super) fn place(
                 placement.tops.push(shown);
             }
         }
+        match goes.insert(path.clone(), is_folder) {
+            None => {}
+            // The two folders are one in the archive.
+            Some(true) if is_folder => continue,
+            // One would hide the other.
+            Some(_) => {
+                return Err(Stop::Refused(ArchiveError::MemberExists {
+                    name: last.to_owned(),
+                }))
+            }
+        }
         entry.name = if is_folder { format!("{path}/") } else { path };
         placed.push(entry);
     }
     added.entries = placed;
+    // A ZIP may hold one name twice. All are looked for at once, as there may
+    // be as many as there are members.
+    let goes = members.iter().enumerate();
+    let goes = goes.filter(|(_, member)| replaced.contains(member.name.as_str()));
+    placement.replaced = goes.map(|(index, _)| index).collect();
     if undecided.is_empty() {
         Ok(placement)
     } else {
-        Err(undecided)
+        Err(Stop::Asks(undecided))
     }
 }
 
@@ -326,12 +346,15 @@ impl<'a> PresentItems<'a> {
         Self(items)
     }
 
-    /// What is at `path`: that very name before one in another letter case.
+    /// What is at `path`: that very name before one in another letter case,
+    /// but always in that very folder. An archive can have `Docs` beside
+    /// `docs`, and what is in one is not in the way of the other.
     fn at(&self, path: &str) -> Option<&Present<'a>> {
         let same = self.0.get(&path.to_lowercase())?;
+        let folder = parent_of(path);
         same.iter()
             .find(|item| item.path == path)
-            .or_else(|| same.first())
+            .or_else(|| same.iter().find(|item| parent_of(item.path) == folder))
     }
 }
 

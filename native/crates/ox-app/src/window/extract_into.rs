@@ -34,7 +34,7 @@ use ox_core::transfer::{Cancellation, Node, TransferMode};
 use crate::app_context::Uses;
 use crate::archive_view::{extraction_failure_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED};
 
-use super::archive_actions::OPERATION_RUNNING;
+use super::archive_actions::{item_in, OPERATION_RUNNING};
 use super::file_ops::{mark_unfinished, IncomingItems, OperationStart};
 use super::session::{TabId, TabPlacement};
 use super::transfer_panel::TransferKind;
@@ -174,7 +174,7 @@ impl BrowserWindow {
         let _mark = mark_unfinished(Some(&parent));
         let request = ExtractionRequest {
             archive_uri: archive.uri.clone(),
-            destination_uri: parent,
+            destination_uri: self.real_folder(&parent).await,
             folder_name: name,
         };
         let extracted = match self.run_extraction(request, |extractor| extractor).await? {
@@ -184,8 +184,9 @@ impl BrowserWindow {
         let lifted = gio::spawn_blocking(move || lift_same_named_folder(extracted))
             .await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        self.remember_extraction(&lifted.uri);
-        Ok(Some(lifted.uri))
+        let shown = item_in(&parent, &lifted.name);
+        self.remember_extraction(&shown);
+        Ok(Some(shown))
     }
 
     /// Extracts into a private folder inside the chosen one, then moves
@@ -203,7 +204,7 @@ impl BrowserWindow {
         let _mark = mark_unfinished(Some(&target));
         let request = ExtractionRequest {
             archive_uri: archive.uri.clone(),
-            destination_uri: target.clone(),
+            destination_uri: self.real_folder(&target).await,
             folder_name: private,
         };
         // Errors name the chosen folder, not the private one.

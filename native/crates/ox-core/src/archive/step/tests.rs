@@ -822,6 +822,40 @@ fn replaced_items_come_back_with_undo_in_every_format() {
     }
 }
 
+/// A ZIP may hold one name twice. Replacing it replaces both, and Undo brings
+/// both back.
+///
+/// parity: ARC-032, OPS-029
+#[test]
+fn a_name_held_twice_is_replaced_whole() {
+    let mut test = box_with_taken_names("box.zip");
+    let script = "import sys, warnings, zipfile\n\
+                  warnings.simplefilter('ignore')\n\
+                  with zipfile.ZipFile(sys.argv[1], 'a') as box:\n\
+                  \x20   box.writestr('kept.txt', 'kept again')\n";
+    let status = std::process::Command::new("python3")
+        .args(["-c", script])
+        .arg(test.root.path().join("box.zip"))
+        .status();
+    assert!(status.expect("Python 3").success());
+    let before = recorded(&test);
+    let held = |test: &TestBox| {
+        let opener: Arc<dyn crate::archive::ArchiveOpener> = Arc::new(GioArchiveOpener);
+        let archive = open_archive(&opener, &test.archive(), &Cancellation::new()).unwrap();
+        let members = archive.members().iter();
+        members.filter(|member| member.name == "kept.txt").count()
+    };
+    assert_eq!(held(&test), 2);
+    let mut answers = NameAnswers::default();
+    answers.replace("kept.txt");
+    add_answering(&mut test, &["kept.txt"], &answers).unwrap();
+    assert_eq!(held(&test), 1);
+    assert_eq!(test.contents()["kept.txt"].as_deref(), Some("kept, but newer"));
+    test.walk(JournalDirection::Undo).unwrap();
+    assert_eq!(held(&test), 2);
+    assert_eq!(recorded(&test), before);
+}
+
 /// A replaced item comes back with its dates, permissions and owner too.
 ///
 /// parity: ARC-032, OPS-029
@@ -909,6 +943,99 @@ fn letter_case_and_the_kind_of_item_are_looked_at() {
     assert!(!after.contains_key("kept.txt") && after.contains_key("Docs/plan.txt"));
     test.walk(JournalDirection::Undo).unwrap();
     assert_eq!(test.contents(), before);
+}
+
+/// `Docs` and `docs` both go into the archive's `Docs`. Where each has a file
+/// of one name, one would hide the other, and no program could unpack both:
+/// nothing is added. Files of other names all go in, and folders of one name
+/// are one.
+///
+/// parity: ARC-030, ARC-032
+#[test]
+fn two_folders_going_into_one_never_give_a_name_twice() {
+    for name in FORMATS {
+        let mut test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        for (file, text) in [("Docs/tide.txt", "high"), ("docs/tide.txt", "low")] {
+            fs::create_dir_all(path(file).parent().unwrap()).unwrap();
+            fs::write(path(file), text).unwrap();
+        }
+        let whole = test.bytes();
+        let refused = add_answering(&mut test, &["Docs", "docs"], &NameAnswers::default());
+        let taken = ArchiveError::MemberExists {
+            name: "tide.txt".to_owned(),
+        };
+        assert_eq!(refused.unwrap_err(), taken, "{name}");
+        assert_eq!(test.bytes(), whole, "{name}: nothing was changed");
+
+        let root = test.root.path();
+        fs::rename(root.join("docs/tide.txt"), root.join("docs/ebb.txt")).unwrap();
+        for (folder, file) in [("Docs/maps", "north"), ("docs/maps", "south")] {
+            fs::create_dir(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join(file), file).unwrap();
+        }
+        let before = test.contents();
+        add_answering(&mut test, &["Docs", "docs"], &NameAnswers::default()).expect(name);
+        let after = test.contents();
+        assert_eq!(after["Docs/tide.txt"].as_deref(), Some("high"), "{name}");
+        assert_eq!(after["Docs/ebb.txt"].as_deref(), Some("low"), "{name}");
+        assert_eq!(after["Docs/maps/north"].as_deref(), Some("north"), "{name}");
+        assert_eq!(after["Docs/maps/south"].as_deref(), Some("south"), "{name}");
+        test.walk(JournalDirection::Undo).expect(name);
+        assert_eq!(test.contents(), before, "{name}: Undo");
+        test.assert_tidy();
+    }
+}
+
+/// An archive made on Linux may hold `Docs` and `docs` side by side. What is
+/// added to one of them is no question about the other's files, and never
+/// takes the place of one.
+///
+/// parity: ARC-032
+#[test]
+fn a_file_of_a_folder_in_another_letter_case_is_left_alone() {
+    for name in FORMATS {
+        let test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        fs::create_dir(path("docs")).unwrap();
+        fs::write(path("docs/other.txt"), "other").unwrap();
+        fs::write(path("Plan.txt"), "another plan").unwrap();
+        let request = CompressionRequest {
+            uris: vec![test.uri("first/Docs"), test.uri("docs")],
+            destination_uri: file_uri(test.root.path()),
+            archive_name: format!("both-{name}"),
+        };
+        ZipCompressor::new()
+            .compress(&request, &Cancellation::new())
+            .unwrap();
+        fs::rename(path(&format!("both-{name}")), path(name)).unwrap();
+        let edit = ArchiveEdit::AddItems {
+            uris: vec![test.uri("Plan.txt")],
+            folder: "docs/".to_owned(),
+        };
+        ArchiveEditor::new()
+            .answering(NameAnswers::default())
+            .edit(&test.archive(), &edit, &Cancellation::new())
+            .expect("no question");
+        let after = test.contents();
+        assert_eq!(after["Docs/plan.txt"].as_deref(), Some("plan"), "{name}");
+        assert_eq!(after["docs/Plan.txt"].as_deref(), Some("another plan"), "{name}");
+        // In its own folder the letter case makes no difference.
+        let edit = ArchiveEdit::AddItems {
+            uris: vec![test.uri("Plan.txt")],
+            folder: "Docs/".to_owned(),
+        };
+        let asked = ArchiveEditor::new().answering(NameAnswers::default()).edit(
+            &test.archive(),
+            &edit,
+            &Cancellation::new(),
+        );
+        let taken = match asked {
+            Err(ArchiveError::NamesTaken { taken, .. }) => taken,
+            other => panic!("{name}: a question, not {other:?}"),
+        };
+        assert_eq!(taken[0].present.name, "plan.txt", "{name}");
+    }
 }
 
 /// A copy of a file in the archive is not newer than that file: a ZIP keeps

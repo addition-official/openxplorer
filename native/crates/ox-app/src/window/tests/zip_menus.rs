@@ -410,6 +410,99 @@ fn cut_items_move_to_another_folder_of_the_same_zip() {
     });
 }
 
+/// A change the app made since the cut is no other program's: the items move
+/// into a folder made for them. One that touched them leaves them where they
+/// are, and a note says so.
+///
+/// parity: ARC-030
+#[gtk::test]
+fn cut_items_move_into_a_folder_made_after_the_cut() {
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let zip = fixture.path("Bundle.zip");
+    let root = ArchiveLocation::root(&fixture.uri_of("Bundle.zip"));
+    let edit = |folder: &str, name: &str| {
+        let folder = if folder.is_empty() {
+            root.clone()
+        } else {
+            root.member(folder)
+        };
+        test.window.navigate(&folder.uri()).expect("the folder");
+        test.wait_for_listing("the folder");
+        fs::create_dir(fixture.path(name)).expect("a folder to add");
+        let (window, uris) = (test.window.clone(), vec![fixture.uri_of(name)]);
+        gtk::glib::spawn_future_local(async move { window.add_to_archive(uris, &folder.uri()).await });
+        wait_until("the added folder", || test.names().contains(&name.to_owned()));
+        wait_until("the change to end", || !test.window.is_writing_files());
+    };
+    select_names(&test, &["readme.txt"]);
+    test.window.copy_selection(ClipboardMode::Cut);
+    wait_until("the cut on the clipboard", || is_enabled(&test, "paste"));
+    edit("", "Reports");
+    test.window
+        .navigate(&root.member("Reports/").uri())
+        .expect("the new folder");
+    test.wait_for_listing("the new folder");
+    test.activate("paste", None);
+    wait_until("the item in the new folder", || test.names() == ["readme.txt"]);
+    let moved = ["Docs/", "Docs/a.txt", "Reports/", "Reports/readme.txt"];
+    assert_eq!(members_of(&zip), moved);
+
+    // What went into a cut folder since is not among the copies.
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    test.wait_for_listing("the ZIP");
+    select_names(&test, &["Docs"]);
+    test.window.copy_selection(ClipboardMode::Cut);
+    wait_until("the cut on the clipboard", || is_enabled(&test, "paste"));
+    edit("Docs/", "Late");
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("Documents");
+    test.activate("paste", None);
+    wait_until("the note that the items stay", || {
+        test.window
+            .shown_message()
+            .contains("Some also stay in the archive")
+    });
+    let stays = [
+        "Docs/",
+        "Docs/Late/",
+        "Docs/a.txt",
+        "Reports/",
+        "Reports/readme.txt",
+    ];
+    assert_eq!(members_of(&zip), stays);
+}
+
+/// A folder moves into another ZIP that has one of its name only by what is
+/// in it, as ZIPs made by Windows record folders.
+///
+/// parity: ARC-030, ARC-032
+#[gtk::test]
+fn a_cut_folder_joins_one_a_zip_does_not_record() {
+    let fixture = fixture_with_zip();
+    let test = inside_a_writable_zip(&fixture);
+    let (zip, other) = (fixture.path("Bundle.zip"), fixture.path("Other.zip"));
+    let script = "import sys, zipfile\n\
+                  zipfile.ZipFile(sys.argv[1], 'w').writestr('Docs/b.txt', 'second')\n";
+    let written = std::process::Command::new("python3")
+        .args(["-c", script])
+        .arg(&other)
+        .status();
+    assert!(written.expect("Python 3").success());
+    cut_and_go_to(
+        &test,
+        "Docs",
+        &ArchiveLocation::root(&fixture.uri_of("Other.zip")),
+    );
+    test.activate("paste", None);
+    wait_until("the folder to leave the first ZIP", || {
+        members_of(&zip) == ["readme.txt"]
+    });
+    assert_eq!(members_of(&other), ["Docs/", "Docs/a.txt", "Docs/b.txt"]);
+}
+
 /// Cut in one ZIP and Paste into another moves the item once the other
 /// holds it. A name taken there is asked about first, and both stay as they
 /// are unless it is replaced; an

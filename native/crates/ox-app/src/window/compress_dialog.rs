@@ -243,7 +243,7 @@ impl BrowserWindow {
     /// else closes it and reports in the folder.
     fn compress_to(
         &self,
-        request: CompressionRequest,
+        mut request: CompressionRequest,
         frame: &DialogFrame,
         level: u32,
         password: Option<ArchivePassword>,
@@ -277,6 +277,7 @@ impl BrowserWindow {
             self,
             async move {
                 let mark = mark_unfinished(Some(&folder));
+                request.destination_uri = window.real_folder(&folder).await;
                 let created = compressor.compress_in_background(request, cancel).await;
                 drop(mark);
                 window.finish_archive_operation();
