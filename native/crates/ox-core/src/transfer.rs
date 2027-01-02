@@ -41,6 +41,7 @@
 //! | `commit` | Publishing, Replace and reversible replacement |
 //! | `staging` | Removing the engine's own staging (`_discard_stage`) |
 //! | `containment` | Refusing to place a folder inside itself |
+//! | `cut_short` | Refusing a download that broke off part way |
 //! | `guard` | The write-guard preflight and the nesting limit |
 //! | `folder_access` | Who may use a folder that is made anew, and its tags |
 //! | `modes` | Unix modes of local staging folders |
@@ -77,6 +78,7 @@ mod commit;
 mod conflicts;
 mod containment;
 mod copy;
+mod cut_short;
 mod date_step;
 mod deletion_progress;
 mod endless;

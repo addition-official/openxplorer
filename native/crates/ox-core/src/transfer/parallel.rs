@@ -36,6 +36,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::cancellation::Cancellation;
+use super::cut_short::check_arrived_whole;
 use super::date_step::wait_until_changes_show;
 use super::endless::unless_endless;
 use super::error::TransferError;
@@ -593,7 +594,9 @@ fn copy_small_file(
             })
         }
     });
-    copied.map(|()| Handled::Copied(before.unwrap_or(info)))
+    copied?;
+    check_arrived_whole(job.source.as_ref(), &info, job.target.as_ref(), cancel)?;
+    Ok(Handled::Copied(before.unwrap_or(info)))
 }
 
 /// The error of a copy whose worker stopped unexpectedly (a panic).
