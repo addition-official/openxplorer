@@ -30,6 +30,10 @@ use crate::theme::system::{GtkDesktop, SystemScheme};
 use crate::theme::Skin;
 use crate::window::BrowserWindow;
 
+/// How long after the start the terminal's icon is looked up, off the main
+/// thread: after the first window drew.
+const TERMINAL_ICON_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// The host's configuration folder, where the desktop reads its places
 /// list. Inside Flatpak, `GLib` names the sandbox's own folder, which the
 /// host never reads; the sandbox may write the host's `~/.config`
@@ -89,6 +93,14 @@ impl AppState {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs());
             context.check_for_updates_if_due(now);
+        });
+    }
+
+    /// Finds the terminal's icon a moment after the app started, so the
+    /// first menu with Open in Terminal shows it, as every later one does.
+    pub(super) fn find_terminal_icon_soon() {
+        glib::timeout_add_local_once(TERMINAL_ICON_DELAY, || {
+            crate::integration::terminal_icon();
         });
     }
 

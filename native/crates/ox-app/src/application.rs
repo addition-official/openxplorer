@@ -205,6 +205,7 @@ mod imp {
                     stay_ready::follow(app.upcast_ref(), state.context());
                     state.check_for_updates_soon();
                     state.count_launch_for_star_prompt();
+                    AppState::find_terminal_icon_soon();
                     state.arm_default_prompt();
                     state.forget_removed_shortcut_apps_soon();
                 }

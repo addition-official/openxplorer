@@ -1099,7 +1099,7 @@ msgid "Close"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
-msgid "Extract all…"
+msgid "Extract All…"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs

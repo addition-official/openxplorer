@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! ZIP archives in a real window: browsing, Extract all…, Extract here and
+//! ZIP archives in a real window: browsing, Extract All…, Extract here and
 //! Compress to ZIP file.
 //!
 //! With `OX_NATIVE_CAPTURE_DIR` set, these also save
@@ -106,7 +106,7 @@ fn opening_a_zip_browses_it_and_opens_a_member_as_a_private_copy() {
     assert_eq!(frame.title(), "Bundle.zip - Compressed folder");
     assert_eq!(
         frame.button_labels(),
-        ["Extract all…", "Open in archive manager", "Close"]
+        ["Extract All…", "Open in archive manager", "Close"]
     );
     let browser = archive_browser(&test);
     wait_until("the listing", || !browser.row_names().is_empty());
@@ -695,7 +695,7 @@ fn nothing_is_extracted_while_a_file_operation_runs() {
     test.window.end_operation();
 }
 
-/// Extract all… checks the window before it looks at the destination,
+/// Extract All… checks the window before it looks at the destination,
 /// so an operation such as Duplicate may claim the transfer panel in that
 /// gap. The extraction then must not take the panel over: its Cancel
 /// would stop the wrong work, and whichever ends first would hide the

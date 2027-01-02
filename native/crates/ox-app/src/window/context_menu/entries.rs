@@ -488,14 +488,14 @@ fn file_location_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     entries
 }
 
-/// Extract all… and, beyond the Python app, Dolphin's Extract here,
+/// Extract All… and, beyond the Python app, Dolphin's Extract here,
 /// which Windows does not have.
 fn extraction_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     if facts.shape != ItemShape::ZipArchive {
         return Vec::new();
     }
     let extract_all = item(
-        ox_core::i18n::gettext_static("Extract all…"),
+        ox_core::i18n::gettext_static("Extract All…"),
         Icon::ExtractAll,
         WindowAction::ExtractAll,
     );
@@ -1707,7 +1707,7 @@ fn open_with_application(application: &ApplicationChoice) -> MenuItem {
 /// Open (in bold, from [`classic_look`]); Cut and Copy; Delete;
 /// Properties. While the menus list the app's `own_commands` (CMD-041),
 /// also Copy as path, Rename where the app can change the archive
-/// (`editable`, ARC-030) and Extract all…, which Windows (26200.9974) does
+/// (`editable`, ARC-030) and Extract All…, which Windows (26200.9974) does
 /// not list there. In an archive the app does not change, Cut and Delete
 /// are off and show grayed (ARC-026).
 pub(crate) fn zip_item_menu(editable: bool, own_commands: bool) -> Vec<MenuEntry> {
@@ -1756,7 +1756,7 @@ pub(crate) fn zip_item_menu(editable: bool, own_commands: bool) -> Vec<MenuEntry
         entries.extend([
             MenuEntry::Divider,
             item(
-                ox_core::i18n::gettext_static("Extract all…"),
+                ox_core::i18n::gettext_static("Extract All…"),
                 Icon::ExtractAll,
                 WindowAction::ExtractAll,
             )
@@ -1840,7 +1840,7 @@ fn grouped(groups: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {
 
 /// The compact menu of blank space inside a ZIP opened like a folder, as
 /// Windows 11's (build 26200): View, Sort by, Group by (and the app's
-/// Refresh); Extract all… and Undo while it can run; "Show more options",
+/// Refresh); Extract All… and Undo while it can run; "Show more options",
 /// which opens [`zip_background_menu`].
 pub(crate) fn compact_zip_background_menu(
     steps: &UndoRedo,
@@ -1849,7 +1849,7 @@ pub(crate) fn compact_zip_background_menu(
 ) -> Vec<MenuEntry> {
     let [view, sort, group, _] = background_submenu_items(submenus);
     let extract = item(
-        ox_core::i18n::gettext_static("Extract all…"),
+        ox_core::i18n::gettext_static("Extract All…"),
         Icon::ExtractAll,
         WindowAction::ExtractAll,
     )
@@ -1999,7 +1999,7 @@ pub(crate) fn compact_recycle_bin_background_menu(
 pub(crate) fn zip_background_menu(editable: bool) -> Vec<MenuEntry> {
     let mut entries = vec![
         item(
-            ox_core::i18n::gettext_static("Extract all…"),
+            ox_core::i18n::gettext_static("Extract All…"),
             Icon::ExtractAll,
             WindowAction::ExtractAll,
         )
@@ -2570,7 +2570,7 @@ mod tests {
 
         let entries = labels(&item_menu(&facts, MenuStyle::Classic).entries);
 
-        assert_eq!(entries[1], "Extract all…");
+        assert_eq!(entries[1], "Extract All…");
         assert_eq!(entries[2], "Extract here");
         assert_eq!(entries[3], "Open with…");
         assert!(entries.contains(&"Open containing folder in Terminal".to_owned()));
@@ -3261,7 +3261,7 @@ mod tests {
                 "Open in new tab",
                 "Open in new window",
                 "Share with",
-                "Extract all…",
+                "Extract All…",
                 "Add to Favorites",
                 "Compress to…",
                 "Copy as path",
@@ -3593,7 +3593,7 @@ mod tests {
         let classic = labels(&item_menu(&windows, MenuStyle::Classic).entries);
         assert_eq!(
             classic[..4],
-            ["Open", "Open file location", "Extract all…", "Open with…"]
+            ["Open", "Open file location", "Extract All…", "Open with…"]
         );
         let location = item_menu(&windows, MenuStyle::Classic)
             .entries

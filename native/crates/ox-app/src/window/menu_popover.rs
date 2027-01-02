@@ -101,6 +101,9 @@ pub(super) const FIRST_ROW_HIGHLIGHT: &str = "first-row-highlight";
 /// A menu row's mark and submenu chevron: 16 pixels, as Windows 11 draws
 /// menu icons (ui-spec.md I05; the web app's classic menus drew 15).
 const ROW_GLYPH: i32 = 16;
+/// The pixel the mark column keeps before the icons (`.menu-mark` and
+/// `.menu-mark-slot` in resources/skin/menus.css).
+const MARK_MARGIN: i32 = 1;
 
 /// The square of a menu row's icon: 18 pixels, so the app's own glyphs,
 /// drawn with room around them, ink 14 to 16 pixels as Windows 11's do in
@@ -2411,7 +2414,10 @@ fn row_application_icon(item: &MenuItem) -> Option<String> {
 fn mark_slot(item: &MenuItem, check: CheckMark) -> gtk::Widget {
     if check != CheckMark::Checked {
         let slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        slot.set_size_request(ROW_GLYPH, ROW_GLYPH);
+        // GTK takes the slot's CSS margin out of the size it asks for; an
+        // image keeps its size beside it. Without the margin's pixel the
+        // names of marked rows stood 1 px right of the others.
+        slot.set_size_request(ROW_GLYPH + MARK_MARGIN, ROW_GLYPH);
         slot.add_css_class("menu-mark-slot");
         return slot.upcast();
     }
@@ -2756,7 +2762,7 @@ const WINDOWS_ACCESS_KEYS: [(&str, usize); 40] = [
     ("Group by", 4),
     ("New", 2),
     ("Refresh", 1),
-    ("Extract all…", 4),
+    ("Extract All…", 4),
     ("Restore", 1),
     ("Empty Recycle Bin", 14),
     ("Delete permanently", 7),

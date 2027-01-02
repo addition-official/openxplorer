@@ -223,6 +223,37 @@ fn row_marks(menu: &MenuPopover) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The names in Sort, View and their like start at the same pixel, also
+/// on the rows a dot or a check mark stands before.
+///
+/// parity: VIEW-017
+#[gtk::test]
+fn a_mark_moves_no_name_in_a_menu() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    for name in ["Sort", "View"] {
+        let menu = menu_of(&test, name);
+        menu.popup();
+        wait_for_frames(&test.window, 2);
+        assert!(!menu.checked_labels().is_empty(), "{name} marks a row");
+        let starts: Vec<(String, f32)> = menu
+            .rows()
+            .iter()
+            .filter_map(|row| {
+                let label = descendants::<gtk::Label>(row).into_iter().next()?;
+                let start = label.compute_bounds(&menu)?.x();
+                Some((label.text().to_string(), start))
+            })
+            .collect();
+        let first = starts[0].1;
+        assert!(
+            starts.iter().all(|(_, start)| (start - first).abs() < 0.5),
+            "{name}: {starts:?}"
+        );
+        menu.popdown();
+    }
+}
+
 /// The Sort menu is Windows 11's: no row has a glyph, in its More and
 /// Group by submenus either; a dot marks the chosen column, direction and
 /// grouping. The app's own Folders first stays, after a divider, as a
