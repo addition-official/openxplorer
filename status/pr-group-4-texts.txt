@@ -1,4 +1,4 @@
-STATUS: READY, BRANCHES NOT YET ON THE FORK
+STATUS: DONE, ALL 14 BRANCHES ARE ON THE FORK
 Texts for the fourth group of pull requests, 2027-01-02, in the order for opening them. All stand on main 9c84c9da. Where AFTER is written, the other one has to be merged first; its commit shows in this one until then.
 
 BEFORE YOU PASTE ONE
