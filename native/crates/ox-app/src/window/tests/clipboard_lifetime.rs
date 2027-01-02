@@ -172,3 +172,41 @@ fn text_copied_elsewhere_ends_a_pasted_cut() {
     });
     close_when_read(&other);
 }
+
+/// Another file called as the one that was cut and pasted is at its place
+/// again, as a new scan or download is. Cut in another file manager, it
+/// pastes: with nothing else copied in between, it used to be taken for the
+/// old cut put back, and Paste stayed disabled.
+///
+/// parity: CLIP-008
+#[gtk::test]
+fn a_new_file_at_the_place_of_a_pasted_cut_can_be_cut_elsewhere() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let cut = vec![fixture.uri_of("Notes 10.txt")];
+    let first = another_app_offers_a_cut(&cut);
+    test.activate("go-to", Some(&fixture.uri_of("Documents")));
+    test.wait_for_listing("the Documents folder");
+    wait_until("Paste to be enabled", || is_enabled(&test, "paste"));
+    test.activate("paste", None);
+    wait_until("the moved item", || {
+        fixture.path("Documents/Notes 10.txt").is_file()
+    });
+    wait_until("the cut to be emptied", || !is_enabled(&test, "paste"));
+    std::fs::rename(
+        fixture.path("Documents/Notes 10.txt"),
+        fixture.path("Documents/Kept.txt"),
+    )
+    .expect("the pasted file gets another name");
+    std::fs::write(fixture.path("Notes 10.txt"), "a new file").expect("a new file at the old place");
+
+    let second = another_app_offers_a_cut(&cut);
+    wait_until("the new cut to enable Paste", || is_enabled(&test, "paste"));
+    test.activate("paste", None);
+    wait_until("the new file to be moved", || {
+        std::fs::read_to_string(fixture.path("Documents/Notes 10.txt")).is_ok_and(|text| text == "a new file")
+    });
+    assert!(!fixture.path("Notes 10.txt").exists());
+    close_when_read(&first);
+    close_when_read(&second);
+}
