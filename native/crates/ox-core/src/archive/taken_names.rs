@@ -23,7 +23,9 @@ use std::time::Duration;
 
 use super::copies::{copy_folder_name, prepare_copies_root, remove_old_folders};
 use super::create::CompressionPlan;
+use super::edit::Stop;
 use super::zip::{DosDateTime, ZipMember};
+use super::ArchiveError;
 
 /// What the user decided about the names an archive holds already, by the
 /// path each added item would have in it ([`TakenName::path`]).
@@ -173,14 +175,16 @@ struct Present<'a> {
 ///
 /// # Errors
 ///
-/// The names nothing was decided about, with the `dates` of the members.
+/// The names nothing was decided about, with the `dates` of the members; or
+/// a name that two of the added items would have, as those in `Docs` and in
+/// `docs` may, which both go into the archive's `Docs`.
 pub(super) fn place(
     members: &[ZipMember],
     added: &mut CompressionPlan,
     folder: &str,
     answers: &NameAnswers,
     dates: &MemberDates<'_>,
-) -> Result<Placement, Vec<TakenName>> {
+) -> Result<Placement, Stop> {
     let present = PresentItems::of(members);
     let mut placement = Placement::default();
     let mut undecided = Vec::new();
@@ -188,6 +192,8 @@ pub(super) fn place(
     // `None` for one left out.
     let mut folders: HashMap<String, Option<String>> = HashMap::new();
     let mut placed = Vec::with_capacity(added.entries.len());
+    // What goes in, by its path, and whether it is a folder.
+    let mut goes: HashMap<String, bool> = HashMap::with_capacity(added.entries.len());
     for mut entry in std::mem::take(&mut added.entries) {
         let is_folder = entry.source.is_none();
         let name = entry.name.trim_end_matches('/').to_owned();
@@ -254,6 +260,17 @@ pub(super) fn place(
                 placement.tops.push(shown);
             }
         }
+        match goes.insert(path.clone(), is_folder) {
+            None => {}
+            // The two folders are one in the archive.
+            Some(true) if is_folder => continue,
+            // One would hide the other.
+            Some(_) => {
+                return Err(Stop::Refused(ArchiveError::MemberExists {
+                    name: last.to_owned(),
+                }))
+            }
+        }
         entry.name = if is_folder { format!("{path}/") } else { path };
         placed.push(entry);
     }
@@ -261,7 +278,7 @@ pub(super) fn place(
     if undecided.is_empty() {
         Ok(placement)
     } else {
-        Err(undecided)
+        Err(Stop::Asks(undecided))
     }
 }
 

@@ -1509,7 +1509,7 @@ fn plan_decided(
 }
 
 /// Why adding items stopped before anything was written.
-enum Stop {
+pub(super) enum Stop {
     /// Names the user has not decided about.
     Asks(Vec<super::TakenName>),
     Refused(ArchiveError),
@@ -1526,7 +1526,7 @@ fn plan_adding(
     dates: &MemberDates<'_>,
 ) -> Result<EditPlan, Stop> {
     let folder = folder_path(folder).map_err(Stop::Refused)?;
-    let placement = taken_names::place(members, &mut added, &folder, answers, dates).map_err(Stop::Asks)?;
+    let placement = taken_names::place(members, &mut added, &folder, answers, dates)?;
     if added.entries.is_empty() {
         return Ok(EditPlan {
             is_unchanged: true,
