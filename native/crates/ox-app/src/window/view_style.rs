@@ -424,6 +424,9 @@ impl BrowserWindow {
         let pc = ox_core::location::PC_URI;
         if !pane.is_styled_for_place(pc) {
             let style = self.context().view_preferences().view_in(pc, None);
+            // From Gallery the pane still shows Gallery's rows, which have
+            // icon sizes only: its Medium icons would stay on the drives.
+            pane.set_gallery(false);
             self.apply_style_to(pane, &style);
             pane.set_styled_for(&gio::ListStore::new::<glib::Object>(), pc);
             if pane == self.folder_pane() {

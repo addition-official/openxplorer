@@ -175,6 +175,26 @@ fn the_gallery_row_is_right_under_home_and_opens_gallery() {
     assert_eq!(test.window.title().as_deref(), Some("Gallery - OpenXplorer"));
 }
 
+/// This PC opened from Gallery shows its drives in its own view, Tiles,
+/// not in the icon size Gallery's rows have.
+///
+/// parity: HOME-019, VIEW-020
+#[gtk::test]
+fn this_pc_opened_from_gallery_keeps_its_own_view() {
+    let home = PicturesHome::new();
+    let test = gallery_window(&home);
+    test.window
+        .navigate(ox_core::location::PC_URI)
+        .expect("This PC opens");
+    wait_until("This PC in its own view", || {
+        test.window.current_uri().as_deref() == Some(ox_core::location::PC_URI)
+            && test.window.folder_pane().view() == crate::window::FolderView::Tiles
+    });
+    test.window.navigate(GALLERY).expect("Gallery opens");
+    test.wait_for_listing("Gallery");
+    assert!(test.window.folder_pane().shows_gallery(), "Gallery's rows again");
+}
+
 /// Typing "Gallery" in the address bar opens Gallery; Back and Forward
 /// step to and from it, and a new tab can show it.
 ///

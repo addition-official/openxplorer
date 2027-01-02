@@ -1448,7 +1448,7 @@ sources = [
 python_tests = []
 bridge = []
 native = "done"
-native_note = "native/crates/ox-app/src/folder_view/gallery.rs (list_gallery, walk_folders, photo_facts_of); native/crates/ox-app/src/window/gallery.rs (show_gallery_style: Medium icons, SortRole::Taken descending, GroupBy::None); native/crates/ox-app/src/folder_view/sort_roles.rs (SortRole::Taken, photo_date). Tests: native/crates/ox-app/src/window/tests/gallery_view.rs (gallery_lists_photos_newest_first_without_month_headings); native/crates/ox-app/src/window/tests/gallery.rs (photos_are_newest_first_by_date_taken_or_modified). The month groups of the first version were removed (2026-11-15), as Windows' Gallery has none (checked in Windows 11 build 26200)."
+native_note = "native/crates/ox-app/src/folder_view/gallery.rs (list_gallery, walk_folders, photo_facts_of); native/crates/ox-app/src/window/gallery.rs (show_gallery_style: Medium icons, SortRole::Taken descending, GroupBy::None); native/crates/ox-app/src/folder_view/sort_roles.rs (SortRole::Taken, photo_date). Tests: native/crates/ox-app/src/window/tests/gallery_view.rs (gallery_lists_photos_newest_first_without_month_headings); native/crates/ox-app/src/window/tests/gallery.rs (photos_are_newest_first_by_date_taken_or_modified). The month groups of the first version were removed (2026-11-15), as Windows' Gallery has none (checked in Windows 11 build 26200). This PC opened from Gallery shows its own view, not Gallery's icon size (this_pc_opened_from_gallery_keeps_its_own_view)."
 
 [[feature]]
 id = "HOME-020"
