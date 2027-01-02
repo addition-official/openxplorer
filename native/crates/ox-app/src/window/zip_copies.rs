@@ -46,11 +46,11 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::archive::{
     archive_holds, copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies,
-    ArchiveState, ArchiveStep, ExtractionRequest, OutsideItem, COPY_LIFETIME,
+    ArchiveEdit, ArchiveState, ArchiveStep, EditedArchive, ExtractionRequest, OutsideItem, COPY_LIFETIME,
 };
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::gio_node::GioNode;
-use ox_core::location::{file_uri, ArchiveLocation};
+use ox_core::location::{file_uri, same_location, ArchiveLocation};
 
 use super::archive_edit::Remember;
 use super::BrowserWindow;
@@ -84,6 +84,40 @@ struct CutFromArchive {
 thread_local! {
     /// The last Cut in an archive, in any window.
     static CUT: std::cell::RefCell<Option<CutFromArchive>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Has the last Cut go on from `edited`, a change the app itself made by
+/// `edit` since, such as a new folder to paste the items into: it is no
+/// other program's. Only one that left the cut items alone counts. After any
+/// other they stay in the archive, as the copies may not be what it holds.
+pub(super) fn keep_cut_after(edit: &ArchiveEdit, edited: &EditedArchive) {
+    let named: &[String] = match edit {
+        ArchiveEdit::DeleteMembers { members } | ArchiveEdit::MoveMembers { members, .. } => members,
+        ArchiveEdit::RenameMember { member, .. } => std::slice::from_ref(member),
+        ArchiveEdit::AddItems { .. } | ArchiveEdit::CreateFolder { .. } => &[],
+    };
+    // An added item takes the place of one in any letter case.
+    let path = |member: &String| format!("{}/", member.trim_end_matches('/').to_lowercase());
+    let changed: HashSet<String> = named.iter().chain(&edited.changed).map(path).collect();
+    CUT.with_borrow_mut(|cut| {
+        let cut = cut
+            .as_mut()
+            .filter(|cut| same_location(&cut.archive_uri, &edited.uri));
+        let Some(cut) = cut.filter(|cut| cut.state == edited.before) else {
+            return;
+        };
+        let taken: HashSet<String> = cut.members.iter().map(|(_, member)| path(member)).collect();
+        // Whether one of `paths` is one of `others` or is inside one.
+        let any_within = |paths: &HashSet<String>, others: &HashSet<String>| {
+            let mut above = paths
+                .iter()
+                .flat_map(|path| path.match_indices('/').map(|(slash, _)| &path[..=slash]));
+            above.any(|path| others.contains(path))
+        };
+        if !any_within(&taken, &changed) && !any_within(&changed, &taken) {
+            cut.state = edited.after;
+        }
+    });
 }
 
 /// Whether the copy at `source` is whole at `target`: a file of its size,

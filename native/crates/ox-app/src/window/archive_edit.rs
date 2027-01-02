@@ -519,6 +519,7 @@ impl BrowserWindow {
         self.finish_archive_operation();
         self.update_file_commands();
         if let Some(edited) = result.as_ref().ok().filter(|edited| edited.is_changed) {
+            super::zip_copies::keep_cut_after(&edit, edited);
             self.remember_archive_edit(&edit, edited, remember);
         }
         Some(result)
