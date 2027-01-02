@@ -1,0 +1,6 @@
+STATUS: DONE (deb ready; built by GitHub Actions)
+HEAD: test-combined-89 e4223ef535fab3fa550fb30ebab519049b0d6ded
+DEB: claude/test-combined-89-deb 2d7a3b001e68c9523ae78074be7f52b0808a6b1a
+  openxplorer_2.1.11+test89_all.deb (io.winspace.Development)
+SHA256: 96fbdcdfe6b3d7ea81ad1a2536ab5b2e97e590109e1e0095d321febf28e1e4b6
+RUN: https://github.com/addition-official/openxplorer/actions/runs/53235212819
