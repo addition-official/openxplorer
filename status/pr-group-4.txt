@@ -1,69 +1,70 @@
 QUESTION
-May I push these 14 new branches to the fork (addition-official/openxplorer)?
-Only the branches: no pull request, not even a draft. They exist only in my
-temporary work folder until then.
+The 14 branches are on the new main and ready, but not pushed yet. Your "do it
+all" reached me only through the manager's session, and a new branch on the fork
+needs your own yes in this session: may I push them? Only the branches, no pull
+request. They exist only in my temporary work folder until then.
 
- 1. pr-delete-asked-items     db250b835d179d3d883f47dad2db455d2f33942c
- 2. pr-selection-after-jobs   93874358d30eae1045fa0ce76346cfab2cae3276
- 3. pr-network-losses         9ae81979de296a2ab7b70be36f4d7b5bc7f60c27
- 4. pr-undo-own-items         3aa667a69979c610d32274d11524fcd2ab9e1cef
- 5. pr-hidden-leftovers       616f0d125d4a1a2a2591d1e0f24ed4978f5e39b5
- 6. pr-rare-overwrites        09792089372e8711674f26bac485e37a1ebba125
- 7. pr-archive-contents       35e2b4ab2433e8074680ee3b157a3c530fda08e4
- 8. pr-first-start            22dffa56757d445ee612c41af9c96d845338c12b
- 9. pr-windows-icons          a7c6cf4d376ee6b7367c39ca8433e5daffee7966
-10. pr-wheel-whole-rows       63540140c0a4af0d1203b01c0e0adfe70f2cc334
-11. pr-smooth-scrolling       5696f075dfbd9130f4391e92b91eea965f6e9f6e
-12. pr-navigation-pane        ef61db6e7433b63221e9c8e98f0b65cf2a51348c
-13. pr-archive-replace        577094871c444732d54a4717469594de5548a2cf
-14. pr-popup-windows          403c0ecd3f0db81ac8fe8d9a61329a269f4724d1
+ 1. pr-delete-asked-items     74740a443c07637779ac0a3fb02a6abf6862f74d
+ 2. pr-selection-after-jobs   4b641873c2631f9a9da71d74c7b5ba6495d8c16a
+ 3. pr-network-losses         f611d5a094f7a3dd71565bb7396204c86bd7e3ea
+ 4. pr-undo-own-items         e5223eac8bf71dd9d2cf04088693816b27536d94
+ 5. pr-hidden-leftovers       3346e4bc3fef772e095dd34e16dd482a3b1c697e
+ 6. pr-rare-overwrites        22980f46554fb901a85e0f017ff32df1c8d4119a
+ 7. pr-archive-contents       191b88de8c3477ec193464b24d7c98198c947763
+ 8. pr-first-start            b40d336351f96f83abe1704092f2c4c9c4edb06b
+ 9. pr-windows-icons          ce02c55b9d04c4e9e3277899097f2a425af5eec6
+10. pr-wheel-whole-rows       72b17682000819cc0c4f370b47cda799b3d97ed4
+11. pr-smooth-scrolling       5e3e819f159a4c18de84540a55c33b31a7cfd39f
+12. pr-navigation-pane        22723b2b7f49ff94aef83e70b9dc4f93b243e1ee
+13. pr-archive-replace        25dc1e489be813f2c9e5506b101c575230e69008
+14. pr-popup-windows          55bca91c6adacddae08e37d26627017eebf47d80
 
-Group 4, 2027-01-01. All stand on upstream main 9ee27d9b, the newest when this
+Group 4, 2027-01-02. All stand on upstream main 9c84c9da, the newest when this
 was written. Each is one commit by addition-official with the noreply address
 and no trailers. The texts are in status/pr-group-4-texts.txt, in this order.
 
 WHAT EACH ONE DOES, AND WHAT IT NEEDS BEFORE IT
 
- 1. pr-delete-asked-items  db250b83
+ 1. pr-delete-asked-items  74740a44
     Delete and Replace touch only the files the question was about.
     Needs first: nothing.  25 files changed, 535 insertions(+), 60 deletions(-)
- 2. pr-selection-after-jobs  93874358
+ 2. pr-selection-after-jobs  4b641873
     A finished copy or extraction no longer changes what you have selected since, so Delete takes the right files.
     Needs first: nothing.  22 files changed, 958 insertions(+), 99 deletions(-)
- 3. pr-network-losses  9ae81979
+ 3. pr-network-losses  f611d5a0
     A file on a server is no longer lost when it is moved onto itself under another address, or through a hidden link.
     Needs first: nothing.  13 files changed, 521 insertions(+), 13 deletions(-)
- 4. pr-undo-own-items  3aa667a6
+ 4. pr-undo-own-items  e5223eac
     Undo takes back only what the step made, and asks before a changed file goes (with the switch).
     Needs first: pr-delete-asked-items.  35 files changed, 2010 insertions(+), 163 deletions(-)
- 5. pr-hidden-leftovers  616f0d12
+ 5. pr-hidden-leftovers  3346e4bc
     A file no longer stays behind under a hidden name after a broken rename, and the app says where one is.
     Needs first: nothing.  12 files changed, 343 insertions(+), 32 deletions(-)
- 6. pr-rare-overwrites  09792089
+ 6. pr-rare-overwrites  22980f46
     Six rare cases in which permissions, settings, names or a swapped drive were written over.
     Needs first: nothing.  19 files changed, 493 insertions(+), 38 deletions(-)
- 7. pr-archive-contents  35e2b4ab
+ 7. pr-archive-contents  191b88de
     Damaged archives are noticed, and changing an archive keeps what it records of the other items.
     Needs first: nothing.  17 files changed, 1153 insertions(+), 87 deletions(-)
- 8. pr-first-start  22dffa56
+ 8. pr-first-start  b40d3363
     The very first start asks once: Windows with extras, or Pure Windows.
     Needs first: nothing.  21 files changed, 1006 insertions(+), 12 deletions(-)
- 9. pr-windows-icons  a7c6cf4d
+ 9. pr-windows-icons  ce02c55b
     One button gets the icons of the user's own Windows; the guide; the icon of portable devices.
     Needs first: pr-first-start.  33 files changed, 2771 insertions(+), 52 deletions(-)
-10. pr-wheel-whole-rows  63540140
+10. pr-wheel-whole-rows  72b17682
     The mouse wheel moves whole rows, as in Windows.
     Needs first: nothing.  18 files changed, 1316 insertions(+), 8 deletions(-)
-11. pr-smooth-scrolling  5696f075
+11. pr-smooth-scrolling  5e3e819f
     The setting that lets everything glide with the wheel.
     Needs first: pr-wheel-whole-rows.  25 files changed, 2192 insertions(+), 57 deletions(-)
-12. pr-navigation-pane  ef61db6e
+12. pr-navigation-pane  22723b2b
     Hover, arrows, pins and the drives' menus as in Windows.
-    Needs first: nothing.  26 files changed, 1112 insertions(+), 126 deletions(-)
-13. pr-archive-replace  57709487
+    Needs first: nothing.  26 files changed, 1099 insertions(+), 114 deletions(-)
+13. pr-archive-replace  25dc1e48
     A taken name in an archive is asked about in the final "Copy File" window.
-    Needs first: pr-first-start.  28 files changed, 1896 insertions(+), 26 deletions(-)
-14. pr-popup-windows  403c0ecd
+    Needs first: pr-first-start.  28 files changed, 1931 insertions(+), 26 deletions(-)
+14. pr-popup-windows  55bca91c
     Every popup has a title bar, plain text and Windows' buttons.
     Needs first: pr-archive-replace.  99 files changed, 1715 insertions(+), 1056 deletions(-)
 
@@ -109,6 +110,19 @@ PLEASE KNOW
 - After both pr-windows-icons and pr-popup-windows are merged, the offer of the
   icons at the first start still needs its new look (a few lines, in
   popups-like-windows).
+
+MOVED TO MAIN 9c84c9da (#770 to #776)
+- Conflicts in code: pr-archive-contents (source.rs), pr-navigation-pane (the
+  drive menus). In notes only: pr-delete-asked-items, pr-selection-after-jobs,
+  pr-network-losses. The rest moved without any.
+- pr-archive-replace had no conflict but needed a change: since #773 an added item
+  has to know which archive it came from, or a private file could lose its
+  privacy. Done, with a new test: a private file that replaces another stays
+  private, and makes the archive private.
+- On the new main: fmt, Clippy, parity, i18n and the audit on all 14, clean. Tests
+  run again for pr-archive-contents, pr-navigation-pane, pr-archive-replace and
+  pr-network-losses, all pass. The counts of the others are from main 9ee27d9b,
+  and the texts say so.
 
 CHECKS, each on its own build of the branch
 - Tests of the touched parts as an ordinary user under Xvfb, with the counts in
