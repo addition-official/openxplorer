@@ -911,6 +911,48 @@ fn letter_case_and_the_kind_of_item_are_looked_at() {
     assert_eq!(test.contents(), before);
 }
 
+/// `Docs` and `docs` both go into the archive's `Docs`. Where each has a file
+/// of one name, one would hide the other, and no program could unpack both:
+/// nothing is added. Files of other names all go in, and folders of one name
+/// are one.
+///
+/// parity: ARC-030, ARC-032
+#[test]
+fn two_folders_going_into_one_never_give_a_name_twice() {
+    for name in FORMATS {
+        let mut test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        for (file, text) in [("Docs/tide.txt", "high"), ("docs/tide.txt", "low")] {
+            fs::create_dir_all(path(file).parent().unwrap()).unwrap();
+            fs::write(path(file), text).unwrap();
+        }
+        let whole = test.bytes();
+        let refused = add_answering(&mut test, &["Docs", "docs"], &NameAnswers::default());
+        let taken = ArchiveError::MemberExists {
+            name: "tide.txt".to_owned(),
+        };
+        assert_eq!(refused.unwrap_err(), taken, "{name}");
+        assert_eq!(test.bytes(), whole, "{name}: nothing was changed");
+
+        let root = test.root.path();
+        fs::rename(root.join("docs/tide.txt"), root.join("docs/ebb.txt")).unwrap();
+        for (folder, file) in [("Docs/maps", "north"), ("docs/maps", "south")] {
+            fs::create_dir(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join(file), file).unwrap();
+        }
+        let before = test.contents();
+        add_answering(&mut test, &["Docs", "docs"], &NameAnswers::default()).expect(name);
+        let after = test.contents();
+        assert_eq!(after["Docs/tide.txt"].as_deref(), Some("high"), "{name}");
+        assert_eq!(after["Docs/ebb.txt"].as_deref(), Some("low"), "{name}");
+        assert_eq!(after["Docs/maps/north"].as_deref(), Some("north"), "{name}");
+        assert_eq!(after["Docs/maps/south"].as_deref(), Some("south"), "{name}");
+        test.walk(JournalDirection::Undo).expect(name);
+        assert_eq!(test.contents(), before, "{name}: Undo");
+        test.assert_tidy();
+    }
+}
+
 /// A copy of a file in the archive is not newer than that file: a ZIP keeps
 /// dates in steps of two seconds, which some programs go up to and others
 /// down, and the other kinds keep whole seconds. A later date is newer.
