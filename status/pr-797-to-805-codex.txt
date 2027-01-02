@@ -1,4 +1,4 @@
-STATUS: DONE (all five are pushed; notes for build 89 follow)
+STATUS: DONE
 The fixes of both reviews are pushed to the pr-* branches, as ordinary
 follow-up commits, no force push. #805 is unchanged.
 review-fixes-on-89 is not pushed, as agreed. What build 89 needs is at the end.
@@ -44,6 +44,9 @@ SECOND REVIEW
   with a real mouse or touchpad. ox-app 183: all pass.
 fmt, Clippy 1.95.0, parity, i18n and the audit: clean on all five branches.
 No text of the app changed in any of them.
+
+Shown to fail on the old code: the test of #799 that counts listings (81 for 40
+files before) and the one of #802 (a failure instead of Cancel).
 
 FIRST REVIEW
 HEADS AFTER IT (newer ones above), all on main 9c84c9da
@@ -161,3 +164,16 @@ WHAT IS DIFFERENT ON BUILD 89 (3b1ededa), tried there, not pushed
     test of the comment has to rename the file to a name they do not hold.
   - window/first_start.rs: 89 offers the Windows icons after "Pure Windows", so
     no_window_asks_beside_the_open_question has to close that offer first.
+  From the second review, tried there as well. Tests of the parts it touches:
+  ox-core 348, integration 216 (transfer 208, TAR 8), ox-app 276, all pass;
+  Clippy and the other checks are clean.
+  - folder_view/row_wheel.rs: turn_of and the new type Kind have to be
+    pub(crate), as 89's wheel_glide.rs uses turn_of too.
+  - wheel_glide.rs, only on 89: turned() takes "kind: Kind" in place of the
+    direction, both callers pass (event.direction(), event.unit()), and last_fine
+    is also set for Turn::Fingers when kind.1 is ScrollUnit::Wheel. Without this
+    it does not compile.
+  - permissions/hidden_list.rs: take the branch's side; 89's lines that follow a
+    link go.
+  - transfer/engine.rs: 89's imports, with FreshListing added.
+  - #800 and #802 go in as they are.
