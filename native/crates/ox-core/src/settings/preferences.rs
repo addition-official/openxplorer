@@ -514,6 +514,12 @@ pub struct Preferences {
     /// `confirmUndoChanged` only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub confirm_undo_changed: bool,
+    /// Delete while another delete question is open leaves that one open
+    /// beside the new one (OPS-016). Off, the new question takes the place
+    /// of the open one. What Windows 11 does was not looked at yet. On by
+    /// default, stored as `keepDeleteQuestions` only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub keep_delete_questions: bool,
     /// Delete on a removable drive (a USB stick, an SD card) deletes the
     /// items permanently, after Windows' "Are you sure you want to
     /// permanently delete this file?", as Windows 11 does, instead of
@@ -1275,6 +1281,7 @@ impl Default for Preferences {
             confirm_delete: true,
             confirm_empty_trash: true,
             confirm_undo_changed: true,
+            keep_delete_questions: true,
             delete_removable_permanently: false,
             confirm_close_tabs: false,
             ask_to_run_programs: false,
@@ -1484,6 +1491,7 @@ impl Preferences {
         replace_if_some(&mut self.confirm_delete, update.confirm_delete);
         replace_if_some(&mut self.confirm_empty_trash, update.confirm_empty_trash);
         replace_if_some(&mut self.confirm_undo_changed, update.confirm_undo_changed);
+        replace_if_some(&mut self.keep_delete_questions, update.keep_delete_questions);
         replace_if_some(
             &mut self.delete_removable_permanently,
             update.delete_removable_permanently,
@@ -2095,6 +2103,8 @@ pub struct PreferencesUpdate {
     pub confirm_empty_trash: Option<bool>,
     /// See [`Preferences::confirm_undo_changed`].
     pub confirm_undo_changed: Option<bool>,
+    /// See [`Preferences::keep_delete_questions`].
+    pub keep_delete_questions: Option<bool>,
     /// See [`Preferences::delete_removable_permanently`].
     pub delete_removable_permanently: Option<bool>,
     /// See [`Preferences::recycle_replaced_files`].
@@ -2448,6 +2458,7 @@ impl PreferencesUpdate {
             confirm_delete: flag("confirmDelete"),
             confirm_empty_trash: flag("confirmEmptyTrash"),
             confirm_undo_changed: flag("confirmUndoChanged"),
+            keep_delete_questions: flag("keepDeleteQuestions"),
             delete_removable_permanently: flag("deleteRemovablePermanently"),
             recycle_replaced_files: flag("recycleReplacedFiles"),
             copy_verify: text("copyVerify").and_then(CopyVerify::from_key),
@@ -3229,13 +3240,13 @@ mod tests {
         let mut preferences = Preferences::default();
         assert!(!preferences.confirm_trash, "Windows 11 recycles without asking");
         assert!(preferences.confirm_delete && preferences.confirm_empty_trash);
-        assert!(preferences.confirm_undo_changed);
+        assert!(preferences.confirm_undo_changed && preferences.keep_delete_questions);
         assert!(!preferences.confirm_close_tabs);
         assert!(serde_json::to_value(&preferences)
             .unwrap()
             .get("confirmTrash")
             .is_none());
-        let values = json!({"confirmTrash": true, "confirmCloseTabs": true, "confirmDelete": 0, "confirmUndoChanged": false});
+        let values = json!({"confirmTrash": true, "confirmCloseTabs": true, "confirmDelete": 0, "confirmUndoChanged": false, "keepDeleteQuestions": false});
 
         preferences.apply(&PreferencesUpdate::from_json(&values).unwrap());
 
@@ -3246,6 +3257,8 @@ mod tests {
         assert_eq!(stored["confirmCloseTabs"], json!(true));
         assert_eq!(stored["confirmUndoChanged"], json!(false));
         assert!(!preferences.confirm_undo_changed);
+        assert_eq!(stored["keepDeleteQuestions"], json!(false));
+        assert!(!preferences.keep_delete_questions);
         assert!(stored.get("confirmDelete").is_none() && stored.get("fullPathInTitle").is_none());
     }
 

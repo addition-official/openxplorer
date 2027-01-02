@@ -22,6 +22,7 @@ use ox_core::ops::{
 use ox_core::transfer::{ConflictPolicy, TransferMode};
 
 use super::delete::Needs;
+use super::delete_question::Asker;
 use super::journal::Walk;
 use super::mark_unfinished;
 use super::running::OperationStart;
@@ -85,7 +86,13 @@ impl BrowserWindow {
             let needs = Needs::Alone(step.locations());
             let is_unexpected = self.has_moved_on(&asked_at);
             if !self
-                .confirm_deletion(&items, permanent_delete_confirmation, is_unexpected, &needs)
+                .confirm_deletion(
+                    &items,
+                    permanent_delete_confirmation,
+                    is_unexpected,
+                    Asker::Undo,
+                    &needs,
+                )
                 .await
             {
                 self.context().put_back_journal_step(direction, entry);

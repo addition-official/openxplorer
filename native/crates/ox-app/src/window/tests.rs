@@ -37,6 +37,7 @@ mod context_menus;
 mod custom_shortcuts;
 mod delete_questions;
 mod delete_questions_keys;
+mod delete_questions_several;
 mod details_pane;
 mod details_preview;
 mod details_preview_divider;

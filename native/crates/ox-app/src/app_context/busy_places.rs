@@ -17,7 +17,7 @@ use gtk::subclass::prelude::*;
 use super::AppContext;
 
 /// What an operation works on.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Uses {
     /// The items it reads, moves, changes or makes, with all inside them.
     items: Vec<String>,

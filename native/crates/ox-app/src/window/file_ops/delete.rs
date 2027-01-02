@@ -22,6 +22,7 @@
 //! ([`super::delete_question`]), so Yes is for the items as the question
 //! showed them: one that changed meanwhile is left alone and asked about
 //! again as it is by then. Right before an item goes it is compared once more.
+//! Several questions can be open beside each other, each with its own items.
 //! Afterwards the item that followed the removed ones is selected, as in
 //! Dolphin, so Delete can be pressed again (SEL-017). In the Recycle Bin,
 //! both delete the selected items for good ([`super::recycle_bin`]). Items
@@ -44,7 +45,7 @@ use ox_core::transfer::{
     AskedItem, Cancellation, ChosenItems, ConflictPolicy, Opened, ShownItems, TransferMode,
 };
 
-use super::delete_question::DeleteQuestion;
+use super::delete_question::{AskedItems, Asker, DeleteQuestion};
 use super::FileCommand;
 use crate::app_context::Uses;
 use crate::icons::{Art, ArtImage};
@@ -210,6 +211,16 @@ fn item_details(item: &DeleteItem, entry: Option<&Entry>) -> gtk::Box {
     row
 }
 
+/// [`item_details`] of an item as it is listed.
+pub(in crate::window) fn listed_item_details(entry: &Entry) -> gtk::Box {
+    let item = DeleteItem {
+        uri: entry.uri.clone(),
+        name: entry.name.clone(),
+        can_trash: entry.can_trash,
+    };
+    item_details(&item, Some(entry))
+}
+
 /// What `items` are now, to delete only these.
 async fn noted(items: &[DeleteItem]) -> ChosenItems {
     note_chosen_items(items.iter().map(|item| item.uri.clone()).collect()).await
@@ -345,6 +356,7 @@ impl BrowserWindow {
         let start = self.operation_start();
         let mut is_again = false;
         while !items.is_empty() {
+            let asked = AskedItems::listening();
             // Before anything is asked: what is deleted is what the user sees.
             let chosen = noted(&items).await;
             let Some(plan) = self.deletion_plan(&items, way).await else {
@@ -364,18 +376,22 @@ impl BrowserWindow {
                     return;
                 };
                 chosen.agree(shown);
-                // The last of a large folder may have been read after Yes.
-                let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
-                if let Some(refusal) = self.transfer_refusal(&Uses::items(&uris)) {
-                    self.show_message(&refusal);
-                    return;
-                }
             }
             let mut left = Vec::new();
             for (mode, uris) in [
                 (TransferMode::Trash, plan.to_trash),
                 (TransferMode::Delete, plan.to_delete),
             ] {
+                // Another operation may have begun since Yes, as that of
+                // another question, which may also have taken some of these.
+                let uris = if asks && !uris.is_empty() {
+                    match self.left_for(&asked, uris).await {
+                        Some(uris) => uris,
+                        None => return,
+                    }
+                } else {
+                    uris
+                };
                 if !uris.is_empty() {
                     let request = removal(mode, uris);
                     left.extend(
@@ -388,6 +404,27 @@ impl BrowserWindow {
             items.retain(|item| left.contains(&item.uri));
             listed.clear();
             is_again = true;
+        }
+    }
+
+    /// Those of `uris`, agreed to in the question of `asked`, that are left to
+    /// delete once it may begin, which the caller does at once; `None` when it
+    /// may not.
+    async fn left_for(&self, asked: &AskedItems, mut uris: Vec<String>) -> Option<Vec<String>> {
+        loop {
+            let known = asked.count();
+            let gone = asked.gone(&uris).await;
+            uris.retain(|uri| !gone.contains(uri));
+            if uris.is_empty() {
+                return Some(uris);
+            }
+            let uses = Uses::items(&uris);
+            if !self.has_its_turn(|| self.transfer_refusal(&uses)).await {
+                return None;
+            }
+            if asked.count() == known {
+                return Some(uris);
+            }
         }
     }
 
@@ -458,7 +495,13 @@ impl BrowserWindow {
         }
         let uris = items.iter().map(|item| item.uri.clone()).collect();
         let is_yes = self
-            .ask_about(items, entry.as_ref(), words, is_unexpected, &Needs::Job(uris))
+            .ask_about(
+                items,
+                entry.as_ref(),
+                words,
+                is_unexpected,
+                (Asker::Delete, &Needs::Job(uris)),
+            )
             .await;
         if !is_yes {
             return None;
@@ -523,11 +566,12 @@ impl BrowserWindow {
         &self,
         items: &[DeleteItem],
         is_unexpected: bool,
+        asker: Asker,
         needs: &Needs,
     ) -> bool {
         !self.context().settings_data().preferences.confirm_delete
             || self
-                .confirm_deletion(items, permanent_delete_confirmation, is_unexpected, needs)
+                .confirm_deletion(items, permanent_delete_confirmation, is_unexpected, asker, needs)
                 .await
     }
 
@@ -542,10 +586,11 @@ impl BrowserWindow {
         items: &[DeleteItem],
         confirmation: impl FnOnce(DeleteSubject) -> DeleteConfirmation,
         is_unexpected: bool,
+        asker: Asker,
         needs: &Needs,
     ) -> bool {
         let entry = single_entry(items).await;
-        self.ask_about(items, entry.as_ref(), confirmation, is_unexpected, needs)
+        self.ask_about(items, entry.as_ref(), confirmation, is_unexpected, (asker, needs))
             .await
     }
 
@@ -556,7 +601,7 @@ impl BrowserWindow {
         entry: Option<&Entry>,
         confirmation: impl FnOnce(DeleteSubject) -> DeleteConfirmation,
         is_unexpected: bool,
-        needs: &Needs,
+        (asker, needs): (Asker, &Needs),
     ) -> bool {
         let is_one_folder = items.len() == 1 && entry.is_some_and(is_folder);
         let details = match items {
@@ -569,6 +614,7 @@ impl BrowserWindow {
             Needs::Nothing => None,
         };
         self.ask_to_delete(DeleteQuestion {
+            asker,
             uris: items.iter().map(|item| item.uri.clone()).collect(),
             confirmation: confirmation(DeleteSubject::of(items.len(), is_one_folder)),
             shows_a_folder: is_one_folder,

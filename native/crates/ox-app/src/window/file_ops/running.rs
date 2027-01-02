@@ -28,6 +28,7 @@ use ox_core::transfer::{
 
 use crate::app_context::{BusyPlaces, Uses, WriteHold};
 
+use super::delete_question::AskedItems;
 use super::jobs::IN_USE;
 use super::unfinished::mark_unfinished;
 use crate::dialog;
@@ -474,6 +475,7 @@ impl BrowserWindow {
             // Only the items that went: a failed, skipped or cancelled
             // one keeps its row.
             self.remove_from_search(&outcome.result.done);
+            AskedItems::note_gone(&outcome.result.done);
             if request.mode == TransferMode::Delete {
                 self.note_permanent_delete(&outcome.result);
             }

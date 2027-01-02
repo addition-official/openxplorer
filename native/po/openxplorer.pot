@@ -834,6 +834,10 @@ msgid "Work with tabs"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
+msgid "You can delete other items while such a question is open. Each answer is for its own items only. To have a new question replace the open one, turn Keep every delete question open off in Settings > Confirmations."
+msgstr ""
+
+#: crates/ox-app/resources/manual.md
 msgid "Your own menu commands"
 msgstr ""
 
@@ -4969,6 +4973,10 @@ msgid "Closing the window closes all of its tabs."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Delete questions"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
 msgid "Deleting permanently"
 msgstr ""
 
@@ -4978,6 +4986,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
 msgid "Everything in it is deleted permanently."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Keep every delete question open"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
@@ -4998,6 +5010,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
 msgid "Off: Undo moves it to the Recycle Bin at once; Redo brings it back. Where there is no Recycle Bin, Undo always asks."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
+msgid "Off: a new delete question replaces the open one."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
@@ -5042,6 +5058,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
 msgid "ask whether to run programs and scripts confirm execute run program script executable launcher open"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/confirmations.rs
+msgid "keep several delete questions open at the same time confirm confirmation delete window replace question warning"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/confirmations.rs
@@ -7721,7 +7741,7 @@ msgstr ""
 msgid "This folder is read-only."
 msgstr ""
 
-#: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
+#: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/jobs.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
 msgid "Wait for the running file operation to finish."
 msgstr ""
 

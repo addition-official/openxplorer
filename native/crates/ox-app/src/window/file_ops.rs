@@ -42,6 +42,8 @@
 //! | `numbered_rename` | F2 on several items: one name with (1), (2), as in Windows Explorer |
 //! | `hide_confirm` | Asking before a rename hides an item |
 //! | `delete` | Move to Trash and permanent delete, with their confirmations |
+//! | `delete_question` | The windows of those confirmations, several beside each other |
+//! | `question_shield` | Keys and clicks on their way as such a window came up, which answer nothing |
 //! | `recycle_bin` | Restore, Delete permanently and Empty in the Recycle Bin |
 //! | `duplicate` | Duplicate |
 //! | `journal` | Undo and Redo |
@@ -82,6 +84,7 @@ mod new_items;
 mod numbered_rename;
 mod opendocuments;
 mod organize;
+mod question_shield;
 pub(in crate::window) use opendocuments::document_entries;
 #[cfg(test)]
 pub(crate) use opendocuments::pretend_document_applications;
@@ -105,7 +108,8 @@ use std::collections::HashSet;
 
 pub(super) use availability::{DriveMayHaveChanged, FileCommand};
 pub(super) use clipboard::{ClipboardContent, ClipboardKind};
-pub(super) use delete_question::{DeleteQuestion, DeleteQuestions};
+pub(super) use delete::listed_item_details;
+pub(super) use delete_question::{Asker, DeleteQuestion, DeleteQuestions};
 pub(super) use jobs::{ANOTHER_RUNS, IN_USE, MAX_JOBS};
 pub(crate) use name_balloon::{allow_linux_name_characters, refuse_forbidden_characters};
 pub(crate) use names::trim_typed_name;

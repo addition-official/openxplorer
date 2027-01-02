@@ -2,8 +2,9 @@
 //! Confirmations: the questions asked before items are deleted, before Undo
 //! takes away one that changed (OPS-030), before a
 //! program that is opened runs (OPEN-008) and before a window with several
-//! tabs closes, as Dolphin's Confirmations page (SET-010), and whether an
-//! installed app's launcher runs when it is opened (OPEN-029).
+//! tabs closes, as Dolphin's Confirmations page (SET-010), whether several
+//! delete questions stay open (OPS-016), and whether an installed app's
+//! launcher runs when it is opened (OPEN-029).
 
 use ox_core::settings::PreferencesUpdate;
 
@@ -44,6 +45,13 @@ const CONFIRM_UNDO_CHANGED: RowText = RowText {
                confirmation undo ctrl z recycle bin question warning",
 };
 
+const KEEP_DELETE_QUESTIONS: RowText = RowText {
+    title: "Keep every delete question open",
+    description: "Off: a new delete question replaces the open one.",
+    keywords: "keep several delete questions open at the same time confirm confirmation delete window \
+               replace question warning",
+};
+
 const CONFIRM_CLOSE_TABS: RowText = RowText {
     title: "Closing a window with several tabs",
     description: "Closing the window closes all of its tabs.",
@@ -72,8 +80,25 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     let category = Category::Confirmations;
     let confirmations = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     confirmations.append_group(&ask_before_group(page));
+    confirmations.append_group(&delete_questions_group(page));
     confirmations.append_group(&launchers_group(page));
     confirmations
+}
+
+/// Whether Delete's questions stay open beside each other (OPS-016).
+fn delete_questions_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Delete questions"));
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.keep_delete_questions,
+        write: |on| PreferencesUpdate {
+            keep_delete_questions: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    let row = SettingRow::new(KEEP_DELETE_QUESTIONS);
+    row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&row);
+    group
 }
 
 /// Whether opening an installed app's launcher starts the app (OPEN-029).

@@ -12,6 +12,21 @@ window.ox.ox-dialog {
   border-radius: 8px;
   box-shadow: 0 0 8px @ox_shadow_ambient, 0 32px 64px @ox_shadow_key;
 }
+/* A question that opens beside another is shown a little aside
+   (src/dialog/window.rs, set_step_aside): the window is clear there and its
+   content has the dialog's look. The window keeps the room for the shadow,
+   with one nobody sees: GTK leaves no room for one that is fully clear. */
+window.ox.ox-dialog.steps-aside {
+  background: none;
+  border-color: transparent;
+  box-shadow: 0 0 8px rgba(0, 0, 0, .01), 0 32px 64px rgba(0, 0, 0, .01);
+}
+window.ox.ox-dialog.steps-aside > windowhandle {
+  background-color: @ox_popup_bg;
+  outline: 1px solid @ox_popup_edge;
+  border-radius: 7px;
+  box-shadow: 0 0 8px @ox_shadow_ambient, 0 32px 64px @ox_shadow_key;
+}
 /* Without a compositor a dialog has no title bar, so its frame has no
    title-colour band (base.css paints one for the browser window). */
 window.ox.ox-dialog.solid-csd {

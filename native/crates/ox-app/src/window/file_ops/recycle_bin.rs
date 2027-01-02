@@ -29,6 +29,7 @@ use ox_core::ops::{
 use ox_core::transfer::{Cancellation, TransferMode};
 
 use super::delete::Needs;
+use super::delete_question::{AskedItems, Asker};
 use super::running::FinishedOperation;
 use super::FileCommand;
 use crate::app_context::Uses;
@@ -268,21 +269,26 @@ impl BrowserWindow {
     /// good (OPS-043).
     pub(super) async fn delete_from_recycle_bin(&self) {
         let start = self.operation_start();
+        let other_answers = AskedItems::listening();
         let shown = self.selected_recycled_items();
         // Told apart before the question, so that Yes is about these very
         // items. Only a cancellation fails it, and nothing cancels it here.
-        let Ok(deletable) = selected_to_delete(shown, &Cancellation::new()).await else {
+        let Ok(mut deletable) = selected_to_delete(shown, &Cancellation::new()).await else {
             return;
         };
-        let uris: Vec<String> = deletable.iter().map(|item| item.uri.clone()).collect();
+        let mut uris: Vec<String> = deletable.iter().map(|item| item.uri.clone()).collect();
         let (asked, needs) = (asked_about(&deletable), Needs::Alone(uris.clone()));
         let is_unexpected = self.has_moved_on(&start);
         if !self
-            .confirms_permanent_delete(&asked, is_unexpected, &needs)
+            .confirms_permanent_delete(&asked, is_unexpected, Asker::Delete, &needs)
             .await
         {
             return;
         }
+        if !self.leaves_what_went(&other_answers, &mut deletable, &uris).await {
+            return;
+        }
+        uris.retain(|uri| deletable.iter().any(|item| item.uri == *uri));
         let Some(context) = self.begin_operation_on(starting_label(TransferMode::Delete), &uris) else {
             return;
         };
@@ -294,12 +300,37 @@ impl BrowserWindow {
         self.end_operation();
         if let Ok(result) = &outcome {
             self.note_permanent_delete(result);
+            AskedItems::note_gone(&result.done);
         }
         let finished = outcome.map(|_| FinishedOperation {
             undo: None,
             select_after: Vec::new(),
         });
         self.conclude_operation(finished).await;
+    }
+
+    /// Takes what went with the answer to another question out of `items`, and
+    /// waits until an operation on `places` may begin, which the caller does
+    /// at once; false when there is none to begin.
+    async fn leaves_what_went(
+        &self,
+        asked: &AskedItems,
+        items: &mut Vec<DeletableItem>,
+        places: &[String],
+    ) -> bool {
+        let uses = Uses::items(places);
+        loop {
+            let known = asked.count();
+            let uris: Vec<String> = items.iter().map(|item| item.uri.clone()).collect();
+            let gone = asked.gone(&uris).await;
+            items.retain(|item| !gone.contains(&item.uri));
+            if items.is_empty() || !self.has_its_turn(|| self.operation_refusal(&uses)).await {
+                return false;
+            }
+            if asked.count() == known {
+                return true;
+            }
+        }
     }
 
     /// Empty Recycle Bin: asks, then deletes everything in it for good
@@ -318,8 +349,15 @@ impl BrowserWindow {
         let start = self.operation_start();
         let asks = self.context().settings_data().preferences.confirm_empty_trash;
         let confirmed = if asks {
+            let other_answers = AskedItems::listening();
             match self.confirm_emptying().await {
-                Ok(Some(items)) => Some(items),
+                Ok(Some(mut items)) => {
+                    let all = [TRASH_URI.to_owned()];
+                    if !self.leaves_what_went(&other_answers, &mut items, &all).await {
+                        return;
+                    }
+                    Some(items)
+                }
                 Ok(None) => return,
                 Err(error) => {
                     self.conclude_operation(Err(error)).await;
@@ -348,6 +386,7 @@ impl BrowserWindow {
         self.end_operation();
         if let Ok(result) = &outcome {
             self.note_permanent_delete(result);
+            AskedItems::note_gone(&result.done);
         }
         let finished = outcome.map(|_| FinishedOperation {
             undo: None,
@@ -378,6 +417,7 @@ impl BrowserWindow {
                 &asked_about(&items),
                 permanent_delete_confirmation,
                 self.has_moved_on(&start),
+                Asker::Delete,
                 &Needs::Alone(vec![TRASH_URI.to_owned()]),
             )
             .await;
