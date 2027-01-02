@@ -51,7 +51,7 @@ pub(super) fn follow(settings: &mut SettingsData, moved: &MovedItems) -> bool {
         }
     }
     let mut followed = Vec::new();
-    for view in &mut preferences.folder_views {
+    for view in preferences.folder_views.iter_mut() {
         if let Some(to) = moves.follow(&view.uri).filter(|to| may_remember(to)) {
             view.uri.clone_from(&to);
             followed.push(to);
@@ -66,11 +66,11 @@ pub(super) fn follow(settings: &mut SettingsData, moved: &MovedItems) -> bool {
 /// folder shown there without a pin is not one of them.
 fn follow_pins(settings: &mut SettingsData, moves: &MovedItems) {
     let mut followed = Vec::new();
-    for pin in &mut settings.pins {
+    for pin in settings.pins.iter_mut() {
         let Some(to) = moves.follow(&pin.uri) else {
             continue;
         };
-        for ordered in &mut settings.quick_order {
+        for ordered in settings.quick_order.iter_mut() {
             if *ordered == pin.uri {
                 ordered.clone_from(&to);
             }
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn a_pin_left_at_the_new_address_gives_way_and_an_unpinned_name_does_not_hide() {
         let mut settings = with_pins(&[("file:///a/One", "One"), ("file:///a/Two", "Two")]);
-        settings.hidden_quick = vec!["file:///a/Two".into(), "file:///a/Three".into()];
+        settings.hidden_quick = vec!["file:///a/Two".into(), "file:///a/Three".into()].into();
         follow(&mut settings, &moved(&[("file:///a/One", "file:///a/Two")]));
         assert_eq!(pins(&settings), [("file:///a/Two", "Two")]);
         assert_eq!(settings.quick_order, ["file:///a/Two"]);
@@ -225,7 +225,7 @@ mod tests {
     fn favorites_gallery_folders_startup_folder_and_styles_follow() {
         let mut settings = SettingsData::default();
         let preferences = &mut settings.preferences;
-        preferences.favorites = vec!["file:///a/Work/plan.txt".into()];
+        preferences.favorites = vec!["file:///a/Work/plan.txt".into()].into();
         preferences.gallery_folders = vec!["file:///a/Work/Photos".into()];
         preferences.startup_folder = Some("file:///a/Work".into());
         let style = preferences.view_in("file:///a/Work", None);

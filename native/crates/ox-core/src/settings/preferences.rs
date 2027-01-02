@@ -17,6 +17,7 @@ use super::choices::{
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
+use super::shared_list::SharedList;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
@@ -868,7 +869,7 @@ pub struct Preferences {
     /// The files added to Favorites, by location, in the order they were
     /// added (HOME-014). Stored only when there is one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub favorites: Vec<String>,
+    pub favorites: SharedList<String>,
     /// The sections of Home the user folded, by the keys the app gives
     /// them, so Home opens as it was left (HOME-016). Stored only when one
     /// is folded.
@@ -1149,7 +1150,7 @@ pub struct Preferences {
     pub view_defaults: Option<ViewProperties>,
     /// The folders that keep their own display style, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub folder_views: Vec<FolderView>,
+    pub folder_views: SharedList<FolderView>,
     /// The Group by the user chose in Downloads while folders share one
     /// style. Downloads is grouped by date modified until then, as in
     /// Windows Explorer. Stored only once chosen.
@@ -1342,7 +1343,7 @@ impl Default for Preferences {
             open_tabs_at_end: false,
             return_before_mount_on_unmount: false,
             home_quick_access: false,
-            favorites: Vec::new(),
+            favorites: SharedList::default(),
             home_folded: Vec::new(),
             gallery_folders: Vec::new(),
             use_system_icons: false,
@@ -1393,7 +1394,7 @@ impl Default for Preferences {
             use_custom_shortcuts: true,
             windows_mode_before: None,
             view_defaults: None,
-            folder_views: Vec::new(),
+            folder_views: SharedList::default(),
             downloads_group_by: None,
             update_checks: true,
             show_update_button: true,
@@ -1550,7 +1551,7 @@ impl Preferences {
             self.hidden_sidebar_places.clone_from(places);
         }
         if let Some(favorites) = &update.favorites {
-            self.favorites = canonical_favorites(favorites);
+            self.favorites = canonical_favorites(favorites).into();
         }
         let folded = update.home_folded.as_ref().filter(|keys| {
             keys.len() <= MAX_HIDDEN_SECTIONS
@@ -1819,7 +1820,7 @@ impl Preferences {
             self.view_defaults = Some(defaults.clone());
         }
         if let Some(folder_views) = &update.folder_views {
-            self.folder_views.clone_from(folder_views);
+            self.folder_views = folder_views.clone().into();
         }
         self.downloads_group_by = update.downloads_group_by.or(self.downloads_group_by);
         self.apply_update_checks(update);

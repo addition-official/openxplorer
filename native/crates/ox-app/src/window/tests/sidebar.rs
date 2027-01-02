@@ -1330,7 +1330,7 @@ fn fstab_mount_appears_once_in_sidebar_and_under_network_locations_on_this_pc() 
 /// goes and what it is called.
 fn own_pins(test: &TestWindow) -> Vec<(String, String)> {
     let pins = test.context.settings_data().pins;
-    pins.into_iter().map(|pin| (pin.uri, pin.label)).collect()
+    pins.iter().map(|pin| (pin.uri.clone(), pin.label.clone())).collect()
 }
 
 /// Renames the item at `uri` to `name` in the Rename dialog.
