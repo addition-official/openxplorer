@@ -1,5 +1,5 @@
-DONE (deb ready; tests and hand checks still running, this file is updated when they are through)
-STATUS: DONE (deb ready)
+DONE (deb ready, tests and hand checks through; nothing was deleted that the answered question did not name)
+STATUS: DONE
 HEAD: test-combined-89 e4223ef535fab3fa550fb30ebab519049b0d6ded
 DEB: claude/test-combined-89-deb 2d7a3b001e68c9523ae78074be7f52b0808a6b1a
   openxplorer_2.1.11+test89_all.deb (io.winspace.Development)
@@ -21,3 +21,43 @@ MAIN 9c84c9dad: #770 to #773 (ours), #775 (two tests made to wait for the change
 
 QUICK CHECKS on e4223ef5: cargo check, fmt, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0 (.pot regenerated), sync-docs current, features.toml parses. Commits on top of main: 27 AKolenda (in earlier main merges), the rest addition-official; no trailers; no .po change; no Windows files; native/packaging the same as main's.
 DEB: 715 files, no .dll/.mun/.exe/.ico/.whl, the same email addresses as 88, preinst/postinst/postrm byte for byte as 88. Installed over 88 ("Unpacking openxplorer (2.1.11+test89) over (2.1.11+test88)"); password-free updates "off" before and after, no rule written.
+  3b1ededa own, test only, after the deb: tests/archive_own_mode.rs an_archive_is_private_while_it_is_written joined (see TESTS). Committed with [skip ci], so the deb above (from e4223ef5) is still the only deb 89; it would be byte for byte the same code.
+
+TESTS (worktree at e4223ef5, GTK 4.14.5 under Xvfb, throwaway homes, without root's rights; no full suite)
+- New tests: 17 from delete-questions-stay-open (delete_questions_several.rs and the rest) and 47 from upstream main (#770 to #773, #775): all 64 pass on the joined code (the one below after its fix).
+- Touched parts: ox-core lib, every archive*, transfer* and ops_* test file of delete, Undo, Recycle Bin and transfer; ox-app delete questions (with keys and several), dialog keys, dialogs, file operations, popup look, Recycle Bin, Undo, archives, zip questions, zip menus, drop on ZIP, closing, file_ops, archive, zip copies, worker questions, name conflicts, two windows, progress window, settings_page, context menu, menu popover, navigation pane, place menus, menu icons, menu hover, private items and private into zips: 3,292 run, 3,287 passed, 5 failed:
+  - an_archive_is_private_while_it_is_written (tests/archive_own_mode.rs, from #773): it watched the archive under its final name while it is written; this build writes it under a hidden name and renames it when it is finished, so nothing was seen. Joined: 88's form of the test (it watches the hidden file, 0600 throughout) plus #773's check that the finished archive has 0644. With that, all 4 tests of the file pass (3b1ededa).
+  - four known: admin_delete (another account's files), the picker's progress test (fails on 86 too when run by itself, see 87), progress_window's typed key, the dock icon.
+
+BY HAND (installed deb 89, ordinary user, Xvfb without a window manager, throwaway home, made-up names; "Moving items to the Recycle Bin" on)
+Without a window manager the questions all open at the same place (0,0), so the script moved them apart, as a window manager puts them "a little aside", and read off a picture which file each one names before answering.
+- Three questions at the same time (Delete, then Shift+Delete, on A.txt, B.txt, C.txt):
+  - by mouse: Yes on C's, No on A's, Yes on B's: C and B went, A stayed.
+  - by the keys Y and N: No on B's, Yes on C's, Yes on A's: C and A went to the Recycle Bin, B stayed; Shift+Delete round: Yes on A's, No on C's, Yes on B's: A and B went for good, C stayed.
+  Each answer took only the file its question named; the other questions stayed open and unchanged.
+- Two questions in an opened ZIP (Other.txt and Third.txt; then Inside.txt and Fourth.txt): Yes on Third's, No on Other's: only Third.txt left the ZIP; then Yes on both: both left; the ZIP checks whole every time.
+- The folder window closed (Ctrl+W) with two questions open (A and B): both close as No, nothing deleted.
+- A.txt written into while its question is open, plain Y: A stays and is asked about again; plain N there keeps it; once more, plain Y on the question asked again (which shows the new file) deletes it. So plain Y and N now answer a question asked again, the fault reported for 88.
+- Two open, B written into meanwhile: Yes on B's: B stays and is asked about again; Yes on A's: only A.
+- "Keep every delete question open" off (Settings > Confirmations > Delete questions): Delete on A, B and C gives one question, about C; Yes: only C. Shift+Delete twice on A: one question. Turned on again afterwards.
+- A KEYBOARD NOTE (test setup, not the app): with no window manager, clicking a question's title bar does not move the keyboard focus, so a key goes to the question that had it, and the new guard ignores a key that arrives in the first moment after a question got the focus. With the focus set to the question first (as activating its window does) and a short pause, every Y and N answered the question meant. No wrong file was deleted at any point; once, my script's key reached C's question instead of B's, and it answered C's as No.
+
+NOT TESTED: a window manager (where the questions are placed aside and clicks move the focus), a share (SMB), Wayland, the full suite.
+
+EVERY VISIBLE CHANGE SINCE 88, ONE SENTENCE EACH
+- delete-questions-stay-open: Delete of other items while a question is open opens another question beside it, each with its own items and answer, what one answer deleted is gone for the others, and Settings > Confirmations > Delete questions > "Keep every delete question open" (on by default) turns back to one question.
+- In it: Yes waits for an operation in its way and is carried out when it ends; Y and N alone also answer a question that came by itself; keys and clicks arriving as a question comes up or another closes answer nothing; one file inside an archive is asked about by its name.
+- #770: a folder on a share with a link that leads back up is renamed and copied as a folder.
+- #771: an item moved onto itself is never deleted.
+- #772: Open shows the app's colored folder for folders, drives and shares, and the classic menus' texts line up.
+- #773: private files stay private in and out of archives.
+- #775, #776: no visible change (two tests; newer zbus and zgvariant for two security advisories).
+- The stray Python wheel is no longer in the source tree (it was never in the deb).
+
+NEW TEXT SINCE 88, WORD FOR WORD
+- You can delete other items while such a question is open. Each answer is for its own items only. To have a new question replace the open one, turn Keep every delete question open off in Settings > Confirmations.
+- Delete questions
+- Keep every delete question open
+- Off: a new delete question replaces the open one.
+- keep several delete questions open at the same time confirm confirmation delete window replace question warning
+TEXT REMOVED SINCE 88: none.
