@@ -1,0 +1,74 @@
+STATUS: DONE
+Bug hunt 4, archives. 2027-01-02. Base: test-combined-89 (3b1ededa). No pull request opened.
+
+RESULT
+Merge review of b3524c2f: one small thing was lost, now fixed. No check, permission or test was lost.
+Six faults fixed on five branches. All together: hunt4-archives-on-89 e4f3a7af (the five merged into 89, no conflicts).
+No new or changed texts, no setting, no .po file. Nothing here differs from Windows on purpose.
+
+MERGE REVIEW (b3524c2f)
+Done again by Git and compared with what was committed, hunk by hunk, for create.rs, create/zip_writer.rs, edit.rs, extract/staging.rs, extract/unpack.rs, source.rs, zip/names.rs, and for commit.rs, folder_links.rs and guard.rs only where the two sides clashed.
+- Nothing of ours is missing: every function and test of 29b06c2a is still there.
+- From main, missing on purpose: compress_in_place and give_mode (ours writes under a hidden name first) and their test. One more of main's tests has another name here (a_joined_tar_with_padding_extracts).
+- Privacy of new and changed archives, access lists and groups: as on both sides.
+- LOST: see fault 6.
+
+FIXED, WORST FIRST
+
+1. Copy and Replace takes away a file in ANOTHER folder of the archive.
+   Steps: an archive made on Linux holds the folders "Docs" and "docs". Docs has plan.txt. Paste a plan.txt into docs. The app asks about a file that is not in that folder; Copy and Replace removes Docs/plan.txt.
+   How bad: a file is gone from the archive without the user knowing which. Undo brings it back while the app runs. Rare: needs two folders that differ only in capitals. Every format.
+   Branch: hunt4-zip-name-once a48b9aa6 (second commit). Test: a_file_of_a_folder_in_another_letter_case_is_left_alone; fails without the fix.
+
+2. Two added files get the same name in the archive.
+   Steps: an archive holds "Docs". Drop two folders "Docs" and "docs" on it, each with a tide.txt. Both go into Docs, so Docs/tide.txt is there twice.
+   How bad: unpacking loses one of them, or refuses the whole archive (this app). Rare, every format.
+   Now: the add is refused and nothing is changed, with a sentence the app has already: "This archive already holds an item named {name}. Nothing was changed."
+   Branch: hunt4-zip-name-once a48b9aa6 (first commit 61e4fd90). Test: two_folders_going_into_one_never_give_a_name_twice. It was not run on the old code; the fault itself was seen there 9 times in a random test.
+
+3. Extract here, Extract all and Compress do not work in a folder that is a link.
+   Steps: Downloads is a link to a folder on another drive, and is shown by way of the link. Extract here, or Compress to ZIP.
+   How bad: an everyday action that makes nothing. No loss.
+   Now: the folder the link leads to is used; the link stays.
+   Branch: hunt4-linked-folder fecbdbd1. Test: a_linked_folder_is_extracted_and_compressed_into (Extract here, Compress to ZIP, Extract all into an existing and a new folder). Before the fix, Extract here and Compress were seen to make nothing.
+   Not tested: the Create archive dialog, which got the same change.
+
+4. Cut, New folder, Paste inside one ZIP leaves the items in both places.
+   Steps: cut a file in an opened ZIP, make a new folder there, open it, paste.
+   How bad: no loss, but two copies, and the message blames a change that was the user's own. Every time.
+   Now: the items move. If the change since the cut touched the cut items, they stay as before.
+   Branch: hunt4-cut-in-archive 7bcadb66. Test: cut_items_move_into_a_folder_made_after_the_cut.
+   Same branch: a folder cut from one archive and pasted into another that has a folder of that name stayed in the first too, when the other archive does not record the folder itself, as ZIPs made by Windows do. Test: a_cut_folder_joins_one_a_zip_does_not_record.
+   Both were seen in window tests on the old code before the fix.
+
+5. Very many files take far too long.
+   Measured with 40,000 files: Copy and Replace for all 20 s, now 2 s; Compress of 40,000 selected files 6 s, now 1 s. Twice as many took about four times as long, and Cancel does nothing during that part (read in the code).
+   Branch: hunt4-many-items 206e63fa. Test: a_name_held_twice_is_replaced_whole, which guards what the faster code must keep. The speed has no test of its own.
+
+6. (from the merge) A new archive could get its name before it was on the disk.
+   Only in a folder whose rules let not even the owner read new files. A power cut at that moment could leave a broken archive. Very rare.
+   Branch: hunt4-new-archive-on-disk 3e666c5f. No new test. Shown by tracing an existing one: 3 of its 4 archives were written out first, now all 4.
+
+TESTS ON THE JOINED BRANCH e4f3a7af (ordinary user, throwaway homes, Xvfb)
+- Core: 428 of 428 (all archive test programs and the archive unit tests).
+- Windows: 163 of 163 (zip_menus 13, undo_in_archives 12, drop_on_zip 6, zip_folder 31, zip_questions 11, archives 29, archive_passwords 5, private_items 7, private_into_zips 4, seven_zip_folder 6, delete_questions_several 14, delete_questions 25).
+- Clippy of Rust 1.95.0, fmt, parity and i18n: clean. The five branches were not each run through Clippy alone.
+- Random changes compared with bsdtar, unzip -t and 7z t: 15,900 adds (with Replace, Don't copy and folders joining), moves, renames and new folders, and 1,860 Undo and Redo steps, in ZIP, TAR, .tar.gz and 7z, names with umlauts and capitals. No difference with the fixes. Deletes were not in it.
+  This test is not in the repository.
+
+UNPROVEN, ONE LINE EACH
+- Part of a cut was pasted and another program replaces the archive in the very next moment: a later paste could take its items out of the new archive.
+- Cut, New folder, Undo, Paste: the items are copied and stay, as before the fix for fault 4 (read in the code).
+- Two archives whose folders differ in capitals: a cut folder stays in the first one too (read in the code; nothing is lost).
+
+CHECKED AND FOUND GOOD
+- Read: changing, Undo, name questions, extracting into new and existing folders, copies for the clipboard, previews, passwords, the kept list of compressed TARs, several delete questions in one archive.
+- Two delete questions in one ZIP answer only for their own items, also when one is about a folder and the other about a file in it.
+- Skipping a file while a cut folder joins another never takes it out of the archive.
+
+NOT TESTED
+- The installed app by hand, a window manager, Wayland, the .deb.
+- RAR files, full disk, killing the app, two copies of the app, damaged and hostile archives: not run again beyond the existing tests (see hunt2-archives.txt).
+- Shares, FAT and NTFS drives.
+
+QUESTIONS: none.
