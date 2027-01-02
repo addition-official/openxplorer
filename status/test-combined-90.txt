@@ -1,5 +1,5 @@
-DONE (deb ready; tests and hand checks still running, this file is updated when they are through)
-STATUS: DONE (deb ready)
+DONE (deb ready, tests and hand checks through; nothing left out of what was asked)
+STATUS: DONE
 HEAD: test-combined-90 7b48fb13d8152755ca53c680f3ea99cdbcc60269
 DEB: claude/test-combined-90-deb 106513991e5abfe7c2aff544bf9a580f249257f4
   openxplorer_2.1.11+test90_all.deb (io.winspace.Development)
@@ -38,3 +38,93 @@ CONFLICTS SOLVED BY HAND
 
 QUICK CHECKS on 7b48fb13 (Clippy on its parent; the last commit changes one test): cargo check, fmt, Clippy 1.95.0 -D warnings clean, parity 0, i18n 0 (.pot regenerated), sync-docs current, features.toml parses. Commits on top of main: 55 AKolenda (the pull requests and earlier main merges), the rest addition-official; no trailers; no .po change; no Windows files, no binary file that main lacks; native/packaging the same as main's.
 DEB: 715 files (89: 715), no .dll/.mun/.exe/.ico/.whl, the same email addresses as 89, preinst/postinst/postrm byte for byte as 89. Installed over 89 ("Unpacking openxplorer (2.1.11+test90) over (2.1.11+test89)"); password-free updates "off" before and after, no rule written.
+
+LEFT OUT AND WHY
+- Nothing of what was asked. review-fixes-on-89 never came; its fixes came from the pr-* heads as asked (point 6). The four later follow-ups on pr-network-losses, pr-hidden-leftovers, pr-archive-contents and pr-wheel-whole-rows were not on the fork when ccd1480d was, so they are not in.
+- Two test expectations of the owner's and of the picked commits were fitted to this build's later forms (not code): #792's third compression case without Windows' error number; 38fe838d's comment test (kept names keep their comment; a new name DOS letters cannot hold gets the UTF-8 mark and a UTF-8 comment); b2ef665f's two-window test answers this build's icons step with Not now.
+
+TESTS (worktree at 7b48fb13, GTK 4.14.5 under Xvfb, throwaway homes, without root's rights; no full suite)
+- New tests since 89: 119 test functions added by the merged branches, pull requests and picks. All run on the joined code and all pass (107 in the runs below, 11 more by name; one more is a helper inside a test that passes). The new tests of the nine picked commits pass (first run on the head before ccd1480d, then again on the final head where they are in the touched parts).
+- Touched parts: ox-core lib and every archive*, transfer*, ops_*, search*, sizes*, gio_node*, entry*, places* and settings* test file; ox-app delete questions, dialog keys, file operations, Recycle Bin, Undo, archives, zip questions and menus, drop on ZIP, worker questions, name conflicts, selection after jobs, two windows, clipboard, paste, file_ops, archive, zip copies, network, devices, mounting, slow locations, search, live search, folder_view, listing, view styles, wheel, This PC, Gallery, properties, item dialogs, preview, thumbnails, settings_page, first start, app_context, context menu, menu popover, navigation pane, place menus, menu hover, picker, hidden, renaming, disk usage, progress window, closing: 4,347 run, 4,338 passed, 9 failed:
+  - six known from earlier debs: admin_delete (another account's files), mount_assistant, the picker's progress test and network's open_in_new_window (both fail on 86 too when run alone, see 87), progress_window's typed key, the dock icon;
+  - three that pass when run alone (3 of 3): thumbnails a_folders_picture_peeks_out_between_its_back_and_front (a colour read), search a_results_folder_opens_in_a_new_tab_or_window_with_it_selected and slow_locations a_tab_moved_while_a_slow_address_opens_goes_on_to_it (both found 3 and 4 windows where one opens, left by earlier tests in the same run).
+
+BY HAND (installed deb 90, ordinary user, Xvfb without a window manager, throwaway home, made-up names and servers on this machine only)
+- WebDAV move broken off: wsgidav on 127.0.0.1 behind a small proxy that cuts the first download after 50 MB while the server stays up. Big.bin (300,000,000 bytes) cut from dav://127.0.0.1:8089/ and pasted into the home folder: "Copy, then remove originals"; then "Interrupted Action", "The file could not be moved. The copy is 50,061,312 bytes, but the original is 300,000,000 bytes, so it was not kept. Nothing was published." with Try Again, Skip, Cancel. The original on the server is untouched (same checksum), nothing appears in the folder. Try Again with the connection whole: the file arrives whole (same checksum), only then is the original removed from the server, and no staging folder is left.
+- Inside Box.zip: Inside.txt cut, New folder (Ctrl+Shift+N) "Sub", opened, Paste: the ZIP holds Sub/Inside.txt with its text, no Inside.txt at the top, and checks whole; Ctrl+Z puts it back.
+- A private folder merged into another: P/Plans (700, with Inner 700 and files 600) cut and pasted into Q, which has a Plans (755): merged without a question, as Windows does when no file collides; the moved items keep 700 and 600, Q/Plans keeps 755. Ctrl+Z: P/Plans is back with 700, Inner 700, files 600; Q/Plans as before.
+- Pure Windows mode on, a search in Demo for a made-up word: "No items match your search." in the list, as Windows 11 says it.
+- Gallery, then This PC: This PC shows its drive tiles (Devices and drives, Local Disk with its bar), not the Gallery's view.
+- A folder holding a share that does not answer: a FUSE file system mounted at Demo/Shares/Silent, shown as fuse.sshfs, which never answers any request. Opening Demo/Shares: at once, with Reports, Silent (no date) and big.bin; the window answers F5 within about 330 ms at every step. Properties of Shares: "Size: ≥ 4.76 MB", "Contains: ≥ 2 Files, 1 Folders", counted past the silent share; closes with Escape. Properties of Silent itself: "Reading file properties…", the window stays usable, Escape closes it.
+- A fast double click in an Open dialog: the app's own Open dialog asked for through xdg-desktop-portal (installed here for it; the app refuses anyone but the portal: "Only the desktop portal may open OpenXplorer's file dialogs."), by a small client that waits for the answer as an application does. Double click on a.txt with 80, 40, 15 and 5 ms between the clicks: the dialog closes and answers a.txt each time; a triple click on b.txt answers b.txt; a double click on c.txt at once followed by one on a.txt answers c.txt alone; ten fast double clicks into a folder and back leave the dialog open and working. The app never stopped, no GTK critical (the app runs with fatal criticals).
+- Several delete questions open: three (A.txt, B.txt, C.txt, Shift+Delete), moved apart and read off a picture, answered with the keys with the focus set: N on B's, Y on C's, Y on A's: A and C gone, B stays; then Y on A's, N on C's, Y on B's: A and B gone, C stays.
+- The .hidden check by reading the code, see CONFLICTS (ccd1480d); not tried by hand.
+
+NOT TESTED: a window manager, a real NAS or FTP server (the FUSE share and the local WebDAV server stand in), Wayland, the full suite.
+
+EVERY VISIBLE CHANGE SINCE 89, ONE SENTENCE EACH
+
+Ours
+- hunt4-archives: a file of another folder in an archive is never replaced, every new archive is on the disk before it gets its name, extract and compress work in a folder that is a link, very many items are replaced or compressed quickly, cut items leave an archive the app itself changed, and two added items never get one name.
+- hunt4-folder-access-and-tags: a folder made anew keeps who may use it.
+- hunt4-cut-again: a new cut of a file is pasted where the earlier pasted one was.
+- hunt4-disk-image-fits: a disk image with holes is copied where it fits.
+- hunt4-paste-says-why: a paste during another operation says why it does nothing.
+- hunt4-cut-short-download: a download that broke off is never taken for the whole file, and its original stays.
+- hunt4-try-again-on-lost-drive: nothing is written into the folder a lost drive was mounted on.
+- hunt4-cancel-on-mounted-share: Cancel ends a copy on a mounted share that does not answer.
+- hunt4-eject-while-another-window-copies: a drive is kept while another window still writes to it.
+- hunt4-zip-address-on-silent-share: the address bar never freezes on a ZIP in the path of a share that does not answer.
+- nitpick-this-pc-view: This PC opened from Gallery shows its own view.
+- nitpick-search: a search that finds nothing says "No items match your search.", as Windows 11 does.
+- nitpick-menus: marked rows line up and the entry is named "Extract All…", as Windows 11 does.
+- nitpick-words: the Recycle Bin's columns are titled "Date Deleted" and "Original Location", and "There are no previous versions available" has no full stop, as in Windows 11.
+- pr-delete-asked-items 03ffbd4a: a file saved again within the same second counts as changed for a delete question.
+- pr-selection-after-jobs ea594566: the search cache hears of a job the user did not wait for.
+- pr-network-losses 43b0c89d: a folder reached through a link on an FTP server is listed again.
+- pr-hidden-leftovers 55f38145: a half-renamed empty folder is never taken for a leftover of a copy and removed.
+- pr-rare-overwrites d4c75aec and ccd1480d: a list is written anew before the old one leaves its name, and a .hidden list that is a link is left alone, as is the file it leads to; Hide and Show then say "The item could not be hidden or shown. Refusing to replace a symlink: {path}".
+- pr-archive-contents 38fe838d: old comments in archives stay readable, and a long end of an archive is read only for a change.
+- pr-first-start b2ef665f: nothing else is asked beside the question of the first start, and closing the last window keeps the answer.
+- pr-wheel-whole-rows a0a9736d: the wheel scrolls up through a row taller than the window in parts, as it does down.
+
+The owner's (pull request; what to try; whether Windows is known to do the same)
+- #777: nothing visible; settings are read without copying every saved folder view. Try: nothing to see. Windows: not known.
+- #778: a dead share no longer stops the search index. Try: search with a share that does not answer in the index. Windows: not known.
+- #779: a picture or text shows at once in the preview when nothing was selected just before. Try: open the Preview pane (Alt+P) and click a picture. Windows: not known.
+- #780, #781, #788: mostly tests; #781 shows a folder although one item in it cannot be read, #788 asks a mounted share each question once, not at every visit. Try: open a folder with an unreadable item. Windows: not known.
+- #782: when the system has no folder watch left, the status bar says so and the folder is still checked. Try: not by clicks. Windows: not known.
+- #783: thumbnails keep coming when the thumbnail service restarts, gives up or is only busy. Try: a folder of pictures in Large icons. Windows: not known.
+- #784: a folder shows at once although a share in it does not answer, and its links are followed with bounded work. Try: open a folder that holds a silent share (as above). Windows: not known.
+- #785: a move never empties a drive or share mounted inside the folder that is moved: "A drive or share is mounted at {path}, inside the item being moved. Nothing was moved. Unmount it first." Try: cut a folder that holds a mounted share and paste it on another drive. Windows: not known.
+- #786: Properties and the disk usage count a folder although a share in it does not answer, with ≥, and end at Cancel. Try: Properties of such a folder (as above). Windows: not known.
+- #787: nothing visible (a startup trace written in one piece). Windows: not known.
+- #789: what a mounted share forbids is refused before the share is looked at. Try: move a folder onto a share mounted read-only. Windows: not known.
+- #790: Properties opens on a slow share without freezing the window. Try: Properties of an item on a share (as above). Windows: not known.
+- #791: a healthy share's search matches stay, and what lies beside a share that does not answer is found. Try: search a folder holding a silent share. Windows: not known.
+- #792: a copy or compression goes past a share that does not answer: it is asked about ("Waiting for “{name}” to answer…", then "The folder could not be copied (compressed). It may be asleep, switched off or out of reach."), and Skip copies the rest. Try: copy a folder that holds a silent share. Windows: not known.
+- #793: a fast double click in an Open dialog no longer damages memory. Try: an Open dialog of another application with this app set for them, double click a file quickly. Windows: not known.
+- #794: nothing visible; a closed window's frame clock is let go. Windows: not known.
+
+NEW TEXT SINCE 89, WORD FOR WORD
+- Extract All…
+- a share or drive that is not available
+- Item type
+- Date Deleted
+- Original Location
+- There are no previous versions available
+- The status bar shows the letters you type to pick an item, and says Not updated live in a folder that doesn't show changes as they happen, such as some network shares, or Cached for results of the search cache. A search that finds nothing says why. Off, it shows only what Windows 11's does.
+- The folder could not be compressed.
+- No items match your search.
+- A share or drive is mounted there that does not answer. It may be asleep, switched off or out of reach.
+- Waiting for “{name}” to answer…
+- A drive or share is mounted at {path}, inside the item being moved. Nothing was moved. Unmount it first.
+- A drive or share was mounted at {path} during the move. Nothing on it was removed.
+- {path} is where a drive or share is mounted, so it was not moved. Unmount it first.
+
+TEXT REMOVED OR CHANGED SINCE 89 (the old form), WORD FOR WORD
+- Extract all…
+- Date deleted
+- Original location
+- There are no previous versions available.
+- The status bar shows the letters you type to pick an item, and says Not updated live in a folder that doesn't show changes as they happen, such as some network shares. Off, it shows only what Windows 11's does.
