@@ -1,0 +1,42 @@
+STATUS: IN PROGRESS
+
+Bug hunt 4, part "shares, USB drives, phones". Base: test-combined-89 3b1ededa. Made-up servers on this machine only.
+
+FIXED, worst first
+
+1. A FILE CUT SHORT BY A BROKEN CONNECTION COUNTED AS WHOLE. Files lost.
+   What you would have seen: nothing. Moving a 20 MB file off a WebDAV server whose connection broke off part way left 3 MB of it here, said "done", and deleted the original on the server. Copying with Replace overwrote a good file with the cut one.
+   Steps: move or copy a file from a dav:// address; the connection ends during the download. FTP does the same when a copy speed limit is set.
+   How bad: the worst kind, a silent loss for good. Every time on WebDAV (4 of 4) and FTP with a speed limit (1 of 1).
+   Now: what arrives is measured. A short file is asked about (Try Again, Skip, Cancel); the original and the old file stay.
+   Branch: hunt4-cut-short-download
+   Texts: none new. Shown now in this case too: "The copy is {copied} bytes, but the original is {original} bytes, so it was not kept. Nothing was published."
+   Limit: a server that always lists a file larger than it is can no longer be copied from without that question.
+   Tests: 3 new; 2 of them failed before the fix, the third guards a file shortened on the server meanwhile. Transfer tests 209 of 209. Real WebDAV server, move and Replace: original and old file stay.
+   Head: 9fc57ff8
+
+2. CANCEL DID NOTHING WHILE A MOUNTED SHARE WAS SILENT.
+   What you would have seen: a copy to or from a share the system mounted (CIFS, NFS, sshfs) whose server stops answering stays at "Cancelling..." until the server is back. New folder and every other job in that window stay off too, also on the local disk.
+   Steps: mount a share, copy a large file, stop the server, press Cancel.
+   How bad: nothing is lost, but the window is of little use until the server returns. Each time here (sshfs, 1 of 1 in each direction). The earlier fix (night3-cancel-silent-server) covered only shares opened through the app or GVfs.
+   Now: Cancel ends the copy after a few seconds. The hidden unfinished copy goes once the server answers.
+   Branch: hunt4-cancel-on-mounted-share, head 22c92814
+   Texts: none new. The existing message "The server does not answer, so the unfinished copy at {uri} could not be removed yet. ..." now comes here too.
+   Price: 0.1 ms more per small file on a mounted share (2,000 files 2.1 instead of 1.9 s, debug build, server on the same machine); nothing worth mentioning on local disks.
+   Limits: deleting on such a share, copies with a speed limit or Verify, and a rename or move within it still wait for the server.
+   Tests: 1 new (both directions). Transfer 206, gio_node 28 + 57 unit tests, ops_transfer 15, ops_undo 21, ops_tab_transfer 19, ops_partial_failures 14: all pass. Real app: both directions.
+
+3. EJECT, SAFELY REMOVE AND DISCONNECT IGNORED OTHER WINDOWS.
+   What you would have seen: a copy runs in one window; in a second window you disconnect that share. It goes through, and the copy breaks off with errors and leaves a hidden ".winspace-transfer-....part" folder on the share.
+   How bad: the copy is broken, the originals stay. Shown with a local Samba share and 400 files (1 of 1). A USB stick mostly refuses as "in use", but then offers Continue, which does the same.
+   Now: any window's running job, rename or new item holds the drive, as Sign out and Format already did.
+   Branch: hunt4-eject-while-another-window-copies, head 1a9d37e3
+   Texts: none new. "Finish the current operation before disconnecting." now also counts other windows.
+   Tests: 1 new, failed before the fix. Window tests: drives 2, navigation pane 5, network 36, format 1: all pass.
+
+4. THE WINDOW FROZE ON AN ADDRESS THAT RUNS THROUGH A ZIP ON A SILENT SHARE. Rare.
+   What you would have seen: typing or opening an address such as /mnt/nas/Plans.zip/Old while that share does not answer froze the whole window until the server was back (12 of 12 seconds here).
+   Now: it gives up looking after 0.4 seconds and goes on.
+   Branch: hunt4-zip-address-on-silent-share, head 208d3ecf
+   Texts: none.
+   Tests: 1 new. The freeze was shown in the real app before the fix.
