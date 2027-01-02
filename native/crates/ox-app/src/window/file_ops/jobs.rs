@@ -26,8 +26,10 @@ pub(in crate::window) const IN_USE: &str =
 pub(in crate::window) const ANOTHER_RUNS: &str =
     crate::i18n::message_id("Another file operation is running. Choose again when it has finished.");
 
-/// Said while the answer Yes waits for the operation that runs.
-const WAITS_FOR_ANOTHER: &str = crate::i18n::message_id("Wait for the running file operation to finish.");
+/// Said while the answer Yes waits for the operation that runs, and for a paste
+/// that cannot begin beside it.
+pub(super) const WAITS_FOR_ANOTHER: &str =
+    crate::i18n::message_id("Wait for the running file operation to finish.");
 
 /// Why an operation the user agreed to cannot start now.
 #[derive(Debug)]
@@ -88,7 +90,8 @@ pub(super) fn changed_locations(
 impl BrowserWindow {
     /// Admits a transfer with its own panel and cancellation token, up to
     /// `MAX_JOBS`. Exclusive writes, update locks and items or names that an
-    /// operation of any window uses refuse new jobs.
+    /// operation of any window uses refuse new jobs, saying why: Ctrl+V comes
+    /// here also while Paste is disabled.
     pub(in crate::window) fn begin_transfer(
         &self,
         label: &str,
@@ -103,6 +106,8 @@ impl BrowserWindow {
             || operations.jobs.len() >= MAX_JOBS
             || (operations.jobs.is_empty() && self.transfer_panel().is_busy())
         {
+            drop(operations);
+            self.show_message(ox_core::i18n::gettext_static(WAITS_FOR_ANOTHER));
             return None;
         }
         let locations: Vec<String> = uris

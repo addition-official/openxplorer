@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use ox_core::clipboard::{GNOME, MAX_BYTES, URI_LIST};
+use ox_core::clipboard::{ClipboardFiles, ClipboardMode, GNOME, MAX_BYTES, URI_LIST};
+use ox_core::location::LocationContext;
 
 use super::file_ops_support::{is_enabled, select_names};
 use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
@@ -695,4 +696,36 @@ fn a_text_reader_gets_the_copied_items_paths() {
     let path = fixture.path("Notes 2.txt").to_string_lossy().into_owned();
 
     assert_eq!(text.as_str(), path);
+}
+
+/// Ctrl+V while an operation that runs alone is under way, as an extraction
+/// or an Undo: the files or the picture cannot be pasted yet, and the window
+/// says so. It used to do nothing at all, as if the key had not been pressed.
+///
+/// parity: CLIP-003, OPS-024
+#[gtk::test]
+fn a_paste_during_another_operation_says_to_wait() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    let documents = fixture.path("Documents");
+    let copied = ClipboardFiles::new(
+        ClipboardMode::Copy,
+        &[fixture.uri_of("Notes 2.txt")],
+        &LocationContext::default(),
+    );
+    test.window.put_files_on_clipboard(copied.expect("a copied file"));
+    let says_to_wait = || test.window.shown_message() == "Wait for the running file operation to finish.";
+
+    test.window
+        .begin_operation("Preparing copy…")
+        .expect("another operation");
+    test.window.paste_from_keyboard();
+    wait_until("the reason nothing is pasted", says_to_wait);
+    assert!(!documents.join("Notes 2.txt").exists());
+
+    test.window.show_message("");
+    take_clipboard(&test, &offering("image/jpeg", &[0xff, 0xd8, 0xff, 0xd9]));
+    test.window.paste_from_keyboard();
+    wait_until("the reason no picture is pasted", says_to_wait);
+    test.window.end_operation();
 }

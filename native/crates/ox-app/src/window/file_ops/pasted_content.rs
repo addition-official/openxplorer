@@ -22,6 +22,7 @@
 use ox_core::clipboard::PastedImage;
 use ox_core::ops::create_pasted_file;
 
+use super::jobs::WAITS_FOR_ANOTHER;
 use super::running::OperationStart;
 use crate::search::changed_folders;
 use crate::window::BrowserWindow;
@@ -49,6 +50,7 @@ impl BrowserWindow {
         };
         let label = ox_core::i18n::gettext_static(PASTING_A_PICTURE);
         let Some(write) = self.begin_quick_write(label, &context.cancel) else {
+            self.show_message(ox_core::i18n::gettext_static(WAITS_FOR_ANOTHER));
             return;
         };
         #[cfg(test)]
