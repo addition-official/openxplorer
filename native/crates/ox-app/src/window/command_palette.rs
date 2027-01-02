@@ -259,7 +259,7 @@ fn describe_command(name: &str) -> Option<(Group, String)> {
             Group::Files,
             ox_core::i18n::gettext_static("Compress to ZIP file"),
         ),
-        "win.extract-all" => (Group::Files, ox_core::i18n::gettext_static("Extract all…")),
+        "win.extract-all" => (Group::Files, ox_core::i18n::gettext_static("Extract All…")),
         "win.compare-files" => (Group::Files, ox_core::i18n::gettext_static("Compare files")),
         "win.previous-versions" => (Group::Files, ox_core::i18n::gettext_static("Previous versions")),
         "win.save-search" => (Group::Search, ox_core::i18n::gettext_static("Save search")),

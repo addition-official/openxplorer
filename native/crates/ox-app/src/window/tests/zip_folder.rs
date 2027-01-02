@@ -1023,7 +1023,7 @@ fn the_menus_inside_a_zip_are_short() {
             "-",
             "Delete",
             "-",
-            "Extract all…",
+            "Extract All…",
             "-",
             "Properties"
         ]
@@ -1038,7 +1038,7 @@ fn the_menus_inside_a_zip_are_short() {
             "Group by",
             "Refresh",
             "-",
-            "Extract all…",
+            "Extract All…",
             "-",
             "Show more options"
         ]

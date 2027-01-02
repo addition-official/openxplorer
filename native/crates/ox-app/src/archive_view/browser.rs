@@ -7,7 +7,7 @@
 //! read-only copy. The dialog says when a folder is empty, how many
 //! unsafe names or links it hides (ARC-004) and when it shows only the
 //! first 5,000 entries; a listing that arrives after a newer one started
-//! is dropped. Its buttons are Extract all…, Open in archive manager and
+//! is dropped. Its buttons are Extract All…, Open in archive manager and
 //! Close.
 
 use std::rc::Rc;
@@ -45,7 +45,7 @@ const OPENED: &str =
     crate::i18n::message_id("Opened a temporary copy. Changes are not saved back to the archive.");
 /// The most rows the dialog shows of one folder: each is a widget of its
 /// own. The line under the list says so for as long as the folder shows,
-/// and Extract all… still takes every member.
+/// and Extract All… still takes every member.
 const MAX_ROWS: usize = 5000;
 /// The size of a row's picture (`fileIcon(item, 25)`).
 const ROW_ART_SIZE: i32 = 25;
@@ -55,7 +55,7 @@ type MemberOpener = Rc<dyn Fn(String)>;
 
 /// What the dialog's buttons and rows ask the window to do.
 pub(crate) struct ArchiveDialogActions {
-    /// Extract all…: closes this dialog and opens the Extract dialog.
+    /// Extract All…: closes this dialog and opens the Extract dialog.
     pub extract_all: Box<dyn Fn()>,
     /// Open in archive manager: opens the archive with the desktop's
     /// application for ZIP files.
@@ -93,7 +93,7 @@ pub(crate) fn archive_dialog(
     );
     frame.body().append(&view);
     frame.add_closing_button(
-        &ox_core::i18n::gettext("Extract all…"),
+        &ox_core::i18n::gettext("Extract All…"),
         ButtonStyle::Bordered,
         actions.extract_all,
     );
