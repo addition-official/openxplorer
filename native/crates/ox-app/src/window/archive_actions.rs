@@ -25,7 +25,7 @@ use ox_core::archive::{
 use ox_core::entry::Entry;
 use ox_core::gio_node::GioNode;
 use ox_core::integration::Activation;
-use ox_core::location::{is_archive_location, is_smb_server, parent_location, ItemKind};
+use ox_core::location::{file_uri, is_archive_location, is_smb_server, parent_location, ItemKind};
 use ox_core::ops::CreatedItem;
 use ox_core::transfer::{Cancellation, Node, NodeFactory};
 use ox_core::versions::snapshot_location;
@@ -301,6 +301,24 @@ impl BrowserWindow {
         downloads.map_or_else(|| self.imp().locations.borrow().home_uri(), |place| place.uri)
     }
 
+    /// `folder`, or the folder it leads to when it is a link on this computer,
+    /// as a Downloads folder on another drive often is: archives are made and
+    /// unpacked in real folders only (ARC-012). One that may not be written
+    /// to stays as it is, to be refused.
+    pub(super) async fn real_folder(&self, folder: &str) -> String {
+        let (shown, guard) = (folder.to_owned(), self.context().write_guard());
+        let real = gio::spawn_blocking(move || {
+            let file = gio::File::for_uri(&shown);
+            let path = file.path().filter(|_| file.has_uri_scheme("file"))?;
+            let is_link = path.symlink_metadata().ok()?.is_symlink();
+            let real = (is_link && guard(&shown).is_ok()).then(|| path.canonicalize().ok())??;
+            Some(file_uri(&real))
+        })
+        .await
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        real.unwrap_or_else(|| folder.to_owned())
+    }
+
     /// An extractor over GIO that the write guard protects (ARC-020).
     pub(super) fn zip_extractor(&self) -> ZipExtractor {
         let factory: NodeFactory = Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>));
@@ -364,10 +382,11 @@ impl BrowserWindow {
         cancel: &Cancellation,
         password: Option<ArchivePassword>,
     ) -> Result<String, ArchiveError> {
+        let folder = self.real_folder(folder).await;
         for name in unique_folder_names(base_name) {
             let request = ExtractionRequest {
                 archive_uri: archive.uri.clone(),
-                destination_uri: folder.to_owned(),
+                destination_uri: folder.clone(),
                 folder_name: name,
             };
             let mut extractor = self.zip_extractor().with_progress(self.progress_reporter(cancel));
@@ -542,10 +561,11 @@ impl BrowserWindow {
         cancel: &Cancellation,
         password: Option<ArchivePassword>,
     ) -> Result<CreatedArchive, ArchiveError> {
+        let real = self.real_folder(folder).await;
         for archive_name in compressed_file_name(first_name, ending) {
             let request = CompressionRequest {
                 uris: uris.clone(),
-                destination_uri: folder.to_owned(),
+                destination_uri: real.clone(),
                 archive_name,
             };
             let mut compressor = ZipCompressor::new()
@@ -557,7 +577,12 @@ impl BrowserWindow {
             self.describe_compression(cancel, &request);
             match compressor.compress_in_background(request, cancel.clone()).await {
                 Err(ArchiveError::ArchiveExists) => {}
-                Ok(created) => return Ok(created),
+                Ok(created) => {
+                    return Ok(CreatedArchive {
+                        uri: item_in(folder, &created.name),
+                        ..created
+                    })
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -585,6 +610,11 @@ impl BrowserWindow {
         self.transfer_panel().finish();
         self.update_archive_actions();
     }
+}
+
+/// The item `name` in the folder shown as `folder`, which may be a link.
+pub(super) fn item_in(folder: &str, name: &str) -> String {
+    gio::File::for_uri(folder).child(name).uri().to_string()
 }
 
 /// `entry` as an archive to act on, when it is a ZIP (`isZipEntry`).

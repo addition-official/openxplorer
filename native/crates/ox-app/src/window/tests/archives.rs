@@ -679,6 +679,59 @@ fn extract_here_uses_the_next_free_name() {
     super::file_ops_support::assert_ended_without_a_message(&test);
 }
 
+/// A folder shown by way of a link, such as Downloads on another drive, takes
+/// archives and what is in them as any other, in the folder it leads to.
+///
+/// parity: ARC-009, ARC-023, ARC-025
+#[gtk::test]
+fn a_linked_folder_is_extracted_and_compressed_into() {
+    let fixture = fixture_with_zip();
+    let linked = fixture.path("Documents/linked");
+    std::os::unix::fs::symlink(fixture.path(""), &linked).expect("a link");
+    let shown = fixture.uri_of("Documents/linked");
+    let test = TestWindow::open(&shown);
+    wait_until("the linked folder", || {
+        test.names().contains(&"Bundle.zip".to_owned())
+    });
+
+    test.select_named("Bundle.zip");
+    test.activate("extract-here", None);
+    wait_until("the extracted folder", || {
+        fixture.path("Bundle/readme.txt").exists()
+    });
+    wait_until("the extraction to end", || !test.window.is_writing_files());
+
+    test.select_named("Notes 10.txt");
+    test.activate("compress-to-zip", None);
+    wait_until("the new archive, named in place", || {
+        super::file_ops_support::is_renaming_in_place(&test)
+    });
+    assert_eq!(test.selected_names(), ["Notes 10.zip"]);
+    assert!(fixture.path("Notes 10.zip").exists());
+    let field = super::file_ops_support::name_editor(&test);
+    super::new_folder::press_in(&field, gtk::gdk::Key::Escape);
+    wait_until("the rename to end", || {
+        !super::file_ops_support::is_renaming_in_place(&test)
+    });
+
+    for (folder, holds) in [("linked", "Docs/a.txt"), ("linked/New", "New/Docs/a.txt")] {
+        test.select_named("Bundle.zip");
+        test.activate("extract-all", None);
+        let frame = test.wait_for_dialog("the Extract dialog");
+        let field = descendants::<gtk::Entry>(&frame).remove(0);
+        field.set_text(&fixture.path("Documents").join(folder).display().to_string());
+        wait_until("the check", || {
+            texts(&frame).iter().any(|text| text.ends_with("unpacked"))
+        });
+        press(&frame, "Extract");
+        wait_until("the extracted items", || fixture.path(holds).exists());
+        wait_until("the extraction to end", || !test.window.is_writing_files());
+        test.window.navigate(&shown).expect("the linked folder");
+        test.wait_for_listing("the linked folder");
+    }
+    assert!(linked.is_symlink(), "the link stays");
+}
+
 /// parity: OPS-024
 #[gtk::test]
 fn nothing_is_extracted_while_a_file_operation_runs() {
