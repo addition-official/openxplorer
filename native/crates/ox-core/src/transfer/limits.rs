@@ -262,6 +262,7 @@ impl Incoming<'_> {
             ListedFiles::default()
         };
         let mut shares = HashMap::new();
+        let mut written = Vec::new();
         for source in &sources {
             if !self.writes(source.as_ref(), &mut shares, cancel) {
                 continue;
@@ -272,13 +273,38 @@ impl Incoming<'_> {
             };
             needed = needed.saturating_add(tree.bytes);
             files = files.saturating_add(tree.files);
+            written.push(source.as_ref());
         }
         // Every item is counted, so the question can say how much the run
         // needs, as Windows does.
         if needed > free {
-            return Ok(FreeSpace::Short(Shortfall { needed, free }));
+            // Only now, as it looks at every file once more.
+            let holes = self.holes_kept(&written, cancel)?;
+            let needed = needed.saturating_sub(holes);
+            if needed > free {
+                return Ok(FreeSpace::Short(Shortfall { needed, free }));
+            }
         }
         Ok(FreeSpace::Fits(Some(TreeTotals { bytes: needed, files })))
+    }
+
+    /// The bytes of the files in the trees `written` that are holes and stay
+    /// holes in the copies, as in the disk of a virtual machine: they take no
+    /// room in the folder. None where either drive does not keep them.
+    ///
+    /// # Errors
+    ///
+    /// Only [`TransferError::Cancelled`].
+    fn holes_kept(&self, written: &[&dyn Node], cancel: &Cancellation) -> Result<u64, TransferError> {
+        let folder = self.folder.walks_by_path();
+        if !folder.is_some_and(|folder| crate::gio_node::drive_keeps_holes(&folder)) {
+            return Ok(0);
+        }
+        let mut holes = 0_u64;
+        for path in written.iter().filter_map(|source| source.walks_by_path()) {
+            holes = holes.saturating_add(crate::gio_node::holes_in_tree(&path, cancel)?);
+        }
+        Ok(holes)
     }
 
     /// True when the run will write `source`'s bytes into the folder. A
@@ -620,5 +646,58 @@ mod tests {
         assert!(rules("/media/oxtest/USB STICK").forbids_name(OsStr::new("a:b.txt")));
         assert!(!rules("/media/oxtest/CARD").stores_links);
         assert!(!rules("/home/oxtest/Phone").forbids_name(OsStr::new("a:b.txt")));
+    }
+
+    /// The disk of a virtual machine is mostly holes, which stay holes in
+    /// the copy and take no room there. It used to be refused for its whole
+    /// length on a drive it fits on.
+    ///
+    /// parity: XFER-028
+    #[test]
+    fn holes_a_copy_keeps_need_no_free_space() {
+        const MIB: u64 = 1024 * 1024;
+        let temp = tempfile::tempdir().unwrap();
+        let (machines, folder) = (temp.path().join("Machines"), temp.path().join("dst"));
+        std::fs::create_dir(&machines).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        let disk = std::fs::File::create(machines.join("disk.img")).unwrap();
+        disk.set_len(64 * MIB).unwrap();
+        std::os::unix::fs::FileExt::write_all_at(&disk, &vec![7; 2 * 1024 * 1024], 8 * MIB).unwrap();
+        disk.sync_all().unwrap();
+        assert!(
+            crate::gio_node::drive_keeps_holes(&folder),
+            "needs a drive that keeps holes"
+        );
+        let uri = |path: &std::path::Path| gio::prelude::FileExt::uri(&gio::File::for_path(path)).to_string();
+        let folder = crate::gio_node::GioNode::new(&uri(&folder));
+        let factory: NodeFactory =
+            std::sync::Arc::new(
+                |uri: &str| Ok(Box::new(crate::gio_node::GioNode::new(uri)) as Box<dyn Node>),
+            );
+        let check = |path: &std::path::Path, free: u64| {
+            let filesystem = FilesystemInfo {
+                free: Some(free),
+                ..FilesystemInfo::default()
+            };
+            let incoming = Incoming {
+                mode: TransferMode::Copy,
+                policy: ConflictPolicy::Skip,
+                folder: &folder,
+                filesystem: &filesystem,
+                free_names: &FreeNames::default(),
+            };
+            let uri = uri(path);
+            incoming
+                .check_free_space(&factory, &[&uri], &Cancellation::new(), &mut || {})
+                .unwrap()
+        };
+
+        for path in [machines.clone(), machines.join("disk.img")] {
+            assert!(matches!(check(&path, 3 * MIB), FreeSpace::Fits(_)), "{path:?}");
+            let FreeSpace::Short(shortfall) = check(&path, MIB) else {
+                panic!("what the file holds does not fit: {path:?}");
+            };
+            assert!((2 * MIB..3 * MIB).contains(&shortfall.needed), "{shortfall:?}");
+        }
     }
 }

@@ -8,14 +8,18 @@
 //! says what each item is, and an item's address is its folder's with its
 //! name added, so no object is made for an item that is only looked at.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use percent_encoding::{percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use rustix::fs::FileType;
 
+use super::holes;
 use super::local::{self, Facts};
 use super::GioNode;
+use crate::sizes::mounts::read_mount_points;
 use crate::transfer::{
     nesting_error, Cancellation, Node, NodeKind, SourceChange, TransferError, TreeTotals, WritePreflight,
     MAX_DEPTH,
@@ -175,6 +179,53 @@ pub(crate) fn measure_tree(
     Ok(totals)
 }
 
+/// The bytes of the files in the local tree at `path` that are holes, where
+/// the drive keeps them: what a copy of it need not write on a drive that
+/// does too. Links are not followed, and a drive or share mounted in the tree
+/// is not entered: one that does not answer would hold the copy up, and its
+/// files then count whole.
+///
+/// # Errors
+///
+/// Only [`TransferError::Cancelled`].
+pub(crate) fn holes_in_tree(path: &Path, cancel: &Cancellation) -> Result<u64, TransferError> {
+    // The mount table names real paths; a link itself has no holes.
+    let real = path.parent().and_then(|folder| folder.canonicalize().ok());
+    let (Some(folder), Some(name), Ok(mounts)) = (real, path.file_name(), read_mount_points()) else {
+        return Ok(0);
+    };
+    holes_below(&folder.join(name), 0, &mounts, cancel)
+}
+
+/// [`holes_in_tree`] of the item at `path`, at nesting `depth`.
+fn holes_below(
+    path: &Path,
+    depth: usize,
+    mounts: &HashSet<PathBuf>,
+    cancel: &Cancellation,
+) -> Result<u64, TransferError> {
+    cancel.check()?;
+    if mounts.contains(path) {
+        return Ok(0);
+    }
+    let Ok(stat) = rustix::fs::lstat(path) else {
+        return Ok(0);
+    };
+    match FileType::from_raw_mode(stat.st_mode) {
+        FileType::RegularFile if holes::takes_less_room(&stat) && holes::drive_keeps_holes(path) => {
+            Ok(holes::bytes_in_holes(&stat))
+        }
+        FileType::Directory if depth < MAX_DEPTH => {
+            let mut total = 0_u64;
+            for item in local::list(path, Facts::Kind, Some(cancel))?.unwrap_or_default() {
+                total = total.saturating_add(holes_below(&path.join(&item.name), depth + 1, mounts, cancel)?);
+            }
+            Ok(total)
+        }
+        _ => Ok(0),
+    }
+}
+
 /// Adds the item at `path`, which `facts` describe, to `totals`.
 fn measure_item(
     path: &mut PathBuf,
@@ -208,7 +259,10 @@ fn measure_item(
 mod tests {
     use gio::prelude::*;
 
+    use std::fs;
+
     use super::*;
+    use crate::test_support::{in_private_mount_namespace, temporary_folder, BindMount};
 
     /// Every byte a name may hold is escaped as GIO escapes it, so the
     /// write guard is asked about the same address either way.
@@ -227,5 +281,34 @@ mod tests {
         assert_eq!(uri, gio::File::for_path("/a b").uri());
         push_name(&mut uri, OsStr::new("(c)#"));
         assert_eq!(uri, gio::File::for_path("/a b/(c)#").uri());
+    }
+
+    /// A share mounted in the folder may not answer, and nothing could then
+    /// stop the look at it: its files count as if they had no holes.
+    ///
+    /// parity: XFER-028
+    #[test]
+    fn holes_are_not_looked_for_on_what_is_mounted_in_the_folder() {
+        const LENGTH: u64 = 1024 * 1024;
+        if !in_private_mount_namespace(concat!(
+            module_path!(),
+            "::holes_are_not_looked_for_on_what_is_mounted_in_the_folder"
+        )) {
+            return;
+        }
+        let root = temporary_folder();
+        let (share, folder) = (root.path().join("share"), root.path().join("Projects"));
+        fs::create_dir(&share).unwrap();
+        fs::create_dir_all(folder.join("Share")).unwrap();
+        for disk in [share.join("theirs.img"), folder.join("own.img")] {
+            fs::File::create(disk).unwrap().set_len(LENGTH).unwrap();
+        }
+        let _mounted = BindMount::new(&share, &folder.join("Share"));
+
+        let holes = |path: &Path| holes_in_tree(path, &Cancellation::new()).unwrap();
+
+        assert_eq!(holes(&folder), LENGTH, "only the folder's own file");
+        assert_eq!(holes(&folder.join("Share")), 0);
+        assert_eq!(holes(&share), LENGTH, "the same files where nothing is mounted");
     }
 }

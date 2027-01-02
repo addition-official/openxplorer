@@ -47,10 +47,10 @@ mod removal;
 mod share_copy;
 mod streams;
 
-pub(crate) use holes::is_empty;
+pub(crate) use holes::{drive_keeps_holes, is_empty};
 pub(crate) use local::{confirm_written, copy_extended_attributes};
 pub(crate) use local_delete::FolderDeletion;
-pub(crate) use local_tree::{check_tree, measure_tree};
+pub(crate) use local_tree::{check_tree, holes_in_tree, measure_tree};
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
