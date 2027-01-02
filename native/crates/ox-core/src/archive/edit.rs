@@ -755,9 +755,7 @@ impl ArchiveEditor {
         let (added, sources) = match edit {
             ArchiveEdit::AddItems { uris, .. } => {
                 let sources: Vec<OutsideItem> = uris.iter().map(|uri| OutsideItem::now(uri)).collect();
-                let mut quiet = |_| {};
-                let plan = plan_items(uris, &mut MountedShares::new(None, &mut quiet), cancel)?;
-                (Some(plan), sources)
+                (Some(plan_added(uris, cancel)?), sources)
             }
             _ => (None, Vec::new()),
         };
@@ -2035,6 +2033,13 @@ fn add_external(
         }
     }
     Ok(())
+}
+
+/// [`plan_items`] for the items added to an archive: a share mounted in them
+/// is asked quietly, with no question to the user.
+fn plan_added(uris: &[String], cancel: &Cancellation) -> Result<CompressionPlan, ArchiveError> {
+    let mut quiet = |_| {};
+    plan_items(uris, &mut MountedShares::new(None, &mut quiet), cancel)
 }
 
 /// Adds `entry`, the copy of a member that was cut out, with what the

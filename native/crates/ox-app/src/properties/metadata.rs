@@ -32,6 +32,10 @@ const PERMISSION_BITS: u32 = 0o7777;
 
 /// What the Properties dialog shows about one item.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact the General tab reads on its own"
+)]
 pub(crate) struct ItemProperties {
     /// The item as a listing describes it: name, type, size, modified.
     pub entry: Entry,

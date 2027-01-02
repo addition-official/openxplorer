@@ -426,6 +426,16 @@ fn facts_lines(entry: &Entry) -> Vec<String> {
     lines
 }
 
+/// [`read_entry`] of `uri`, but nothing of a share that does not answer
+/// (`is_absent`): it would hold the question too.
+async fn entry_unless_absent(uri: &str, is_absent: bool) -> Option<Entry> {
+    if is_absent {
+        None
+    } else {
+        read_entry(uri).await
+    }
+}
+
 /// The entry at `uri`, `None` when it cannot be read, as an item that is
 /// gone.
 async fn read_entry(uri: &str) -> Option<Entry> {
@@ -731,11 +741,7 @@ impl BrowserWindow {
         // Nothing is asked of a share that does not answer: it would hold
         // the question too. It is mounted on a folder.
         let is_absent = matches!(item.cause, FailureCause::NotAnswering | FailureCause::Compressing);
-        let entry = if is_absent {
-            None
-        } else {
-            read_entry(&shown_uri).await
-        };
+        let entry = entry_unless_absent(&shown_uri, is_absent).await;
         let is_folder = is_absent || entry.as_ref().is_some_and(|entry| entry.is_dir);
         let destination_gone = question == Question::NotFound && shown_uri != item.uri;
         let located = if destination_gone { &shown_uri } else { &item.uri };
