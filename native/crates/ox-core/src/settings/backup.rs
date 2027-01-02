@@ -441,7 +441,7 @@ mod tests {
             "viewOptions": {"showPreviews": false, "countFolderItems": true, "remotePreviews": false,
                             "detailsColumns": ["size", "created"]},
             "fullPathInTitle": true, "confirmTrash": true, "confirmDelete": false,
-            "confirmEmptyTrash": false, "confirmUndoChanged": false, "deleteRemovablePermanently": true,
+            "confirmEmptyTrash": false, "confirmUndoChanged": false, "keepDeleteQuestions": false, "deleteRemovablePermanently": true,
             "confirmCloseTabs": true, "askToRunPrograms": true, "runInstalledLaunchers": true,
             "progressDetails": true, "recycleReplacedFiles": false, "restoreOverOriginal": true,
             "copyVerify": "full", "copySpeedLimitMib": 50,

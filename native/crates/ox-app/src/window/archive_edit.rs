@@ -18,6 +18,9 @@
 //! [`ox_core::archive::ArchiveEditor`], with the progress window and its
 //! Cancel, then lists the folder again.
 
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
 use gtk::subclass::prelude::*;
 
 use ox_core::archive::{
@@ -25,12 +28,12 @@ use ox_core::archive::{
     NameAnswers, OutsideItem,
 };
 use ox_core::entry::EntryKind;
-use ox_core::location::{parent_location, ArchiveLocation};
+use ox_core::location::{parent_location, same_location, ArchiveLocation};
 use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FinalChange, Operation, UndoRecord};
 use ox_core::transfer::Cancellation;
 
-use super::file_ops::mark_unfinished;
-use super::file_ops::{DeleteQuestion, OperationStart};
+use super::file_ops::{listed_item_details, mark_unfinished};
+use super::file_ops::{Asker, DeleteQuestion, OperationStart};
 use super::transfer_panel::TransferKind;
 use super::BrowserWindow;
 use crate::app_context::Uses;
@@ -79,6 +82,55 @@ pub(super) enum Remember {
     CutOut(Vec<OutsideItem>),
     /// It belongs to a step that is in the journal already.
     PartOfAnother,
+}
+
+thread_local! {
+    /// The members the open questions are about.
+    static ASKED: RefCell<Vec<Weak<AskedMembers>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The members of an archive one question before a delete is about.
+struct AskedMembers {
+    archive_uri: String,
+    /// The archive as the question is about it; `None` when nobody could say.
+    state: Cell<Option<ArchiveState>>,
+    members: RefCell<Vec<String>>,
+}
+
+impl AskedMembers {
+    fn new(archive_uri: &str, state: Option<ArchiveState>, members: Vec<String>) -> Rc<Self> {
+        let asked = Rc::new(Self {
+            archive_uri: archive_uri.to_owned(),
+            state: Cell::new(state),
+            members: RefCell::new(members),
+        });
+        ASKED.with_borrow_mut(|all| {
+            all.retain(|other| other.strong_count() > 0);
+            all.push(Rc::downgrade(&asked));
+        });
+        asked
+    }
+
+    /// Has every open question go on from `edited`, in which the answer to
+    /// one of them deleted `removed`: these members are gone for the others.
+    /// One about another state of the archive stays as it is, so that its Yes
+    /// changes nothing.
+    fn follow(edited: &EditedArchive, removed: &[String]) {
+        let went = |member: &str| {
+            removed
+                .iter()
+                .any(|removed| member == removed || removed.ends_with('/') && member.starts_with(removed))
+        };
+        ASKED.with_borrow(|all| {
+            for asked in all.iter().filter_map(Weak::upgrade) {
+                let is_about_it = same_location(&asked.archive_uri, &edited.uri);
+                if is_about_it && asked.state.get() == Some(edited.before) {
+                    asked.state.set(Some(edited.after));
+                    asked.members.borrow_mut().retain(|member| !went(member));
+                }
+            }
+        });
+    }
 }
 
 impl BrowserWindow {
@@ -257,6 +309,12 @@ impl BrowserWindow {
             return;
         };
         let subject = DeleteSubject::of(selected.len(), *first_is_folder);
+        // One item by its name, as anywhere else: questions about two items
+        // can be open beside each other.
+        let details = match &self.folder_pane().model().selected_items()[..] {
+            [item] if selected.len() == 1 => Some(listed_item_details(item.entry())),
+            _ => None,
+        };
         let start = self.operation_start();
         // What the members are is what the archive is now: another state of
         // it is not what the question was about.
@@ -265,19 +323,31 @@ impl BrowserWindow {
             .await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         let members: Vec<String> = selected.into_iter().map(|(member, _)| member).collect();
+        let asked = AskedMembers::new(&inside.archive_uri, state, members.clone());
         if !self
-            .confirms_archive_delete(&inside, &members, subject, &start)
+            .confirms_archive_delete(&inside, &members, (subject, details), &start)
             .await
         {
             return;
         }
-        let Some(state) = state else {
-            self.told_of(&inside, Err(ArchiveError::ArchiveChangedSince));
-            return;
+        // Without those that went with the answer to another question.
+        let members = asked.members.take();
+        let edited = match asked.state.get() {
+            _ if members.is_empty() => None,
+            None => self.told_of(&inside, Err(ArchiveError::ArchiveChangedSince)),
+            Some(state) => {
+                let edit = ArchiveEdit::DeleteMembers {
+                    members: members.clone(),
+                };
+                self.run_archive_edit(&inside, edit, Remember::Step, Some(state))
+                    .await
+            }
         };
-        let edit = ArchiveEdit::DeleteMembers { members };
-        let edited = self.run_archive_edit(&inside, edit, Remember::Step, Some(state));
-        if let Some(edited) = edited.await {
+        if let Some(edited) = &edited {
+            AskedMembers::follow(edited, &members);
+        }
+        self.keep_for_questions_again();
+        if let Some(edited) = edited {
             self.show_archive_changes(&inside, &edited, &start);
         }
     }
@@ -309,27 +379,25 @@ impl BrowserWindow {
     /// Asks before `members` of the archive `inside` is in are deleted, which
     /// is for good: the app's question before a permanent delete, with its
     /// caption ([`permanent_delete_confirmation`]). Yes has focus, No and
-    /// Escape keep the items. The folder window stays usable, but the archive
+    /// Escape keep the items, of which one alone is shown with its `details`.
+    /// The folder window stays usable, but the archive
     /// counts as in use, as with [`Self::add_asking_about_names`].
     async fn confirms_archive_delete(
         &self,
         inside: &ArchiveLocation,
         members: &[String],
-        subject: DeleteSubject,
+        (subject, details): (DeleteSubject, Option<gtk::Box>),
         start: &OperationStart,
     ) -> bool {
         let root = ArchiveLocation::root(&inside.archive_uri);
-        let refusal = || {
-            if self.is_writing_files() {
-                return Some(ox_core::i18n::gettext(super::file_ops::ANOTHER_RUNS));
-            }
-            self.write_refusal()
-        };
+        // The question itself keeps the archive from others.
+        let refusal = || self.refusal_unless_free(self.is_writing_files(), &Uses::default());
         self.ask_to_delete(DeleteQuestion {
+            asker: Asker::Delete,
             uris: members.iter().map(|member| root.member(member).uri()).collect(),
             confirmation: permanent_delete_confirmation(subject),
             shows_a_folder: false,
-            details: None,
+            details,
             is_unexpected: self.has_moved_on(start),
             refusal: &refusal,
             keeps: Some(Uses::items(std::slice::from_ref(&inside.archive_uri))),

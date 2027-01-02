@@ -84,6 +84,8 @@ Ctrl+Shift+N also makes a new folder.
 
 OpenXplorer asks before it deletes for good, unless you turned Deleting permanently off in Settings > Confirmations.
 
+You can delete other items while such a question is open. Each answer is for its own items only. To have a new question replace the open one, turn Keep every delete question open off in Settings > Confirmations.
+
 ### When a name is already taken
 
 OpenXplorer asks what to do: Replace the file in the destination, Skip this file or Compare info for both files. Nothing is replaced without your answer.

@@ -43,10 +43,12 @@ use ox_core::ops::{
 use ox_core::transfer::{Cancellation, ChosenItems, FailedItem, FailureAnswer, TransferMode, TransferResult};
 
 use super::delete::{named_items, Needs};
+use super::delete_question::Asker;
 use super::running::OperationStart;
 use super::unfinished::mark_folders_of;
 use super::worker_question::worker_question;
 use super::FileCommand;
+use crate::app_context::Uses;
 use crate::dialog::{self, Dialog};
 use crate::window::BrowserWindow;
 use crate::window::ButtonStyle;
@@ -65,7 +67,7 @@ impl Walk {
     fn begin(window: &BrowserWindow) -> Option<Self> {
         let asking = WALKING.with(|walking| walking.borrow().as_ref().map(glib::WeakRef::upgrade));
         if let Some(asking) = asking {
-            if let Some(question) = asking.as_ref().and_then(BrowserWindow::question_in_front) {
+            if let Some(question) = asking.as_ref().and_then(BrowserWindow::undo_question) {
                 question.present();
             }
             return None;
@@ -211,12 +213,10 @@ const fn command_for(direction: JournalDirection) -> FileCommand {
 }
 
 impl BrowserWindow {
-    /// The question or message that is open over the window.
-    fn question_in_front(&self) -> Option<Dialog> {
-        let dialogs = gtk::Window::list_toplevels().into_iter();
-        dialogs
-            .filter_map(|window| window.downcast::<Dialog>().ok())
-            .find(|dialog| dialog.is_visible() && dialog.transient_for().as_ref() == Some(self.upcast_ref()))
+    /// The question Undo brings forward, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn undo_question_in_front(&self) -> Option<Dialog> {
+        self.undo_question()
     }
 
     /// Undo or Redo: reverses the newest step in `direction`.
@@ -276,6 +276,13 @@ impl BrowserWindow {
             // about the others was open, is no more what the user heard of.
             chosen.expect_unchanged(&as_shown);
             delete_permanently = without_recycle_bin;
+        }
+        // Another operation may have begun since the last Yes, as the delete of
+        // a question beside Undo's.
+        let uses = Uses::items(&step.record.locations());
+        if !self.has_its_turn(|| self.operation_refusal(&uses)).await {
+            self.context().put_back_journal_step(direction, step);
+            return;
         }
         // From here on the operation itself keeps others waiting.
         drop(walk);
@@ -577,7 +584,7 @@ impl BrowserWindow {
             let shown = note_shown_items(unanswered.clone()).await;
             let items = named_items(unanswered);
             if !self
-                .confirms_permanent_delete(&items, is_unexpected, &needs)
+                .confirms_permanent_delete(&items, is_unexpected, Asker::Undo, &needs)
                 .await
             {
                 return None;
@@ -661,7 +668,13 @@ impl BrowserWindow {
             let shown = note_shown_items(unanswered.clone()).await;
             let items = named_items(unanswered);
             if !self
-                .confirm_deletion(&items, |subject| words(&items, subject), is_unexpected, &needs)
+                .confirm_deletion(
+                    &items,
+                    |subject| words(&items, subject),
+                    is_unexpected,
+                    Asker::Undo,
+                    &needs,
+                )
                 .await
             {
                 return false;
@@ -690,7 +703,7 @@ impl BrowserWindow {
                     _ => recycle_confirmation(subject),
                 };
                 // The Undo runs already, and the user may be typing.
-                let is_yes = window.confirm_deletion(&items, words, true, &Needs::Nothing);
+                let is_yes = window.confirm_deletion(&items, words, true, Asker::Undo, &Needs::Nothing);
                 if is_yes.await {
                     chosen.agree(shown);
                     FailureAnswer::Retry

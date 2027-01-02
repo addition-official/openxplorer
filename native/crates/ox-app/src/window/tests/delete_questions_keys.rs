@@ -10,11 +10,14 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::delete_questions::{ask, asking_window};
-use super::file_ops_support::{dialog_over, open_dialog, press_shortcut, select_names, wait_for_no_dialog};
+use super::delete_questions::{ask, asking_window, change, next_question, wait_for_the_end, Change};
+use super::file_ops_support::{
+    dialog_over, focused_button, open_dialog, press_shortcut, select_names, wait_for_no_dialog,
+};
 use super::right_drag::item_on_screen;
-use crate::test_support::harness::{wait_for, wait_until, TestWindow};
-use crate::test_support::pointer::{Button, Pointer};
+use crate::dialog::Dialog;
+use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
 
 /// A click into the folder window behind the question selects there, and
 /// what is typed there, Enter, Space, Y, N and Delete, never answers the
@@ -132,4 +135,141 @@ fn a_held_delete_key_does_not_run_through_questions() {
     open_dialog(&test).press("No");
     wait_for_no_dialog(&test);
     assert!(fixture.path("b.txt").exists());
+}
+
+/// Longer than a question ignores keys and clicks that were on their way as
+/// it came up.
+const A_MOMENT: Duration = Duration::from_millis(900);
+
+/// Puts the pointer on `question`'s button `label`.
+fn point_at(pointer: &mut Pointer, question: &Dialog, label: &str) {
+    wait_until("the question to be drawn", || question.is_mapped());
+    let button = descendants::<gtk::Button>(question)
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some(label))
+        .expect("the button");
+    let middle = (f64::from(button.width()) / 2.0, f64::from(button.height()) / 2.0);
+    let place = screen_point(pointer, &button, middle, (20, 20));
+    pointer.move_to(place.0, place.1);
+}
+
+/// Gives `question` the keyboard, as the window manager does.
+fn give_keyboard(pointer: &mut Pointer, question: &Dialog) {
+    point_at(pointer, question, "No");
+    pointer.focus_window_under_pointer();
+    wait_until("the question to have the keyboard", || question.is_active());
+}
+
+/// A question that came by itself, as its file changed after the first one
+/// opened.
+fn asked_again(command: &str) -> (Fixture, TestWindow, Dialog) {
+    let (fixture, test) = asking_window(&["a.txt", "b.txt"]);
+    let first = ask(&test, command, &["a.txt"]);
+    change(&fixture.path("a.txt"), Change::WrittenInto);
+    first.press("Yes");
+    let again = next_question(&test, &first);
+    assert_eq!(focused_button(&again).as_deref(), Some("No"));
+    (fixture, test, again)
+}
+
+/// Y and N alone answer the question that is asked again, once it has the
+/// keyboard. A key on its way as it came up answers nothing, neither does one
+/// held down since then, nor what the user goes on typing.
+///
+/// parity: OPS-015, OPS-016
+#[gtk::test]
+fn y_and_n_answer_a_question_that_came_by_itself() {
+    for command in ["trash", "delete-permanently"] {
+        for answer in [gdk::Key::y, gdk::Key::n] {
+            let mut pointer = Pointer::connect();
+            let (fixture, test, again) = asked_again(command);
+            give_keyboard(&mut pointer, &again);
+            let stays = |after: &str| {
+                assert!(again.is_visible(), "{command}: {after}");
+                assert!(fixture.path("a.txt").exists(), "{command}: {after}");
+            };
+            for key in [answer, gdk::Key::Return, gdk::Key::space, answer, answer, answer] {
+                pointer.tap_key(key);
+                wait_for(Duration::from_millis(120));
+                stays("a key right as it came up");
+            }
+            pointer.hold_key(answer);
+            wait_for(Duration::from_millis(1500));
+            stays("a key held since it came up");
+            pointer.let_go_key(answer);
+            wait_for(A_MOMENT);
+            pointer.tap_key(answer);
+            wait_until("the answer", || !again.is_visible());
+            wait_for(Duration::from_millis(200));
+            wait_for_the_end(&test);
+            let is_kept = answer == gdk::Key::n;
+            assert_eq!(fixture.path("a.txt").exists(), is_kept, "{command}");
+            assert!(fixture.path("b.txt").exists(), "{command}");
+        }
+    }
+}
+
+/// The second click of a double-click on Yes is none for the question that is
+/// asked again in the same place.
+///
+/// parity: OPS-015, OPS-016
+#[gtk::test]
+fn a_double_click_on_yes_answers_one_question() {
+    let mut pointer = Pointer::connect();
+    let (fixture, test) = asking_window(&["a.txt", "b.txt"]);
+    let first = ask(&test, "delete-permanently", &["a.txt"]);
+    change(&fixture.path("a.txt"), Change::WrittenInto);
+    point_at(&mut pointer, &first, "Yes");
+    pointer.tap(Button::Primary);
+    let again = next_question(&test, &first);
+    point_at(&mut pointer, &again, "Yes");
+    pointer.tap(Button::Primary);
+    wait_for(Duration::from_millis(200));
+    assert!(again.is_visible() && fixture.path("a.txt").exists());
+    wait_for(A_MOMENT);
+    point_at(&mut pointer, &again, "Yes");
+    pointer.tap(Button::Primary);
+    wait_until("the file to go", || !fixture.path("a.txt").exists());
+    wait_for_the_end(&test);
+}
+
+/// Once one of two questions is answered, the other one has the keyboard: the
+/// same key pressed twice, or held, answers only the first.
+///
+/// parity: OPS-015, OPS-016
+#[gtk::test]
+fn one_key_answers_one_of_two_questions() {
+    for key in [gdk::Key::y, gdk::Key::Return] {
+        for is_held in [false, true] {
+            let mut pointer = Pointer::connect();
+            let (fixture, test) = asking_window(&["a.txt", "b.txt", "c.txt"]);
+            let first = ask(&test, "delete-permanently", &["a.txt"]);
+            select_names(&test, &["b.txt"]);
+            test.activate("delete-permanently", None);
+            let second = next_question(&test, &first);
+            give_keyboard(&mut pointer, &second);
+            wait_for(A_MOMENT);
+            if is_held {
+                pointer.hold_key(key);
+            } else {
+                pointer.tap_key(key);
+            }
+            wait_until("the second to close", || !second.is_visible());
+            give_keyboard(&mut pointer, &first);
+            if is_held {
+                wait_for(Duration::from_millis(1500));
+                pointer.let_go_key(key);
+            } else {
+                pointer.tap_key(key);
+                wait_for(Duration::from_millis(200));
+            }
+            assert!(first.is_visible(), "{key:?}, held: {is_held}");
+            assert!(fixture.path("a.txt").exists());
+            wait_for(A_MOMENT);
+            pointer.tap_key(key);
+            wait_until("the first to go", || !fixture.path("a.txt").exists());
+            wait_for_the_end(&test);
+            assert!(!fixture.path("b.txt").exists() && fixture.path("c.txt").exists());
+        }
+    }
 }

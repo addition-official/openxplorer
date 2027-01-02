@@ -13,6 +13,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::ops::OperationContext;
 use ox_core::transfer::{Cancellation, TransferMode};
+use std::time::Duration;
 
 pub(in crate::window) const MAX_JOBS: usize = 4;
 
@@ -24,6 +25,21 @@ pub(in crate::window) const IN_USE: &str =
 /// stays open.
 pub(in crate::window) const ANOTHER_RUNS: &str =
     crate::i18n::message_id("Another file operation is running. Choose again when it has finished.");
+
+/// Said while the answer Yes waits for the operation that runs.
+const WAITS_FOR_ANOTHER: &str = crate::i18n::message_id("Wait for the running file operation to finish.");
+
+/// Why an operation the user agreed to cannot start now.
+#[derive(Debug)]
+pub(in crate::window) struct Refusal {
+    pub(in crate::window) text: String,
+    /// Whether it starts by itself once what runs now ended. Not after an
+    /// update, which waits for a restart.
+    pub(in crate::window) passes: bool,
+}
+
+/// How often an operation that waits looks whether it may start.
+pub(super) const TURN_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Debug)]
 pub(super) struct Job {
@@ -127,7 +143,7 @@ impl BrowserWindow {
     }
 
     /// Why [`Self::begin_transfer`] would refuse a job on `uses` now.
-    pub(super) fn transfer_refusal(&self, uses: &Uses) -> Option<String> {
+    pub(super) fn transfer_refusal(&self, uses: &Uses) -> Option<Refusal> {
         let is_busy = {
             let operations = self.imp().file_operations.borrow();
             operations.is_busy()
@@ -138,18 +154,46 @@ impl BrowserWindow {
     }
 
     /// Why an operation on `uses` that runs alone could not start now.
-    pub(super) fn operation_refusal(&self, uses: &Uses) -> Option<String> {
+    pub(super) fn operation_refusal(&self, uses: &Uses) -> Option<Refusal> {
         self.refusal_unless_free(self.is_writing_files(), uses)
     }
 
-    fn refusal_unless_free(&self, is_busy: bool, uses: &Uses) -> Option<String> {
+    /// Why no operation on `uses` may start now, where `is_busy` says
+    /// whether this window has no room for it.
+    pub(in crate::window) fn refusal_unless_free(&self, is_busy: bool, uses: &Uses) -> Option<Refusal> {
+        let waiting = |text| Refusal {
+            text: ox_core::i18n::gettext_static(text).to_owned(),
+            passes: true,
+        };
         if is_busy {
-            return Some(ox_core::i18n::gettext_static(ANOTHER_RUNS).to_owned());
+            return Some(waiting(WAITS_FOR_ANOTHER));
         }
-        self.write_refusal().or_else(|| {
-            let is_in_use = self.context().is_in_use(uses);
-            is_in_use.then(|| ox_core::i18n::gettext_static(IN_USE).to_owned())
-        })
+        if let Some(text) = self.write_refusal() {
+            return Some(Refusal { text, passes: false });
+        }
+        self.context().is_in_use(uses).then(|| waiting(IN_USE))
+    }
+
+    /// Waits until `refusal` has nothing against an operation the user agreed
+    /// to, and says meanwhile what it waits for: their Yes is never dropped
+    /// without a word. False when it may not start at all, after saying why,
+    /// and once the window closes. The caller starts the operation at once,
+    /// before anything else can.
+    pub(in crate::window) async fn has_its_turn(&self, refusal: impl Fn() -> Option<Refusal>) -> bool {
+        let mut is_told = false;
+        while let Some(Refusal { text, passes }) = refusal() {
+            if !std::mem::replace(&mut is_told, true) || !passes {
+                self.show_message(&text);
+            }
+            if !passes {
+                return false;
+            }
+            gtk::glib::timeout_future(TURN_POLL).await;
+            if !self.is_visible() || self.is_closing_when_idle() {
+                return false;
+            }
+        }
+        true
     }
 
     /// Whether an operation of this window may be moving or deleting the

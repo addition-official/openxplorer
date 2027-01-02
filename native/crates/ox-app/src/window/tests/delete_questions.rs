@@ -25,7 +25,15 @@ use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, T
 use crate::test_support::held::{hold, waits, ENDING};
 
 /// Delete, set to ask, and Shift+Delete.
-const COMMANDS: [&str; 2] = ["trash", "delete-permanently"];
+pub(super) const COMMANDS: [&str; 2] = ["trash", "delete-permanently"];
+
+/// Turns "Keep every delete question open" off.
+pub(super) fn keep_one_question(test: &TestWindow) {
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        keep_delete_questions: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+}
 
 /// The question `command` asks about `names`.
 pub(super) fn ask(test: &TestWindow, command: &str, names: &[&str]) -> Dialog {
@@ -35,7 +43,7 @@ pub(super) fn ask(test: &TestWindow, command: &str, names: &[&str]) -> Dialog {
 }
 
 /// The question that comes after `earlier`.
-fn next_question(test: &TestWindow, earlier: &Dialog) -> Dialog {
+pub(super) fn next_question(test: &TestWindow, earlier: &Dialog) -> Dialog {
     let next = || {
         gtk::Window::list_toplevels()
             .into_iter()
@@ -49,18 +57,18 @@ fn next_question(test: &TestWindow, earlier: &Dialog) -> Dialog {
     next().expect("just found")
 }
 
-fn shows(question: &Dialog, text: &str) -> bool {
+pub(super) fn shows(question: &Dialog, text: &str) -> bool {
     question.texts().iter().any(|shown| shown == text)
 }
 
 /// Waits until nothing runs and nothing is listed any more.
-fn wait_for_the_end(test: &TestWindow) {
+pub(super) fn wait_for_the_end(test: &TestWindow) {
     wait_until("the end", || !test.window.is_writing_files());
     wait_for(Duration::from_millis(200));
     wait_until("the list", || !test.window.is_loading());
 }
 
-fn text(fixture: &Fixture, name: &str) -> Option<String> {
+pub(super) fn text(fixture: &Fixture, name: &str) -> Option<String> {
     fs::read_to_string(fixture.path(name)).ok()
 }
 
@@ -134,7 +142,7 @@ fn the_answer_is_for_the_items_the_question_named() {
 
 /// What another program does with a file while the question is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Change {
+pub(super) enum Change {
     WrittenInto,
     /// The same size and date, so only that it is another file tells.
     Replaced,
@@ -142,7 +150,7 @@ enum Change {
     Removed,
 }
 
-fn change(path: &PathBuf, how: Change) {
+pub(super) fn change(path: &PathBuf, how: Change) {
     match how {
         Change::WrittenInto => fs::write(path, "written while the question was open").expect("written"),
         Change::Replaced => {
@@ -343,15 +351,16 @@ fn delete_again_brings_the_same_question_forward() {
     }
 }
 
-/// Delete of other items while a question is open: the first question goes,
-/// as with No, and the only one open is about what was chosen last. So two
-/// questions that both say "these 2 items" are never open together.
+/// With "Keep every delete question open" off, Delete of other items while a
+/// question is open takes the first question back, as with No, and the only
+/// one open is about what was chosen last.
 ///
 /// parity: OPS-015, OPS-016
 #[gtk::test]
 fn delete_of_other_items_takes_the_first_question_back() {
     for command in COMMANDS {
         let (fixture, test) = asking_window(&["a.txt", "b.txt", "c.txt", "d.txt"]);
+        keep_one_question(&test);
         let first = ask(&test, command, &["a.txt", "b.txt"]);
         select_names(&test, &["c.txt", "d.txt"]);
         test.activate(command, None);
@@ -458,39 +467,58 @@ fn undo_of_the_same_item_meanwhile_leaves_nothing_to_delete() {
 }
 
 /// Yes while another operation runs alone in the window, or uses the item:
-/// the question says so and stays, and the next Yes counts.
+/// the question stays and says what it waits for, and the item goes as soon as
+/// the other operation ended, with no second Yes. No takes that Yes back.
 ///
 /// parity: OPS-016, OPS-024, OPS-025
 #[gtk::test]
 fn yes_waits_for_another_operation() {
     for command in COMMANDS {
         for uses_the_item in [false, true] {
-            let (fixture, test) = asking_window(&["a.txt", "b.txt"]);
-            let question = ask(&test, command, &["a.txt"]);
-            let copying = if uses_the_item {
-                let sources = [fixture.uri_of("a.txt")];
-                test.window
-                    .begin_transfer("Copying", &sources, Some("file:///tmp/elsewhere"))
-            } else {
-                test.window.begin_operation("Preparing copy…")
-            };
-            let copying = copying.expect("the other operation starts");
-            question.press("Yes");
-            let said = if uses_the_item {
-                crate::window::file_ops::IN_USE
-            } else {
-                "Another file operation is running. Choose again when it has finished."
-            };
-            wait_until(said, || question.error_text().as_deref() == Some(said));
-            assert!(question.is_visible() && fixture.path("a.txt").exists());
-            if uses_the_item {
-                test.window.end_transfer(&copying.cancel);
-            } else {
-                test.window.end_operation();
+            for is_taken_back in [false, true] {
+                let case = format!("{command}, {uses_the_item}, {is_taken_back}");
+                let (fixture, test) = asking_window(&["a.txt", "b.txt"]);
+                let question = ask(&test, command, &["a.txt"]);
+                let copying = if uses_the_item {
+                    let sources = [fixture.uri_of("a.txt")];
+                    test.window
+                        .begin_transfer("Copying", &sources, Some("file:///tmp/elsewhere"))
+                } else {
+                    test.window.begin_operation("Preparing copy…")
+                };
+                let copying = copying.expect("the other operation starts");
+                question.press("Yes");
+                let said = if uses_the_item {
+                    crate::window::file_ops::IN_USE
+                } else {
+                    "Wait for the running file operation to finish."
+                };
+                wait_until(said, || question.error_text().as_deref() == Some(said));
+                // A second Yes is none for anything else.
+                question.press("Yes");
+                wait_for(Duration::from_millis(300));
+                assert!(question.is_visible() && fixture.path("a.txt").exists(), "{case}");
+                if is_taken_back {
+                    question.press("No");
+                    wait_for_no_dialog(&test);
+                }
+                if uses_the_item {
+                    test.window.end_transfer(&copying.cancel);
+                } else {
+                    test.window.end_operation();
+                }
+                if is_taken_back {
+                    wait_for(Duration::from_millis(400));
+                } else {
+                    wait_until("the file to go", || !fixture.path("a.txt").exists());
+                }
+                wait_for_the_end(&test);
+                assert_eq!(fixture.path("a.txt").exists(), is_taken_back, "{case}");
+                assert!(
+                    fixture.path("b.txt").exists() && dialog_over(&test).is_none(),
+                    "{case}"
+                );
             }
-            question.press("Yes");
-            wait_until("the file to go", || !fixture.path("a.txt").exists());
-            wait_for_the_end(&test);
         }
     }
 }
@@ -613,7 +641,7 @@ fn undo_brings_back_what_went_to_the_recycle_bin() {
 
 /// A copy of `Plan.txt` in a folder without a Recycle Bin, which Undo asks
 /// to delete for good, after a rename that is the step before it.
-fn copied_without_recycle_bin() -> (Fixture, TestWindow) {
+pub(super) fn copied_without_recycle_bin() -> (Fixture, TestWindow) {
     let (fixture, test) = asking_window(&["old.txt", "plan.txt"]);
     fs::create_dir(fixture.path("share")).expect("a folder");
     wait_until("the folder", || test.names().len() == 3);
@@ -636,7 +664,7 @@ fn copied_without_recycle_bin() -> (Fixture, TestWindow) {
     (fixture, test)
 }
 
-fn undo_label(test: &TestWindow) -> String {
+pub(super) fn undo_label(test: &TestWindow) -> String {
     test.window.journal_label(JournalDirection::Undo)
 }
 
@@ -761,13 +789,14 @@ fn closing_the_window_ends_the_question_of_a_running_undo() {
     drop(beside);
 }
 
-/// Delete while Undo asks: Undo's question goes, as with No, and its step
-/// waits to be undone.
+/// Delete while Undo asks, with "Keep every delete question open" off: Undo's
+/// question goes, as with No, and its step waits to be undone.
 ///
 /// parity: OPS-016, OPS-029
 #[gtk::test]
 fn delete_takes_the_question_of_undo_back() {
     let (fixture, test) = copied_without_recycle_bin();
+    keep_one_question(&test);
     test.activate("undo", None);
     let first = open_dialog(&test);
     test.window.navigate(&fixture.uri()).expect("a folder");
@@ -783,7 +812,7 @@ fn delete_takes_the_question_of_undo_back() {
     assert_eq!(undo_label(&test), "Undo Copy");
 }
 
-fn zip_bytes(fixture: &Fixture) -> Vec<u8> {
+pub(super) fn zip_bytes(fixture: &Fixture) -> Vec<u8> {
     fs::read(fixture.path("Bundle.zip")).expect("the archive")
 }
 
@@ -866,11 +895,19 @@ fn the_archive_is_in_use_while_its_question_is_open() {
         test.window.shown_message() == crate::window::file_ops::IN_USE
     });
     assert_eq!(zip_bytes(&fixture), before);
-    // A question about other members takes its place.
+    // A question about other members has it in use too.
     select_names(&test, &["Docs"]);
     test.activate("trash", None);
     let second = next_question(&test, &question);
     assert_eq!(second.title_text(), "Delete Folder");
+    question.press("No");
+    wait_until("the first to close", || !question.is_visible());
+    test.window.show_message("");
+    test.activate("new-folder", None);
+    wait_until("the refusal", || {
+        test.window.shown_message() == crate::window::file_ops::IN_USE
+    });
+    assert_eq!(zip_bytes(&fixture), before);
     second.press("No");
     wait_for_no_dialog(&test);
     test.activate("new-folder", None);

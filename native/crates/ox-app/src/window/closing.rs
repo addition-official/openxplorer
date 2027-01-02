@@ -254,6 +254,12 @@ impl BrowserWindow {
         self.close_once_idle();
     }
 
+    /// Whether the user chose to cancel what runs and close the window, so
+    /// that nothing that waits may start any more.
+    pub(super) fn is_closing_when_idle(&self) -> bool {
+        self.imp().closing.get() == ClosingState::ClosingWhenIdle
+    }
+
     /// One look of a window that should close: cancels whatever write
     /// runs, and closes once none does and no dialog, such as the
     /// operation's result, is open over it.

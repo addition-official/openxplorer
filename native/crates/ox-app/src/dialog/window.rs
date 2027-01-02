@@ -67,11 +67,11 @@ type Answer = Option<DialogButton>;
 mod probes;
 
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
-    use gtk::glib;
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
+    use gtk::{cairo, glib};
     use ox_core::transfer::Cancellation;
 
     use super::Answer;
@@ -101,6 +101,8 @@ mod imp {
         /// The button that started the work, disabled meanwhile, with its
         /// own label to show again.
         pub(super) busy_button: RefCell<Option<(gtk::Button, glib::GString)>>,
+        /// How far the dialog is shown aside ([`super::Dialog::set_step_aside`]).
+        pub(super) aside: Cell<i32>,
     }
 
     impl Default for Dialog {
@@ -114,6 +116,7 @@ mod imp {
                 running: RefCell::default(),
                 work: RefCell::default(),
                 busy_button: RefCell::default(),
+                aside: Cell::default(),
             }
         }
     }
@@ -159,6 +162,32 @@ mod imp {
         fn realize(&self) {
             crate::modal::fit_to_parent(&*self.obj(), &self.frame.scroller());
             self.parent_realize();
+        }
+
+        /// Leaves the clear part of a dialog that is shown aside to what is
+        /// behind it, after GTK gave the whole window the pointer.
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.parent_size_allocate(width, height, baseline);
+            if self.aside.get() == 0 {
+                return;
+            }
+            let dialog = self.obj();
+            let content = dialog
+                .child()
+                .and_then(|content| content.compute_bounds(&*dialog));
+            let Some((surface, content)) = dialog.surface().zip(content) else {
+                return;
+            };
+            let (shadow_x, shadow_y) = dialog.surface_transform();
+            #[expect(clippy::cast_possible_truncation, reason = "a dialog is small")]
+            let whole = |value: f64| value.round() as i32;
+            let shown = cairo::RectangleInt::new(
+                whole(f64::from(content.x()) + shadow_x),
+                whole(f64::from(content.y()) + shadow_y),
+                whole(f64::from(content.width())),
+                whole(f64::from(content.height())),
+            );
+            surface.set_input_region(Some(&cairo::Region::create_rectangle(&shown)));
         }
     }
 
@@ -271,6 +300,31 @@ impl Dialog {
             .frame
             .show_message_role(role, crate::icons::Icon::WarningColor32);
         dialog
+    }
+
+    /// Shows the dialog `aside` pixels to the right of and below the middle of
+    /// its parent, where desktops put it, for one that opens beside another.
+    /// Call it before the dialog opens.
+    ///
+    /// GTK 4 cannot place a window, and Wayland has no request for it. So the
+    /// window grows by twice that at its left and top, and its look moves to
+    /// its content (dialogs.css): what is left over is clear, and clicks there
+    /// go to what is behind. Without a compositor nothing is clear, and the
+    /// dialog stays where it is.
+    pub(crate) fn set_step_aside(&self, aside: i32) {
+        let display = WidgetExt::display(self);
+        if aside == 0 || !display.is_composited() || !display.is_rgba() {
+            return;
+        }
+        let Some(content) = self.child() else {
+            return;
+        };
+        self.imp().aside.set(aside);
+        self.add_css_class("steps-aside");
+        // The shadow of its content is drawn around the window too.
+        self.set_overflow(gtk::Overflow::Visible);
+        content.set_margin_start(2 * aside);
+        content.set_margin_top(2 * aside);
     }
 
     /// Shows the folder about to be deleted in place of the icon beside the
