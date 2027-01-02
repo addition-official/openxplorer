@@ -47,7 +47,7 @@ use super::error::TransferError;
 use super::held_staging::HeldStaging;
 use super::item_failure::ItemFailures;
 use super::journal::{ResumePoint, TransferJournal};
-use super::modes::{secure_local_staging, DirectoryModes};
+use super::modes::{secure_copy_staging, DirectoryModes};
 use super::names::{child_node, staging_name, PAYLOAD_NAME};
 use super::node::{ItemIdentity, Node, NodeInfo, NodeKind, WriteGuard};
 use super::options::Copying;
@@ -420,7 +420,7 @@ impl StagedCopy<'_> {
         let stage = staging.stage.insert(Stage::Folder { folder, item });
         // XFER-004: the folder that was made private is the only one cleanup
         // may empty.
-        staging.created = secure_local_staging(stage.root())?;
+        staging.created = secure_copy_staging(stage.root())?;
         staging.held = HeldStaging::of(stage.root(), staging.created);
         let workers = self.workers(layout);
         if let Some(journal) = self.journal {
@@ -464,7 +464,7 @@ impl StagedCopy<'_> {
                 "The copy was not staged. Nothing was published.",
             )));
         };
-        let identity = secure_local_staging(folder.as_ref())?;
+        let identity = secure_copy_staging(folder.as_ref())?;
         // XFER-002: only the folder the engine made is ever taken over, and
         // so removed on a failure.
         if point

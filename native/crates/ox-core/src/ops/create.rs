@@ -360,7 +360,7 @@ fn new_folder_undo(moved: Vec<MovedItem>, uri: &str) -> UndoRecord {
         steps.push(UndoRecord::Move { items: moved });
     }
     steps.push(UndoRecord::RemadeFolders {
-        folders: vec![uri.to_owned()],
+        folders: vec![uri.to_owned().into()],
     });
     UndoRecord::Replace {
         operation: UndoOperation::New,

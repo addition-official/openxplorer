@@ -43,6 +43,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use super::emptied_folder::EmptiedFolder;
 use super::journal::JournalDirection;
 use super::recycle_bin::TrashedItem;
 use crate::archive::ArchiveStep;
@@ -135,13 +136,13 @@ pub enum UndoRecord {
     /// folders to go back into.
     EmptiedFolders {
         /// The folders, each after the folder it is in.
-        folders: Vec<String>,
+        folders: Vec<EmptiedFolder>,
     },
     /// Folders an Undo made again: undone (Redo) by removing each again
     /// while it is still empty.
     RemadeFolders {
         /// The folders, each after the folder it is in.
-        folders: Vec<String>,
+        folders: Vec<EmptiedFolder>,
     },
     /// A change inside an archive, undone by the opposite one while the
     /// archive is as it was left. The window takes the step, as it may have
@@ -330,7 +331,7 @@ impl UndoRecord {
     /// it replaced; Redo moves them in again and removes the folder while
     /// it is empty.
     #[must_use]
-    pub fn with_emptied_folder(self, folder: String) -> UndoRecord {
+    pub fn with_emptied_folder(self, folder: EmptiedFolder) -> UndoRecord {
         let emptied = UndoRecord::EmptiedFolders {
             folders: vec![folder],
         };
@@ -440,7 +441,9 @@ impl UndoRecord {
             UndoRecord::Link { links } => links.clone(),
             UndoRecord::Copy { copies } | UndoRecord::Duplicate { copies } => copies.clone(),
             UndoRecord::Restore { restored } => restored.clone(),
-            UndoRecord::EmptiedFolders { folders } | UndoRecord::RemadeFolders { folders } => folders.clone(),
+            UndoRecord::EmptiedFolders { folders } | UndoRecord::RemadeFolders { folders } => {
+                folders.iter().map(|folder| folder.uri.clone()).collect()
+            }
             // The first is a step's own item too; the second stays.
             UndoRecord::Expects { .. } | UndoRecord::Final { .. } => Vec::new(),
             UndoRecord::InArchive { step, .. } => step.locations(),
@@ -594,11 +597,11 @@ impl UndoRecord {
             }
             // Made again, they are removed again, the innermost first; and
             // the other way round.
-            UndoRecord::EmptiedFolders { .. } => UndoRecord::RemadeFolders {
-                folders: finished.iter().rev().cloned().collect(),
+            UndoRecord::EmptiedFolders { folders } => UndoRecord::RemadeFolders {
+                folders: finished_folders(folders, finished),
             },
-            UndoRecord::RemadeFolders { .. } => UndoRecord::EmptiedFolders {
-                folders: finished.iter().rev().cloned().collect(),
+            UndoRecord::RemadeFolders { folders } => UndoRecord::EmptiedFolders {
+                folders: finished_folders(folders, finished),
             },
         };
         Some(inverse)
@@ -703,13 +706,17 @@ impl UndoRecord {
             UndoRecord::EmptiedFolders { folders } => {
                 let mut skipped = Finished::of(&result.skipped);
                 UndoRecord::EmptiedFolders {
-                    folders: left(folders, |uri| done.takes(uri) || skipped.takes(uri))?,
+                    folders: left(folders, |folder| {
+                        done.takes(&folder.uri) || skipped.takes(&folder.uri)
+                    })?,
                 }
             }
             UndoRecord::RemadeFolders { folders } => {
                 let mut skipped = Finished::of(&result.skipped);
                 UndoRecord::RemadeFolders {
-                    folders: left(folders, |uri| done.takes(uri) || skipped.takes(uri))?,
+                    folders: left(folders, |folder| {
+                        done.takes(&folder.uri) || skipped.takes(&folder.uri)
+                    })?,
                 }
             }
             UndoRecord::Expects { .. } | UndoRecord::InArchive { .. } | UndoRecord::Final { .. } => {
@@ -780,6 +787,12 @@ impl UndoRecord {
 /// item is reported.
 fn uri_of(path: &Path) -> String {
     gio::prelude::FileExt::uri(&gio::File::for_path(path)).to_string()
+}
+
+/// Those of `folders` in `finished`, the last finished first.
+fn finished_folders(folders: &[EmptiedFolder], finished: &[String]) -> Vec<EmptiedFolder> {
+    let folder = |uri: &String| folders.iter().find(|folder| folder.uri == *uri).cloned();
+    finished.iter().rev().filter_map(folder).collect()
 }
 
 /// The items a reversal finished, each to be taken once: two items of a
@@ -918,7 +931,7 @@ mod tests {
             steps: vec![
                 UndoRecord::Move { items: vec![moved] },
                 UndoRecord::EmptiedFolders {
-                    folders: vec!["file:///work/Old".to_owned()],
+                    folders: vec!["file:///work/Old".to_owned().into()],
                 },
             ],
             replaced: vec![PathBuf::from("/work/Done/Song.ogg")],
@@ -1030,7 +1043,7 @@ mod tests {
             operation: Operation::Move,
             steps: vec![
                 UndoRecord::EmptiedFolders {
-                    folders: vec![format!("{private}/Docs")],
+                    folders: vec![format!("{private}/Docs").into()],
                 },
                 UndoRecord::Move {
                     items: vec![moved(&format!("{private}/b.pdf"), "file:///tmp/Work/b.pdf")],
@@ -1219,7 +1232,7 @@ mod merged_rename_tests {
             items: vec![moved(&format!("{alpha}/a.txt"), "file:///srv/example/Beta/a.txt")],
         };
 
-        let merged = movement.clone().with_emptied_folder(alpha.to_owned());
+        let merged = movement.clone().with_emptied_folder(alpha.to_owned().into());
         let replaced = UndoRecord::Replace {
             operation: Operation::Move,
             steps: vec![movement.clone()],
@@ -1228,10 +1241,10 @@ mod merged_rename_tests {
             replaced_since: 42,
             overwritten: vec!["file:///srv/example/Beta/c.txt".to_owned()],
         }
-        .with_emptied_folder(alpha.to_owned());
+        .with_emptied_folder(alpha.to_owned().into());
 
         let emptied = UndoRecord::EmptiedFolders {
-            folders: vec![alpha.to_owned()],
+            folders: vec![alpha.to_owned().into()],
         };
         assert_eq!(
             merged,

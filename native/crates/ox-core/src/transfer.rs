@@ -42,6 +42,7 @@
 //! | `staging` | Removing the engine's own staging (`_discard_stage`) |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `guard` | The write-guard preflight and the nesting limit |
+//! | `folder_access` | Who may use a folder that is made anew, and its tags |
 //! | `modes` | Unix modes of local staging folders |
 //! | `names` | Staging, backup and validated child names |
 //! | `labels` | Progress text |
@@ -81,6 +82,7 @@ mod deletion_progress;
 mod endless;
 mod engine;
 mod error;
+mod folder_access;
 mod folder_links;
 mod folders_above;
 mod gone_drive;
@@ -120,6 +122,7 @@ pub(crate) use commit::verify_installation;
 pub(crate) use commit::{changed_since_asked, AskedAbout};
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
+pub(crate) use folder_access::FolderAccess;
 pub(crate) use folder_links::{refuse_linked_folders, Blocked, Emptied, LinkConsent};
 pub use folder_links::{FolderLinks, UncertainLinks};
 pub use folders_above::FolderMark;

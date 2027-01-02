@@ -52,6 +52,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind, PlannedPlace};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
+use super::emptied_folder::EmptiedFolder;
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
 use super::place::{folders_around, place_key, Places};
@@ -110,7 +111,7 @@ pub struct FreeItemsDone {
     /// How many planned items the steps so far handled.
     before: u64,
     /// The merged folders a move emptied and removed.
-    removed_folders: Vec<String>,
+    removed_folders: Vec<EmptiedFolder>,
     /// Whether an item may meet one this transfer put there.
     meets_own: bool,
     /// How far the whole transfer is, which the answered items go on
@@ -356,7 +357,7 @@ struct Run<'a> {
     /// How many planned items the steps so far handled.
     before: u64,
     /// The merged folders a move emptied and removed.
-    removed_folders: Vec<String>,
+    removed_folders: Vec<EmptiedFolder>,
     /// Tells about each failure the engine did not ask about, such as a
     /// replaced file left in the Recycle Bin, as it happens.
     questions: ItemQuestions,
@@ -1019,8 +1020,12 @@ impl<'a> Run<'a> {
             let folder = GioNode::new(uri);
             let empty = folder.children(None).is_ok_and(|children| children.is_empty());
             // A folder that cannot go stays; its items moved.
-            if empty && self.context.protection.check(uri).is_ok() && folder.delete().is_ok() {
-                self.removed_folders.push(uri.clone());
+            if !empty || self.context.protection.check(uri).is_err() {
+                continue;
+            }
+            let removed = EmptiedFolder::read_blocking(uri);
+            if folder.delete().is_ok() {
+                self.removed_folders.push(removed);
             }
         }
     }
@@ -1039,7 +1044,11 @@ impl<'a> Run<'a> {
             landed.entry(item.source.as_str()).or_insert(&item.destination);
         }
         let merged = folder_keys(&self.scan.merged_folders);
-        let mut removed = folder_keys(&self.removed_folders);
+        let mut removed: HashSet<String> = self
+            .removed_folders
+            .iter()
+            .map(|folder| canonical_item(&folder.uri))
+            .collect();
         if !removed.is_empty() {
             for uri in &self.total.result.done {
                 removed.remove(uri);
