@@ -20,6 +20,12 @@
 //! when the run started has left the mount table, or, for a local drive,
 //! when the folder answers with an error that only a missing device gives.
 //! A folder the user deleted on a drive still mounted is not a gone drive.
+//!
+//! The folder a drive was mounted on can stay when the drive goes, as for a
+//! share mounted in the home folder. It is then an ordinary, empty folder of
+//! the disk below, and an item written there, by Try Again or as the next of
+//! the run, would be hidden once the drive is mounted again. So no item is
+//! started while the drive is not mounted ([`DestinationDrive::is_unmounted`]).
 
 use std::path::PathBuf;
 
@@ -78,8 +84,7 @@ impl DestinationDrive {
     /// Bin or delete run, or a folder not on this computer), from this
     /// process's mount table.
     pub(crate) fn of(uri: Option<&str>) -> Self {
-        let table = std::fs::read_to_string(MOUNT_INFO).unwrap_or_default();
-        Self::in_table(uri, &table)
+        Self::in_table(uri, &mount_table())
     }
 
     /// As [`Self::of`], from the mount table `table`.
@@ -132,7 +137,7 @@ impl DestinationDrive {
         if let Some((table, folder_error)) = &self.now {
             return self.is_gone_from(table, *folder_error);
         }
-        let table = std::fs::read_to_string(MOUNT_INFO).unwrap_or_default();
+        let table = mount_table();
         let folder_error = if self.is_network {
             None
         } else {
@@ -150,11 +155,29 @@ impl DestinationDrive {
         if self.folder.is_none() {
             return false;
         }
-        let unmounted = self
-            .mount_point
+        self.is_unmounted_in(table) || folder_error.is_some_and(|error| GONE_DEVICE_ERRORS.contains(&error))
+    }
+
+    /// Whether the drive was unmounted since the run started. The drive
+    /// itself is not read.
+    pub(crate) fn is_unmounted(&self) -> bool {
+        if self.mount_point.is_none() {
+            return false;
+        }
+        #[cfg(test)]
+        if let Some((table, _)) = &self.now {
+            return self.is_unmounted_in(table);
+        }
+        // A table that cannot be read says nothing of the drive.
+        let table = mount_table();
+        !table.is_empty() && self.is_unmounted_in(&table)
+    }
+
+    /// Whether the mount table `table` no longer holds the drive.
+    fn is_unmounted_in(&self, table: &str) -> bool {
+        self.mount_point
             .as_ref()
-            .is_some_and(|point| !parse_mount_table(table).iter().any(|mount| mount.path == *point));
-        unmounted || folder_error.is_some_and(|error| GONE_DEVICE_ERRORS.contains(&error))
+            .is_some_and(|point| !parse_mount_table(table).iter().any(|mount| mount.path == *point))
     }
 
     /// `error`, the failure of an item written to this drive, as the user
@@ -168,6 +191,21 @@ impl DestinationDrive {
             error
         }
     }
+}
+
+/// This process's mount table now, empty when it cannot be read.
+fn mount_table() -> String {
+    #[cfg(test)]
+    if let Some(table) = PRETENDED.with_borrow(Clone::clone) {
+        return table;
+    }
+    std::fs::read_to_string(MOUNT_INFO).unwrap_or_default()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The mount table a test pretends the system has.
+    static PRETENDED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Whether `error` is one an item gets when its drive is gone.
@@ -258,5 +296,76 @@ mod tests {
             assert!(drive.folder.is_none(), "{uri:?}");
             assert!(!drive.is_gone_from(WITHOUT_STICK, Some(ENOENT)));
         }
+    }
+
+    /// A share mounted in a folder of the user's drops out between two
+    /// items of a move, and the folder stays: Try Again is asked again, with
+    /// nothing written to the folder on the disk below, until the share is
+    /// back; every original not moved to the share stays.
+    ///
+    /// parity: OPS-047, XFER-013
+    #[test]
+    fn nothing_is_written_to_the_folder_a_drive_was_mounted_on() {
+        use std::cell::Cell;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        use crate::gio_node::GioNode;
+        use crate::location::file_uri;
+        use crate::transfer::{Cancellation, ConflictPolicy, FailureAnswer, Node, Operation, TransferEngine};
+
+        let root = tempfile::tempdir().expect("a folder");
+        let nas = root.path().join("nas");
+        std::fs::create_dir(&nas).expect("made");
+        let files: Vec<_> = (1..=3)
+            .map(|number| root.path().join(format!("plan{number}")))
+            .collect();
+        for file in &files {
+            std::fs::write(file, "a made-up plan").expect("written");
+        }
+        let disk = "22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw\n";
+        let share = format!(
+            "{disk}96 22 0:51 / {} rw,relatime - fuse.sshfs lab: rw\n",
+            nas.display()
+        );
+        PRETENDED.set(Some(share.clone()));
+        let factory = Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (asking, originals, folder) = (Arc::clone(&asked), files.clone(), nas.clone());
+        let dropped = Cell::new(false);
+        let mut engine = TransferEngine::new(factory)
+            .with_progress(move |progress| {
+                // The server goes while the first item is moved.
+                if progress.items.is_some_and(|items| items.done == 0) && !dropped.replace(true) {
+                    PRETENDED.set(Some(disk.to_owned()));
+                }
+            })
+            .with_failure_question(move |item| {
+                assert_eq!(item.error, crate::system_error::DEV_NOT_EXIST.message());
+                assert!(
+                    originals[1].exists() && originals[2].exists(),
+                    "the originals stay"
+                );
+                let there = std::fs::read_dir(&folder).expect("listed").count();
+                assert_eq!(there, 1, "nothing is written while the share is away");
+                if asking.fetch_add(1, Ordering::SeqCst) == 1 {
+                    PRETENDED.set(Some(share.clone()));
+                }
+                FailureAnswer::Retry
+            });
+        let uris: Vec<String> = files.iter().map(|file| file_uri(file)).collect();
+        let destination = file_uri(&nas);
+        let operation = Operation::Move {
+            destination_folder: &destination,
+            policy: ConflictPolicy::Skip,
+        };
+
+        let result = engine.run(operation, &uris, &Cancellation::new());
+
+        PRETENDED.set(None);
+        let result = result.expect("the run is accepted");
+        assert_eq!(asked.load(Ordering::SeqCst), 2, "{result:?}");
+        assert_eq!(result.done.len(), 3, "{result:?}");
+        assert_eq!(std::fs::read_dir(&nas).expect("listed").count(), 3);
     }
 }
