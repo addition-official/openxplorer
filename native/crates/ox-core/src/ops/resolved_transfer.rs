@@ -68,13 +68,15 @@ use super::run_transfer::{
 use super::undo::{ExpectedItem, MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
+use crate::mounted_shares::MountPoints;
+use crate::transfer::{
+    refuse_mounts_in_move, refuse_unmovable_mounts, Blocked, Emptied, FileNumber, ListedFiles, SourceChange,
+    Unreadable,
+};
 use crate::transfer::{
     written_totals, AskedAbout, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, ItemMark, Landed,
     Node, NodeKind, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult,
     TrashedFiles, TreeTotals, MAX_ITEMS,
-};
-use crate::transfer::{
-    refuse_mounts_in_move, Blocked, Emptied, FileNumber, ListedFiles, SourceChange, Unreadable,
 };
 
 /// How often the items whose names were taken since the check are checked
@@ -292,9 +294,17 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
     } else {
         ListedFiles::default()
     };
+    let mounts = (scan.mode == TransferMode::Move).then(MountPoints::read);
     for (uri, source) in scan.selection.iter().zip(&sources) {
         let target = destination.child(&source.name());
         let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
+        // Refused once its turn comes, from the mount table alone: a share
+        // in it that does not answer is not walked first.
+        if let (Some(mounts), false) = (&mounts, merged) {
+            if refuse_unmovable_mounts(mounts, source, &destination).is_err() {
+                continue;
+            }
+        }
         let unreadable = if merged {
             Unreadable::Fails
         } else {

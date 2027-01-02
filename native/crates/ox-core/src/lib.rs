@@ -63,6 +63,7 @@ pub mod i18n;
 pub mod integration;
 mod item_state;
 pub mod location;
+pub mod mounted_shares;
 pub mod network;
 pub mod ops;
 pub mod path_watch;

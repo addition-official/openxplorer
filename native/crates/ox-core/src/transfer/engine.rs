@@ -33,7 +33,7 @@ use super::item_mark::{ItemMark, TrashedFiles};
 use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
-use super::mounts::refuse_mounts_in_move;
+use super::mounts::{refuse_mounted, refuse_mounts_in_move, refuse_unmovable_mounts};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
 use super::names::child_node;
 use super::node::{ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
@@ -51,6 +51,7 @@ use super::types::{
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
 use crate::location::{is_server_location, smb_share_of, split_location};
+use crate::mounted_shares::MountPoints;
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -75,6 +76,8 @@ pub struct TransferEngine {
     unstorable: Unstorable,
     /// Whether moves the backend cannot do are finished by copying.
     move_by_copying: MoveByCopying,
+    /// What was mounted where when the run began.
+    mounts: MountPoints,
     /// What to do when an item fails (OPS-047).
     failures: ItemFailures,
     /// Where Continue writes a destination folder as administrator; without
@@ -269,6 +272,7 @@ impl TransferEngine {
             sleep: Box::new(std::thread::sleep),
             unstorable: Unstorable::default(),
             move_by_copying: MoveByCopying::default(),
+            mounts: MountPoints::default(),
             failures: ItemFailures::default(),
             elevation: None,
             elevated_merge_check: None,
@@ -498,6 +502,7 @@ impl TransferEngine {
     ) -> Result<TransferResult, TransferError> {
         let _marks = OperationMarks::begin();
         let uris = distinct_items(uris)?;
+        self.mounts = MountPoints::read();
         let result = match operation {
             Operation::Copy {
                 destination_folder: folder_uri,
@@ -586,6 +591,7 @@ impl TransferEngine {
         }
         let uris = [uri.to_owned()];
         let uris = distinct_items(&uris)?;
+        self.mounts = MountPoints::read();
         self.run_transfer(mode, destination_folder, policy, Some(name), &uris, cancel)
     }
 
@@ -634,6 +640,7 @@ impl TransferEngine {
                 folder: folder.as_ref(),
                 filesystem: &filesystem,
                 free_names: &free_names,
+                mounts: &self.mounts,
             };
             let shortfall = match incoming.check_free_space(&self.factory, uris, cancel, &mut on_folder)? {
                 FreeSpace::Fits(measured) => break measured,
@@ -1114,6 +1121,18 @@ impl TransferEngine {
             return Err(TransferError::failed(crate::i18n::gettext(
                 "Filesystem roots cannot be copied, moved or trashed as items.",
             )));
+        }
+        // Before the item is looked at: a share that does not answer would
+        // hold the question, also against Cancel.
+        match &batch.action {
+            ItemAction::Remove(removal) => {
+                let is_deleted = matches!(removal, Removal::PermanentDelete);
+                refuse_mounted(&self.mounts, node.as_ref(), Blocked::Deletion, is_deleted)?;
+            }
+            ItemAction::Transfer(placement) if placement.mode == TransferMode::Move => {
+                refuse_unmovable_mounts(&self.mounts, node.as_ref(), placement.destination_folder)?;
+            }
+            ItemAction::Transfer(_) => {}
         }
         let info = match listed_files.size(node.as_ref()) {
             Some(size) => NodeInfo::listed_file(size),

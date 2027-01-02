@@ -17,6 +17,7 @@ use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::folders_above::{FolderMark, FoldersAbove};
 use super::guard::MAX_DEPTH;
+use super::mounts::refuse_unmovable_mounts;
 use super::names::child_node;
 use super::node::{Node, NodeFactory, NodeKind};
 use super::share_listing::{FreeNames, ListedFiles};
@@ -24,6 +25,7 @@ use super::types::{ConflictPolicy, TransferMode};
 use super::unstorable::UnstorableReason;
 use crate::format::pretty_bytes;
 use crate::location::{ends_like_windows_drops, is_reserved_device_name, split_location};
+use crate::mounted_shares::MountPoints;
 
 /// The largest file FAT can store: 4 GiB less one byte.
 pub const FAT_MAX_FILE_SIZE: u64 = 4 * 1024 * 1024 * 1024 - 1;
@@ -227,6 +229,8 @@ pub(crate) struct Incoming<'a> {
     pub(crate) filesystem: &'a FilesystemInfo,
     /// The names a listing of the folder found free.
     pub(crate) free_names: &'a FreeNames,
+    /// What is mounted where.
+    pub(crate) mounts: &'a MountPoints,
 }
 
 impl Incoming<'_> {
@@ -264,7 +268,10 @@ impl Incoming<'_> {
         let mut shares = HashMap::new();
         let mut written = Vec::new();
         for source in &sources {
-            if !self.writes(source.as_ref(), &mut shares, cancel) {
+            // Refused once its turn comes, without a look at it.
+            let is_refused = self.mode == TransferMode::Move
+                && refuse_unmovable_mounts(self.mounts, source.as_ref(), self.folder).is_err();
+            if is_refused || !self.writes(source.as_ref(), &mut shares, cancel) {
                 continue;
             }
             let tree = match listed.size(source.as_ref()) {
@@ -685,6 +692,7 @@ mod tests {
                 folder: &folder,
                 filesystem: &filesystem,
                 free_names: &FreeNames::default(),
+                mounts: &crate::mounted_shares::MountPoints::default(),
             };
             let uri = uri(path);
             incoming
