@@ -140,13 +140,12 @@ fn an_archive_is_private_while_it_is_written() {
     let place = root.path().join("place");
     fs::create_dir(&place).expect("a folder");
     let seen = Arc::new(Mutex::new(Vec::new()));
-    // The new archive, or the hidden file an archive is changed in.
-    let watch = |seen: &Arc<Mutex<Vec<u32>>>, prefix: &'static str| {
+    let watch = |seen: &Arc<Mutex<Vec<u32>>>| {
         let (seen, place) = (Arc::clone(seen), place.clone());
         move |_| {
             for item in fs::read_dir(&place).expect("the folder") {
                 let item = item.expect("an item");
-                if item.file_name().to_string_lossy().starts_with(prefix) {
+                if item.file_name().to_string_lossy().starts_with('.') {
                     seen.lock().expect("the modes").push(mode_of(&item.path()));
                 }
             }
@@ -158,11 +157,11 @@ fn an_archive_is_private_while_it_is_written() {
         archive_name: "New.zip".to_owned(),
     };
     ZipCompressor::new()
-        .with_progress(watch(&seen, "New.zip"))
+        .with_progress(watch(&seen))
         .compress(&request, &Cancellation::new())
         .expect("packs");
-    let mut made = std::mem::take(&mut *seen.lock().expect("the modes"));
-    assert_eq!(made.pop(), Some(0o644), "once it is finished");
+    let made = std::mem::take(&mut *seen.lock().expect("the modes"));
+    assert_eq!(mode_of(&place.join("New.zip")), 0o644, "once it is finished");
     assert!(
         !made.is_empty() && made.iter().all(|mode| *mode == 0o600),
         "{made:?}"
@@ -173,7 +172,7 @@ fn an_archive_is_private_while_it_is_written() {
         folder: String::new(),
     };
     ArchiveEditor::new()
-        .with_progress(watch(&seen, "."))
+        .with_progress(watch(&seen))
         .edit(&file_uri(&place.join("New.zip")), &edit, &Cancellation::new())
         .expect("goes in");
     let changed = seen.lock().expect("the modes");
