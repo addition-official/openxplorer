@@ -1,4 +1,4 @@
-STATUS: IN PROGRESS
+STATUS: DONE
 
 Bug hunt 4, part "shares, USB drives, phones". Base: test-combined-89 3b1ededa. Made-up servers on this machine only.
 
@@ -15,7 +15,16 @@ FIXED, worst first
    Tests: 3 new; 2 of them failed before the fix, the third guards a file shortened on the server meanwhile. Transfer tests 209 of 209. Real WebDAV server, move and Replace: original and old file stay.
    Head: 9fc57ff8
 
-2. CANCEL DID NOTHING WHILE A MOUNTED SHARE WAS SILENT.
+2. TRY AGAIN AFTER A SHARE DROPPED OUT PUT THE FILES IN THE WRONG PLACE. Files lost from sight.
+   What you would have seen: you move several files to a share mounted in a folder of yours (here sshfs on ~/nas). The share drops out, the app asks, you press Try Again. It says "done", but the remaining files went into the empty local folder ~/nas and their originals were deleted. Once the share is mounted again it covers that folder, and the files cannot be seen.
+   How bad: very. Every time here (copy and move, 1 of 1 each, and again in a second setup). It needs a mount folder that stays and that you may write to: shares mounted in your home, some drives in fstab. Sticks the desktop mounts by itself lose their folder and should not be affected (not tried).
+   Now: no item is started while the drive is not mounted. The same question comes again until it is back, or you skip or cancel. Nothing is written to the local folder, the originals stay.
+   Branch: hunt4-try-again-on-lost-drive, head 3b0cc505
+   Texts: none new ("A device which does not exist was specified." as before).
+   Limit: the mount table is read right before each item; a share that goes in the instant after that is not noticed for that one item.
+   Tests: 1 new, failed before the fix. Transfer 206, drive tests 4, ops_transfer 15: all pass. Real sshfs, copy and move.
+
+3. CANCEL DID NOTHING WHILE A MOUNTED SHARE WAS SILENT.
    What you would have seen: a copy to or from a share the system mounted (CIFS, NFS, sshfs) whose server stops answering stays at "Cancelling..." until the server is back. New folder and every other job in that window stay off too, also on the local disk.
    Steps: mount a share, copy a large file, stop the server, press Cancel.
    How bad: nothing is lost, but the window is of little use until the server returns. Each time here (sshfs, 1 of 1 in each direction). The earlier fix (night3-cancel-silent-server) covered only shares opened through the app or GVfs.
@@ -23,10 +32,11 @@ FIXED, worst first
    Branch: hunt4-cancel-on-mounted-share, head 22c92814
    Texts: none new. The existing message "The server does not answer, so the unfinished copy at {uri} could not be removed yet. ..." now comes here too.
    Price: 0.1 ms more per small file on a mounted share (2,000 files 2.1 instead of 1.9 s, debug build, server on the same machine); nothing worth mentioning on local disks.
+   Not run: CIFS and NFS themselves (this machine has neither), only sshfs.
    Limits: deleting on such a share, copies with a speed limit or Verify, and a rename or move within it still wait for the server.
    Tests: 1 new (both directions). Transfer 206, gio_node 28 + 57 unit tests, ops_transfer 15, ops_undo 21, ops_tab_transfer 19, ops_partial_failures 14: all pass. Real app: both directions.
 
-3. EJECT, SAFELY REMOVE AND DISCONNECT IGNORED OTHER WINDOWS.
+4. EJECT, SAFELY REMOVE AND DISCONNECT IGNORED OTHER WINDOWS.
    What you would have seen: a copy runs in one window; in a second window you disconnect that share. It goes through, and the copy breaks off with errors and leaves a hidden ".winspace-transfer-....part" folder on the share.
    How bad: the copy is broken, the originals stay. Shown with a local Samba share and 400 files (1 of 1). A USB stick mostly refuses as "in use", but then offers Continue, which does the same.
    Now: any window's running job, rename or new item holds the drive, as Sign out and Format already did.
@@ -34,9 +44,48 @@ FIXED, worst first
    Texts: none new. "Finish the current operation before disconnecting." now also counts other windows.
    Tests: 1 new, failed before the fix. Window tests: drives 2, navigation pane 5, network 36, format 1: all pass.
 
-4. THE WINDOW FROZE ON AN ADDRESS THAT RUNS THROUGH A ZIP ON A SILENT SHARE. Rare.
+5. THE WINDOW FROZE ON AN ADDRESS THAT RUNS THROUGH A ZIP ON A SILENT SHARE. Rare.
    What you would have seen: typing or opening an address such as /mnt/nas/Plans.zip/Old while that share does not answer froze the whole window until the server was back (12 of 12 seconds here).
    Now: it gives up looking after 0.4 seconds and goes on.
    Branch: hunt4-zip-address-on-silent-share, head 208d3ecf
    Texts: none.
-   Tests: 1 new. The freeze was shown in the real app before the fix.
+   Tests: 1 new. Real app: frozen for 12 seconds before, 0.4 seconds after.
+
+ALL FIVE TOGETHER (merged locally on 89, not pushed): transfer 209, gio_node 28 + 57, drive tests 4 pass. Broken downloads over WebDAV and over FTP with a speed limit or Verify are now asked about; whole ones still copy.
+Merging: 1 and 2 both add a sentence to the same note in native/parity/features.toml (XFER-013); keep both. No other conflict between them.
+
+THE OWNER'S OPEN PULL REQUESTS
+Read: #778, #781 to #786, #788 to #792. None of them fixes one of my five faults, so I dropped none.
+1 cut short: not covered. Run on #792: the same loss.
+2 Try Again: not covered. Run on #792: the same loss (3 of 8 files in the local folder, originals gone).
+3 Cancel: nearest is #792, but they do different things, and both are useful:
+  - #792 asks a share INSIDE what you copy or compress whether it answers before going in, offers to leave it out, and keeps the size check from hanging. Mine does none of that.
+  - Mine ends a copy when the share goes silent while it is being copied, or is the destination. Run on #792: after Cancel the copy ended only when the server came back (12.5 seconds, both directions); with mine after 6.6 and 3.5 seconds in all.
+4 Eject: not covered, by reading.
+5 ZIP address: not covered, by reading. #784, #790 and #791 cover other freezes.
+Faults found in the owner's versions: none. I read them for overlap and did not review or test them otherwise.
+Merging: #785, #786, #788, #790 and #792 conflict with 89 already without my branches. Picked onto #792, mine conflict only in features.toml, plus one place each in gio_node.rs (3) and item_failure.rs (2); 5 is clean.
+
+UNPROVEN
+- Renaming an exFAT or NTFS drive unmounts it for a moment without looking for a running copy; I saw no copy break.
+- Extracting a .tar from WebDAV whose download breaks off exactly between two files may look complete (a matter for the archives session).
+- The menus of a drive mounted inside another mounted drive may act on the outer one.
+- Disk usage window: after deleting a folder on a silent mounted share, one look at it may freeze the window.
+
+CHECKED AND FOUND GOOD
+- Silent mounted share (sshfs): about 60 steps in the real app, among them start with the share already silent, This PC, Network, Home, tabs, windows, address typing, search, selection, panes, Properties, pins, paste, delete, compress, disk usage. Only fault 5 froze. Local folders still opened with 14 tabs waiting for the share.
+- A loop drive unmounted while its files were selected, previewed, searched, inside a ZIP, under an open menu, being renamed, and with Properties open: no crash.
+- The app keeps no file on such a drive open after you leave it, so it does not block Eject itself: previews, sound, ZIP, TAR, search, Properties, disk usage.
+- A share that vanishes during a copy: the file in work is never taken for done.
+- Format: read only, no fault found.
+- D-Bus: only the password store uses zbus itself, and its 2 tests pass with the new version. The other D-Bus tests pass too (file dialogs 43, file manager 22 and 18, updates 6, format 17, portals 14, phones 4, discovery 5). 2 file dialog tests fail here; they check what happens when a file cannot be written, and this machine runs them as root.
+fmt, text check and parity check are clean on the branches. Clippy: nothing in the changed files (newer version than the project's).
+
+NOT TESTED, NEEDS REAL THINGS
+- A real USB stick or card: pulling it out, Eject, Safely remove, Format, and the "safe to remove" notice. There was no UDisks here.
+- Phones and cameras (MTP, PTP, Apple): nothing tried, only code read.
+- A real NAS or Windows server, CIFS and NFS mounts, WebDAV over https.
+- The full test suite, and the new zbus with a real GNOME Keyring or KWallet.
+Most worth trying in a build: move a large file off a WebDAV server and pull the network cable; the original must still be there.
+
+QUESTIONS: none.
