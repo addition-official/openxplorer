@@ -1,0 +1,83 @@
+STATUS: DONE
+File jobs on local drives: copy, move, delete, Recycle Bin, rename, new, name conflicts, Undo and Redo.
+Base test-combined-89 3b1ededa. No pull request opened.
+
+IN SHORT
+- Six faults proven and fixed, on four branches. No lost file, no crash and no freeze was found.
+- The worst two: Undo after merging folders opened a private folder to everybody on the computer, and copies into a folder shared by a team could not be changed by the others.
+- The four branches merge into test-combined-89 together without a conflict (tried locally, not built together).
+- No new or changed texts, no setting, no .po file, no .pot change.
+
+FIXED, WORST FIRST
+
+1. After Undo a private folder is open to everybody, and its color tags are gone.
+   Steps: Folder "Diary" may only be opened by you. Cut it and paste it where there is already a "Diary", so the two are merged. Press Ctrl+Z. The same after renaming a folder to the name of another one and answering Yes to merging.
+   What happened: The folder came back, but every other account on the computer could open it and read what is in it.
+   Now: It comes back with the same rights, group, access list and color tags. Its date is the time of the Undo.
+   How bad: serious on a computer with several accounts, no effect with one. No file is lost. How likely: rare.
+   Branch hunt4-folder-access-and-tags 64a64891
+
+2. Copies in a folder shared by a team belong only to you.
+   Steps: A folder is set up so that everything new in it belongs to a group (the "set group ID" mark). Copy a file or folder into it.
+   What happened: The copy got your own group. The others could not change it, or not even open it when the original was not open to all. A copied folder did not pass the group on either.
+   Now: as with the system's own cp command. The same holds for a move from another drive. A move on the same drive keeps the old group, as with mv.
+   How bad: every time in such a folder, nobody else notices. Same branch.
+
+3. A copied folder loses its color tags. Moved to another drive, they are gone for good.
+   Steps: Give a folder a color tag. Copy it, or move it to another drive.
+   What happened: The files in it kept their tags, the folder and its subfolders did not.
+   How bad: small, but every time. Same branch.
+
+4. Paste does nothing for a second file of the same name cut in another file manager.
+   Steps: Cut scan.pdf in Dolphin, paste it here. A new scan.pdf is made in the same place. Cut that in Dolphin: Paste here is gray and Ctrl+V does nothing. Copying anything else in between helped.
+   Cause: a protection against clipboard managers took it for the old cut.
+   How bad: nothing is lost. How likely: now and then, for people who use two file managers.
+   Branch hunt4-cut-again 5ed27a66
+
+5. The disk of a virtual machine is refused although it fits.
+   Steps: Copy a disk image of 100 GB that really holds 10 GB to a drive with 50 GB free.
+   What happened: "Not enough free space". The app itself keeps the empty parts empty while copying, but the check before it counted them.
+   Now: Only what the file holds is counted, where both drives can keep the empty parts (ext4, btrfs, xfs, tmpfs). Checked with 300 GB on a drive with 13 GB free: refused before, copied now.
+   How bad: no way to copy such a file with the app. How likely: for people with virtual machines.
+   Branch hunt4-disk-image-fits 6715ad66
+
+6. Ctrl+V while another operation runs does nothing and says nothing.
+   Steps: Copy files or a picture. While something runs that works alone (Undo, extracting, renaming several files), or beside four copies, press Ctrl+V.
+   What happened: nothing at all, as if the key had not been pressed.
+   Now: "Wait for the running file operation to finish." (a text the app already has)
+   How bad: small. Branch hunt4-paste-says-why 2113e77d
+
+TESTS, as an ordinary user under Xvfb, throwaway homes
+- hunt4-folder-access-and-tags: core tests of operations, transfer and storage 326 of 326, ten test files of copy, conflicts, Undo, new, organizer and restore 363 of 363; window tests for merging by rename, New folder with selection and Undo 73 of 73. Three new tests, each fails without the fix; the one for a renamed folder got a check more. The group test needs a user with a second group; it ran with one.
+- hunt4-cut-again: all clipboard window tests 55 of 55. The new one fails without the fix.
+- hunt4-disk-image-fits: core tests of transfer and storage 140 of 140, transfer and ops_transfer 221 of 221. Two new tests. The first uses a function that only exists with the fix, so it was not run without it; the refusal was shown before with a real copy.
+- hunt4-paste-says-why: window tests for clipboard, drag and drop, Send to, paste, two windows and the delete questions 207 of 207. The new one fails without the fix.
+- On each branch: cargo fmt and Clippy with Rust 1.95.0, parity and i18n check clean.
+- Not clicked through by hand in the running app; the window tests use the real windows.
+
+THE OWNER'S OPEN PULL REQUESTS
+Read: the code of #785 and #789, the transfer parts of #792, and what #793 and #794 change.
+- None of them covers one of the six faults, so nothing was dropped.
+- #792 and hunt4-disk-image-fits: #792 copies past a mounted share that does not answer. My second look at the free space would have gone into that share, so it now stays out of everything mounted in the folder, with a test. Together they conflict in gio_node/local_tree.rs; #792 conflicts with build 89 itself in eight other files. That merge was not made or tested.
+- The other three branches add no conflict with any of the five.
+- I did not test the owner's versions and found no fault in them while reading.
+
+FOUND, NOT FIXED
+- A folder you own but made read-only (such as the download cache of Go) can be copied here, but the copy can then not be undone, deleted or moved: "Access is denied". rm, mv and gio do the same, so this is how Linux works, not a fault of the app. Windows deletes such a folder.
+
+UNPROVEN, not shown to happen
+- Copying a file with an access list (ACL) keeps its mode but perhaps not the list, so your own group may get more rights than it had. Read only; cp without options does the same.
+- On btrfs a copy on the same drive takes no room at all, but is probably still refused when the drive is nearly full.
+- Bulk rename in a ring (a to b, b to c, c to a) with one step refused: a file may keep a hidden name. The app says so; known and accepted.
+
+LOOKED AT AND FOUND GOOD
+- Read in full or for the most part: the engine for copy, move and delete, replacing, name conflicts and merging, Undo and Redo, restoring, rename (one, several, bulk), new items, drag and drop, clipboard, jobs of several windows, the delete questions that stay open.
+- Restore or Replace never overwrites a folder: the one in the way goes to the Recycle Bin.
+- Several delete questions: an answer waits for its turn, skips what another answer took, and looks at each item again.
+- Ten odd names, as files and as folders (line break, %41, ?, #, spaces at both ends, 254 bytes): deleted and brought back exactly.
+- Copy and move on one drive and to another, with and without merging, and Undo: contents, rights, file dates and tags compared. The only differences were faults 1 and 3, and the dates of folders and links, which are new after a copy.
+
+NOT TESTED
+- The real app by hand, Wayland, KWin with Klipper, GTK 4.22.
+- btrfs, xfs, FAT and NTFS drives, real access lists, a full drive, very many files, quitting during a job: covered by the earlier hunts, not repeated.
+- The four branches built together, and the full suite.
