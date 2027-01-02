@@ -1,16 +1,28 @@
-STATUS: QUESTION
+STATUS: WORKING (#801 is pushed, the other four follow)
 The fixes for #797 to #804 are pushed to their pr-* branches, one ordinary
 follow-up commit each, no force push. #805 is unchanged.
-QUESTION: may I push the new branch review-fixes-on-89 to the fork? It is the
-same fixes for the test build, one commit per pull request, on test-combined-89
-3b1ededa. Its tests are still running; I add the head here when they are done.
+review-fixes-on-89 is not pushed, as agreed. What build 89 needs is at the end.
 
-NEW HEADS, all on main 9c84c9da
+SECOND REVIEW
+#801 P1, done and pushed first. pr-rare-overwrites is now ccd1480d.
+  A .hidden list that is a link is never followed and never replaced, wherever it
+  leads, also inside its folder: it could be any other file there. Hide and Show
+  then say "The item could not be hidden or shown. Refusing to replace a symlink:
+  {path}". Both sentences existed. The list itself is opened so that a link put
+  there at the last moment is not followed either.
+  Test: a link out of the folder, to another file in it, and to nothing; the link
+  and the file stay as they are. ox-core 269, ox-app 128: all pass. fmt, Clippy,
+  parity, i18n and the audit: clean.
+  For the text of #801, in place of the last item of the list:
+  "- Hiding an item wrote over a `.hidden` list that is a link. Such a list is left
+  alone now, and so is the file it leads to; the app says so."
+FIRST REVIEW
+HEADS AFTER IT, all on main 9c84c9da
   #797 pr-delete-asked-items     03ffbd4a
   #798 pr-selection-after-jobs   ea594566
   #799 pr-network-losses         43b0c89d
   #800 pr-hidden-leftovers       55f38145
-  #801 pr-rare-overwrites        d4c75aec
+  #801 pr-rare-overwrites        d4c75aec (newer head above)
   #802 pr-archive-contents       38fe838d
   #803 pr-first-start            b2ef665f
   #804 pr-wheel-whole-rows       a0a9736d
@@ -81,6 +93,7 @@ TESTS, as an ordinary user under Xvfb, never the full suite
   #803  ox-app 156: all pass
   #804  ox-app 198: all pass
   fmt, Clippy 1.95.0, parity, i18n and the public-data audit: clean on all eight.
+  Shown to fail on the old code: the two tests of #797 and the two of #802.
 
 TEXTS CHANGED
   None in the app, and no change in the .pot. In ui-spec 1.2, rule 2, new:
@@ -102,3 +115,20 @@ ALSO SEEN, NOT CHANGED
 
 The five waiting branches are as they were; I bring each up to date once its base
 is merged.
+
+WHAT IS DIFFERENT ON BUILD 89 (3b1ededa), tried there, not pushed
+  Tests with the first review's fixes on it: ox-core 802, integration 131, ox-app
+  352, all pass with these changes; Clippy and the other checks are clean.
+  - ops/undo_apply.rs: keep 89's imports, but is_own_rename_name in place of
+    is_own_staging_name.
+  - ops/unfinished.rs, own_leftovers_in: four kinds of names, 89's
+    is_own_archive_staging_name and the new is_own_rename_name as well.
+  - settings.rs: 89's imports, but "use save::replace_keeping_old" in place of
+    move_aside.
+  - archive/create/zip_writer.rs: keep 89's choice of the flags; only the new
+    lines that call utf8_comment go in. archive/zip.rs exports encode_cp437,
+    utf8_comment and UTF8_NAME_FLAG.
+  - archive/edit/tests.rs: on 89 an old name stays in the letters of DOS, so the
+    test of the comment has to rename the file to a name they do not hold.
+  - window/first_start.rs: 89 offers the Windows icons after "Pure Windows", so
+    no_window_asks_beside_the_open_question has to close that offer first.
