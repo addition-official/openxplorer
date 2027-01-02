@@ -65,7 +65,7 @@ use ox_core::clipboard::{
     MAX_BYTES, TEXT, TEXTURE_EXTENSION,
 };
 use ox_core::location::{is_device_location, LocationContext};
-use ox_core::ops::PreparedCopy;
+use ox_core::ops::{items_still_there, PreparedCopy};
 
 use crate::window::folder_pane::FolderPane;
 use crate::window::BrowserWindow;
@@ -82,6 +82,9 @@ const TRANSFER_STALL: Duration = Duration::from_secs(5);
 /// finishes the cancelled operation and closes this end before the read
 /// gives its turn to the next one.
 const STALL_CLOSE_GRACE: Duration = Duration::from_millis(100);
+
+/// How long the places of a cut that was pasted are looked at for new items.
+const MOVED_CUT_LOOK: Duration = Duration::from_secs(2);
 
 /// A weak reference never keeps a former clipboard owner alive.
 struct LocalCopy {
@@ -670,6 +673,10 @@ impl BrowserWindow {
         let pictures = self.pastes_pictures_as_files();
         self.imp().file_operations.borrow_mut().pictures_read = pictures;
         let read = read_clipboard_content(&clipboard, pictures, picture_use).await;
+        let is_moved_cut = match &read {
+            Ok((ClipboardContent::Files(files), true)) => self.is_moved_cut(files).await,
+            _ => false,
+        };
         // Safety rule (one owner per read, CLIP-006, CLIP-016): formats
         // read before and after an owner change could mix two clipboards,
         // such as one owner's URI list with another's cut marker, so such a
@@ -689,9 +696,23 @@ impl BrowserWindow {
             self.remember_clipboard(&ClipboardContent::Nothing);
             return ClipboardContent::Nothing;
         };
-        let content = self.without_a_moved_cut(content, from_another_app);
+        let content = self.without_a_moved_cut(content, from_another_app, is_moved_cut);
         self.remember_clipboard(&content);
         content
+    }
+
+    /// Whether `files`, which another application offers, is a cut this
+    /// application's pastes already moved in full. With an item at one of its
+    /// places again, as another file of the name or one Undo put back, it is
+    /// a new cut.
+    async fn is_moved_cut(&self, files: &ClipboardFiles) -> bool {
+        if !self.context().is_moved_cut(files) {
+            return false;
+        }
+        let there = items_still_there(files.uris().to_vec());
+        // A share that does not answer has nothing to paste either.
+        let there = glib::future_with_timeout(MOVED_CUT_LOOK, there).await;
+        there.map_or(true, |there| there.is_empty())
     }
 
     /// `content`, unless it is a cut this application's pastes already
@@ -713,12 +734,15 @@ impl BrowserWindow {
     /// back) is a new cut, not one put back. An empty clipboard, as the
     /// paste leaves it just before a manager puts the cut back, forgets
     /// nothing.
-    fn without_a_moved_cut(&self, content: ClipboardContent, from_another_app: bool) -> ClipboardContent {
+    fn without_a_moved_cut(
+        &self,
+        content: ClipboardContent,
+        from_another_app: bool,
+        is_moved_cut: bool,
+    ) -> ClipboardContent {
         let context = self.context();
         match &content {
-            ClipboardContent::Files(files) if from_another_app && context.is_moved_cut(files) => {
-                ClipboardContent::Nothing
-            }
+            ClipboardContent::Files(_) if from_another_app && is_moved_cut => ClipboardContent::Nothing,
             ClipboardContent::Files(_) if from_another_app => {
                 context.forget_moved_cut();
                 content
