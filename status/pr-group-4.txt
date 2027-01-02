@@ -1,8 +1,9 @@
-QUESTION
-The 14 branches are on the new main and ready, but not pushed yet. Your "do it
-all" reached me only through the manager's session, and a new branch on the fork
-needs your own yes in this session: may I push them? Only the branches, no pull
-request. They exist only in my temporary work folder until then.
+STATUS: DONE
+All 14 branches are pushed to the fork (addition-official/openxplorer) with the
+user's yes, 2027-01-02. Each was checked there against the commit below. No pull
+request was opened by this session.
+Ready now, needing nothing first: 1, 2, 3, 5, 6, 7, 8, 10, 12.
+Wait for another one: 4 (after 1), 9 and 13 (after 8), 11 (after 10), 14 (after 13).
 
  1. pr-delete-asked-items     74740a443c07637779ac0a3fb02a6abf6862f74d
  2. pr-selection-after-jobs   4b641873c2631f9a9da71d74c7b5ba6495d8c16a
