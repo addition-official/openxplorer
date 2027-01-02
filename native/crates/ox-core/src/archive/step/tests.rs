@@ -953,6 +953,57 @@ fn two_folders_going_into_one_never_give_a_name_twice() {
     }
 }
 
+/// An archive made on Linux may hold `Docs` and `docs` side by side. What is
+/// added to one of them is no question about the other's files, and never
+/// takes the place of one.
+///
+/// parity: ARC-032
+#[test]
+fn a_file_of_a_folder_in_another_letter_case_is_left_alone() {
+    for name in FORMATS {
+        let test = TestBox::new(name);
+        let path = |name: &str| test.root.path().join(name);
+        fs::create_dir(path("docs")).unwrap();
+        fs::write(path("docs/other.txt"), "other").unwrap();
+        fs::write(path("Plan.txt"), "another plan").unwrap();
+        let request = CompressionRequest {
+            uris: vec![test.uri("first/Docs"), test.uri("docs")],
+            destination_uri: file_uri(test.root.path()),
+            archive_name: format!("both-{name}"),
+        };
+        ZipCompressor::new()
+            .compress(&request, &Cancellation::new())
+            .unwrap();
+        fs::rename(path(&format!("both-{name}")), path(name)).unwrap();
+        let edit = ArchiveEdit::AddItems {
+            uris: vec![test.uri("Plan.txt")],
+            folder: "docs/".to_owned(),
+        };
+        ArchiveEditor::new()
+            .answering(NameAnswers::default())
+            .edit(&test.archive(), &edit, &Cancellation::new())
+            .expect("no question");
+        let after = test.contents();
+        assert_eq!(after["Docs/plan.txt"].as_deref(), Some("plan"), "{name}");
+        assert_eq!(after["docs/Plan.txt"].as_deref(), Some("another plan"), "{name}");
+        // In its own folder the letter case makes no difference.
+        let edit = ArchiveEdit::AddItems {
+            uris: vec![test.uri("Plan.txt")],
+            folder: "Docs/".to_owned(),
+        };
+        let asked = ArchiveEditor::new().answering(NameAnswers::default()).edit(
+            &test.archive(),
+            &edit,
+            &Cancellation::new(),
+        );
+        let taken = match asked {
+            Err(ArchiveError::NamesTaken { taken, .. }) => taken,
+            other => panic!("{name}: a question, not {other:?}"),
+        };
+        assert_eq!(taken[0].present.name, "plan.txt", "{name}");
+    }
+}
+
 /// A copy of a file in the archive is not newer than that file: a ZIP keeps
 /// dates in steps of two seconds, which some programs go up to and others
 /// down, and the other kinds keep whole seconds. A later date is newer.

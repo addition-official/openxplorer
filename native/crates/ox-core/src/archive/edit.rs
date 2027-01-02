@@ -1346,7 +1346,7 @@ fn paths_of(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The folder `member` is in: `Docs/` for `Docs/a.txt` and `Docs/b/`.
-fn parent_of(member: &str) -> &str {
+pub(super) fn parent_of(member: &str) -> &str {
     let trimmed = member.trim_end_matches('/');
     trimmed.rfind('/').map_or("", |slash| &member[..=slash])
 }

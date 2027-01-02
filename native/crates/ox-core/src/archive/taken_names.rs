@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use super::copies::{copy_folder_name, prepare_copies_root, remove_old_folders};
 use super::create::CompressionPlan;
-use super::edit::Stop;
+use super::edit::{parent_of, Stop};
 use super::zip::{DosDateTime, ZipMember};
 use super::ArchiveError;
 
@@ -343,12 +343,15 @@ impl<'a> PresentItems<'a> {
         Self(items)
     }
 
-    /// What is at `path`: that very name before one in another letter case.
+    /// What is at `path`: that very name before one in another letter case,
+    /// but always in that very folder. An archive can have `Docs` beside
+    /// `docs`, and what is in one is not in the way of the other.
     fn at(&self, path: &str) -> Option<&Present<'a>> {
         let same = self.0.get(&path.to_lowercase())?;
+        let folder = parent_of(path);
         same.iter()
             .find(|item| item.path == path)
-            .or_else(|| same.first())
+            .or_else(|| same.iter().find(|item| parent_of(item.path) == folder))
     }
 }
 
