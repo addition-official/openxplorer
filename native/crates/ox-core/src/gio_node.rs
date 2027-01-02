@@ -16,6 +16,7 @@
 //! | `local_delete` | Deletion relative to pinned folder descriptors |
 //! | `local_tree` | Checking and measuring a local tree before it changes (XFER-020, XFER-028) |
 //! | `remote_delete` | Deletion by path on shares and phones |
+//! | `mounted_share` | Files on shares the system mounted, left behind when the server is silent (OPS-022) |
 //! | `holes` | Files with holes copied with their holes |
 //! | `into_admin` | Copies into `admin://` that never let root open the source |
 //! | `kernel_copy` | Large local files copied by the kernel in reported steps (OPS-021) |
@@ -40,6 +41,7 @@ mod leaving;
 mod local;
 mod local_delete;
 mod local_tree;
+mod mounted_share;
 mod move_item;
 mod query;
 mod remote_delete;
@@ -85,6 +87,41 @@ impl GioNode {
             return Err(into_admin::no_native_move());
         }
         Ok(())
+    }
+
+    /// Copies this item to `target_file` on this thread: between two paths
+    /// by the kernel where it can, else through GIO.
+    fn copy_here(
+        &self,
+        target_file: &gio::File,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        // OPS-021: a large local file is copied by the kernel in steps,
+        // each reported, where GIO's copy would report only at the end.
+        if let (Some(source), Some(target)) = (self.local_path(), local_path_of(target_file)) {
+            if local::copy_small(&source, &target, kernel_copy::STEP, cancel, progress)?.is_some() {
+                return Ok(());
+            }
+            if kernel_copy::copy_in_steps(&source, &target, cancel, progress)? {
+                // The attributes GIO's copy gives a copy, and, as there, a
+                // destination that cannot store one is no error.
+                let _ = self.file.copy_attributes(
+                    target_file,
+                    gio::FileCopyFlags::NOFOLLOW_SYMLINKS,
+                    Some(cancel.cancellable()),
+                );
+                return cancel.check();
+            }
+        }
+        self.copy_with_gio(target_file, cancel, progress)
+    }
+
+    /// Waits while the mounted share this item or `target` is on is silent.
+    #[cfg(test)]
+    fn wait_if_silent(&self, target: &gio::File) {
+        mounted_share::silent::wait(self);
+        mounted_share::silent::wait(&Self::from_file(target.clone()));
     }
 
     /// Copies this item to `target_file` through GIO, streaming files on a
@@ -259,11 +296,11 @@ impl Node for GioNode {
     fn exists(&self, cancel: Option<&Cancellation>) -> bool {
         // query_exists follows links on some backends; a dangling link is
         // still a taken destination name and must participate in conflicts.
-        self.query_info(cancel).is_ok()
+        self.info(cancel).is_ok()
     }
 
     fn info(&self, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
-        self.query_info(cancel)
+        self.unless_left(cancel, Self::query_info)
     }
 
     fn is_directory(&self, cancel: Option<&Cancellation>) -> Result<bool, TransferError> {
@@ -279,7 +316,7 @@ impl Node for GioNode {
     }
 
     fn children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError> {
-        self.list_children(cancel)
+        self.unless_left(cancel, Self::list_children)
     }
 
     fn planning_children(
@@ -295,9 +332,11 @@ impl Node for GioNode {
 
     fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         check_cancelled(cancel)?;
-        // XFER-002: `make_directory` is exclusive and fails on a taken name.
-        self.file.make_directory(gio_cancellable(cancel))?;
-        Ok(())
+        self.unless_left(cancel, |node, cancel| {
+            // XFER-002: `make_directory` is exclusive and fails on a taken name.
+            node.file.make_directory(gio_cancellable(cancel))?;
+            Ok(())
+        })
     }
 
     fn copy_file(
@@ -312,30 +351,15 @@ impl Node for GioNode {
         if into_admin::crosses_into_admin(&self.file, &target_file) {
             return into_admin::copy_into_admin(&self.file, &target_file, cancel, progress);
         }
-        // OPS-021: a large local file is copied by the kernel in steps,
-        // each reported, where GIO's copy would report only at the end.
-        if let (Some(source), Some(target)) = (self.local_path(), local_path_of(&target_file)) {
-            if local::copy_small(&source, &target, kernel_copy::STEP, cancel, progress)?.is_some() {
-                return Ok(());
-            }
-            if kernel_copy::copy_in_steps(&source, &target, cancel, progress)? {
-                // The attributes GIO's copy gives a copy, and, as there, a
-                // destination that cannot store one is no error.
-                let _ = self.file.copy_attributes(
-                    &target_file,
-                    gio::FileCopyFlags::NOFOLLOW_SYMLINKS,
-                    Some(cancel.cancellable()),
-                );
-                return cancel.check();
-            }
-        }
         if self.is_on_server() || is_on_server(&target_file) {
             let source = Self::from_file(self.file.clone());
             return leaving::wait_until_left(cancel, progress, move |cancel, progress| {
-                source.copy_with_gio(&target_file, cancel, progress)
+                #[cfg(test)]
+                source.wait_if_silent(&target_file);
+                source.copy_here(&target_file, cancel, progress)
             });
         }
-        self.copy_with_gio(&target_file, cancel, progress)
+        self.copy_here(&target_file, cancel, progress)
     }
 
     fn inspect_and_copy(
@@ -347,6 +371,15 @@ impl Node for GioNode {
     ) -> Result<Option<NodeInfo>, TransferError> {
         let target = gio::File::for_uri(&target.uri());
         if let (Some(source), Some(target_path)) = (self.local_path(), local_path_of(&target)) {
+            if self.is_on_server() || is_on_server(&target) {
+                #[cfg(test)]
+                let node = Self::from_file(self.file.clone());
+                return leaving::wait_until_left(cancel, progress, move |cancel, progress| {
+                    #[cfg(test)]
+                    node.wait_if_silent(&target);
+                    local::copy_small(&source, &target_path, limit, cancel, progress)
+                });
+            }
             return local::copy_small(&source, &target_path, limit, cancel, progress);
         }
         // Asking about a local file first costs nothing.
@@ -650,9 +683,13 @@ fn same_authority(first: &str, second: &str) -> bool {
     }
 }
 
-/// Whether `file` is on a server ([`Node::is_on_server`]).
+/// Whether `file` is on a server ([`Node::is_on_server`]), a share the
+/// system mounted included.
 fn is_on_server(file: &gio::File) -> bool {
-    !file.has_uri_scheme("file") && is_server_location(&file.uri())
+    match local_path_of(file) {
+        Some(path) => mounted_share::is_on_mounted_share(&path),
+        None => is_server_location(&file.uri()),
+    }
 }
 
 /// The path of `file` when it is a real local item ([`GioNode::local_path`]).
