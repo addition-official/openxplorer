@@ -47,6 +47,7 @@
 use std::ffi::OsString;
 
 use super::cancellation::Cancellation;
+use super::cut_short::check_arrived_whole;
 use super::date_step::wait_until_changes_show;
 use super::endless::unless_endless;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
@@ -898,7 +899,8 @@ impl<'a> Copier<'a> {
                     report(FileStep::Writing { written, total });
                 }),
             }
-        })
+        })?;
+        regular.map_or(Ok(()), |info| check_arrived_whole(source, info, target, cancel))
     }
 }
 

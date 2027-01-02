@@ -532,14 +532,7 @@ fn verify_metadata(
 ) -> Result<(), TransferError> {
     let copy = target.info(Some(cancel))?;
     if copy.size != source_info.size {
-        return Err(TransferError::failed(crate::i18n::format_message(
-            "The copy is {copied} bytes, but the original is {original} bytes, so it was not kept. \
-             Nothing was published.",
-            &[
-                ("copied", &crate::format::group_digits(copy.size)),
-                ("original", &crate::format::group_digits(source_info.size)),
-            ],
-        )));
+        return Err(wrong_size(copy.size, source_info.size));
     }
     let times = source_info.modified.zip(copy.modified);
     if let Some((original, copied)) = times.filter(|_| times_kept) {
@@ -551,6 +544,18 @@ fn verify_metadata(
         }
     }
     Ok(())
+}
+
+/// The refusal of a copy of `copied` bytes of an original of `original`.
+pub(crate) fn wrong_size(copied: u64, original: u64) -> TransferError {
+    TransferError::failed(crate::i18n::format_message(
+        "The copy is {copied} bytes, but the original is {original} bytes, so it was not kept. \
+         Nothing was published.",
+        &[
+            ("copied", &crate::format::group_digits(copied)),
+            ("original", &crate::format::group_digits(original)),
+        ],
+    ))
 }
 
 /// True when two modification times differ by at most

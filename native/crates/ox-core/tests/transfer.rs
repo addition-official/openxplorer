@@ -6,6 +6,7 @@
 //! | Case file | What it covers |
 //! |---|---|
 //! | `operations` | Copy, move and delete on local files |
+//! | `cut_short` | Downloads whose connection breaks off part way |
 //! | `endless` | Files on a share that never end |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
@@ -46,6 +47,8 @@ mod copy_resume;
 mod copy_verify;
 #[path = "transfer_cases/cross_moves.rs"]
 mod cross_moves;
+#[path = "transfer_cases/cut_short.rs"]
+mod cut_short;
 #[path = "transfer_cases/device_cleanup.rs"]
 mod device_cleanup;
 #[path = "transfer_cases/device_replace.rs"]
