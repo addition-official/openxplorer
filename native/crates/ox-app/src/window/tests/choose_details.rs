@@ -996,10 +996,10 @@ fn choose_details_lists_the_recycle_bin_s_columns_and_sizes_them() {
         labels[..6],
         [
             "Name",
-            "Original location",
-            "Date deleted",
+            "Original Location",
+            "Date Deleted",
             "Date modified",
-            "Type",
+            "Item type",
             "Size"
         ]
     );

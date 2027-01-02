@@ -222,6 +222,13 @@ fn the_recycle_bin_shows_and_sorts_by_original_location_and_date_deleted() {
         shown(SortColumn::Modified),
         "Date modified shows too, as in Windows 11"
     );
+    let title = |column| details.column(column).and_then(|column| column.title());
+    assert_eq!(
+        title(SortColumn::OriginalLocation).as_deref(),
+        Some("Original Location")
+    );
+    assert_eq!(title(SortColumn::Deleted).as_deref(), Some("Date Deleted"));
+    assert_eq!(title(SortColumn::Type).as_deref(), Some("Item type"));
     let order: Vec<SortColumn> = details
         .column_order()
         .into_iter()

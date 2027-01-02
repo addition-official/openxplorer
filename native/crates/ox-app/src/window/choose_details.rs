@@ -38,7 +38,7 @@ use ox_core::i18n::gettext;
 use super::session::{PaneSide, TabId};
 use super::{BrowserWindow, ButtonStyle, Dialog};
 use crate::folder_view::column_widths;
-use crate::folder_view::details::{lists_column, DetailsListing, FOLLOWING_NAME};
+use crate::folder_view::details::{column_title, lists_column, DetailsListing, FOLLOWING_NAME};
 use crate::folder_view::sorting::SortColumn;
 
 /// The widget name of the columns' list, by which an open Choose Details
@@ -77,6 +77,8 @@ fn is_fixed(column: SortColumn) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DetailsChoice {
     rows: Vec<ChoiceRow>,
+    /// What the view lists, which titles a column in the Recycle Bin.
+    listing: DetailsListing,
     /// The chosen columns the listing does not have, such as Date
     /// modified in a search or the Recycle Bin, with their places among
     /// the chosen ones: they are not listed, and OK keeps them chosen for
@@ -118,7 +120,7 @@ impl DetailsChoice {
             .into_iter()
             .filter(|column| !chosen.contains(column) && listed(column))
             .collect();
-        hidden.sort_by_cached_key(|column| column.label().to_lowercase());
+        hidden.sort_by_cached_key(|column| column_title(listing, *column).to_lowercase());
         let leading_name = (!chosen.contains(&SortColumn::Name)).then_some(SortColumn::Name);
         let fixed = SortColumn::ALL
             .into_iter()
@@ -140,6 +142,7 @@ impl DetailsChoice {
         let name_placed = chosen.contains(&SortColumn::Name);
         let mut choice = Self {
             rows,
+            listing,
             unlisted,
             name_placed,
         };
@@ -456,15 +459,16 @@ fn side_button(label: &str) -> gtk::Button {
 /// keyboard; its check box is clicked, or checked with Space on the row.
 /// Name's is drawn like the others, checked, as Windows draws it: a click
 /// or Space leaves it checked.
-fn choice_row(row: ChoiceRow) -> gtk::ListBoxRow {
+fn choice_row(row: ChoiceRow, listing: DetailsListing) -> gtk::ListBoxRow {
+    let title = column_title(listing, row.column);
     let check = gtk::CheckButton::builder()
-        .label(row.column.label())
+        .label(title)
         .active(row.shown)
         .focusable(false)
         .focus_on_click(false)
         .build();
     let list_row = gtk::ListBoxRow::builder().child(&check).build();
-    list_row.update_property(&[gtk::accessible::Property::Label(row.column.label())]);
+    list_row.update_property(&[gtk::accessible::Property::Label(title)]);
     list_row
 }
 
@@ -565,9 +569,12 @@ impl ChooseDetails {
     /// Lists the rows of the choice again, the row at `selected` selected.
     fn fill_rows(&self, state: &Rc<State>, selected: usize) {
         self.list.remove_all();
-        let rows: Vec<ChoiceRow> = state.choice.borrow().rows().to_vec();
+        let (rows, listing) = {
+            let choice = state.choice.borrow();
+            (choice.rows().to_vec(), choice.listing)
+        };
         for row in &rows {
-            let list_row = choice_row(*row);
+            let list_row = choice_row(*row, listing);
             self.follow_check_box(state, &list_row);
             self.list.append(&list_row);
         }

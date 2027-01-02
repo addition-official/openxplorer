@@ -268,6 +268,16 @@ pub(crate) fn zip_listing(uri: &str) -> Option<DetailsListing> {
     is_zip.then_some(DetailsListing::Zip)
 }
 
+/// The title of `column` while the view lists `listing`: the Recycle Bin
+/// calls Type "Item type", as Windows 11 does (measured on build
+/// 26200.9974, VIEW-062).
+pub(crate) fn column_title(listing: DetailsListing, column: SortColumn) -> &'static str {
+    match (listing, column) {
+        (DetailsListing::RecycleBin, SortColumn::Type) => ox_core::i18n::gettext_static("Item type"),
+        _ => column.label(),
+    }
+}
+
 /// Whether `listing` has `column` at all, whatever the room.
 pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool {
     match column {
@@ -966,6 +976,9 @@ impl DetailsView {
         if earlier != listing {
             self.carry_shared_widths(earlier, listing);
             self.arrange_columns();
+            if let Some(column) = self.column(SortColumn::Type) {
+                column.set_title(Some(column_title(listing, SortColumn::Type)));
+            }
         }
         self.show_fitting_columns();
         let column = self.sort_order().column;
