@@ -3294,6 +3294,22 @@ mod tests {
         );
     }
 
+    /// A folder's Open shows the app's folder; a file's, which another
+    /// program opens, does not.
+    ///
+    /// parity: CMD-010
+    #[test]
+    fn only_a_folders_open_shows_the_apps_folder() {
+        let art = |facts: &ItemFacts| {
+            let entries = item_menu(facts, MenuStyle::Compact).entries;
+            let open = items_of(&entries).next().expect("Open").clone();
+            assert_eq!(open.label, "Open");
+            open.art
+        };
+        assert_eq!(art(&folder()), Some(crate::icons::Art::Folder));
+        assert_eq!(art(&file()), None);
+    }
+
     /// With Settings' "Compress to opens the Create archive dialog" on,
     /// Compress to… has no submenu and opens the dialog itself.
     #[test]

@@ -140,12 +140,13 @@ fn an_archive_is_private_while_it_is_written() {
     let place = root.path().join("place");
     fs::create_dir(&place).expect("a folder");
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let watch = |seen: &Arc<Mutex<Vec<u32>>>| {
+    // The new archive, or the hidden file an archive is changed in.
+    let watch = |seen: &Arc<Mutex<Vec<u32>>>, prefix: &'static str| {
         let (seen, place) = (Arc::clone(seen), place.clone());
         move |_| {
             for item in fs::read_dir(&place).expect("the folder") {
                 let item = item.expect("an item");
-                if item.file_name().to_string_lossy().starts_with('.') {
+                if item.file_name().to_string_lossy().starts_with(prefix) {
                     seen.lock().expect("the modes").push(mode_of(&item.path()));
                 }
             }
@@ -157,10 +158,11 @@ fn an_archive_is_private_while_it_is_written() {
         archive_name: "New.zip".to_owned(),
     };
     ZipCompressor::new()
-        .with_progress(watch(&seen))
+        .with_progress(watch(&seen, "New.zip"))
         .compress(&request, &Cancellation::new())
         .expect("packs");
-    let made = std::mem::take(&mut *seen.lock().expect("the modes"));
+    let mut made = std::mem::take(&mut *seen.lock().expect("the modes"));
+    assert_eq!(made.pop(), Some(0o644), "once it is finished");
     assert!(
         !made.is_empty() && made.iter().all(|mode| *mode == 0o600),
         "{made:?}"
@@ -171,7 +173,7 @@ fn an_archive_is_private_while_it_is_written() {
         folder: String::new(),
     };
     ArchiveEditor::new()
-        .with_progress(watch(&seen))
+        .with_progress(watch(&seen, "."))
         .edit(&file_uri(&place.join("New.zip")), &edit, &Cancellation::new())
         .expect("goes in");
     let changed = seen.lock().expect("the modes");
@@ -190,15 +192,19 @@ fn a_teams_folder_gives_an_archive_its_usual_mode() {
     let root = tempfile::tempdir().expect("a folder");
     let team = root.path().join("team");
     fs::create_dir(&team).expect("a folder");
-    // user::rwx group::rwx other::--- for whatever is new in the folder.
-    let mut rules = 2_u32.to_le_bytes().to_vec();
-    for (tag, rights) in [(1_u16, 7_u16), (4, 7), (0x20, 0)] {
-        rules.extend(tag.to_le_bytes());
-        rules.extend(rights.to_le_bytes());
-        rules.extend(u32::MAX.to_le_bytes());
-    }
-    let flags = rustix::fs::XattrFlags::empty();
-    if rustix::fs::setxattr(&team, "system.posix_acl_default", &rules, flags).is_err() {
+    // What the owner, the group and all others may do with whatever is new
+    // in the folder.
+    let set_rules = |owner: u16, group: u16| {
+        let mut rules = 2_u32.to_le_bytes().to_vec();
+        for (tag, rights) in [(1_u16, owner), (4, group), (0x20, 0)] {
+            rules.extend(tag.to_le_bytes());
+            rules.extend(rights.to_le_bytes());
+            rules.extend(u32::MAX.to_le_bytes());
+        }
+        let flags = rustix::fs::XattrFlags::empty();
+        rustix::fs::setxattr(&team, "system.posix_acl_default", &rules, flags)
+    };
+    if set_rules(7, 7).is_err() {
         // This file system has no ACLs.
         return;
     }
@@ -207,6 +213,14 @@ fn a_teams_folder_gives_an_archive_its_usual_mode() {
 
     let open = items(root.path(), "plain.txt", 0o644);
     assert_eq!(mode_of(&compress(&team, &open, "Open.zip")), 0o660);
+    // Odd rules make no archive fail, and open none.
+    for (owner, mode) in [(4, 0o460), (2, 0o200)] {
+        set_rules(owner, 6).expect("the rules");
+        let made = compress(&team, &open, &format!("Odd {owner}.zip"));
+        assert_eq!(mode_of(&made), mode, "{owner}");
+    }
+    set_rules(7, 7).expect("the rules");
+
     let private = items(root.path(), "private.txt", 0o600);
     assert_eq!(mode_of(&compress(&team, &private, "Private.zip")), 0o600);
 }

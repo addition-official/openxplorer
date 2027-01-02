@@ -232,3 +232,28 @@ fn items_dragged_out_stay_private() {
     });
     assert_eq!(mode(&dropped), 0o600);
 }
+/// From one archive into another the record goes along, which the copies in
+/// between have only some of.
+///
+/// parity: ARC-018, ARC-030
+#[gtk::test]
+fn items_copied_into_another_zip_keep_their_record() {
+    let fixture = fixture_with_private_zip();
+    let other = fixture.path("Other.zip");
+    let test = inside_a_writable_zip(&fixture);
+    // An empty ZIP: only its end record.
+    fs::write(&other, [b"PK\x05\x06".as_slice(), &[0; 18]].concat()).expect("another ZIP");
+    let other_root = ArchiveLocation::root(&fixture.uri_of("Other.zip"));
+    test.select_named("Docs");
+    test.window.copy_selection(ClipboardMode::Copy);
+    wait_until("the copy on the clipboard", || is_enabled(&test, "paste"));
+    test.window.navigate(&other_root.uri()).expect("the other ZIP");
+    test.wait_for_listing("the other ZIP");
+    test.activate("paste", None);
+
+    wait_until("the copy", || {
+        members_of(&other) == ["Docs/", "Docs/a.txt"] && !test.window.is_writing_files()
+    });
+
+    assert_eq!(recorded(&other), [0o700, 0o600]);
+}

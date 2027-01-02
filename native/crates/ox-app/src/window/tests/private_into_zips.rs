@@ -168,3 +168,29 @@ fn items_pasted_into_a_new_zip_and_a_folder_in_it_stay_private() {
     let made = fs::metadata(folder.join("Inner")).expect("the new folder");
     assert_eq!(made.permissions().mode() & 0o7777, 0o755);
 }
+/// parity: ARC-018, ARC-030
+#[gtk::test]
+fn items_pasted_into_a_zip_stay_private() {
+    let fixture = fixture_with_private_items();
+    let zip = fixture.path("Box.zip");
+    // An empty ZIP: only its end record.
+    fs::write(&zip, [b"PK\x05\x06".as_slice(), &[0; 18]].concat()).expect("an empty ZIP");
+    fs::set_permissions(&zip, fs::Permissions::from_mode(0o644)).expect("its mode");
+    let test = TestWindow::open(&fixture.uri());
+    let names = ["Documents", "Notes 2.txt", "Résumé.txt"];
+    select_names(&test, &names);
+    test.window.copy_selection(ClipboardMode::Copy);
+    wait_until("the copy on the clipboard", || is_enabled(&test, "paste"));
+    let root = ArchiveLocation::root(&fixture.uri_of("Box.zip"));
+    test.window.navigate(&root.uri()).expect("the ZIP");
+    test.wait_for_listing("the ZIP");
+    test.activate("paste", None);
+    wait_until("the items in the ZIP", || {
+        !test.window.is_writing_files() && members_of(&zip).len() == ITEMS.len()
+    });
+    assert_eq!(mode_of(&fixture, "Box.zip"), 0o600, "the ZIP itself");
+
+    let folder = unpack(&test, &fixture, "Box.zip");
+
+    assert_modes(&folder, &names);
+}
