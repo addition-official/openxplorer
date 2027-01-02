@@ -1,6 +1,6 @@
-STATUS: WORKING (#801 is pushed, the other four follow)
-The fixes for #797 to #804 are pushed to their pr-* branches, one ordinary
-follow-up commit each, no force push. #805 is unchanged.
+STATUS: DONE (all five are pushed; notes for build 89 follow)
+The fixes of both reviews are pushed to the pr-* branches, as ordinary
+follow-up commits, no force push. #805 is unchanged.
 review-fixes-on-89 is not pushed, as agreed. What build 89 needs is at the end.
 
 SECOND REVIEW
@@ -16,8 +16,37 @@ SECOND REVIEW
   For the text of #801, in place of the last item of the list:
   "- Hiding an item wrote over a `.hidden` list that is a link. Such a list is left
   alone now, and so is the file it leads to; the app says so."
+
+#799 P2. pr-network-losses is now 39358a43.
+  One listing state is shared by all items of a run. The look before the copy
+  takes a listing up to a second old, so as a rule the one just made for the
+  file before it. That halves the listings: about 1,000 for 1,000 files. It
+  does not go below one for each file on purpose: an original goes only on a
+  listing made after its own copy, or a change made during that copy would be
+  missed and lost. Fewer would mean removing the originals in groups later; I
+  left that alone, as it changes what a cancelled move leaves behind.
+  Tests: 40 files take 40 to 47 listings of their folder, and a folder that takes
+  over a second to list is not listed once for each file in it. The tests that a
+  file changed during the move stays still pass. ox-core 127, integration 255
+  (transfer 199, name conflicts 42, transfer operations 14): all pass.
+#800 P2. pr-hidden-leftovers is now 00beea05.
+  A set instead of the search. Test with 200,000 items in 100,000 folders.
+  ox-app 94: all pass.
+#802 P2. pr-archive-contents is now 30c7e15b.
+  Cancel comes back as Cancel, in both places where the end of a TAR is read. The
+  test with a 64 GB end runs for a TAR as well now. ox-core 143, integration 68:
+  all pass.
+#804 P2. pr-wheel-whole-rows is now 324810a0.
+  Whole notches move by rows, also without a direction. Still a touchpad's:
+  pixels, parts of a notch, a whole notch soon after such a part, and a sideways
+  swipe, which reports 0 up and down. What X11 cannot tell apart: a touchpad whose
+  very first movement is exactly one notch. Tested by what the events say, not
+  with a real mouse or touchpad. ox-app 183: all pass.
+fmt, Clippy 1.95.0, parity, i18n and the audit: clean on all five branches.
+No text of the app changed in any of them.
+
 FIRST REVIEW
-HEADS AFTER IT, all on main 9c84c9da
+HEADS AFTER IT (newer ones above), all on main 9c84c9da
   #797 pr-delete-asked-items     03ffbd4a
   #798 pr-selection-after-jobs   ea594566
   #799 pr-network-losses         43b0c89d
