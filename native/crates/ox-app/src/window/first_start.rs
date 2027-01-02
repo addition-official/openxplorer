@@ -656,6 +656,8 @@ mod tests {
         assert!(test.context.default_prompt_due(), "the prompt waits");
         choices(&question)[1].emit_clicked();
         wait_until("the prompt to be given up", || !test.context.default_prompt_due());
+        // Pure Windows goes on to the icons step, in the window that asked.
+        press(&icons_step(&test), NOT_NOW);
         settle();
         assert!(dialog_over(&beside).is_none() && dialog_over(&test).is_none());
 
