@@ -1,0 +1,161 @@
+STATUS: DONE. Four small branches pushed, no pull request. No question open.
+Base: test-combined-89 (3b1ededa). Looked at in the real app: Xvfb, 1920x1080 at 1x, Pure Windows mode, dark (light only for the folder view, its menu, groups, rubber band and drag), throwaway home, GTK 4.14.5.
+Pictures (the app with its own icons): nitpick-1-this-pc.png, nitpick-2-search.png, nitpick-3-menu.png.
+
+IN SHORT
+- Most of the window already follows the measured numbers; what is left is mostly words, tooltips and looks nobody has measured. They are in B, 31 points.
+- Fixed: 9 points in 4 branches. Two of them any user would notice: a search without hits no longer talks about a "cache", and This PC no longer opens in the wrong view after Gallery.
+- I did not use my memory of Windows as a source. Where I only remembered something, it is in B.
+
+================================================================
+A. FIXED
+================================================================
+Heads:
+  nitpick-this-pc-view   f7ddc82949640ddaa4fa05e559ee4c786c1620e3
+  nitpick-search         0e792e36ede543b109ad3a32302ad5c0b0fc3994
+  nitpick-menus          bd51e9921468235c9f633d0a1a341e5ce1abbe28
+  nitpick-words          b5cae1459933436d9a786de5bdff72dc26340d3d
+
+nitpick-this-pc-view
+ 1 This PC after Gallery.
+   Before: Gallery, then This PC: the drives stood as Medium icons without "free of".
+   After: This PC opens in its own view, Tiles, as from any other place.
+   Source: ui-spec and features.toml (Tiles is This PC's view, it keeps its own). A plain fault, in every mode.
+
+nitpick-search (only with "Show more in the status bar" and the search filter bar off, as in Pure Windows mode; otherwise all is as before)
+ 2 A search without hits.
+   Before: the column titles vanished; in the middle stood a folder icon, "No matching items" and "No cached matches. Refresh the cache if this folder changed, or try another search."
+   After: the column titles stay and "No items match your search." stands near the top, where an empty folder says that it is empty.
+   Source of the words: a Windows 11 user quotes them on Microsoft Q&A (learn.microsoft.com/en-gb/answers/questions/2224887); the title of a Windows Report guide for Windows 10/11 has them too (windowsreport.com/no-items-match-your-search-windows-10, title seen only, the page refused me). The full stop and the place follow our "This folder is empty." and are to be looked at, see B1.
+ 3 Status bar after a search.
+   Before: "0 items · Cached".   After: "0 items".
+   Source: the setting's own text, "Off, it shows only what Windows 11's does", and the measured bar (items, then the selection).
+
+nitpick-menus (every mode)
+ 4 Rows with a dot or a check mark (Sort, View, Sort by, the navigation pane's menu).
+   Before: their names stood 1 px further right than the others.   After: all names start at the same pixel.
+   Source: a drawing fault of ours: the style sheet wants one column for the names, and the unmarked rows were 1 px short.
+ 5 Right-click on a ZIP and the command palette.
+   Before: "Extract all..."   After: "Extract All..."
+   Source: status/compare-windows-vm.txt 4.9b (build 26200.9974). The button in the command bar stays "Extract all", as measured.
+ 6 "Open in Terminal".
+   Before: the first menu after the start had a general terminal icon, every later one the terminal's own.   After: its own from the first menu on (looked up 1 second after the start).
+   Source: a fault of ours; ui-spec wants the terminal's own icon.
+
+nitpick-words (every mode)
+ 7 Recycle Bin, column titles.
+   Before: "Original location", "Date deleted".   After: "Original Location", "Date Deleted".
+ 8 Recycle Bin, the type column.
+   Before: "Type".   After: "Item type" (also in the title menu and Choose Details; folders keep "Type").
+   Source of 7 and 8: compare-windows-vm.txt 6.2. This goes back on "the column stays Type" in menus-like-windows.txt, which gave no reason.
+ 9 Properties > Previous Versions.
+   Before: "There are no previous versions available."   After: the same without the full stop.
+   Source: compare-windows-vm.txt 5.5.
+
+CHANGED TEXTS, WORD FOR WORD (English until the translations follow; no .po file touched, the .pot is new)
+  new      No items match your search.
+  new      Item type
+  changed  Extract all…  ->  Extract All…
+  changed  Original location  ->  Original Location
+  changed  Date deleted  ->  Date Deleted
+  changed  There are no previous versions available.  ->  There are no previous versions available
+  changed  the description of Settings > "Show more in the status bar", because it now also covers 2 and 3:
+           The status bar shows the letters you type to pick an item, and says Not updated live in a folder that doesn't show changes as they happen, such as some network shares, or Cached for results of the search cache. A search that finds nothing says why. Off, it shows only what Windows 11's does.
+  The documentation page "interface" follows 5, 7.
+
+TESTS (the four branches merged on my machine, run as an ordinary user, touched groups only)
+  this-pc-view: gallery, landing pages, view styles: 56 of 56
+  menus: command bar, archives, ZIP folder: 88 of 88
+  words: Recycle Bin, Choose Details, column menu, context menus, Previous Versions: 70 of 71. The one failure came from my first version of 2 and passes since.
+  search: search, its report, its layout: 52 of 52
+  search and words again: empty folder, Recycle Bin, settings: 72 of 73. Settings page and Home: 173 of 178.
+  Of these 6 failures, 5 need the old Python app's sources (tag v2.0.0), which the fork lacks; 1 could not read my source folder and passes when it may.
+  Folder listing: passed with the first version of 2, not run again.
+  New tests: this_pc_opened_from_gallery_keeps_its_own_view, a_search_that_finds_nothing_says_so_as_windows_does, a_mark_moves_no_name_in_a_menu. I did not run them against the old code; I saw all three faults in the old build and not in the new one.
+  Clippy with Rust 1.95.0 and warnings as errors on the four together: clean. cargo fmt, parity/check.py, i18n.py check: clean on each.
+  Each branch also compiles by itself.
+  Not tested: the full suite, Wayland, KDE or GNOME, 125 % and more.
+MERGING: all four go together. nitpick-menus and nitpick-words both change the generated apps/web/public/assets/markdown.json: take either side and run "python3 tools/sync-docs.py".
+
+================================================================
+B. LOOK UP IN WINDOWS (the most visible first)
+================================================================
+Setup for all: Explorer maximized, 100 %, dark, a folder like C:\Users\<you>\OXT\Compare. "OX" = OpenXplorer in Pure Windows mode now. Popups have their own list, L0a to L17 in popup-hunt.txt; nothing of it is repeated.
+
+ 1 A SEARCH WITHOUT HITS. Search zzzq in a folder, Details view. Note: the sentence and its full stop, its place and color, whether the column titles stay, the status bar. Once more in Large icons.
+   OX: see A2; gray, centered just under the titles; "0 items".
+ 2 THE FRAME ON THE FIRST ROW. a) Double-click a folder. b) Open one with Enter. c) Click the empty space. d) Press Down once. After each: does a row have a frame, or is one selected?
+   OX: a fresh window has a white 2 px frame on the first row, after a click on empty space a thin gray one; nothing is selected.
+ 3 TOOLTIP OF A PICTURE. Rest the pointer on a .jpg from a camera, a .png, an .mp3, an .mp4, a .zip, a .lnk. Write down every line.
+   OX, for all: "Type: PNG File", "Size: 8.39 KB", "Date modified: ...". Two sources (Microsoft Q&A 7735513, AskWoody for Windows 10) say that pictures have Item type, Date taken, Dimensions and Size and no Date modified; no proof for Windows 11, so not changed. Does "Rating: Unrated" show?
+ 4 NAMES OF TYPES. Make empty files a.bmp, a.csv, a.json, a.html, a.md, a.py, a.log, a.xml, a.ini, a.svg, a.7z, a.tar, a.rar, a.iso and README (no extension). Write down the Type column. Say which programs are installed.
+   OX: Windows BMP Image, CSV Document, JSON Document, HTML Document, MD File, Python Script; README Document for README. (The others I did not try.)
+ 5 EMPTY SECTIONS OF HOME. Home > Favorites with no favorite; Recent after Folder Options > Clear; Quick access with every pin removed. The exact sentences.
+   OX: "Files you add to Favorites show here." / "Files you open recently show here." / "Folders you pin to Quick access show here."
+ 6 LIGHT THEME. Windows light. Measure in Details: row under the pointer, selected row, selected while a menu is open, selected while another window is in front, frame of the focused row, text of names, dates and column titles; the same in the navigation pane; the command bar, address row and address box.
+   OX: pointer #e5f3ff, selected #cce8ff in every state, frame near black, dates #616161. Never measured.
+ 7 CORNERS OF THE HIGHLIGHT. Details, pointer on a row, enlarge its left end. Square or round, how many pixels? Also List and Large icons.
+   OX: Details nearly square (1 px), all other views and the navigation pane 4 px.
+ 8 TOOLTIPS OF THE BUTTONS. Rest on: New, Cut, Copy, Paste, Rename, Share, Delete, Sort, View, "...", Details, Back, Forward, Up, Refresh, "+", the X of a tab, a tab, the search box, the two view buttons at the bottom right.
+   OX: New, Sort and View have none. "See more", 'Up to "Documents"', 'Refresh "Compare"', "New tab (Ctrl+T)", "Close tab"; a tab shows its path.
+ 9 CLASSIC MENU OF EMPTY SPACE. Shift+right-click on empty space: a) fresh, b) after copying a file, c) after renaming a file. Every entry, its order, what is gray.
+   OX: View, Sort by, Group by, Refresh | Paste, Undo, Redo | Open in Terminal | New | Properties; Paste, Undo and Redo are always listed, gray when they cannot run. Are there "Customize this folder..." and "Paste shortcut"? OX could do the first, as it has the Customize tab.
+10 CLASSIC MENU OF A FOLDER. Shift+right-click on a folder with an empty clipboard. Is Paste gray or missing?  OX: gray.
+11 WHAT IS SELECTED AFTER DELETE. Select the 5th of 10 files, Delete. Then the last one. Which row is selected, which has the frame?
+   OX: the file that moved into the place is selected.
+12 DRAGGING. Drag a file over a folder and over Desktop in the navigation pane, hold still. Does the target get a fill or a blue frame? Is the dragged row itself faded? Size of the picture at the pointer, the number for 3 files.
+   OX: blue 2 px frame around the target, the dragged row is faded.
+13 GROUPS. Group by Size, then by Type, then by Date modified, with folders in the list. Names and order of the groups, a number behind them or not, which one the folders are in.
+   OX by size: "Folders", "Empty (0 KB)", "Tiny (0 – 16 KB)"; no numbers; by type in alphabetical order, "File folder" among the others.
+14 FOLDER OPTIONS. "..." > Options, Windows dark. Is the window light? Where does the title start (no icon)? All three tabs: every line, its order, what is ticked at first.
+   OX: dark (Properties is light); the title starts 27 px in, as if an icon stood before it.
+15 STATUS BAR. a) Nothing selected: is there a line after "20 items"? b) After "1 item selected 1.17 KB"? c) While a big folder loads (C:\Windows\WinSxS). d) While a search runs. e) Three folders selected.
+   OX: a line after each part, also the last; "0 items · Loading…"; "Searching…"; "3 items selected" without a size.
+16 SEARCH RESULTS. Search for "a" in a folder that never showed results. Which view, which columns, is the found text marked in the names (which color), what does the tooltip say?
+   OX: the folder's view; Name, Folder path, Type, Size; the found letters are black on yellow; the tooltip is the full path.
+17 ZIP IN TILES AND CONTENT. Ctrl+Shift+7 and 8 with a ZIP in the folder. Does it show type and size under its name?
+   OX: in Tiles only its name, as a folder (Content I did not look at).
+18 "THIS FOLDER IS EMPTY." Open an empty folder with Enter. Is there a frame around the sentence? Distance to the column titles, color.
+   OX: with the keyboard a white frame; gray.
+19 PROPERTIES, UNKNOWN TYPE. Alt+Enter on a file named a.qqq: what stands at "Opens with"?  OX: "No default application".
+20 PROPERTIES > DETAILS of a .txt: every name in order. "Folder path" or "File location"?  OX: Name, Type, File location, Date created, Date modified, Size, Owner, Computer.
+21 PROPERTIES OF A FOLDER. Is "Read-only (Only applies to files in folder)" on one line? Do the dates start at the same place as Location and Size?
+   OX: two lines; the dates start further left.
+22 ADDRESS BAR LIST. Press F4. Order of the places, height of a row, icons, how the Recycle Bin is written there.
+   OX: rows 40 high, no icons; if it was typed as trash:/// it stands there like that.
+23 FIRST ARROW OF THE ADDRESS BAR. Click it in a folder below Documents. The places in order; icons or not; the place you are in bold?
+   OX begins: Home, Gallery, Desktop, Documents, Downloads, Music; no icons.
+24 RENAME BOX. F2 in Details. Height, colors, edge, color of the marked text, place of the first letter compared with the name.
+   OX: 24 high, dark field, blue edge, white on #0078d4; the letter moves 7 px to the right.
+25 SLOW SECOND CLICK. Select a file with a click, wait 1 second, click a) its name, b) its icon, c) its date. Which starts renaming, after how long?
+   OX: only the name, after the time of a double-click.
+26 KEYBOARD AFTER ESCAPE. Right-click a tab, a folder in the address bar and a row of the navigation pane; Escape each time, then Down. What moves?
+   OX: see n80-5-leftover-looks.txt, point 5: the frame is left on a button or on the open folder's row.
+27 VIEW MENU of the command bar: keys beside the views? Lines between which entries? Which symbol stands on the View button in each view?
+   OX: no keys; Content | Details pane, Preview pane, Show; the button shows the view's own symbol.
+28 CONTENT VIEW: size of the name's letters (still open from an earlier report), and does resting on a row show a tooltip at all?  OX: 15 px; yes.
+29 DETAILS PANE: one folder, three files, nothing selected. Lines, symbols, are the values right-aligned, is there a Share button for a folder?
+   OX: folder: name, Type, File location, Date modified, Properties, no Share.
+30 EMPTY GALLERY: a Windows user without pictures. The sentence.  OX: "No photos to show" and "Photos in your Pictures folder show here."
+31 MIDDLE CLICK on a folder, a folder in the navigation pane, a file, a tab, a folder in the address bar, Back. What opens, and does the new tab come to the front?
+   OX: folders and Back open in a tab behind, a tab closes. (From features.toml; I did not try these here.)
+
+================================================================
+C. LEFT OUT ON PURPOSE
+================================================================
+- "Stored locally" under Home's folders: decided earlier, the app has no cloud.
+- Authors, Tags and Title in the column menu: the app cannot fill them (VIEW-033).
+- Ascending, Descending and More... in Group by: the app's groups have no direction.
+- Edit, Print and Give access to in the classic menu; Pin to Start; BitLocker; Defender: nothing here they could do.
+- Digital Signatures, Quota, Tools, "Advanced..." in Properties: no use on Linux.
+- "Show frequently used folders", "desktop items", "system files": the app's own words are the true ones (no-fake-windows.txt).
+- "Folder Options > Show pop-up description for files and folders": shorter than Windows' on purpose, there is no desktop here.
+- The sign-in lines, drive letters and the folder names /home/...: Windows' would be untrue.
+- "Python Script", "README Document" and other types from the desktop's list: decided in type_label.rs; only B4 can tell which should be "XYZ File".
+- Colour tags, Analyse disk usage and other extras in British spelling: not shown in Pure Windows mode, and a change would throw away their translations. Say so if you want them American.
+- Share and the drives' New, Paste and Rename when gray: known from earlier reports.
+- Popups, transfers, drives, and the work of archives: other sessions.
+- A search without hits keeps its page with the reason when Pure Windows mode is off: an existing test asks for it.
+
+LOOKED AT AND FINE: title bar and tabs, command bar, breadcrumbs, all eight views, row and column distances, sort arrow, right-click menus of a file, folder, picture, ZIP, several files, empty space, tab, column title, navigation pane rows; a menu inside a ZIP; status bar singular and plural; sizes; rename box selection; rubber band; Back and Up select the folder you came from; type to select; Ctrl+A, F4, F6.
+Microsoft's list of Explorer keys (support.microsoft.com, Keyboard shortcuts in Windows): I compared it with the app's list of extra keys and found no conflict; I pressed only a few of them.
