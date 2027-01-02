@@ -25,9 +25,10 @@
 //! than the ones before them.
 
 use std::os::fd::{AsFd, BorrowedFd};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use rustix::fs::{fstat, ftruncate, seek, SeekFrom, Stat};
+use rustix::fs::{fstat, ftruncate, seek, Mode, OFlags, SeekFrom, Stat};
 use rustix::io::Errno;
 
 use super::kernel_copy::{kernel_cannot_copy, STEP};
@@ -52,8 +53,13 @@ const PIECE: usize = 64 * 1024;
 /// Whether the file `stat` describes takes less room than it is long. This
 /// costs a file without holes nothing.
 pub(super) fn takes_less_room(stat: &Stat) -> bool {
+    bytes_in_holes(stat) >= LEAST
+}
+
+/// How much less room the file `stat` describes takes than it is long.
+pub(super) fn bytes_in_holes(stat: &Stat) -> u64 {
     let size = u64::try_from(stat.st_size).unwrap_or(0);
-    size.saturating_sub(room(stat)) >= LEAST
+    size.saturating_sub(room(stat))
 }
 
 /// The bytes the file `stat` describes takes on its drive.
@@ -71,6 +77,13 @@ pub(super) fn keeps_holes(file: impl AsFd) -> bool {
     )]
     let kind = rustix::fs::fstatfs(file).map(|status| status.f_type as u32);
     kind.is_ok_and(|kind| KEEP_HOLES.contains(&kind))
+}
+
+/// [`keeps_holes`] of the drive that the file or folder at `path` is on.
+pub(crate) fn drive_keeps_holes(path: &Path) -> bool {
+    // Never waits for the other end of a pipe.
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    rustix::fs::open(path, flags, Mode::empty()).is_ok_and(keeps_holes)
 }
 
 /// Whether `block` holds nothing but zeros.
